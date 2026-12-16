@@ -609,7 +609,6 @@ button { cursor: pointer; }
 .waveform-fade-handle.in::before { clip-path: polygon(0 0, 100% 0, 0 100%); margin: 0; }
 .waveform-fade-handle.out { transform: translateX(-100%); }
 .waveform-fade-handle.out::before { clip-path: polygon(0 0, 100% 0, 100% 100%); margin: 0 0 0 auto; }
-.waveform-fade-handle.below-beat, .slice-editor .waveform-fade-handle { top: 16px; }
 .waveform-fade-line { position: absolute; inset-block: 0; height: 100%; overflow: visible; pointer-events: none; z-index: 2; stroke: var(--design-faderColor,#a6e0c7); stroke-width: 1.5; }
 .waveform-curve-handle { position: absolute; z-index: 5; width: 8px; height: 8px; transform: translate(-50%, -50%); border: 1.5px solid var(--design-faderColor,#a6e0c7); border-radius: 0; background: #25211e; padding: 0; cursor: ns-resize; touch-action: none; outline: none; }
 .waveform-curve-handle:is(:hover,:focus-visible,:active) { background: #a6e0c7; }
