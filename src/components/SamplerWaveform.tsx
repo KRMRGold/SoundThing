@@ -471,8 +471,8 @@ export default function SamplerWaveform({
     // Leave separate hit targets even where the two ramps meet.
     const middle = percent((region.sampleStart + fadeIn + region.sampleEnd - fadeOut) / 2);
     const split = `clamp(12px, ${middle}%, calc(100% - 12px))`;
-    const left = incoming ? `clamp(6px, ${percent(time)}%, calc(${split} - 6px))`
-      : `clamp(calc(${split} + 6px), ${percent(time)}%, calc(100% - 6px))`;
+    const left = incoming ? `clamp(1px, ${percent(time)}%, calc(${split} - 12px))`
+      : `clamp(calc(${split} + 12px), ${percent(time)}%, calc(100% - 1px))`;
     return <button type="button" className={`waveform-fade-handle ${incoming ? "in" : "out"}${beatOrigin ? " below-beat" : ""}`}
       aria-label={`${name} handle`} style={{ left }}
       title={`${name} · ${Math.round(seconds * 1000)} ms · Drag length; double-click to reset; Shift-click or C to change curve`}
