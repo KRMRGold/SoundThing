@@ -2,7 +2,7 @@ import { useReactFlow } from "@xyflow/react";
 import { createContext, useContext, useEffect, useState, type CSSProperties } from "react";
 import {
   addPatternCell, addPatternColumn, maxPatternBeats, maxPatternEntries,
-  minPatternBeats, movePatternCell, movePatternColumn, patternBpm, patternEntryCount,
+  minPatternBeats, movePatternColumn, patternBpm, patternEntryCount,
   removePatternCell, removePatternColumn, softMaxPatternColumns, togglePatternCellMuted,
   togglePatternColumnStopped, updatePatternCellBeats, updatePatternColumnLength,
   type PatternSettings,
