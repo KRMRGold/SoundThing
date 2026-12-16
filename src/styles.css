@@ -601,9 +601,11 @@ button { cursor: pointer; }
   cursor: ew-resize; touch-action: none;
 }
 .waveform-fade-handle::before {
-  content: ""; display: block; margin: auto; width: 2px; height: 100%;
+  content: ""; display: block; margin: auto; width: 11px; height: 10px;
   background: var(--design-faderColor,#a6e0c7);
 }
+.waveform-fade-handle.in::before { clip-path: polygon(0 0, 100% 0, 0 100%); }
+.waveform-fade-handle.out::before { clip-path: polygon(0 0, 100% 0, 100% 100%); }
 .waveform-fade-handle.below-beat, .slice-editor .waveform-fade-handle { top: 16px; }
 .waveform-fade-line { position: absolute; inset-block: 0; height: 100%; overflow: visible; pointer-events: none; z-index: 2; stroke: var(--design-faderColor,#a6e0c7); stroke-width: 1.5; }
 .waveform-curve-handle { position: absolute; z-index: 5; width: 16px; height: 7px; transform: translate(-50%, -50%); border: 1px solid var(--design-faderColor,#a6e0c7); border-radius: 0; background: #25211e; padding: 0; cursor: ns-resize; touch-action: none; }
