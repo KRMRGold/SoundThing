@@ -544,6 +544,8 @@ This validates drag-to-create, managed source retention, independent sound thing
 
 Acceptance criteria should be agreed before an implementation candidate is evaluated. Testing should include actual audio playback and persistence where the runtime permits; checks that cannot be run must be identified as unverified rather than assumed to pass.
 
+**Verification prior art (research only):** [Verification Skill Example](https://github.com/poteto/verification-skill-example) documents feature-level test maps with normal user entry points, automation commands, edge cases and observable side effects. Consider adapting this to the existing maintenance/test inventory for card controls, audio playback, drum racks, routing, theme edits and project persistence; verify actual audio and state, not screenshots alone. The fictional sample omits its driver, and no new test framework is adopted.
+
 ## 12. Design Principles
 
 - **Instrument-centered:** Sound things are playable objects, not merely clips on a timeline.
@@ -557,6 +559,8 @@ Acceptance criteria should be agreed before an implementation candidate is evalu
 - **Extensible:** Optional effects and new playback capabilities can be added without making every object needlessly complex.
 - **Progressive:** Begin with a useful core and expand as real needs emerge.
 - **Validated:** Architecture and implementation choices are tested against the intended musical experience.
+
+**UI and audio-interface references (research only):** [Webamp](https://github.com/captbaritone/webamp) (forked by Lauren Tan) illustrates a customizable browser audio player and visualizations; study the configuration and skin mechanisms without copying its interface or branding. [Make Interfaces Feel Better](https://github.com/poteto/noodle/tree/main/.agents/skills/make-interfaces-feel-better) and [Interaction Design](https://github.com/poteto/noodle/tree/main/.agents/skills/interaction-design) offer practical checks for optical alignment, stable numeric displays, nested controls, hit areas, interruptible motion and reduced-motion preferences. Evaluate against the established SoundThing theme and interaction patterns; no dependency, design replacement or universal styling rule is adopted.
 
 ## 13. Initial Scope
 
