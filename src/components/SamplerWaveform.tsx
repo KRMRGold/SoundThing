@@ -516,7 +516,7 @@ export default function SamplerWaveform({
       aria-description={`${curve}. Drag vertically to shape the fade; double-click to reset.`}
       title={`${name} curve · ${curve} · Drag up/down; double-click to reset`}
       data-fade-curve={curve} style={{ left: `clamp(7px, ${percent(time)}%, calc(100% - 7px))`,
-        top: `clamp(23px, ${50 * (1 - fadeGain(0.5, curve))}%, calc(100% - 22px))` }}
+        top: `clamp(23px, ${100 * (1 - fadeGain(0.5, curve))}%, calc(100% - 22px))` }}
       onPointerDown={event => {
         if (event.button !== 0) return;
         event.preventDefault(); event.stopPropagation();
@@ -545,7 +545,7 @@ export default function SamplerWaveform({
     const curve = visibleCurve(side);
     const points = Array.from({ length: 41 }, (_, i) => {
       const x = i / 40;
-      return `${x * 100},${50 * (1 - fadeGain(incoming ? x : 1 - x, curve))}`;
+      return `${x * 100},${100 * (1 - fadeGain(incoming ? x : 1 - x, curve))}`;
     }).join(" ");
     return <svg className="waveform-fade-line" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"
       style={{ left: `${percent(incoming ? region.sampleStart : region.sampleEnd - seconds)}%`, width: `${100 * seconds / viewLength}%` }}>
