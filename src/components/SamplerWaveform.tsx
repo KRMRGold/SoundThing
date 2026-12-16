@@ -516,7 +516,7 @@ export default function SamplerWaveform({
       aria-description={`${curve}. Drag vertically to shape the fade; double-click to reset.`}
       title={`${name} curve · ${curve} · Drag up/down; double-click to reset`}
       data-fade-curve={curve} style={{ left: `clamp(7px, ${percent(time)}%, calc(100% - 7px))`,
-        top: `clamp(23px, ${100 * (1 - fadeGain(0.5, curve))}%, calc(100% - 22px))` }}
+        top: `clamp(5px, ${100 * (1 - fadeGain(0.5, curve))}%, calc(100% - 5px))` }}
       onPointerDown={event => {
         if (event.button !== 0) return;
         event.preventDefault(); event.stopPropagation();
