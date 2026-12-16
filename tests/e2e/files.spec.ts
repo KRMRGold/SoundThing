@@ -99,7 +99,7 @@ test("browses subfolders, exports a faded WAV safely and reloads an editable car
   expect(audio.faded).toBeLessThan(0.04);
   expect(audio.middle).toBeGreaterThan(0.24);
 
-  await card.locator(".object-mark").click();
+  await card.locator(".sound-thing-heading strong").click();
   await files.getByRole("button", { name: "Save card…" }).click();
   await files.getByRole("button", { name: "Save in folder" }).click();
   await expect(files.getByRole("status")).toHaveText("Saved tones.soundthing-card");
@@ -119,7 +119,7 @@ test("browses subfolders, exports a faded WAV safely and reloads an editable car
   await copies.first().getByLabel("Drag selected audio", { exact: true })
     .dragTo(reverb.getByRole("group", { name: "Impulse response drop target" }));
   await expect(reverb.getByRole("combobox", { name: "Impulse response" }).locator("option:checked")).toHaveText("tones.wav");
-  await reverb.locator(".object-mark").click();
+  await reverb.locator(".sound-thing-heading strong").click();
   await files.getByRole("button", { name: "Save card…" }).click();
   await files.getByRole("button", { name: "Save in folder" }).click();
   await expect(files.getByRole("status")).toHaveText("Saved Reverb 1.soundthing-card");

@@ -83,7 +83,7 @@ import { defaultBpm, isBeatOrigin, playbackBpmsMatch, resolveBeatOrigin, type Sa
 import InstrumentControls from "./components/InstrumentControls";
 import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
-import { addPatternEntry, expandPattern, normalizePatternSettings, patternStepSeconds, type PatternSettings } from "./audio/patternCard";
+import { addPatternRow, expandPattern, normalizePatternSettings, patternBpm, patternStepSeconds, type PatternSettings } from "./audio/patternCard";
 import EmptySound from "./components/EmptySound";
 import CardKnob from "./components/CardKnob";
 import FadeControls from "./components/FadeControls";
@@ -151,7 +151,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   midiBindings?: LoopMidiBindings;
   loopRecording?: BlankLoopSettings;
   pattern?: PatternSettings;
-  patternEntry?: number;
+  patternRow?: number;
   effect?: EffectSettings;
   modulator?: ModulatorSettings;
   modulationTargets?: ModulationTarget[];
@@ -393,7 +393,6 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
       {hasModulationInput && <Handle type="target" position={Position.Left} id="modulation-in" className="modulation-port"
         aria-label={`Modulation input for ${data.sourceName}`} title="Connect an LFO or automation pattern to Level" />}
       <div className="sound-thing-top">
-        <span className="object-mark" aria-hidden="true">{rack ? "D" : instrument ? "I" : "S"}</span>
         <CardHeading name={data.sourceName}>
           {!empty && <small>{formatSampleTime(data.sampleEnd - data.sampleStart)} selected · {formatTime(data.duration)} source</small>}
         </CardHeading>
@@ -597,7 +596,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     setOutput, setControlSource, mapParameter, unmapParameter, updateMapping, updateModulator, cancelMapping } = useContext(routingControls);
   if (data.pattern) {
     return <PatternCard id={id} name={data.sourceName} settings={data.pattern} playing={data.playing}
-      currentEntry={data.patternEntry} bpm={bpm}
+      currentRow={data.patternRow} bpm={bpm}
       onChange={(settings) => data.onPatternChange(id, settings)}
       onPlay={() => data.onPatternPlay(id)} onStop={() => data.onPatternStop(id)}
       onDuplicate={() => data.onDuplicate(id)} />;
@@ -732,7 +731,7 @@ function standaloneSound(card: StoredSoundThing): StoredSoundThing {
     midiBindings: undefined,
     tempo: card.tempo && { ...card.tempo, linkReferenceId: undefined },
     overdubSource: card.overdubSource?.startsWith("card:") ? undefined : card.overdubSource,
-    pattern: card.pattern && { entries: [] },
+    pattern: card.pattern && { rows: [] },
   };
 }
 
@@ -1374,7 +1373,7 @@ function Canvas() {
   // on its own (or for another pattern) is left alone and not restarted.
   // Instruments get a fresh root-note voice and racks play their pads in
   // order; releasing only ends voices this pattern started.
-  type PatternRun = { timer?: number; release?: () => void; stepIndex: number; nextAt: number };
+  type PatternRun = { timer?: number; releases: Array<() => void>; stepIndex: number; nextAt: number };
   const patternRuns = useRef(new Map<string, PatternRun>());
   const patternOwned = useRef(new Map<string, string>());
 
@@ -1383,9 +1382,9 @@ function Canvas() {
     if (!run) return;
     patternRuns.current.delete(id);
     window.clearTimeout(run.timer);
-    run.release?.();
-    setNodes((current) => current.map((node) => node.id === id && (node.data.playing || node.data.patternEntry !== undefined)
-      ? { ...node, data: { ...node.data, playing: false, patternEntry: undefined } } : node));
+    for (const release of run.releases) release();
+    setNodes((current) => current.map((node) => node.id === id && (node.data.playing || node.data.patternRow !== undefined)
+      ? { ...node, data: { ...node.data, playing: false, patternRow: undefined } } : node));
   }, [setNodes]);
 
   const triggerPatternEntry = useCallback((patternId: string, cardId: string): (() => void) | undefined => {
@@ -1449,8 +1448,8 @@ function Canvas() {
   const playPattern = useCallback(async (id: string) => {
     if (operationInProgress.current || patternRuns.current.has(id)) return;
     const node = nodesRef.current.find((entry) => entry.id === id);
-    if (!node?.data.pattern?.entries.length) return;
-    const run: PatternRun = { stepIndex: 0, nextAt: performance.now() };
+    if (!node?.data.pattern?.rows.length) return;
+    const run: PatternRun = { releases: [], stepIndex: 0, nextAt: performance.now() };
     patternRuns.current.set(id, run);
     try {
       await resumeAudioEngine();
@@ -1467,12 +1466,15 @@ function Canvas() {
       const steps = current?.data.pattern ? expandPattern(current.data.pattern) : [];
       if (!steps.length) { stopPattern(id); return; }
       const currentStep = steps[run.stepIndex % steps.length];
-      run.release?.();
-      run.release = triggerPatternEntry(id, currentStep.cardId);
+      for (const release of run.releases) release();
+      // Entries beside each other in the row trigger together.
+      run.releases = currentStep.cardIds
+        .map((cardId) => triggerPatternEntry(id, cardId))
+        .filter((release): release is () => void => release !== undefined);
       setNodes((nodes) => nodes.map((entry) => entry.id === id
-        && (entry.data.patternEntry !== currentStep.entryIndex || !entry.data.playing)
-        ? { ...entry, data: { ...entry.data, playing: true, patternEntry: currentStep.entryIndex } } : entry));
-      run.nextAt += patternStepSeconds(currentStep.beats, masterBpmRef.current) * 1000;
+        && (entry.data.patternRow !== currentStep.rowIndex || !entry.data.playing)
+        ? { ...entry, data: { ...entry.data, playing: true, patternRow: currentStep.rowIndex } } : entry));
+      run.nextAt += patternStepSeconds(currentStep.beats, patternBpm(current!.data.pattern!, masterBpmRef.current)) * 1000;
       run.stepIndex = (run.stepIndex + 1) % steps.length;
       run.timer = window.setTimeout(step, Math.max(0, run.nextAt - performance.now()));
     };
@@ -1489,18 +1491,24 @@ function Canvas() {
     const known = new Set(nodesRef.current.map((entry) => entry.id));
     // Keep entries whose card was deleted (shown as missing); drop entries
     // pointing at cards that may not be referenced (including this card).
-    const entries = normalizePatternSettings(settings).entries
-      .filter((entry) => eligible.has(entry.cardId) || !known.has(entry.cardId));
-    if (JSON.stringify(entries) === JSON.stringify(node.data.pattern.entries)) return;
-    stopPattern(id);
+    const rows = normalizePatternSettings(settings).rows
+      .map((row) => ({
+        ...row,
+        entries: row.entries.filter((entry) => eligible.has(entry.cardId) || !known.has(entry.cardId)),
+      }))
+      .filter((row) => row.entries.length);
+    const next = { ...normalizePatternSettings(settings), rows };
+    if (JSON.stringify(next) === JSON.stringify(node.data.pattern)) return;
+    // BPM/sync edits apply to the next step without stopping playback.
+    if (JSON.stringify(rows) !== JSON.stringify(node.data.pattern.rows)) stopPattern(id);
     editNodes((current) => current.map((entry) => entry.id === id
-      ? { ...entry, data: { ...entry.data, pattern: { entries } } } : entry));
+      ? { ...entry, data: { ...entry.data, pattern: next } } : entry));
   }, [editNodes, stopPattern]);
 
   useEffect(() => () => {
     for (const run of patternRuns.current.values()) {
       window.clearTimeout(run.timer);
-      run.release?.();
+      for (const release of run.releases) release();
     }
     patternRuns.current.clear();
     patternOwned.current.clear();
@@ -1824,7 +1832,7 @@ function Canvas() {
         data: { ...node.data,
           playing: node.data.pattern ? patternRuns.current.has(node.id)
             : (sameAudio || Boolean(swapped)) && Boolean(live?.playing),
-          patternEntry: node.data.pattern && patternRuns.current.has(node.id) ? live?.patternEntry : undefined,
+          patternRow: node.data.pattern && patternRuns.current.has(node.id) ? live?.patternRow : undefined,
           paused: (sameAudio || Boolean(sameLoop)) && Boolean(live?.paused) } };
     });
     setArmedId((id) => id && retained.has(id) ? id : null);
@@ -1884,7 +1892,7 @@ function Canvas() {
         tempo: original.data.tempo ? { ...original.data.tempo, linkReferenceId: undefined } : undefined,
         solo: undefined,
         midiBindings: undefined,
-        patternEntry: undefined,
+        patternRow: undefined,
         playing: false,
         paused: false,
       },
@@ -2009,7 +2017,7 @@ function Canvas() {
     const into = nodesRef.current.find((node) => node.id === id)?.data;
     if (!into || captureActive.current?.cardId === id) return;
     if (into.pattern) {
-      if (fromId) updatePattern(id, addPatternEntry(into.pattern, fromId));
+      if (fromId) updatePattern(id, addPatternRow(into.pattern, fromId));
       return;
     }
     if (into.effect) {
@@ -2449,7 +2457,7 @@ function Canvas() {
     let index = 1;
     while (names.has(`Pattern ${index}`)) index += 1;
     const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: `Pattern ${index}`, duration: 0,
-      waveform: [], ...normalizePlaybackSettings({}, 0), mode: "pattern", pattern: { entries: [] }, position: placeCard() });
+      waveform: [], ...normalizePlaybackSettings({}, 0), mode: "pattern", pattern: { rows: [] }, position: placeCard() });
     editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
   }, [makeNode, placeCard, editNodes]);
 
@@ -2967,7 +2975,7 @@ function Canvas() {
               maxZoom={2}
               proOptions={{ hideAttribution: true }}
             >
-              {canvasBackground !== "none" && <Background color="var(--design-border)" gap={canvasGridPitch}
+              {canvasBackground !== "none" && <Background color="var(--design-grid, var(--design-border))" gap={canvasGridPitch}
                 size={canvasDotSize} lineWidth={1.5}
                 offset={canvasBackground === "dots" ? canvasDotOffset : 0}
                 variant={canvasBackground === "grid" ? BackgroundVariant.Lines : BackgroundVariant.Dots} />}

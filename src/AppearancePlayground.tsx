@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
-import { Background, Controls, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow, type Connection, type Edge, type NodeTypes } from "@xyflow/react";
+import { Background, BackgroundVariant, Controls, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow, type Connection, type Edge, type NodeTypes } from "@xyflow/react";
 import { CanvasCard, availableTargetParameters, canvasRouting, cardViewContext, routingControls, type SoundThingData, type SoundThingNode } from "./App";
 import { defaultFilter, defaultDelay, defaultDucker, canConnectSignal, routingEffects, signalOutputs } from "./audio/routing";
 import { defaultReverb } from "./audio/reverb";
 import { defaultDistortion, defaultCompressor } from "./audio/dynamics";
 import { defaultLfo, defaultPattern, modulationTargetKey, type ModulationTarget } from "./audio/modulation";
-import { appendCard } from "./cardLayout";
+import { appendCard, canvasDotSize } from "./cardLayout";
 import RangeSlider from "./components/RangeSlider";
 import { patternSourcesContext } from "./components/PatternCard";
 import { defaultAppearance } from "./appearanceDefaults";
@@ -34,17 +34,18 @@ const ranges = [
   ["knobColumns","Effect knob columns",1,4,1,defaultAppearance.knobColumns,""],
   ["padHeight","Drum pad height",28,96,2,defaultAppearance.padHeight,"px"],
   ["padGap","Drum pad gap",0,14,1,defaultAppearance.padGap,"px"],
-  ["shadow","Shadow strength",0,70,5,defaultAppearance.shadow,"%"]
+  ["shadow","Shadow strength",0,70,5,defaultAppearance.shadow,"%"],
+  ["gridPitch","Grid spacing",28,112,4,defaultAppearance.gridPitch,"px"]
 ] as const;
 type ColorKey = typeof colors[number][0];
 type RangeKey = typeof ranges[number][0];
-type Appearance = Record<ColorKey,string> & Record<RangeKey,number> & { gradient: boolean; knobGradient: boolean; stacked: boolean; grid: boolean; wires: boolean };
-const defaults: Appearance = defaultAppearance;
+type Appearance = Record<ColorKey,string> & Record<RangeKey,number> & { gradient: boolean; knobGradient: boolean; stacked: boolean; background: "dots" | "grid" | "none"; wires: boolean };
+const defaults: Appearance = { ...defaultAppearance, background: "dots" };
 const palettes: Record<string,Partial<Appearance>> = {
-  Midnight: {canvas:"#10131b",surface:"#212631",panel:"#171d27",text:"#e9eff9",muted:"#9aa9bd",border:"#424d61",accent:"#94b9f2",effect:"#91d5b8",modulation:"#c4acf0"},
-  Plum: {canvas:"#17121b",surface:"#34273a",panel:"#241c2b",text:"#f3e8f3",muted:"#bea9c1",border:"#66516e",accent:"#e1a1bf",effect:"#a9c9a6",modulation:"#bba9e4"},
-  Paper: {canvas:"#e3dfd5",surface:"#f5f1e8",panel:"#eae3d7",text:"#302c27",muted:"#62594e",border:"#aaa090",accent:"#89542d",effect:"#477c62",modulation:"#527a9d"},
-  Graphite: {canvas:"#141414",surface:"#292929",panel:"#1d1d1d",text:"#ededed",muted:"#b3b3b3",border:"#535353",accent:"#d0d0d0",effect:"#b3d0b7",modulation:"#a4bfd5"}
+  Midnight: {canvas:"#10131b",surface:"#212631",panel:"#171d27",text:"#e9eff9",muted:"#9aa9bd",border:"#424d61",grid:"#3d4f78",accent:"#94b9f2",effect:"#91d5b8",modulation:"#c4acf0"},
+  Plum: {canvas:"#17121b",surface:"#34273a",panel:"#241c2b",text:"#f3e8f3",muted:"#bea9c1",border:"#66516e",grid:"#7a5f82",accent:"#e1a1bf",effect:"#a9c9a6",modulation:"#bba9e4"},
+  Paper: {canvas:"#e3dfd5",surface:"#f5f1e8",panel:"#eae3d7",text:"#302c27",muted:"#62594e",border:"#aaa090",grid:"#97876c",accent:"#89542d",effect:"#477c62",modulation:"#527a9d"},
+  Graphite: {canvas:"#141414",surface:"#292929",panel:"#1d1d1d",text:"#ededed",muted:"#b3b3b3",border:"#535353",grid:"#6e6e6e",accent:"#d0d0d0",effect:"#b3d0b7",modulation:"#a4bfd5"}
 };
 function loadAppearance(): Appearance {
   const next = {...defaults,...readThemes().colors};
@@ -53,7 +54,9 @@ function loadAppearance(): Appearance {
     if (!value || typeof value !== "object") return next;
     for (const [key] of colors) if (typeof value[key] === "string" && /^#[0-9a-f]{6}$/i.test(value[key])) next[key] = value[key];
     for (const [key,,min,max] of ranges) if (typeof value[key] === "number" && Number.isFinite(value[key])) next[key] = Math.min(max,Math.max(min,value[key]));
-    for (const key of ["gradient","knobGradient","stacked","grid","wires"] as const) if (typeof value[key] === "boolean") next[key] = value[key];
+    for (const key of ["gradient","knobGradient","stacked","wires"] as const) if (typeof value[key] === "boolean") next[key] = value[key];
+    if (value.background === "dots" || value.background === "grid" || value.background === "none") next.background = value.background;
+    else if (value.grid === false) next.background = "none";
   } catch { /* use defaults if storage is unavailable */ }
   return next;
 }
@@ -75,7 +78,7 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-ducker",name:"Ducker",data:{effect:defaultDucker,controlSourceId:"preview-rack"}},
   {id:"preview-sync",name:"Synced sample",data:{loop:true,tempo:{originalBpm:120,sync:"off",quantize:"none",linkReferenceId:"preview-sample"}}},
   {id:"preview-blank",name:"Blank sound",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[]}},
-  {id:"preview-pattern",name:"Pattern 1",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],pattern:{entries:[{cardId:"preview-sample",beats:4,repeats:2},{cardId:"preview-rack",beats:2,repeats:1}]}}}
+  {id:"preview-pattern",name:"Pattern 1",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],pattern:{rows:[{entries:[{cardId:"preview-sample"},{cardId:"preview-instrument"}],beats:4,repeats:2},{entries:[{cardId:"preview-rack"}],beats:2,repeats:1}]}}}
 ];
 const noop = () => {};
 // Preserve existing preview node coordinates and place only the incoming card.
@@ -120,7 +123,7 @@ function Playground() {
       onCreateRack:id=>patch(id,{rack:rack(),instrument:undefined}),
       onRackChange:(id,rack)=>patch(id,{rack}),onPadPage:(id,padPage)=>patch(id,{padPage}),
       onPadPlay:async()=>undefined,onArm:noop,onAudioDrop:noop,onLoadFile:noop,onLoadImpulse:noop,
-      onPatternChange:(id,pattern)=>patch(id,{pattern}),onPatternPlay:id=>patch(id,{playing:true,patternEntry:0}),onPatternStop:id=>patch(id,{playing:false,patternEntry:undefined}),
+      onPatternChange:(id,pattern)=>patch(id,{pattern}),onPatternPlay:id=>patch(id,{playing:true,patternRow:0}),onPatternStop:id=>patch(id,{playing:false,patternRow:undefined}),
       onGenerate:id=>patch(id,{sourceId:"appearance-fixture",duration:4,sampleStart:0,sampleEnd:4,loopStart:0,loopEnd:4,waveform}),
       onAudioEdit:(id,edit)=>{if(edit==="reverse")patch(id,d=>({waveform:[...d.waveform].reverse()}));},
       onPartsChange:(id,parts)=>patch(id,{parts}),onPianoError:noop,
@@ -140,7 +143,7 @@ function Playground() {
   const update = <K extends keyof Appearance,>(key:K,value:Appearance[K])=>setAppearance(current=>({...current,[key]:value}));
   const resetSetting = <K extends keyof Appearance,>(key:K) => update(key,baseline[key]);
   const resetButton = (key:keyof Appearance,label:string) => <button type="button" className="playground-reset" aria-label={`Reset ${label}`} title={`Reset ${label} to workspace default`} disabled={appearance[key]===baseline[key]} onClick={()=>resetSetting(key)}>↶</button>;
-  const checks = [["gradient","Card gradient"],["knobGradient","Knob gradient"],["stacked","Labels above knobs"],["grid","Canvas grid"],["wires","Show wires"]] as const;
+  const checks = [["gradient","Card gradient"],["knobGradient","Knob gradient"],["stacked","Labels above knobs"],["wires","Show wires"]] as const;
   const checkRow = ([key,label]:typeof checks[number]) => <div className="playground-check" key={key}><label><input type="checkbox" checked={appearance[key]} onChange={e=>update(key,e.target.checked)}/> {label}</label>{resetButton(key,label)}</div>;
   const arrange = () => {
     setNodes(current=>{
@@ -195,6 +198,13 @@ function Playground() {
           {colors.map(([key,label])=><div className="playground-color" key={key}><label>{label}<input type="color" aria-label={label} value={appearance[key]} onChange={e=>update(key,e.target.value)}/></label><span>{appearance[key]}</span>{resetButton(key,label)}</div>)}
           {checks.slice(0,2).map(checkRow)}
         </section>
+        <section><h2>Canvas</h2>
+          <div className="playground-check"><label>Background <select aria-label="Canvas background" value={appearance.background}
+            onChange={e=>update("background",e.target.value as Appearance["background"])}>
+            <option value="dots">Dots</option><option value="grid">Grid</option><option value="none">None</option>
+          </select></label>{resetButton("background","Canvas background")}</div>
+          <small>Grid / dots color is in Theme above. Spacing previews here; the workspace snap pitch stays 56px.</small>
+        </section>
         <section><h2>Cards &amp; layout</h2>
           {ranges.map(([key,label,min,max,step,,unit])=><div className="playground-range" key={key}><span>{label}</span><output>{appearance[key]}{unit}</output>{resetButton(key,label)}<RangeSlider aria-label={label} min={min} max={max} step={step} value={appearance[key]} onChange={e=>update(key,e.currentTarget.valueAsNumber)}/></div>)}
           {checks.slice(2).map(checkRow)}
@@ -213,7 +223,9 @@ function Playground() {
           <patternSourcesContext.Provider value={[{id:"preview-sample",name:"Sample",kind:"Sound"},{id:"preview-rack",name:"Drum rack",kind:"Drum rack"}]}>
             <cardViewContext.Provider value={{locked,toggleLock:id=>setLocked(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;})}}>
               <ReactFlow<SoundThingNode> nodes={nodes.map(n=>({...n,draggable:!locked.has(n.id)}))} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onConnect={connect} fitView minZoom={0.1} maxZoom={2} panOnDrag={[1,2]} selectionOnDrag>
-                {appearance.grid&&<Background gap={24} color={appearance.border}/>}<Controls showInteractive={false}/>
+                {appearance.background!=="none"&&<Background gap={appearance.gridPitch} color={appearance.grid} size={canvasDotSize} lineWidth={1.5}
+                  offset={appearance.background==="dots"?-(appearance.gridPitch-canvasDotSize)/2:0}
+                  variant={appearance.background==="grid"?BackgroundVariant.Lines:BackgroundVariant.Dots}/>}<Controls showInteractive={false}/>
               </ReactFlow>
             </cardViewContext.Provider>
           </patternSourcesContext.Provider>

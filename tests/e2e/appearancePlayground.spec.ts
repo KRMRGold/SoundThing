@@ -205,3 +205,25 @@ test("sample trim and fade knobs support normal bookmark controls",async({page})
     await expect(knob).toHaveValue(value);
   }
 });
+
+test("playground canvas background previews dots, grid and none with color and spacing",async({page})=>{
+  await page.goto("/?playground=1");
+  const background=page.getByLabel("Canvas background",{exact:true});
+  await expect(background).toHaveValue("dots");
+  const pattern=page.locator(".playground-canvas .react-flow__background pattern");
+  await expect(pattern).toHaveCount(1);
+  const spacing=page.getByLabel("Grid spacing",{exact:true});
+  await spacing.fill("84");
+  await expect.poll(async()=>Number(await pattern.getAttribute("width"))).toBeGreaterThan(56);
+  await background.selectOption("grid");
+  await expect(page.locator(".playground-canvas .react-flow__background path")).not.toHaveCount(0);
+  await background.selectOption("none");
+  await expect(page.locator(".playground-canvas .react-flow__background")).toHaveCount(0);
+  // Grid color is a theme color, editable in the playground Theme section.
+  await expect(page.getByLabel("Grid / dots",{exact:true})).toBeVisible();
+  // Preview cards match the app: no giant letter badges.
+  await expect(page.locator(".playground-canvas .object-mark")).toHaveCount(0);
+  // Preview-only: reload keeps the choice, workspace is untouched.
+  await page.reload();
+  await expect(page.getByLabel("Canvas background",{exact:true})).toHaveValue("none");
+});

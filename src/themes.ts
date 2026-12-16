@@ -2,7 +2,7 @@ import { defaultAppearance } from "./appearanceDefaults";
 
 export const themeColors = [
   ["canvas","Canvas"], ["surface","Card surface"], ["panel","Control surface"], ["text","Text"], ["muted","Muted text"],
-  ["border","Border"], ["accent","Sound accent"], ["effect","Effect accent"], ["modulation","Modulation accent"],
+  ["border","Border"], ["grid","Grid / dots"], ["accent","Sound accent"], ["effect","Effect accent"], ["modulation","Modulation accent"],
   ["waveformColor","Waveform color"], ["waveformBackground","Waveform background"], ["knobLight","Knob gradient light"], ["knobDark","Knob gradient dark"],
   ["faderColor","Fader color"], ["sliderFill","Slider active fill"], ["sliderTrack","Slider track"], ["sliderHandle","Slider handle"],
   ["audioWire","Audio wire"], ["modulationWire","Modulation wire"], ["syncWire","Sync wire"], ["sidechainWire","Sidechain wire"], ["selectedCard","Selected card color"]
@@ -35,9 +35,9 @@ function appTheme(id:string,name:string,overrides:Partial<Theme>):AppTheme {
 }
 export const appThemes:AppTheme[] = [
   appTheme("original","Original",{}),
-  appTheme("midnight","Midnight",{canvas:"#0b0e17",surface:"#161c2c",panel:"#101524",text:"#e6ecf7",muted:"#93a3bd",border:"#2c3a58",accent:"#8fb7ff",effect:"#8fe3c0",modulation:"#c3a6ff",waveformColor:"#9cc4ff",waveformBackground:"#0d1220",knobLight:"#33415e",knobDark:"#1a2236",faderColor:"#8fe3c0",sliderFill:"#8fb7ff",sliderTrack:"#2c3a58",sliderHandle:"#dbe8ff",audioWire:"#8fe3c0",modulationWire:"#c3a6ff",syncWire:"#ffd28f",sidechainWire:"#ff9d8f",selectedCard:"#8fb7ff"}),
-  appTheme("forest","Forest",{canvas:"#101410",surface:"#1d2620",panel:"#151c17",text:"#e8f0e4",muted:"#9db09a",border:"#3a4a3c",accent:"#d8b36a",effect:"#9fd8a8",modulation:"#8fc7c0",waveformColor:"#cfe3a0",waveformBackground:"#121a13",knobLight:"#3d4f3a",knobDark:"#222e24",faderColor:"#b7e3a8",sliderFill:"#9fd8a8",sliderTrack:"#33473a",sliderHandle:"#e2f5d8",audioWire:"#9fd8a8",modulationWire:"#8fc7c0",syncWire:"#d8b36a",sidechainWire:"#e08f6a",selectedCard:"#d8b36a"}),
-  appTheme("paper","Paper",{canvas:"#e8e2d4",surface:"#f7f2e7",panel:"#efe8d8",text:"#2b2620",muted:"#6f6455",border:"#c9bda6",accent:"#b05c2a",effect:"#3f7d4e",modulation:"#3a6ea5",waveformColor:"#b05c2a",waveformBackground:"#efe8d8",knobLight:"#d8cdb6",knobDark:"#a89a7e",faderColor:"#3f7d4e",sliderFill:"#3a6ea5",sliderTrack:"#c9bda6",sliderHandle:"#2b2620",audioWire:"#3f7d4e",modulationWire:"#3a6ea5",syncWire:"#8a5aa0",sidechainWire:"#c0392b",selectedCard:"#b05c2a",gradient:false}),
+  appTheme("midnight","Midnight",{canvas:"#0b0e17",surface:"#161c2c",panel:"#101524",text:"#e6ecf7",muted:"#93a3bd",border:"#2c3a58",grid:"#3d4f78",accent:"#8fb7ff",effect:"#8fe3c0",modulation:"#c3a6ff",waveformColor:"#9cc4ff",waveformBackground:"#0d1220",knobLight:"#33415e",knobDark:"#1a2236",faderColor:"#8fe3c0",sliderFill:"#8fb7ff",sliderTrack:"#2c3a58",sliderHandle:"#dbe8ff",audioWire:"#8fe3c0",modulationWire:"#c3a6ff",syncWire:"#ffd28f",sidechainWire:"#ff9d8f",selectedCard:"#8fb7ff"}),
+  appTheme("forest","Forest",{canvas:"#101410",surface:"#1d2620",panel:"#151c17",text:"#e8f0e4",muted:"#9db09a",border:"#3a4a3c",grid:"#4a5f4c",accent:"#d8b36a",effect:"#9fd8a8",modulation:"#8fc7c0",waveformColor:"#cfe3a0",waveformBackground:"#121a13",knobLight:"#3d4f3a",knobDark:"#222e24",faderColor:"#b7e3a8",sliderFill:"#9fd8a8",sliderTrack:"#33473a",sliderHandle:"#e2f5d8",audioWire:"#9fd8a8",modulationWire:"#8fc7c0",syncWire:"#d8b36a",sidechainWire:"#e08f6a",selectedCard:"#d8b36a"}),
+  appTheme("paper","Paper",{canvas:"#e8e2d4",surface:"#f7f2e7",panel:"#efe8d8",text:"#2b2620",muted:"#6f6455",border:"#c9bda6",grid:"#b3a284",accent:"#b05c2a",effect:"#3f7d4e",modulation:"#3a6ea5",waveformColor:"#b05c2a",waveformBackground:"#efe8d8",knobLight:"#d8cdb6",knobDark:"#a89a7e",faderColor:"#3f7d4e",sliderFill:"#3a6ea5",sliderTrack:"#c9bda6",sliderHandle:"#2b2620",audioWire:"#3f7d4e",modulationWire:"#3a6ea5",syncWire:"#8a5aa0",sidechainWire:"#c0392b",selectedCard:"#b05c2a",gradient:false}),
 ];
 export const isAppThemeId = (id:string) => appThemes.some(theme=>theme.id===id);
 export function appThemeCode(name:string,colors:Theme):string {

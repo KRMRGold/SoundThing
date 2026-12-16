@@ -2,20 +2,20 @@
 // The playground can override these values locally without modifying the workspace.
 export const defaultAppearance = {
   canvas:"#141210",surface:"#28231f",panel:"#1b1917",text:"#eee8df",muted:"#a39a90",border:"#51453a",
-  accent:"#c99a75",effect:"#aac9ac",modulation:"#a6ccd8",
+  accent:"#c99a75",grid:"#6b5847",effect:"#aac9ac",modulation:"#a6ccd8",
   waveformColor:"#dfa982",waveformBackground:"#171513",knobLight:"#51483d",knobDark:"#27221e",faderColor:"#a6e0c7",sliderFill:"#9fc8d3",sliderTrack:"#3c5156",sliderHandle:"#d1ecf3",
   audioWire:"#aac9ac",modulationWire:"#a6ccd8",syncWire:"#bdaccf",sidechainWire:"#d2a572",selectedCard:"#c99a75",
   width:530,height:100,padding:9,radius:0,knob:34,control:28,waveform:80,
   filterGraphWidth:100,filterGraphHeight:112,filterGraphPadding:6,filterGraphOffset:4,
   font:11,gap:20,columns:5,knobColumns:4,padHeight:50,padGap:0,shadow:35,
-  gradient:true,knobGradient:true,stacked:true,grid:true,wires:true
+  gradient:true,knobGradient:true,stacked:true,background:"dots",gridPitch:56,wires:true
 };
 
 export function installAppearanceDefaults(root: HTMLElement) {
   const a = defaultAppearance;
   const properties = {
     canvas:a.canvas,surface:a.surface,panel:a.panel,text:a.text,muted:a.muted,border:a.border,
-    accent:a.accent,effect:a.effect,modulation:a.modulation,
+    accent:a.accent,grid:a.grid,effect:a.effect,modulation:a.modulation,
     width:a.width+"px",height:a.height+"px",padding:a.padding+"px",radius:a.radius+"px",
     knob:a.knob+"px",control:a.control+"px",waveform:a.waveform+"px",font:a.font+"px",
     knobColumns:String(a.knobColumns),padHeight:a.padHeight+"px",padGap:a.padGap+"px",

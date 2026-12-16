@@ -624,3 +624,29 @@ test("play all pads runs the sequence and pads to waveform makes an editable car
   await expect(card.getByText("2 clips", { exact: true })).toBeVisible();
   await expect(card.getByRole("button", { name: "Trim silence", exact: true })).toBeVisible();
 });
+
+test("pad and rack levels stay in place across pad sound and slices views", async ({ page }) => {
+  const rack = await addRack(page);
+  const levels = rack.locator(".rack-levels");
+  const padLevel = rack.getByRole("slider", { name: "Pad level", exact: true });
+  const rackLevel = rack.getByRole("slider", { name: "Rack level", exact: true });
+  await expect(padLevel).toBeVisible();
+  await expect(rackLevel).toBeVisible();
+  const position = async () => {
+    const box = (await levels.boundingBox())!;
+    const card = (await rack.boundingBox())!;
+    return { x: Math.round(box.x - card.x), y: Math.round(box.y - card.y) };
+  };
+  // Pad sound starts open.
+  const open = await position();
+  await rack.getByText(/Pad 1 sound/).click();
+  expect(await position()).toEqual(open);
+  await rack.getByText("Slices & pads", { exact: true }).click();
+  expect(await position()).toEqual(open);
+  await rack.getByText(/Pad 1 sound/).click();
+  expect(await position()).toEqual(open);
+  await expect(padLevel).toBeVisible();
+  await expect(rackLevel).toBeVisible();
+  // No giant letter badge on the card header.
+  await expect(rack.locator(".object-mark")).toHaveCount(0);
+});

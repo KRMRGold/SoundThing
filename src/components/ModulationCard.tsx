@@ -202,7 +202,6 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
     <Handle type="source" position={Position.Right} id="modulation-out" className="modulation-port"
       aria-label={`Modulation output for ${name}`} title="Drag to a card's modulation input" />
     <div className="sound-thing-top">
-      <span className="object-mark" aria-hidden="true">{settings.type === "lfo" ? "L" : "A"}</span>
       <CardHeading name={name} />
       <button type="button" className="card-action nodrag nopan nowheel" aria-pressed={settings.bypass}
         onClick={() => onChange({ ...settings, bypass: !settings.bypass })}>Bypass</button>

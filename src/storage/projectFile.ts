@@ -11,7 +11,7 @@ import { isBlankLoopSettings } from "../audio/loopRecordingSettings";
 import { legacyFilterTypes, validateRouting, type RoutingGraph } from "../audio/routing";
 import { legacyLfoShapes, patternSteps } from "../audio/modulation";
 import { isCardColor, validCardMix, validBookmarks, validSamplePitch, validStereoWidth } from "../audio/cardPresentation";
-import { isPatternSettings } from "../audio/patternCard";
+import { isPatternSettings, patternNeedsRowsFormat, patternSettingsForProject } from "../audio/patternCard";
 import { routingEffects } from "../audio/routing";
 import {
   normalizeStoredSoundThing,
@@ -58,6 +58,7 @@ const PAD_MIX_VERSION = 35;
 const EXTENDED_FILTER_LFO_VERSION = 36;
 const CREATIVE_FILTER_VERSION = 37;
 const PATTERN_CARD_VERSION = 38;
+const PATTERN_ROWS_VERSION = 39;
 function usesCreativeFilters(graph?: RoutingGraph) {
   return Boolean(graph?.filters.some(({settings}) => settings.type === "comb" || settings.type === "formant" || settings.comb !== undefined || settings.formant !== undefined));
 }
@@ -79,7 +80,7 @@ type ProjectManifest = {
     | typeof LINK_SYNC_VERSION | typeof BEAT_ORIGIN_VERSION | typeof SYNC_GROUP_VERSION | typeof FILTER_CHAIN_VERSION
     | typeof INDEPENDENT_SLICES_VERSION | typeof DELAY_VERSION | typeof REVERB_VERSION | typeof CONTROL_VERSION | typeof MODULATION_VERSION
     | typeof PAD_LOOP_VERSION | typeof VARIABLE_PATTERN_VERSION | typeof CARD_MIX_VERSION | typeof INDEPENDENT_REVERB_VERSION | typeof BOOKMARK_VERSION | typeof MODULATION_AMOUNT_VERSION | typeof FADE_CURVE_VERSION | typeof SAMPLE_PITCH_VERSION
-    | typeof STEREO_WIDTH_VERSION | typeof DYNAMICS_VERSION | typeof LOOP_CROSSFADE_VERSION | typeof STEREO_MODULATION_VERSION | typeof PAD_MIX_VERSION | typeof EXTENDED_FILTER_LFO_VERSION | typeof CREATIVE_FILTER_VERSION | typeof PATTERN_CARD_VERSION;
+    | typeof STEREO_WIDTH_VERSION | typeof DYNAMICS_VERSION | typeof LOOP_CROSSFADE_VERSION | typeof STEREO_MODULATION_VERSION | typeof PAD_MIX_VERSION | typeof EXTENDED_FILTER_LFO_VERSION | typeof CREATIVE_FILTER_VERSION | typeof PATTERN_CARD_VERSION | typeof PATTERN_ROWS_VERSION;
   createdAt: string;
   soundThings: StoredSoundThing[];
   audioSources: ProjectAudioSource[];
@@ -139,7 +140,8 @@ function validateSoundThings(value: unknown, version: ProjectManifest["version"]
       throw new Error(`Sound thing ${index + 1} uses an unsupported mode.`);
     }
     if ((mode === "empty" || mode === "pattern") !== (item.sourceId === "")) throw new Error(`Sound thing ${index + 1} has an invalid source.`);
-    if (mode === "pattern" && !isPatternSettings(pattern)) {
+    if (mode === "pattern" && (!isPatternSettings(pattern)
+      || (version < PATTERN_ROWS_VERSION && isRecord(pattern) && Array.isArray(pattern.rows)))) {
       throw new Error(`Sound thing ${index + 1} has invalid pattern entries.`);
     }
     if (item.pattern !== undefined && mode !== "pattern") {
@@ -281,7 +283,7 @@ function validatePatternReferences(cards: StoredSoundThing[]) {
   for (const card of cards) {
     // Entries may reference a deleted card (shown as missing), but never
     // themselves or another Pattern Card: nesting is not supported.
-    if (card.pattern?.entries.some((entry) => patternIds.has(entry.cardId))) {
+    if (card.pattern?.rows.some((row) => row.entries.some((entry) => patternIds.has(entry.cardId)))) {
       throw new Error("A pattern card cannot reference itself or another pattern card.");
     }
   }
@@ -357,7 +359,8 @@ export async function createProjectFile(
   const hasPadMix = normalized.some(({ rack }) => rack && [
     ...rack.pads, ...Object.values(rack.slices ?? {}), ...Object.values(rack.samples ?? {})
   ].some(pad => pad.muted || pad.solo));
-  const version = normalized.some((thing) => thing.mode === "pattern") ? PATTERN_CARD_VERSION
+  const version = normalized.some((thing) => thing.pattern && patternNeedsRowsFormat(thing.pattern)) ? PATTERN_ROWS_VERSION
+    : normalized.some((thing) => thing.mode === "pattern") ? PATTERN_CARD_VERSION
     : usesCreativeFilters(graph) ? CREATIVE_FILTER_VERSION
     : usesExtendedFilterLfo(graph) ? EXTENDED_FILTER_LFO_VERSION
     : hasPadMix ? PAD_MIX_VERSION
@@ -391,7 +394,11 @@ export async function createProjectFile(
     format: PROJECT_FORMAT,
     version,
     createdAt: new Date().toISOString(),
-    soundThings: normalized,
+    // Single-entry rows keep the legacy flat shape older builds read;
+    // simultaneous rows need the rows shape (format 39).
+    soundThings: normalized.map((thing) => thing.pattern
+      ? { ...thing, pattern: patternSettingsForProject(thing.pattern) as StoredSoundThing["pattern"] }
+      : thing),
     audioSources,
     ...(version >= TEMPO_VERSION && { masterBpm }),
     ...(graph && { routing: graph }),
@@ -432,7 +439,7 @@ export async function readProjectFile(file: File): Promise<ImportedProject> {
     && parsed.version !== FILTER_CHAIN_VERSION && parsed.version !== INDEPENDENT_SLICES_VERSION && parsed.version !== DELAY_VERSION
     && parsed.version !== REVERB_VERSION && parsed.version !== CONTROL_VERSION && parsed.version !== MODULATION_VERSION
     && parsed.version !== PAD_LOOP_VERSION && parsed.version !== VARIABLE_PATTERN_VERSION && parsed.version !== CARD_MIX_VERSION && parsed.version !== INDEPENDENT_REVERB_VERSION && parsed.version !== BOOKMARK_VERSION && parsed.version !== MODULATION_AMOUNT_VERSION && parsed.version !== FADE_CURVE_VERSION && parsed.version !== SAMPLE_PITCH_VERSION
-    && parsed.version !== STEREO_WIDTH_VERSION && parsed.version !== DYNAMICS_VERSION && parsed.version !== LOOP_CROSSFADE_VERSION && parsed.version !== STEREO_MODULATION_VERSION && parsed.version !== PAD_MIX_VERSION && parsed.version !== EXTENDED_FILTER_LFO_VERSION && parsed.version !== CREATIVE_FILTER_VERSION && parsed.version !== PATTERN_CARD_VERSION) {
+    && parsed.version !== STEREO_WIDTH_VERSION && parsed.version !== DYNAMICS_VERSION && parsed.version !== LOOP_CROSSFADE_VERSION && parsed.version !== STEREO_MODULATION_VERSION && parsed.version !== PAD_MIX_VERSION && parsed.version !== EXTENDED_FILTER_LFO_VERSION && parsed.version !== CREATIVE_FILTER_VERSION && parsed.version !== PATTERN_CARD_VERSION && parsed.version !== PATTERN_ROWS_VERSION) {
     throw new Error(`This project uses an unsupported format version (${String(parsed.version)}).`);
   }
   if (parsed.version >= TEMPO_VERSION && !isBpm(parsed.masterBpm)) throw new Error("This project has an invalid master tempo.");
