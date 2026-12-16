@@ -962,7 +962,7 @@ test("every effect card has a Gain knob that changes value", async ({ page }) =>
   await page.goto("/");
   await importTone(page);
   const add = page.getByRole("combobox", { name: "Add effects or modulation" });
-  for (const kind of ["Filter", "Delay", "Reverb", "Ducker", "Distortion", "Compressor"]) {
+  for (const kind of ["Filter", "Delay", "Reverb", "Ducker", "Distortion", "Compressor", "Limiter"]) {
     await add.selectOption(kind);
     const card = page.getByRole("article", { name: `${kind} 1`, exact: true });
     const gain = card.getByRole("slider", { name: "Gain", exact: true });
@@ -972,4 +972,25 @@ test("every effect card has a Gain knob that changes value", async ({ page }) =>
     await expect(gain).toHaveValue("6");
   }
   await page.screenshot({ path: "test-results/effect-gain-knobs.png" });
+});
+
+test("limiter card and master limiter controls work", async ({ page }) => {
+  await page.goto("/");
+  await importTone(page);
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Limiter");
+  const limiter = page.getByRole("article", { name: "Limiter 1", exact: true });
+  await expect(limiter.getByRole("slider", { name: "Ceiling", exact: true })).toHaveValue("-1");
+  await limiter.getByRole("slider", { name: "Ceiling", exact: true }).fill("-6");
+  await expect(limiter.getByRole("slider", { name: "Ceiling", exact: true })).toHaveValue("-6");
+  await expect(limiter.getByRole("slider", { name: "Gain", exact: true })).toBeVisible();
+  const toggle = page.getByRole("button", { name: "Limiter", exact: true });
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  const ceiling = page.getByRole("slider", { name: "Master limiter ceiling" });
+  await expect(ceiling).toHaveValue("-1");
+  await ceiling.fill("-3");
+  await expect(ceiling).toHaveValue("-3");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(ceiling).toBeDisabled();
+  await page.screenshot({ path: "test-results/limiter-card-master.png" });
 });

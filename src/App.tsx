@@ -98,7 +98,8 @@ import { DelayCard } from "./components/EffectCard";
 import ReverbCard from "./components/ReverbCard";
 import DuckerCard from "./components/DuckerCard";
 import DynamicsCard from "./components/DynamicsCard";
-import { defaultCompressor, defaultDistortion } from "./audio/dynamics";
+import { defaultCompressor, defaultDistortion, defaultLimiter, defaultMasterLimiter, type MasterLimiterSettings } from "./audio/dynamics";
+import { setMasterLimiter } from "./audio/masterLimiter";
 import ModulationCard, { type ModulationDestination } from "./components/ModulationCard";
 import MasterMeter from "./components/MasterMeter";
 import RecordingControl from "./components/RecordingControl";
@@ -628,7 +629,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     keys={signalSources.filter((source) => canConnectSignal(outputs, source.id, id))}
     onKey={(sourceId) => setControlSource(id, sourceId)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "ducker" ? { ...current, ...changes } : current)} />;
-  if (data.effect.type === "distortion" || data.effect.type === "compressor") return <DynamicsCard {...ports} settings={data.effect}
+  if (data.effect.type === "distortion" || data.effect.type === "compressor" || data.effect.type === "limiter") return <DynamicsCard {...ports} settings={data.effect}
     onChange={(settings) => data.onEffectChange(id, (current) => current.type === settings.type ? settings : current)} />;
   return <FilterCard {...ports} settings={data.effect}
     onChange={(changes) => data.onEffectChange(id, (current) =>
@@ -663,7 +664,7 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
       duckers.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
       if (data.controlSourceId) controlLinks.push({ sourceId: data.controlSourceId, targetId: id });
     }
-    else if (data.effect.type === "distortion" || data.effect.type === "compressor") dynamics.push({
+    else if (data.effect.type === "distortion" || data.effect.type === "compressor" || data.effect.type === "limiter") dynamics.push({
       id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }),
     });
     else filters.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
@@ -680,8 +681,8 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     ...(modulationLinks.length && { modulations: modulationLinks }) };
 }
 
-function snapshotKey({ soundThings, masterBpm: bpm, routing }: Omit<WorkspaceSnapshot, "hasUnsavedChanges">) {
-  return JSON.stringify([bpm ?? defaultBpm, soundThings, routing ?? null]);
+function snapshotKey({ soundThings, masterBpm: bpm, masterLimiter, routing }: Omit<WorkspaceSnapshot, "hasUnsavedChanges">) {
+  return JSON.stringify([bpm ?? defaultBpm, masterLimiter ?? defaultMasterLimiter, soundThings, routing ?? null]);
 }
 
 function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
@@ -976,6 +977,14 @@ function Canvas() {
   const [hasPreviousWorkspace, setHasPreviousWorkspace] = useState(false);
   const [armedId, setArmedId] = useState<string | null>(null);
   const [masterBpm, setMasterBpm] = useState(defaultBpm);
+  const [masterLimiter, setMasterLimiterState] = useState<MasterLimiterSettings>(defaultMasterLimiter);
+  const masterLimiterRef = useRef<MasterLimiterSettings>(defaultMasterLimiter);
+  const applyMasterLimiter = useCallback((settings: MasterLimiterSettings) => {
+    masterLimiterRef.current = settings;
+    setMasterLimiterState(settings);
+    setMasterLimiter(settings);
+  }, []);
+  useEffect(() => { setMasterLimiter(masterLimiterRef.current); }, []);
   const [metronome, setMetronome] = useState(false);
   const [countIn, setCountIn] = useState(false);
   const [countInBars, setCountInBars] = useState(1);
@@ -1957,7 +1966,7 @@ function Canvas() {
 
   const readWorkspace = useCallback((): WorkspaceSnapshot => {
     const snapshot = {
-      soundThings: storedSoundThings(nodesRef.current), masterBpm: masterBpmRef.current, routing: canvasRouting(nodesRef.current),
+      soundThings: storedSoundThings(nodesRef.current), masterBpm: masterBpmRef.current, masterLimiter: masterLimiterRef.current, routing: canvasRouting(nodesRef.current),
     };
     return { ...snapshot, ...currentProject.current, hasUnsavedChanges: snapshotKey(snapshot) !== lastSavedWorkspace.current };
   }, []);
@@ -2438,17 +2447,18 @@ function Canvas() {
     const bpm = snapshot.masterBpm ?? defaultBpm;
     masterBpmRef.current = bpm;
     setMasterBpm(bpm);
+    applyMasterLimiter(snapshot.masterLimiter ?? defaultMasterLimiter);
     disposeAudioEngine(bpm);
     setMetronome(false);
     for (const [sourceId, source] of audio) retainAudioSource(sourceId, source);
     currentProject.current = { projectHandle: snapshot.projectHandle, downloadName: snapshot.downloadName };
     lastSavedWorkspace.current = snapshot.hasUnsavedChanges ? null
-      : snapshotKey({ masterBpm: bpm, soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes) });
+      : snapshotKey({ masterBpm: bpm, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter, soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes) });
 
     restoredUnmeasured.current = new Set(nextNodes.map(node => node.id));
     setNodes(nextNodes);
     setWorkspaceNeedsFit(nextNodes.length > 0);
-  }, [cancelLayout, cancelMapping, cancelMidiLearning, history, makeEffect, makeModulator, makeNode, refreshHistoryControls, setNodes, setTarget, stopPattern]);
+  }, [applyMasterLimiter, cancelLayout, cancelMapping, cancelMidiLearning, history, makeEffect, makeModulator, makeNode, refreshHistoryControls, setNodes, setTarget, stopPattern]);
 
   const addFiles = useCallback(async (files: FileList | File[] | (() => Promise<File>), position: { x: number; y: number }) => {
     if (!beginOperation("Importing audio…")) return;
@@ -2545,13 +2555,13 @@ function Canvas() {
     editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
   }, [makeNode, placeCard, editNodes]);
 
-  const addEffect = useCallback((kind: "Filter" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor") => {
+  const addEffect = useCallback((kind: "Filter" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter") => {
     if (operationInProgress.current) return;
     const names = new Set(nodesRef.current.filter((node) => node.data.effect).map((node) => node.data.sourceName));
     let index = 1;
     while (names.has(`${kind} ${index}`)) index += 1;
     const settings = { Filter: defaultFilter, Delay: defaultDelay, Reverb: defaultReverb, Ducker: defaultDucker,
-      Distortion: defaultDistortion, Compressor: defaultCompressor };
+      Distortion: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter };
     const card = makeEffect({ id: crypto.randomUUID(), name: `${kind} ${index}`, position: placeCard(), settings: settings[kind] });
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), { ...card, selected: true }));
   }, [editNodes, makeEffect, placeCard]);
@@ -2637,7 +2647,7 @@ function Canvas() {
     if (!beginOperation("Saving project…")) return;
     try {
       const snapshot = readWorkspace();
-      const { soundThings, masterBpm, routing } = snapshot;
+      const { soundThings, masterBpm, masterLimiter: limiterSettings, routing } = snapshot;
       let handle = saveAs ? undefined : snapshot.projectHandle;
       const suggestion = suggestedProjectName(snapshot.projectHandle?.name ?? snapshot.downloadName, saveAs);
       const filename = downloadFilename ?? `${suggestion}.soundthing`;
@@ -2653,7 +2663,7 @@ function Canvas() {
       }
 
       const sources = await loadAudioSources([...referencedSourceIds(soundThings, routing)]);
-      const project = await createProjectFile(soundThings, sources, masterBpm ?? defaultBpm, routing);
+      const project = await createProjectFile(soundThings, sources, masterBpm ?? defaultBpm, routing, limiterSettings);
       const location = handle ? { projectHandle: handle } : { downloadName: filename };
       if (handle) {
         await writeFile(handle, project);
@@ -2661,7 +2671,7 @@ function Canvas() {
         lastSavedWorkspace.current = snapshotKey(snapshot);
       }
       try {
-        await saveWorkspace({ soundThings, masterBpm, routing, ...location, hasUnsavedChanges: false });
+        await saveWorkspace({ soundThings, masterBpm, masterLimiter: limiterSettings, routing, ...location, hasUnsavedChanges: false });
       } catch (error) {
         if (!handle) throw error;
         setMessage(`Saved ${handle.name}. Browser workspace recovery could not be updated.`);
@@ -2781,7 +2791,7 @@ function Canvas() {
       const importedThings = project.soundThings.map((thing) => remapSources(thing, sourceIdMap));
       const routing = remapRoutingSources(project.routing, sourceIdMap);
       const result = await replaceWorkspace({ soundThings: importedThings, hasUnsavedChanges: false,
-        masterBpm: project.masterBpm, routing, projectHandle, downloadName: projectHandle ? undefined : file.name }, previous, importedSources);
+        masterBpm: project.masterBpm, masterLimiter: project.masterLimiter, routing, projectHandle, downloadName: projectHandle ? undefined : file.name }, previous, importedSources);
       const resolvedAudio = new Map(Array.from(audio, ([id, source]) => [result.remappedIds.get(id)!, source]));
       applyWorkspace(result.current, resolvedAudio);
       setSettingsOpen(false);
@@ -2943,7 +2953,7 @@ function Canvas() {
               const type = event.currentTarget.value;
               if (type === "lfo" || type === "pattern") addModulator(type);
               else if (type === "Filter" || type === "Delay" || type === "Reverb" || type === "Ducker"
-                || type === "Distortion" || type === "Compressor") addEffect(type);
+                || type === "Distortion" || type === "Compressor" || type === "Limiter") addEffect(type);
             }}>
             <option value="" disabled hidden>Effects &amp; modulation</option>
             <optgroup label="Effects">
@@ -2953,6 +2963,7 @@ function Canvas() {
               <option value="Ducker">Ducker</option>
               <option value="Distortion">Distortion</option>
               <option value="Compressor">Compressor</option>
+              <option value="Limiter">Limiter</option>
             </optgroup>
             <optgroup label="Modulation">
               <option value="lfo">LFO</option>
@@ -3191,7 +3202,7 @@ function Canvas() {
       <footer className="statusbar">
         <span>{nodes.length} sound thing{nodes.length === 1 ? "" : "s"}</span>
         <span className="project-status" role="status">{busy ?? message}</span>
-        <MasterMeter selected={scopeCard && { id: scopeCard.id, name: scopeCard.data.sourceName }} />
+        <MasterMeter selected={scopeCard && { id: scopeCard.id, name: scopeCard.data.sourceName }} limiter={masterLimiter} onLimiterChange={applyMasterLimiter} />
         <StorageStatus />
       </footer>
     </main>

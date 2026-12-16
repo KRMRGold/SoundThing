@@ -1,4 +1,4 @@
-import { compressorControls, defaultCompressor, defaultDistortion, distortionControls, dynamicsControls, type DynamicsSettings } from "../audio/dynamics";
+import { compressorControls, defaultCompressor, defaultDistortion, defaultLimiter, distortionControls, dynamicsControls, limiterControls, type DynamicsSettings } from "../audio/dynamics";
 import CardKnob from "./CardKnob";
 import EffectCard, { type EffectCardPorts } from "./EffectCard";
 
@@ -17,7 +17,9 @@ export default function DynamicsCard({ settings, onChange, ...ports }: EffectCar
     <div className="effect-knobs">
       {settings.type === "distortion"
         ? distortionControls.map(key => knob(key, settings[key], defaultDistortion[key]))
-        : compressorControls.map(key => knob(key, settings[key], defaultCompressor[key]))}
+        : settings.type === "limiter"
+          ? limiterControls.map(key => knob(key, settings[key], defaultLimiter[key]))
+          : compressorControls.map(key => knob(key, settings[key], defaultCompressor[key]))}
     </div>
   </EffectCard>;
 }

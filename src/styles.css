@@ -495,6 +495,9 @@ button { cursor: pointer; }
 .clip-indicator { border: 1px solid #59473c; background: #2f2520; color: #c4ada0; padding: 1px 4px; border-radius: 4px; }
 .clip-indicator[data-clipped="true"] { background: #8e3c2d; border-color: #ec927e; color: #fff1e8; }
 .clip-indicator:disabled { cursor: default; }
+.master-limiter-ceiling { display: inline-flex; align-items: center; gap: 5px; }
+.master-limiter-ceiling .range-slider { width: 72px; }
+.master-limiter-reduction { min-width: 38px; font-variant-numeric: tabular-nums; }
 .scope-toggle { border: 1px solid #534b40; border-radius: 4px; padding: 3px 6px; color: #dfd2c2; background: #25211c; }
 .scope-toggle[aria-expanded="true"] { color: #c3e2cc; border-color: #66826d; background: #25342a; }
 .scope-panel {

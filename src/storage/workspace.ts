@@ -10,6 +10,7 @@ import { isLoopMidiBindings, loopMidiActions, recordMidiActions, type LoopMidiBi
 import { isBlankLoopSettings, type BlankLoopSettings } from "../audio/loopRecordingSettings";
 import { normalizeSampleFades, validLoopCrossfade, type SampleFades } from "../audio/playback";
 import { normalizePatternSettings, type PatternSettings } from "../audio/patternCard";
+import { isMasterLimiterSettings, type MasterLimiterSettings } from "../audio/dynamics";
 
 const DATABASE_NAME = "soundthing-workspace";
 const DATABASE_VERSION = 1;
@@ -58,6 +59,7 @@ export type WorkspaceSnapshot = {
   soundThings: StoredSoundThing[];
   hasUnsavedChanges: boolean;
   masterBpm?: number;
+  masterLimiter?: MasterLimiterSettings;
   routing?: RoutingGraph;
   projectHandle?: FileSystemFileHandle;
   downloadName?: string;
@@ -311,6 +313,7 @@ export function loadWorkspaces() {
       projectHandle: record.projectHandle?.kind === "file" ? record.projectHandle : undefined,
       downloadName: typeof record.downloadName === "string" ? record.downloadName : undefined,
       masterBpm: isBpm(record.masterBpm) ? record.masterBpm : undefined,
+      ...(isMasterLimiterSettings(record.masterLimiter) && { masterLimiter: record.masterLimiter }),
       ...(record.routing && {
         routing: validateRouting(record.routing, new Set(record.soundThings.filter((card) => card.sourceId).map((card) => card.id)),
           new Set(record.soundThings.map((card) => card.id))),

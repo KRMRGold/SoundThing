@@ -18,7 +18,7 @@ export type EffectCardPorts = {
 export default function EffectCard({ id, name, outputId, destinations, onOutput, controlOutput, modulationInput, kind, bypass, onBypass, gainDb, onGainChange, children, onDragOver, onDrop }: EffectCardPorts & {
   gainDb?: number;
   onGainChange: (outputGainDb: number) => void;
-  kind: "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor";
+  kind: "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter";
   bypass: boolean;
   onBypass: () => void;
   children: ReactNode;

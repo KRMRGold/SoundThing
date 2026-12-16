@@ -1,4 +1,5 @@
 import * as Tone from "tone";
+import { masterLimiterNode } from "./masterLimiter";
 
 const intervalMs = 50;
 const meterName = "soundthing-master-peak";
@@ -6,9 +7,9 @@ const workletUrl = new URL("./masterMeter.worklet.js?no-inline", import.meta.url
 
 function sampleWithAnalysers(read: (peak: number) => void) {
   const context = Tone.getContext().rawContext as BaseAudioContext;
-  const master = Tone.getDestination();
+  const master = masterLimiterNode() ?? Tone.getDestination();
   const split = context.createChannelSplitter(2);
-  Tone.connect(master, split);
+  Tone.connect(master as never, split);
   const channels = Array.from({ length: 2 }, (_, index) => {
     const analyser = context.createAnalyser();
     analyser.fftSize = 4096;
@@ -25,7 +26,7 @@ function sampleWithAnalysers(read: (peak: number) => void) {
   }, intervalMs);
   return () => {
     window.clearInterval(interval);
-    Tone.disconnect(master, split);
+    Tone.disconnect(master as never, split);
     split.disconnect();
   };
 }
@@ -35,7 +36,7 @@ const workletModules = new WeakMap<BaseAudioContext, Promise<void>>();
 export function observeMasterPeak(read: (peak: number) => void) {
   const tone = Tone.getContext();
   const context = tone.rawContext as AudioContext;
-  const master = Tone.getDestination();
+  const master = masterLimiterNode() ?? Tone.getDestination();
   let closed = false;
   let stop: (() => void) | undefined;
   async function start() {
@@ -53,10 +54,10 @@ export function observeMasterPeak(read: (peak: number) => void) {
       if (closed) return;
       const meter = tone.createAudioWorkletNode(meterName, { outputChannelCount: [1] });
       meter.port.onmessage = ({ data }) => { if (!closed) read(data); };
-      Tone.connect(master, meter);
+      Tone.connect(master as never, meter);
       meter.connect(context.destination);
       stop = () => {
-        Tone.disconnect(master, meter);
+        Tone.disconnect(master as never, meter);
         meter.disconnect();
         meter.port.close();
       };

@@ -39,3 +39,23 @@ test("routing validation accepts output gain on every effect type and rejects ou
   delete (legacy.filters[0].settings as { outputGainDb?: number }).outputGainDb;
   expect(validateRouting(legacy, new Set()).filters[0].settings.outputGainDb).toBeUndefined();
 });
+
+import { defaultLimiter, defaultMasterLimiter, isDynamicsSettings, isMasterLimiterSettings } from "../../src/audio/dynamics";
+
+test("limiter settings validate ceiling/release and master limiter defaults on at -1 dB", () => {
+  expect(isDynamicsSettings(defaultLimiter)).toBe(true);
+  expect(isDynamicsSettings({ ...defaultLimiter, ceiling: -13 })).toBe(false);
+  expect(isDynamicsSettings({ ...defaultLimiter, ceiling: 1 })).toBe(false);
+  expect(isDynamicsSettings({ ...defaultLimiter, release: 5 })).toBe(false);
+  expect(defaultMasterLimiter).toEqual({ enabled: true, ceiling: -1 });
+  expect(isMasterLimiterSettings(defaultMasterLimiter)).toBe(true);
+  expect(isMasterLimiterSettings({ enabled: false, ceiling: -6 })).toBe(true);
+  expect(isMasterLimiterSettings({ enabled: true, ceiling: 2 })).toBe(false);
+  expect(isMasterLimiterSettings({ enabled: "yes", ceiling: -1 })).toBe(false);
+});
+
+test("routing validation accepts a limiter card", () => {
+  const graph = { filters: [], dynamics: [{ id: "l", name: "Limiter 1", position: { x: 0, y: 0 },
+    settings: { ...defaultLimiter, outputGainDb: 3 } }], routes: [] };
+  expect(validateRouting(graph, new Set())).toMatchObject(graph);
+});

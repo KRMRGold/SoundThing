@@ -52,7 +52,7 @@ export const defaultDucker: DuckerSettings = { type: "ducker", amount: 70, relea
 export type EffectSettings = FilterSettings | DelaySettings | ReverbSettings | DuckerSettings | DynamicsSettings;
 
 export function effectParameterTarget({ type }: EffectSettings): ParameterTarget | undefined {
-  if (type === "distortion" || type === "compressor") return;
+  if (type === "distortion" || type === "compressor" || type === "limiter") return;
   return type === "delay" || type === "reverb" || type === "ducker" ? type : "filter";
 }
 

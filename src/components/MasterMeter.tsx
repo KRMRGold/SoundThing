@@ -1,14 +1,23 @@
 import { useEffect, useState } from "react";
 import { observeMasterPeak } from "../audio/masterMeter";
+import { masterLimiterReduction } from "../audio/masterLimiter";
+import type { MasterLimiterSettings } from "../audio/dynamics";
 import LiveScope, { type ScopeCard } from "./LiveScope";
+import RangeSlider from "./RangeSlider";
 
-export default function MasterMeter({ selected }: { selected?: ScopeCard }) {
+export default function MasterMeter({ selected, limiter, onLimiterChange }: {
+  selected?: ScopeCard;
+  limiter: MasterLimiterSettings;
+  onLimiterChange: (settings: MasterLimiterSettings) => void;
+}) {
   const [peakDb, setPeakDb] = useState(-Infinity);
   const [clipped, setClipped] = useState(false);
+  const [reduction, setReduction] = useState(0);
   useEffect(() => observeMasterPeak((peak) => {
     const db = peak > 0 ? Math.round(200 * Math.log10(peak)) / 10 : -Infinity;
     setPeakDb(db);
     if (peak >= 1) setClipped(true);
+    setReduction(Math.round(masterLimiterReduction() * 10) / 10);
   }), []);
 
   const barDb = Math.max(-60, Math.min(peakDb, 0));
@@ -21,6 +30,17 @@ export default function MasterMeter({ selected }: { selected?: ScopeCard }) {
     </div>
     <button type="button" className="clip-indicator" aria-label="Reset clip indicator" title={clipped ? "Peak reached 0 dBFS. Click to reset." : "Clip indicator"}
       data-clipped={clipped} disabled={!clipped} onClick={() => setClipped(false)}>Clip</button>
+    <button type="button" className="scope-toggle master-limiter-toggle" aria-pressed={limiter.enabled}
+      title="Master limiter: catches peaks above the ceiling (no lookahead, so fast transients can overshoot slightly)"
+      onClick={() => onLimiterChange({ ...limiter, enabled: !limiter.enabled })}>Limiter</button>
+    <label className="master-limiter-ceiling">Ceiling
+      <RangeSlider aria-label="Master limiter ceiling" min={-12} max={0} step={0.5} value={limiter.ceiling}
+        disabled={!limiter.enabled}
+        onChange={(event) => onLimiterChange({ ...limiter, ceiling: event.currentTarget.valueAsNumber })} />
+      <output>{limiter.ceiling} dB</output>
+    </label>
+    {limiter.enabled && <span className="master-limiter-reduction" title="Limiter gain reduction">
+      {reduction < -0.05 ? `${reduction.toFixed(1)} dB` : "0 dB"}</span>}
     <LiveScope selected={selected} />
   </div>;
 }
