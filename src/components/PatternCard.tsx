@@ -196,13 +196,6 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                           title={cell.muted ? "Muted — click to unmute" : "Mute just this cell"}
                           onClick={() => onChange(togglePatternCellMuted(settings, columnIndex, cellIndex))}>M</button>
                         <button type="button" className="card-action"
-                          aria-label={`Move ${label} up in column ${columnIndex + 1}`} disabled={cellIndex === 0}
-                          onClick={() => onChange(movePatternCell(settings, columnIndex, cellIndex, cellIndex - 1))}>↑</button>
-                        <button type="button" className="card-action"
-                          aria-label={`Move ${label} down in column ${columnIndex + 1}`}
-                          disabled={cellIndex === column.cells.length - 1}
-                          onClick={() => onChange(movePatternCell(settings, columnIndex, cellIndex, cellIndex + 1))}>↓</button>
-                        <button type="button" className="card-action"
                           aria-label={`Remove ${label} from column ${columnIndex + 1}`}
                           onClick={() => onChange(removePatternCell(settings, columnIndex, cellIndex))}>×</button>
                       </span>
