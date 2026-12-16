@@ -558,7 +558,7 @@ export default function SamplerWaveform({
       <div className={`waveform-boundary ${edge}`} aria-hidden="true"
         style={{ left: `clamp(0px, calc(${position}% - 1px), calc(100% - 2px))` }} />
       <button type="button" className={`waveform-handle ${edge}`} data-edge={edge}
-        style={{ left: `clamp(6px, ${position}%, calc(100% - 6px))` }}
+        style={{ left: `clamp(8px, ${position}%, calc(100% - 8px))` }}
         aria-label={label} title={sliceEnd ? "Drag to trim just this pad" : undefined} tabIndex={-1} />
     </>;
   }

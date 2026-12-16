@@ -362,17 +362,11 @@ button { cursor: pointer; }
 .slice-marker {
   position: absolute; z-index: 2; top: 0; width: 14px; height: 16px; border: 0;
   transform: translateX(-50%); display: grid; place-items: start center; padding: 1px 0; background: transparent;
-  isolation: isolate; color: #211710; font-size: 8px; cursor: ew-resize; touch-action: none;
+  color: #c99a75; font-size: 8px; cursor: ew-resize; touch-action: none;
 }
-.slice-marker::before {
-  content: ""; position: absolute; z-index: -1; inset: 0;
-  background: #c99a75; clip-path: polygon(0 0, 100% 0, 100% 63%, 50% 100%, 0 63%);
-}
-.slice-marker.at-start::before { clip-path: polygon(0 0, 100% 0, 100% 63%, 0 100%); }
-.slice-marker.at-end::before { clip-path: polygon(0 0, 100% 0, 100% 100%, 0 63%); }
 .slice-marker-line { position: absolute; z-index: 2; top: 14px; bottom: 0; border-left: 1px solid #c99a75a1; pointer-events: none; }
 .slice-marker-line.active { border-left-color: #fff0dc; }
-.slice-marker.active::before, .slice-marker:hover::before, .slice-marker:focus-visible::before { background: #fff0dc; }
+.slice-marker.active, .slice-marker:hover, .slice-marker:focus-visible { color: #fff0dc; }
 .slice-editor { cursor: pointer; }
 .waveform-tools .waveform-switch { margin-right: auto; }
 .transport { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
@@ -590,21 +584,19 @@ button { cursor: pointer; }
   cursor: ew-resize; touch-action: none;
 }
 .waveform-fade-handle::before {
-  content: ""; display: block; margin: auto; width: 8px; height: 8px;
-  background: var(--design-faderColor,#a6e0c7); border: 1px solid #162b21; border-radius: 7px 2px 2px 2px;
+  content: ""; display: block; margin: auto; width: 2px; height: 100%;
+  background: var(--design-faderColor,#a6e0c7);
 }
-.waveform-fade-handle.out::before { transform: scaleX(-1); }
 .waveform-fade-handle.below-beat, .slice-editor .waveform-fade-handle { top: 16px; }
 .waveform-fade-line { position: absolute; inset-block: 0; height: 100%; overflow: visible; pointer-events: none; z-index: 2; stroke: var(--design-faderColor,#a6e0c7); stroke-width: 1.5; }
-.waveform-curve-handle { position: absolute; z-index: 5; width: 16px; height: 7px; transform: translate(-50%, -50%); border: 1px solid var(--design-faderColor,#a6e0c7); border-radius: 3px; background: #25211e; padding: 0; cursor: ns-resize; touch-action: none; }
+.waveform-curve-handle { position: absolute; z-index: 5; width: 16px; height: 7px; transform: translate(-50%, -50%); border: 1px solid var(--design-faderColor,#a6e0c7); border-radius: 0; background: #25211e; padding: 0; cursor: ns-resize; touch-action: none; }
 .waveform-curve-handle:is(:hover,:focus-visible,:active) { background: #a6e0c7; }
 
 .waveform-fade-handle:is(:hover, :focus-visible, :active)::before { background: #fff3df; }
 .waveform-region-grip {
   position: absolute; z-index: 1; bottom: 0; height: 16px; cursor: grab;
-  background: linear-gradient(transparent, rgba(243, 201, 151, .22));
+  background: transparent;
 }
-.waveform-region-grip:hover { background-color: rgba(243, 201, 151, .18); }
 .waveform-boundary, .waveform-handle {
   position: absolute;
   top: 0;
@@ -614,7 +606,7 @@ button { cursor: pointer; }
 .waveform-boundary { width: 2px; background: #e3b38e; pointer-events: none; }
 .waveform-boundary.end { background: #f0d4bd; }
 .waveform-handle {
-  width: 12px;
+  width: 16px;
   padding: 0;
   transform: translateX(-50%);
   border: 0;
@@ -622,8 +614,8 @@ button { cursor: pointer; }
   background: transparent;
   cursor: ew-resize;
 }
-.waveform-handle::before { content: ""; position: absolute; top: 50%; left: 2px; width: 8px; height: 18px; transform: translateY(-50%); border: 1px solid #281e17; border-radius: 3px; background: #e3b38e; box-sizing: border-box; }
-.waveform-handle.end::before { background: #f0d4bd; }
+.waveform-handle::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; transform: translateX(-50%); background: transparent; }
+.waveform-handle:is(:hover, :focus-visible, :active)::before { background: #fff0dc; }
 .slice-editor .waveform-boundary.end, .slice-editor .waveform-boundary.start { top: 16px; }
 /* Slice markers use the top lane, fade length uses the middle lane, and trim uses the lower lane. */
 .slice-editor .waveform-handle.end, .slice-editor .waveform-handle.start { top: 30px; }
@@ -633,7 +625,7 @@ button { cursor: pointer; }
 }
 .beat-origin-marker {
   position: absolute; top: 0; z-index: 3; width: 34px; height: 15px; padding: 0;
-  border: 0; border-radius: 0 0 3px 3px; background: #b2e5cf; color: #192e27;
+  border: 0; border-radius: 0; background: #b2e5cf; color: #192e27;
   font-size: 9px; font-weight: 700; line-height: 15px; cursor: ew-resize; touch-action: none;
 }
 .beat-origin-marker:hover, .beat-origin-marker:focus-visible { background: #d6faeb; }
