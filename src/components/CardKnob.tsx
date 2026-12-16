@@ -147,7 +147,6 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
     <span className="card-knob-label">{label}</span>
     <span className="card-knob-body" style={{ "--knob-angle": `${-135 + position * 270}deg`, "--modulation-angle": `${-135 + livePosition * 270}deg` } as CSSProperties}>
       <svg className="card-knob-arc" viewBox="0 0 36 36" aria-hidden="true">
-        <path className="card-knob-arc-track" d={arcPath(-135, 135)} />
         {arcD && <path className="card-knob-arc-value" d={arcD} />}
         {bipolar && <circle className="card-knob-arc-center" cx="18" cy="2" r="1.4" />}
       </svg>
