@@ -970,6 +970,14 @@ test("every effect card has a Gain knob that changes value", async ({ page }) =>
     await expect(gain).toHaveValue("0");
     await gain.fill("6");
     await expect(gain).toHaveValue("6");
+    // B4 knob: bipolar Gain arcs out from top center, direction flips with sign.
+    const arc = card.locator(".card-knob:has(input[aria-label='Gain']) .card-knob-arc-value");
+    await expect(arc).toHaveCount(1);
+    const positiveArc = await arc.getAttribute("d");
+    await gain.fill("-6");
+    await expect(gain).toHaveValue("-6");
+    expect(await arc.getAttribute("d")).not.toBe(positiveArc);
+    await gain.fill("6");
   }
   await page.screenshot({ path: "test-results/effect-gain-knobs.png" });
 });

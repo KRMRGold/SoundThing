@@ -704,12 +704,17 @@ button { cursor: pointer; }
 .card-knob { display: grid; justify-items: center; gap: 2px; min-width: 57px; color: #d6bda6; font-size: var(--design-font, 11px); }
 .card-knob-body { position: relative; width: var(--design-knob, 34px); height: var(--design-knob, 34px); border-radius: 50%; }
 .card-knob-body:has(:focus-visible) { outline: 2px solid var(--knob-accent, var(--accent)); outline-offset: 2px; }
+.card-knob-arc { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.card-knob-arc path { fill: none; stroke-width: 3; stroke-linecap: round; }
+.card-knob-arc-track { stroke: var(--design-border, #3a322b); }
+.card-knob-arc-value { stroke: var(--knob-accent, var(--accent)); }
+.card-knob-arc-center { fill: var(--design-muted, #a89a8c); }
 .card-knob-dial {
-  position: absolute; inset: 0; border: 1px solid #80694f; border-radius: 50%;
-  transform: rotate(var(--knob-angle)); background: var(--design-knobBackground,radial-gradient(circle at 38% 33%, var(--design-knobLight,#51483d), var(--design-knobDark,#27221e) 72%));
+  position: absolute; inset: 4px; border: 2px solid #4a4038; border-radius: 50%;
+  transform: rotate(var(--knob-angle)); background: var(--design-knobDark,#2c251f);
 }
 .card-knob-dial::before {
-  content: ""; position: absolute; top: 3px; left: calc(50% - 1px); width: 2px; height: 7px;
+  content: ""; position: absolute; top: 2px; left: calc(50% - 1.25px); width: 2.5px; height: 7px;
   border-radius: 2px; background: var(--knob-accent, var(--accent));
 }
 .card-knob-body > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; touch-action: none; cursor: ns-resize; }
@@ -928,7 +933,8 @@ button { cursor: pointer; }
 .playground-canvas .sound-thing :is(.effect-knobs,.modulation-knobs,.modulation-graph-panel,.automation-steps,.loop-overdub,.waveform-editor) { background:var(--pg-panel); border-color:var(--pg-border); border-radius:min(8px,var(--pg-radius)); }
 .playground-canvas .effect-card .effect-knobs { grid-template-columns:repeat(var(--pg-knobColumns),minmax(0,1fr)); }
 .playground-canvas .card-knob-body { width:var(--pg-knob); height:var(--pg-knob); }
-.playground-canvas .card-knob-dial { border-color:var(--pg-border); background:radial-gradient(circle at 38% 33%,var(--pg-knobLight),var(--pg-knobDark) 72%); }
+.playground-canvas .card-knob-dial { border-color:var(--pg-border); background:var(--pg-knobDark); }
+.playground-canvas .card-knob-arc-track { stroke:var(--pg-border); }
 .playground-canvas :is(.card-performance,.sample-trim,.card-mix) .card-knob { grid-template-columns:minmax(36px,auto) var(--pg-knob); }
 .playground-canvas .sample-trim { flex-wrap:wrap; }
 .appearance-playground[data-stacked=true] .playground-canvas :is(.card-performance,.sample-trim,.card-mix) .card-knob { grid-template-columns:1fr; }

@@ -37,6 +37,14 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
   const displayedValue = draft ?? value;
   const readout = typeof display === "function" ? display(displayedValue) : display;
   const position = max > min ? Math.max(0, Math.min(1, (displayedValue - min) / (max - min))) : 0;
+  // B4 knobs: flat face, accent arc. Center-zero (symmetric, reset 0) knobs
+  // arc out from top center; others arc from min.
+  const bipolar = min < 0 && max > 0 && resetValue === 0 && Math.abs(min + max) <= (max - min) * 0.01;
+  const arcPoint = (angle: number) => `${18 + 16 * Math.sin(angle * Math.PI / 180)} ${18 - 16 * Math.cos(angle * Math.PI / 180)}`;
+  const arcPath = (from: number, to: number) => Math.abs(to - from) < 0.01 ? "" :
+    `M ${arcPoint(from)} A 16 16 0 ${Math.abs(to - from) > 180 ? 1 : 0} ${to > from ? 1 : 0} ${arcPoint(to)}`;
+  const valueAngle = -135 + position * 270;
+  const arcD = bipolar ? arcPath(0, valueAngle) : arcPath(-135, valueAngle);
   const nodeId = useNodeId();
   const feedbackKey = nodeId && modulationParameter ? modulationTargetKey({ targetId: nodeId, parameter: modulationParameter }) : undefined;
   const subscribe = useCallback((listener: () => void) => feedbackKey ? subscribeModulationFeedback(feedbackKey, listener) : () => {}, [feedbackKey]);
@@ -138,6 +146,11 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
   return <Wrapper className={`card-knob nodrag nopan nowheel${liveReadout !== undefined ? " modulation-live" : ""}`}>
     <span className="card-knob-label">{label}</span>
     <span className="card-knob-body" style={{ "--knob-angle": `${-135 + position * 270}deg`, "--modulation-angle": `${-135 + livePosition * 270}deg` } as CSSProperties}>
+      <svg className="card-knob-arc" viewBox="0 0 36 36" aria-hidden="true">
+        <path className="card-knob-arc-track" d={arcPath(-135, 135)} />
+        {arcD && <path className="card-knob-arc-value" d={arcD} />}
+        {bipolar && <circle className="card-knob-arc-center" cx="18" cy="2" r="1.4" />}
+      </svg>
       <span className="card-knob-dial" aria-hidden="true" />
       {liveReadout !== undefined && <span className="card-knob-live-indicator" aria-hidden="true" />}
       <input id={id} type="range" min={min} max={max} step={exactValue ? "any" : step} value={displayedValue} aria-label={label}
