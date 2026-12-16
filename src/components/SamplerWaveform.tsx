@@ -1,0 +1,707 @@
+import RangeSlider from "./RangeSlider";
+import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { drawWaveform, observeWaveformAppearance } from "../audio/waveform";
+import { fadeCurves, fadeGain, fitSampleFades, type FadeCurve, type SampleFades } from "../audio/playback";
+
+const playheads = new Map<Element, () => void>();
+const visiblePlayheads = new Set<() => void>();
+let playheadObserver: IntersectionObserver | undefined;
+let playheadFrame = 0;
+
+function drawPlayheads() {
+  playheadFrame = 0;
+  for (const draw of visiblePlayheads) draw();
+  if (visiblePlayheads.size) playheadFrame = requestAnimationFrame(drawPlayheads);
+}
+
+function animatePlayhead(waveform: Element, draw: () => void) {
+  playheadObserver ??= new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const paint = playheads.get(entry.target);
+      if (!paint) continue;
+      if (entry.isIntersecting) visiblePlayheads.add(paint);
+      else visiblePlayheads.delete(paint);
+    }
+    if (!playheadFrame && visiblePlayheads.size) playheadFrame = requestAnimationFrame(drawPlayheads);
+  });
+  playheads.set(waveform, draw);
+  playheadObserver.observe(waveform);
+  return () => {
+    playheadObserver?.unobserve(waveform);
+    playheads.delete(waveform);
+    visiblePlayheads.delete(draw);
+    if (!visiblePlayheads.size && playheadFrame) {
+      cancelAnimationFrame(playheadFrame);
+      playheadFrame = 0;
+    }
+  };
+}
+
+type Region = { sampleStart: number; sampleEnd: number };
+type View = { start: number; length: number };
+type FadeSide = "fadeIn" | "fadeOut";
+type FadeDrag = { pointer: number; side: FadeSide; x: number; secondsPerPixel: number; curve?: { y: number; height: number; initial: FadeCurve } };
+type DragState = {
+  kind: "select" | "start" | "end";
+  pointer: number;
+  clientX: number;
+  anchor: number;
+  sampleStart: number;
+  sampleEnd: number;
+};
+
+const sourceEdgeSnapPixels = 8;
+
+type SamplerWaveformProps = {
+  audio?: AudioBuffer;
+  waveform: number[];
+  duration: number;
+  sampleStart: number;
+  sampleEnd: number;
+  fades?: SampleFades;
+  onFadesChange?: (fades: SampleFades) => void;
+  focusRegion?: string;
+  playing: boolean;
+  paused: boolean;
+  active?: boolean;
+  activeSlices?: (Region & { index: number })[];
+  viewSwitch?: { label: string; onClick: () => void };
+  readPlayhead: () => number | null;
+  onRegionChange: (region: Region) => void;
+  onDragRegion?: (transfer: DataTransfer) => void;
+  readOnly?: boolean;
+  regionLabel?: string;
+  minimumRegion?: number;
+  beatOrigin?: { time: number; onMove: (time: number | undefined) => void };
+  slices?: {
+    ranges: (Region & { index: number })[];
+    active: number;
+    onInsert?: (time: number) => void;
+    onSelect: (index: number) => void;
+    onMove: (index: number, time: number) => void;
+    clamp: (index: number, time: number) => number;
+  };
+};
+
+export default function SamplerWaveform({
+  audio,
+  waveform,
+  duration,
+  sampleStart,
+  sampleEnd,
+  fades,
+  onFadesChange,
+  focusRegion,
+  playing,
+  paused,
+  active,
+  activeSlices,
+  viewSwitch,
+  readPlayhead,
+  onRegionChange,
+  onDragRegion,
+  readOnly,
+  regionLabel,
+  minimumRegion = 0.01,
+  beatOrigin,
+  slices,
+}: SamplerWaveformProps) {
+  const [draft, setDraft] = useState<Region | null>(null);
+  const drag = useRef<DragState | null>(null);
+  const waveformRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const playheadRef = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<View | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [panning, setPanning] = useState(false);
+  const panDrag = useRef<{ pointer: number; x: number; start: number; secondsPerPixel: number } | null>(null);
+  const sliceDrag = useRef<{ index: number; pointer: number; time: number; moved: boolean } | null>(null);
+  const [sliceDraft, setSliceDraft] = useState<{ index: number; time: number } | null>(null);
+  const beatDrag = useRef<{ pointer: number; clientX: number; anchorX: number } | null>(null);
+  const [beatDraft, setBeatDraft] = useState<number | null>(null);
+  const fadeDrag = useRef<FadeDrag | null>(null);
+  const [fadeDraft, setFadeDraft] = useState<SampleFades | null>(null);
+  const region = draft ?? {
+    sampleStart: sliceDraft && sliceDraft.index === slices?.active ? sliceDraft.time : sampleStart,
+    sampleEnd,
+  };
+  const minimum = Math.min(minimumRegion, duration);
+  const minView = Math.min(duration, audio ? 24 / audio.sampleRate : duration);
+  const viewLength = Math.max(minView, Math.min(duration, view?.length ?? duration));
+  const maxViewStart = Math.max(0, duration - viewLength);
+  const clampedViewStart = Math.max(0, Math.min(maxViewStart, view?.start ?? 0));
+  // Range inputs serialize fractional endpoints with rounded decimal precision.
+  const halfFrame = 0.5 / (audio?.sampleRate ?? 48_000);
+  const atSourceEnd = maxViewStart - clampedViewStart <= halfFrame;
+  const viewStart = atSourceEnd ? maxViewStart : clampedViewStart <= halfFrame ? 0 : clampedViewStart;
+  const viewEnd = atSourceEnd ? duration : viewStart + viewLength;
+  const zoomed = viewLength < duration;
+
+  // Follow a boundary changed by the trim controls if it leaves the visible range.
+  // Manual pan remains independent until the next actual trim change.
+  const previousRegion = useRef({ sampleStart, sampleEnd });
+  useLayoutEffect(() => {
+    const previous = previousRegion.current;
+    previousRegion.current = { sampleStart, sampleEnd };
+    if (!zoomed || slices || drag.current || readOnly) return;
+    const changed = previous.sampleStart !== sampleStart ? sampleStart : previous.sampleEnd !== sampleEnd ? sampleEnd : undefined;
+    if (changed === undefined || (changed >= viewStart - halfFrame && changed <= viewEnd + halfFrame)) return;
+    const start = Math.max(0, Math.min(maxViewStart, changed < viewStart ? changed : changed - viewLength));
+    setView({ start, length: viewLength });
+  }, [sampleStart, sampleEnd, zoomed, slices, readOnly, viewStart, viewEnd, halfFrame, maxViewStart, viewLength]);
+
+  // Follow explicit pad selections, leaving manual pans and live trims alone.
+  const previousFocus = useRef(focusRegion);
+  useLayoutEffect(() => {
+    if (previousFocus.current === focusRegion) return;
+    previousFocus.current = focusRegion;
+    cancelPointer();
+    if (!zoomed || !focusRegion) return;
+    const margin = Math.max(0, (viewLength - (sampleEnd - sampleStart)) / 2);
+    const start = Math.max(0, Math.min(maxViewStart, sampleStart - margin));
+    setView((current) => current && { ...current, start });
+  }, [focusRegion, sampleStart, sampleEnd, maxViewStart, zoomed, viewLength]);
+
+  const changeZoom = useCallback((factor: number, anchor = 0.5) => {
+    setView((previous) => {
+      const oldLength = Math.max(minView, Math.min(previous?.length ?? duration, duration));
+      const oldStart = Math.min(previous?.start ?? 0, duration - oldLength);
+      const length = Math.min(duration, Math.max(minView, oldLength * factor));
+      const start = Math.max(0, Math.min(duration - length, oldStart + anchor * (oldLength - length)));
+      return length === duration ? null : { start, length };
+    });
+  }, [duration, minView]);
+
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const paint = () => drawWaveform(canvas, audio, waveform, viewStart, viewLength, duration);
+    let frame = requestAnimationFrame(paint);
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(paint);
+    });
+    observer.observe(canvas);
+    const stopAppearance = observeWaveformAppearance(canvas, () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(paint);
+    });
+    return () => {
+      stopAppearance();
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [audio, duration, viewLength, viewStart, waveform]);
+
+  useLayoutEffect(() => {
+    const element = waveformRef.current;
+    if (!element) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      if (drag.current || sliceDrag.current || panDrag.current || beatDrag.current || fadeDrag.current || !audio) return;
+      const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 300 : 1;
+      if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+        const delta = (event.deltaX || event.deltaY) * scale;
+        setView((previous) => {
+          if (!previous || previous.length >= duration) return previous;
+          return {
+            length: previous.length,
+            start: Math.max(0, Math.min(duration - previous.length, previous.start + delta * previous.length / 300)),
+          };
+        });
+        return;
+      }
+      const bounds = element.getBoundingClientRect();
+      if (!bounds.width || event.deltaY === 0) return;
+      const anchor = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
+      const factor = Math.exp(Math.max(-1.5, Math.min(1.5, event.deltaY * scale / 240)));
+      changeZoom(factor, anchor);
+    };
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  }, [audio, changeZoom, duration]);
+
+  useLayoutEffect(() => {
+    const marker = playheadRef.current;
+    const waveform = waveformRef.current;
+    if (!marker || !waveform || duration <= 0) return;
+    let width = waveform.clientWidth;
+    let previousX: number | undefined;
+
+    const draw = () => {
+      const position = readPlayhead();
+      const outsideRegion = position !== null && (position < sampleStart || position >= sampleEnd);
+      const visiblePosition = paused && outsideRegion ? sampleStart : position;
+      const hidden = visiblePosition === null || visiblePosition < viewStart || visiblePosition > viewEnd;
+      if (marker.hidden !== hidden) marker.hidden = hidden;
+      if (hidden || visiblePosition === null) return;
+      const x = (visiblePosition - viewStart) / viewLength * width;
+      if (x !== previousX) marker.style.transform = `translateX(${x - 1}px)`;
+      previousX = x;
+    };
+
+    draw();
+    const resize = new ResizeObserver(([entry]) => {
+      width = entry.contentRect.width;
+      draw();
+    });
+    resize.observe(waveform);
+    const stop = playing ? animatePlayhead(waveform, draw) : undefined;
+    return () => {
+      resize.disconnect();
+      stop?.();
+    };
+  }, [duration, playing, paused, readPlayhead, sampleStart, sampleEnd, viewEnd, viewLength, viewStart]);
+
+  function positionAt(clientX: number, snapSourceEdges = false): number {
+    const editor = waveformRef.current;
+    if (!editor?.offsetWidth || duration <= 0) return 0;
+    const bounds = editor.getBoundingClientRect();
+    if (!bounds.width) return 0;
+    const offset = clientX - bounds.left;
+    // Pointer coordinates are scaled by the canvas zoom. Match the handle geometry.
+    const snap = snapSourceEdges ? bounds.width * Math.min(sourceEdgeSnapPixels / editor.offsetWidth, 0.25) : 0;
+    if (viewStart === 0 && offset <= snap) return 0;
+    if (atSourceEnd && bounds.width - offset <= snap) return duration;
+    const ratio = Math.min(1, Math.max(0, offset / bounds.width));
+    const seconds = viewStart + ratio * viewLength;
+    return audio ? Math.min(duration, Math.round(seconds * audio.sampleRate) / audio.sampleRate) : seconds;
+  }
+
+  function dragRegionAt(current: DragState, clientX: number): Region {
+    const point = positionAt(clientX, true);
+    const { kind, anchor, sampleStart, sampleEnd } = current;
+    if (kind === "start") return { sampleStart: Math.min(point, sampleEnd - minimum), sampleEnd };
+    if (kind === "end") return { sampleStart, sampleEnd: Math.max(point, Math.min(sampleStart + minimum, duration)) };
+    const start = Math.min(anchor, point);
+    const end = Math.min(duration, Math.max(anchor, point, start + minimum));
+    return { sampleStart: Math.min(start, Math.max(0, end - minimum)), sampleEnd: end };
+  }
+
+  function clampBeatOrigin(time: number) {
+    const lastSample = sampleEnd - 1 / (audio?.sampleRate ?? 1000);
+    return Math.max(sampleStart, Math.min(lastSample, time));
+  }
+
+  function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (beatDrag.current || fadeDrag.current) return;
+    if (event.button === 1) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!zoomed || drag.current || sliceDrag.current || panDrag.current) return;
+      const { width } = event.currentTarget.getBoundingClientRect();
+      if (!width) return;
+      panDrag.current = { pointer: event.pointerId, x: event.clientX, start: viewStart, secondsPerPixel: viewLength / width };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setPanning(true);
+      return;
+    }
+    if (panDrag.current || drag.current) return;
+    if (event.button !== 0 || duration <= 0) return;
+    if ((event.target as Element).closest(".waveform-region-grip") || readOnly) return;
+    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-edge]");
+    if (slices && !target) {
+      const time = positionAt(event.clientX);
+      const contains = ({ sampleStart, sampleEnd }: Region) => sampleStart <= time && time < sampleEnd;
+      const slice = slices.ranges.find((range) => range.index === slices.active && contains(range)) ?? slices.ranges.find(contains);
+      if (slice) slices.onSelect(slice.index);
+      return;
+    }
+    const kind = target?.dataset.edge === "start"
+      ? "start"
+      : target?.dataset.edge === "end"
+        ? "end"
+        : "select";
+    const current: DragState = {
+      kind, pointer: event.pointerId, clientX: event.clientX,
+      anchor: positionAt(event.clientX, true), sampleStart, sampleEnd,
+    };
+    drag.current = current;
+    if (kind === "select") setDraft(dragRegionAt(current, event.clientX));
+    waveformRef.current?.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  }
+
+  function handlePointerMove(event: PointerEvent<HTMLDivElement>) {
+    const fade = fadeDrag.current;
+    if (fade?.pointer === event.pointerId) {
+      setFadeDraft(dragFadeAt(fade, event.clientX, event.clientY));
+      return;
+    }
+    const beat = beatDrag.current;
+    if (beat?.pointer === event.pointerId) {
+      setBeatDraft(clampBeatOrigin(positionAt(beat.anchorX + event.clientX - beat.clientX)));
+      return;
+    }
+    const pan = panDrag.current;
+    if (pan?.pointer === event.pointerId) {
+      const start = pan.start - (event.clientX - pan.x) * pan.secondsPerPixel;
+      setView({ length: viewLength, start: Math.max(0, Math.min(duration - viewLength, start)) });
+      return;
+    }
+    const marker = sliceDrag.current;
+    if (marker && marker.pointer === event.pointerId && slices) {
+      marker.time = slices.clamp(marker.index, positionAt(event.clientX));
+      marker.moved = true;
+      setSliceDraft({ index: marker.index, time: marker.time });
+      return;
+    }
+    const current = drag.current;
+    if (current?.pointer === event.pointerId) setDraft(dragRegionAt(current, event.clientX));
+  }
+
+  function finishPointer(event: PointerEvent<HTMLDivElement>) {
+    const fade = fadeDrag.current;
+    if (fade?.pointer === event.pointerId) {
+      fadeDrag.current = null;
+      setFadeDraft(null);
+      if (fade.curve ? fade.curve.y !== event.clientY : fade.x !== event.clientX) onFadesChange?.(dragFadeAt(fade, event.clientX, event.clientY));
+      return;
+    }
+    const beat = beatDrag.current;
+    if (beat?.pointer === event.pointerId) {
+      beatDrag.current = null;
+      setBeatDraft(null);
+      if (beat.clientX !== event.clientX) beatOrigin?.onMove(clampBeatOrigin(positionAt(beat.anchorX + event.clientX - beat.clientX)));
+      return;
+    }
+    if (panDrag.current?.pointer === event.pointerId) {
+      panDrag.current = null;
+      setPanning(false);
+      return;
+    }
+    if (sliceDrag.current?.pointer === event.pointerId) {
+      const { index, time, moved } = sliceDrag.current;
+      sliceDrag.current = null;
+      setSliceDraft(null);
+      if (moved) slices?.onMove(index, time);
+      return;
+    }
+    const current = drag.current;
+    if (current?.pointer !== event.pointerId) return;
+    if (current.kind === "select" || current.clientX !== event.clientX) onRegionChange(dragRegionAt(current, event.clientX));
+    drag.current = null;
+    setDraft(null);
+    if (waveformRef.current?.hasPointerCapture(event.pointerId)) {
+      waveformRef.current.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  function cancelPointer() {
+    fadeDrag.current = null;
+    setFadeDraft(null);
+    beatDrag.current = null;
+    setBeatDraft(null);
+    panDrag.current = null;
+    setPanning(false);
+    sliceDrag.current = null;
+    setSliceDraft(null);
+    drag.current = null;
+    setDraft(null);
+  }
+
+  const percent = (seconds: number) => ((seconds - viewStart) / viewLength) * 100;
+  const length = region.sampleEnd - region.sampleStart;
+  const fitted = fitSampleFades(fades ?? {}, length);
+  const { fadeIn, fadeOut } = fadeDraft ? fitSampleFades(fadeDraft, length) : fitted;
+  const startPercent = Math.max(0, Math.min(100, percent(region.sampleStart)));
+  const endPercent = Math.max(0, Math.min(100, percent(region.sampleEnd)));
+  const timeLabel = (seconds: number) => `${seconds.toFixed(viewLength < 0.01 ? 5 : viewLength < 1 ? 3 : 2)}s`;
+  const hasSelection = !slices || slices.active >= 0;
+  const activity = activeSlices ?? (active ? [{ sampleStart, sampleEnd, index: undefined }] : []);
+  const beatTime = beatDraft ?? beatOrigin?.time;
+
+  function changeFade(side: FadeSide, value: number): SampleFades {
+    const other = side === "fadeIn" ? "fadeOut" : "fadeIn";
+    const seconds = Math.max(0, Math.min(length - fitted[other], value));
+    return { [side]: seconds || undefined, [other]: fitted[other] || undefined };
+  }
+
+  const curveKey = (side: FadeSide) => side === "fadeIn" ? "fadeInCurve" : "fadeOutCurve";
+  const visibleCurve = (side: FadeSide) => (fadeDrag.current?.curve && fadeDrag.current.side === side && fadeDraft
+    ? fadeDraft[curveKey(side)] : fades?.[curveKey(side)]) ?? "smooth";
+  const curveOrder: FadeCurve[] = ["slow", "linear", "smooth", "fast"];
+
+  function dragFadeAt({ side, x, secondsPerPixel, curve }: FadeDrag, clientX: number, clientY: number): SampleFades {
+    if (curve) {
+      const index = Math.max(0, Math.min(curveOrder.length - 1,
+        curveOrder.indexOf(curve.initial) + Math.round((curve.y - clientY) / Math.max(4, curve.height / 5))));
+      return { ...fitted, [curveKey(side)]: curveOrder[index] === "smooth" ? undefined : curveOrder[index] };
+    }
+    const seconds = fitted[side] + (clientX - x) * secondsPerPixel;
+    const rate = audio?.sampleRate ?? 48000;
+    return changeFade(side, Math.round(seconds * rate) / rate);
+  }
+
+  function cycleFadeCurve(side: FadeSide) {
+    const key = side === "fadeIn" ? "fadeInCurve" : "fadeOutCurve";
+    const current = fades?.[key] ?? "smooth";
+    const next = fadeCurves[(fadeCurves.indexOf(current) + 1) % fadeCurves.length];
+    onFadesChange?.({ [key]: next === "smooth" ? undefined : next });
+  }
+
+  function fadePolygon(curve: FadeCurve | undefined, incoming: boolean) {
+    const top = Array.from({ length: 25 }, (_, i) => {
+      const x = i / 24;
+      return `${x * 100}% ${50 * (1 - fadeGain(incoming ? x : 1 - x, curve))}%`;
+    });
+    const bottom = Array.from({ length: 25 }, (_, i) => {
+      const x = 1 - i / 24;
+      return `${x * 100}% ${50 + 50 * fadeGain(incoming ? x : 1 - x, curve)}%`;
+    });
+    // Shade outside the amplitude envelope, using the same gain as playback.
+    return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${top.join(", ")}, ${bottom.join(", ")}, ${top[0]}, 0 0)`;
+  }
+
+  function fadeHandle(side: FadeSide) {
+    if (!hasSelection || !onFadesChange || readOnly) return null;
+    const incoming = side === "fadeIn";
+    const seconds = incoming ? fadeIn : fadeOut;
+    const time = incoming ? region.sampleStart + seconds : region.sampleEnd - seconds;
+    if (time < viewStart - halfFrame || time > viewEnd + halfFrame) return null;
+    const name = incoming ? "Fade in" : "Fade out";
+    // Leave separate hit targets even where the two ramps meet.
+    const middle = percent((region.sampleStart + fadeIn + region.sampleEnd - fadeOut) / 2);
+    const split = `clamp(12px, ${middle}%, calc(100% - 12px))`;
+    const left = incoming ? `clamp(6px, ${percent(time)}%, calc(${split} - 6px))`
+      : `clamp(calc(${split} + 6px), ${percent(time)}%, calc(100% - 6px))`;
+    return <button type="button" className={`waveform-fade-handle ${incoming ? "in" : "out"}${beatOrigin ? " below-beat" : ""}`}
+      aria-label={`${name} handle`} style={{ left }}
+      title={`${name} · ${Math.round(seconds * 1000)} ms · Drag length; double-click to reset; Shift-click or C to change curve`}
+      data-fade-curve={(incoming ? fades?.fadeInCurve : fades?.fadeOutCurve) ?? "smooth"}
+      onContextMenu={event => { event.preventDefault(); event.stopPropagation(); cycleFadeCurve(side); }}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.stopPropagation();
+        if (event.shiftKey) { event.preventDefault(); cycleFadeCurve(side); return; }
+        const width = waveformRef.current?.getBoundingClientRect().width;
+        if (!width || drag.current || panDrag.current || sliceDrag.current || beatDrag.current || fadeDrag.current) return;
+        fadeDrag.current = { pointer: event.pointerId, side, x: event.clientX, secondsPerPixel: viewLength / width * (incoming ? 1 : -1) };
+        event.currentTarget.focus({ preventScroll: true });
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      }}
+      onDoubleClick={(event) => { event.stopPropagation(); onFadesChange(changeFade(side, 0)); }}
+      onKeyDown={(event) => {
+        if (event.key.toLowerCase() === "c") { event.preventDefault(); event.stopPropagation(); cycleFadeCurve(side); return; }
+        if (!["ArrowLeft", "ArrowRight", "Home", "0", "Escape"].includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === "Escape") return cancelPointer();
+        const direction = (event.key === "ArrowRight") === incoming ? 1 : -1;
+        const next = event.key === "Home" || event.key === "0" ? 0 : seconds + direction * (event.ctrlKey ? 0.001 : 0.005);
+        onFadesChange(changeFade(side, next));
+      }} />;
+  }
+
+  function curveHandle(side: FadeSide) {
+    if (!hasSelection || !onFadesChange || readOnly) return null;
+    const incoming = side === "fadeIn";
+    const seconds = incoming ? fadeIn : fadeOut;
+    if (seconds <= 0 || seconds / viewLength < 0.06) return null;
+    const time = incoming ? region.sampleStart + seconds / 2 : region.sampleEnd - seconds / 2;
+    if (time < viewStart || time > viewEnd) return null;
+    const curve = visibleCurve(side);
+    const name = incoming ? "Fade in" : "Fade out";
+    const reset = () => onFadesChange({ [curveKey(side)]: undefined });
+    return <button type="button" className="waveform-curve-handle" aria-label={`${name} curve handle`}
+      aria-description={`${curve}. Drag vertically to shape the fade; double-click to reset.`}
+      title={`${name} curve · ${curve} · Drag up/down; double-click to reset`}
+      data-fade-curve={curve} style={{ left: `clamp(7px, ${percent(time)}%, calc(100% - 7px))`,
+        top: `clamp(23px, ${50 * (1 - fadeGain(0.5, curve))}%, calc(100% - 22px))` }}
+      onPointerDown={event => {
+        if (event.button !== 0) return;
+        event.preventDefault(); event.stopPropagation();
+        const height = waveformRef.current?.getBoundingClientRect().height;
+        if (!height || drag.current || panDrag.current || sliceDrag.current || beatDrag.current || fadeDrag.current) return;
+        fadeDrag.current = { pointer: event.pointerId, side, x: event.clientX, secondsPerPixel: 0,
+          curve: { y: event.clientY, height, initial: curve } };
+        event.currentTarget.focus({ preventScroll: true });
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onDoubleClick={event => { event.stopPropagation(); reset(); }}
+      onKeyDown={event => {
+        if (!["ArrowUp", "ArrowDown", "Home", "0", "Escape"].includes(event.key)) return;
+        event.preventDefault(); event.stopPropagation();
+        if (event.key === "Escape") return cancelPointer();
+        if (event.key === "Home" || event.key === "0") return reset();
+        const next = curveOrder[Math.max(0, Math.min(curveOrder.length - 1, curveOrder.indexOf(curve) + (event.key === "ArrowUp" ? 1 : -1)))];
+        onFadesChange({ [curveKey(side)]: next === "smooth" ? undefined : next });
+      }} />;
+  }
+
+  function fadeLine(side: FadeSide) {
+    const incoming = side === "fadeIn";
+    const seconds = incoming ? fadeIn : fadeOut;
+    if (seconds <= 0) return null;
+    const curve = visibleCurve(side);
+    const points = Array.from({ length: 41 }, (_, i) => {
+      const x = i / 40;
+      return `${x * 100},${50 * (1 - fadeGain(incoming ? x : 1 - x, curve))}`;
+    }).join(" ");
+    return <svg className="waveform-fade-line" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"
+      style={{ left: `${percent(incoming ? region.sampleStart : region.sampleEnd - seconds)}%`, width: `${100 * seconds / viewLength}%` }}>
+      <polyline points={points} fill="none" vectorEffect="non-scaling-stroke" />
+    </svg>;
+  }
+
+  function boundary(edge: "start" | "end", position: number, label: string, sliceEnd = false) {
+    return <>
+      <div className={`waveform-boundary ${edge}`} aria-hidden="true"
+        style={{ left: `clamp(0px, calc(${position}% - 1px), calc(100% - 2px))` }} />
+      <button type="button" className={`waveform-handle ${edge}`} data-edge={edge}
+        style={{ left: `clamp(6px, ${position}%, calc(100% - 6px))` }}
+        aria-label={label} title={sliceEnd ? "Drag to trim just this pad" : undefined} tabIndex={-1} />
+    </>;
+  }
+
+  return (
+    <div className="waveform-panel nodrag nopan nowheel">
+      <div
+        ref={waveformRef}
+        className={`waveform-editor${expanded ? " waveform-expanded" : ""}${slices ? " slice-editor" : ""}`}
+        role="group"
+        aria-label={regionLabel ?? (slices ? "Drum slices" : "Sample playback region. Drag across the waveform to select a region, or drag either boundary.")}
+        aria-description={slices?.onInsert ? "Double-click to add a slice." : undefined}
+        onDoubleClick={slices?.onInsert ? (event) => slices.onInsert?.(positionAt(event.clientX)) : undefined}
+        data-panning={panning || undefined}
+        data-playing={activity.length > 0 || undefined}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={finishPointer}
+        onPointerCancel={cancelPointer}
+        onLostPointerCapture={cancelPointer}
+      >
+        <canvas ref={canvasRef} className="waveform-samples" aria-hidden="true" />
+        {hasSelection && <>
+          <div className="waveform-outside left" style={{ width: `${startPercent}%` }} />
+          <div className="waveform-selection"
+            style={{ left: `${startPercent}%`, width: `${Math.max(0, endPercent - startPercent)}%` }} />
+          <div className="waveform-outside right" style={{ left: `${endPercent}%` }} />
+        </>}
+        {activity.map(({ index, sampleStart, sampleEnd }) => {
+          const left = Math.max(0, percent(sampleStart));
+          const right = Math.min(100, percent(sampleEnd));
+          if (right <= left) return null;
+          return <div key={index ?? "region"} className="waveform-activity" aria-hidden="true"
+            data-playing-slice={index === undefined ? undefined : index + 1} style={{ left: `${left}%`, width: `${right - left}%` }} />;
+        })}
+        {fadeIn > 0 && <div className="waveform-fade in" aria-hidden="true"
+          style={{ left: `${percent(region.sampleStart)}%`, width: `${100 * fadeIn / viewLength}%`, clipPath: fadePolygon(visibleCurve("fadeIn"), true) }} />}
+        {fadeOut > 0 && <div className="waveform-fade out" aria-hidden="true"
+          style={{ left: `${percent(region.sampleEnd - fadeOut)}%`, width: `${100 * fadeOut / viewLength}%`, clipPath: fadePolygon(visibleCurve("fadeOut"), false) }} />}
+        {hasSelection && onDragRegion && !draft && !sliceDraft && endPercent > startPercent && <span
+          className="waveform-region-grip" draggable aria-label={slices ? "Drag selected slice" : "Drag selected audio"}
+          title="Drag this selected audio to another card, pad, reverb impulse, or the canvas"
+          onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}
+          style={{ left: `${startPercent}%`, width: `${endPercent - startPercent}%` }}
+          onDragStart={(event) => { event.stopPropagation(); onDragRegion(event.dataTransfer); }} />}
+        {(playing || paused) && <div ref={playheadRef} className="waveform-playhead" aria-hidden="true" />}
+        {beatOrigin && beatTime !== undefined && beatTime >= viewStart && beatTime <= viewEnd && <>
+          <div className="beat-origin-line" aria-hidden="true" style={{ left: `${percent(beatTime)}%` }} />
+          <button type="button" className="beat-origin-marker" aria-label="Beat 1 marker"
+            aria-description={`${timeLabel(beatTime)}. Drag or use arrow keys to move. Home resets to the trim start.`}
+            title={`Beat 1 · ${timeLabel(beatTime)} · Drag to move, double-click to reset`}
+            data-beat-origin={beatTime}
+            style={{ left: `clamp(0px, calc(${percent(beatTime)}% - 17px), calc(100% - 34px))` }}
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              event.stopPropagation();
+              const bounds = waveformRef.current?.getBoundingClientRect();
+              if (!bounds?.width || drag.current || panDrag.current || beatDrag.current) return;
+              beatDrag.current = { pointer: event.pointerId, clientX: event.clientX,
+                anchorX: bounds.left + percent(beatTime) * bounds.width / 100 };
+              event.currentTarget.focus({ preventScroll: true });
+              event.currentTarget.setPointerCapture(event.pointerId);
+              event.preventDefault();
+            }}
+            onDoubleClick={() => beatOrigin.onMove(undefined)}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home") return;
+              event.preventDefault();
+              event.stopPropagation();
+              const step = (event.ctrlKey ? 0.001 : 0.01) * (event.key === "ArrowLeft" ? -1 : 1);
+              beatOrigin.onMove(event.key === "Home" ? undefined : clampBeatOrigin(beatTime + step));
+            }}>Beat 1</button>
+        </>}
+        {slices?.ranges.map(({ index, sampleStart: start }) => {
+          const time = sliceDraft?.index === index ? sliceDraft.time : start;
+          if (time < viewStart || time > viewEnd) return null;
+          return <div key={index} className="slice-marker-group">
+            <div className={`slice-marker-line${index === slices.active ? " active" : ""}`} aria-hidden="true"
+              data-slice-marker-line={index + 1} style={{ left: `clamp(0px, ${percent(time)}%, calc(100% - 1px))` }} />
+            <button type="button" className={`slice-marker${index === slices.active ? " active" : ""}${time === viewStart ? " at-start" : time === viewEnd ? " at-end" : ""}`}
+            aria-label={`Slice ${index + 1} marker`} title={`Pad ${index + 1} start · ${start.toFixed(3)}s · Drag to trim`}
+            style={{ left: `clamp(7px, ${percent(time)}%, calc(100% - 7px))` }}
+            aria-pressed={index === slices.active}
+            onDoubleClick={(event) => event.stopPropagation()}
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              event.stopPropagation();
+              slices.onSelect(index);
+              sliceDrag.current = { index, pointer: event.pointerId, time: start, moved: false };
+              waveformRef.current?.setPointerCapture(event.pointerId);
+              event.preventDefault();
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                event.stopPropagation();
+                slices.onSelect(index);
+                return;
+              }
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+              event.preventDefault();
+              event.stopPropagation();
+              slices.onSelect(index);
+              const step = event.shiftKey ? 0.01 : 0.001;
+              slices.onMove(index, slices.clamp(index, start + (event.key === "ArrowLeft" ? -step : step)));
+            }}>{index + 1}</button></div>;
+        })}
+        {!slices && !readOnly && region.sampleStart >= viewStart - halfFrame && region.sampleStart <= viewEnd + halfFrame
+          && boundary("start", startPercent, "Drag sample start")}
+        {hasSelection && !readOnly && region.sampleEnd >= viewStart - halfFrame && region.sampleEnd <= viewEnd + halfFrame
+          && boundary("end", endPercent, slices ? "Drag slice end" : "Drag sample end", Boolean(slices))}
+        {fadeLine("fadeIn")}{fadeLine("fadeOut")}
+        {fadeHandle("fadeIn")}{fadeHandle("fadeOut")}
+        {curveHandle("fadeIn")}{curveHandle("fadeOut")}
+      </div>
+      <div className="waveform-ruler" aria-label="Visible waveform time range">
+        <span>{timeLabel(viewStart)}</span>
+        {zoomed && (
+          <RangeSlider
+            aria-label="Pan waveform"
+            aria-valuetext={`Starts at ${timeLabel(viewStart)}`}
+            min={0}
+            max={duration - viewLength}
+            step="any"
+            value={viewStart}
+            onChange={(event) => setView({ start: event.target.valueAsNumber, length: viewLength })}
+            onKeyDown={(event) => {
+              if (event.key === "Home" || event.key === "End") {
+                event.preventDefault();
+                setView({ start: event.key === "End" ? maxViewStart : 0, length: viewLength });
+                return;
+              }
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+              const direction = event.key === "ArrowLeft" ? -1 : 1;
+              setView({ start: Math.max(0, Math.min(duration - viewLength, viewStart + direction * viewLength / 4)), length: viewLength });
+              event.preventDefault();
+            }}
+          />
+        )}
+        <span>{timeLabel(viewEnd)}</span>
+      </div>
+      <div className="waveform-tools" role="group" aria-label="Waveform view">
+        {viewSwitch && <button type="button" className="waveform-switch" onClick={viewSwitch.onClick}>{viewSwitch.label}</button>}
+        <button type="button" aria-label="Zoom waveform out" title="Zoom out" onClick={() => changeZoom(2)} disabled={!zoomed}>−</button>
+        <button type="button" aria-label="Zoom waveform in" title="Zoom in" onClick={() => changeZoom(0.5)} disabled={!audio || viewLength <= minView}>+</button>
+        <button type="button" onClick={() => setView({ start: sampleStart, length: sampleEnd - sampleStart })}
+          disabled={!audio || !hasSelection || (sampleStart === 0 && sampleEnd === duration)}>{slices ? "Zoom to slice" : "Zoom to selection"}</button>
+        <button type="button" title="Fit the entire waveform and keep the selection" aria-pressed={!zoomed}
+          onClick={() => setView(null)} disabled={!zoomed}>Full</button>
+        <button type="button" aria-label="Expand waveform" aria-pressed={expanded} title={expanded ? "Shrink waveform" : "Expand waveform"} onClick={() => setExpanded((value) => !value)}>↕</button>
+      </div>
+    </div>
+  );
+}

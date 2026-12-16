@@ -1,0 +1,111 @@
+import { useContext, useId } from "react";
+import { loopCaptureContext } from "./loopCaptureContext";
+import type { CaptureStatus } from "./useLoopCapture";
+import { isOverdubSource, type OverdubSource } from "../audio/overdub";
+import { defaultBlankLoop, isBlankLoopSettings, loopBarCounts, type BlankLoopSettings } from "../audio/loopRecordingSettings";
+import type { LoopMidiBindings } from "../audio/loopMidi";
+import LoopMidiControl, { loopMidiContext } from "./LoopMidiControl";
+import RecordingPreview from "./RecordingPreview";
+
+function ActiveLoopCapture({ capture }: { capture: CaptureStatus }) {
+  const { cancel, stop, retry } = useContext(loopCaptureContext);
+  const labels = capture.overdub
+    ? {
+        preparing: "Preparing input…", waiting: "Armed · starts on the next loop", recording: "Recording layer · one loop",
+        finishing: "Adding layer…", retry: "Layer ready to save",
+      }
+    : {
+        preparing: "Preparing input…", waiting: capture.countIn ? `Count-in · ${capture.countIn} ${capture.countIn === 1 ? "bar" : "bars"}…` : "Waiting for the bar…", recording: "Recording loop…",
+        finishing: "Saving loop…", retry: "Loop ready",
+      };
+  return <div className="loop-capture-row" data-phase={capture.phase}>
+      <span role="status">{labels[capture.phase]}</span>
+      {capture.phase === "recording" && !capture.fixed &&
+        <button type="button" className="card-action loop-record-active" onClick={stop}>Stop and loop</button>}
+      {capture.phase === "retry" && <button type="button" className="card-action" onClick={retry}>Keep take</button>}
+      {capture.phase !== "finishing" &&
+        <button type="button" className="card-action" onClick={cancel}>Cancel take</button>}
+      {capture.preview && <RecordingPreview source={capture.preview} />}
+  </div>;
+}
+
+export type LoopCaptureControlProps = {
+  id: string;
+  settings?: BlankLoopSettings;
+  bindings?: LoopMidiBindings;
+  onSettingsChange: (settings: BlankLoopSettings) => void;
+};
+
+export default function LoopCaptureControl({ id, settings = defaultBlankLoop, bindings, onSettingsChange }: LoopCaptureControlProps) {
+  const { status, start } = useContext(loopCaptureContext);
+  const { cancel } = useContext(loopMidiContext);
+  if (status?.cardId === id) return <ActiveLoopCapture capture={status} />;
+
+  const { source, bars } = settings;
+  return <details className="loop-capture" onToggle={(event) => {
+    if (!event.currentTarget.open) cancel(id);
+  }}>
+    <summary>Record loop</summary>
+    <div className="source-options">
+      <label>Input <select aria-label="Loop input" value={source} onChange={(event) =>
+        onSettingsChange({ ...settings, source: event.target.value === "mic" ? "mic" : "master" })}>
+        <option value="master">SoundThing mix</option>
+        <option value="mic">Mic / audio input</option>
+      </select></label>
+      <label>Length <select aria-label="Loop length" value={bars} onChange={(event) => {
+        const choice = { ...settings, bars: Number(event.target.value) };
+        if (isBlankLoopSettings(choice)) onSettingsChange(choice);
+      }}>
+        {loopBarCounts.map((count) => <option key={count} value={count}>
+          {count === 0 ? "Manual" : `${count} ${count === 1 ? "bar" : "bars"}`}
+        </option>)}
+      </select></label>
+      <button type="button" className="card-action" disabled={status !== null} onClick={() => void start(id, { source, bars })}>
+        {bars ? "Arm loop" : "Start loop recording"}
+      </button>
+    </div>
+    <LoopMidiControl id={id} bindings={bindings} blank />
+  </details>;
+}
+
+export function OverdubControl({ id, loop, playing, layerCount, source = "otherCards", onSourceChange, onRecord, onUndo }: {
+  id: string; loop: boolean; playing: boolean; layerCount: number; source?: OverdubSource;
+  onSourceChange: (source: OverdubSource) => void; onRecord: () => void; onUndo: () => void;
+}) {
+  const { status, inputs, notice } = useContext(loopCaptureContext);
+  const hintId = useId();
+  if (!loop && layerCount === 0 && status?.cardId !== id) return null;
+  const choices = inputs.filter((input) => input.id !== id);
+  const selected = choices.find((input) => source === `card:${input.id}`);
+  const inputMissing = source.startsWith("card:") && !selected;
+
+  const capture = status?.cardId === id ? status : null;
+  const hint = inputMissing ? "Choose a recording source." : status ? "A take is in progress."
+    : !playing ? "Play the loop to add a layer." : notice?.cardId === id ? notice.text : "Starts on the next loop and records one pass.";
+  return <div className="loop-overdub nodrag nopan nowheel" role="group" aria-label="Overdub layers">
+    <div className="loop-capture-row">
+      {loop && <>
+        <label className="overdub-source">Record from
+        <select aria-label="Record from" disabled={status !== null} value={source} onChange={(event) => {
+          if (isOverdubSource(event.target.value)) onSourceChange(event.target.value);
+        }}>
+          {inputMissing && <option value={source} disabled>Input removed</option>}
+          <option value="otherCards">Other cards</option>
+          <option value="mic">Mic / audio input</option>
+          {choices.length > 0 && <optgroup label="Choose a card">
+            {choices.map((input) => <option key={input.id} value={`card:${input.id}`}>{input.label}</option>)}
+          </optgroup>}
+        </select>
+        </label>
+        {!capture && <button type="button" className="card-action" disabled={!playing || status !== null || inputMissing}
+          aria-describedby={hintId} onClick={onRecord}>Add layer</button>}
+      </>}
+      {!capture && loop && <small id={hintId} className="overdub-hint" role={notice?.cardId === id ? "status" : undefined}>{hint}</small>}
+      {!capture && layerCount > 0 && <div className="overdub-history">
+        <span role="status">{layerCount} {layerCount === 1 ? "layer" : "layers"}</span>
+        <button type="button" className="card-action" disabled={status !== null} onClick={onUndo}>Undo last layer</button>
+      </div>}
+    </div>
+    {capture && <ActiveLoopCapture capture={capture} />}
+  </div>;
+}

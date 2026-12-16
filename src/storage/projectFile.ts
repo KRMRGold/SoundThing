@@ -1,0 +1,499 @@
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { instrumentRanges, maxTransposeSemitones } from "../audio/instrumentSettings";
+import { defaultBpm, isBeatOffset, isBeatOrigin, isBpm } from "../audio/tempo";
+import { hasPadVoiceSettings, isDrumSlice, isPadSample, legacyMaxDrumPads, maxDrumPads, padsPerPage, rackPadCount, validPadVoiceSettings } from "../audio/drumRack";
+import { hasFadeCurves, validLoopCrossfade, validSampleFades } from "../audio/playback";
+import { referencedSourceIds } from "./sourceReferences";
+import { isAudioRegion, maxParts } from "../audio/sampleEditing";
+import { isOverdubSource, isOverdubVersion, maxOverdubs } from "../audio/overdub";
+import { isLoopMidiBindings, loopMidiActions, midiTriggerKey, recordMidiActions } from "../audio/loopMidi";
+import { isBlankLoopSettings } from "../audio/loopRecordingSettings";
+import { legacyFilterTypes, validateRouting, type RoutingGraph } from "../audio/routing";
+import { legacyLfoShapes, patternSteps } from "../audio/modulation";
+import { isCardColor, validCardMix, validBookmarks, validSamplePitch, validStereoWidth } from "../audio/cardPresentation";
+import { routingEffects } from "../audio/routing";
+import {
+  normalizeStoredSoundThing,
+  type AudioSourceRecord,
+  type StoredSoundThing,
+} from "./workspace";
+
+const PROJECT_FORMAT = "soundthing-project";
+const SAMPLER_VERSION = 1;
+const INSTRUMENT_VERSION = 2;
+const TEMPO_VERSION = 3;
+const RACK_VERSION = 4;
+const SOURCE_SLOTS_VERSION = 5;
+const ROUTING_VERSION = 6;
+const OVERDUB_VERSION = 7;
+const LOOP_MIDI_VERSION = 8;
+const MIDI_RECORD_VERSION = 9;
+const SAMPLE_FADES_VERSION = 10;
+const NOTE_VOICE_VERSION = 11;
+const RACK_DEFAULTS_VERSION = 12;
+const BEAT_OFFSET_VERSION = 13;
+const LINK_SYNC_VERSION = 14;
+const BEAT_ORIGIN_VERSION = 15;
+const SYNC_GROUP_VERSION = 16;
+const FILTER_CHAIN_VERSION = 17;
+const INDEPENDENT_SLICES_VERSION = 18;
+const DELAY_VERSION = 19;
+const REVERB_VERSION = 20;
+const CONTROL_VERSION = 21;
+const MODULATION_VERSION = 22;
+const PAD_LOOP_VERSION = 23;
+const VARIABLE_PATTERN_VERSION = 24;
+const CARD_MIX_VERSION = 25;
+const INDEPENDENT_REVERB_VERSION = 26;
+const BOOKMARK_VERSION = 27;
+const MODULATION_AMOUNT_VERSION = 28;
+const FADE_CURVE_VERSION = 29;
+const SAMPLE_PITCH_VERSION = 30;
+const STEREO_WIDTH_VERSION = 31;
+const DYNAMICS_VERSION = 32;
+const LOOP_CROSSFADE_VERSION = 33;
+const STEREO_MODULATION_VERSION = 34;
+const PAD_MIX_VERSION = 35;
+const EXTENDED_FILTER_LFO_VERSION = 36;
+const CREATIVE_FILTER_VERSION = 37;
+function usesCreativeFilters(graph?: RoutingGraph) {
+  return Boolean(graph?.filters.some(({settings}) => settings.type === "comb" || settings.type === "formant" || settings.comb !== undefined || settings.formant !== undefined));
+}
+function usesExtendedFilterLfo(graph?: RoutingGraph) {
+  return Boolean(graph?.filters.some(({ settings }) => settings.gainDb !== undefined || !legacyFilterTypes.some(type => type === settings.type))
+    || graph?.modulators?.some(({ settings }) => settings.type === "lfo" && !legacyLfoShapes.some(shape => shape === settings.shape)));
+}
+const MANIFEST_PATH = "manifest.json";
+
+type ProjectAudioSource = Omit<AudioSourceRecord, "blob" | "contentHash"> & {
+  archivePath: string;
+};
+
+type ProjectManifest = {
+  format: typeof PROJECT_FORMAT;
+  version: typeof SAMPLER_VERSION | typeof INSTRUMENT_VERSION | typeof TEMPO_VERSION | typeof RACK_VERSION
+    | typeof SOURCE_SLOTS_VERSION | typeof ROUTING_VERSION | typeof OVERDUB_VERSION | typeof LOOP_MIDI_VERSION | typeof MIDI_RECORD_VERSION
+    | typeof SAMPLE_FADES_VERSION | typeof NOTE_VOICE_VERSION | typeof RACK_DEFAULTS_VERSION | typeof BEAT_OFFSET_VERSION
+    | typeof LINK_SYNC_VERSION | typeof BEAT_ORIGIN_VERSION | typeof SYNC_GROUP_VERSION | typeof FILTER_CHAIN_VERSION
+    | typeof INDEPENDENT_SLICES_VERSION | typeof DELAY_VERSION | typeof REVERB_VERSION | typeof CONTROL_VERSION | typeof MODULATION_VERSION
+    | typeof PAD_LOOP_VERSION | typeof VARIABLE_PATTERN_VERSION | typeof CARD_MIX_VERSION | typeof INDEPENDENT_REVERB_VERSION | typeof BOOKMARK_VERSION | typeof MODULATION_AMOUNT_VERSION | typeof FADE_CURVE_VERSION | typeof SAMPLE_PITCH_VERSION
+    | typeof STEREO_WIDTH_VERSION | typeof DYNAMICS_VERSION | typeof LOOP_CROSSFADE_VERSION | typeof STEREO_MODULATION_VERSION | typeof PAD_MIX_VERSION | typeof EXTENDED_FILTER_LFO_VERSION | typeof CREATIVE_FILTER_VERSION;
+  createdAt: string;
+  soundThings: StoredSoundThing[];
+  audioSources: ProjectAudioSource[];
+  masterBpm?: number;
+  routing?: RoutingGraph;
+};
+
+export type ImportedProject = {
+  soundThings: StoredSoundThing[];
+  audioSources: AudioSourceRecord[];
+  masterBpm?: number;
+  routing?: RoutingGraph;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function validateSoundThings(value: unknown, version: ProjectManifest["version"]): StoredSoundThing[] {
+  if (!Array.isArray(value)) throw new Error("The project manifest has no valid sound-thing list.");
+
+  return value.map((item, index) => {
+    if (!isRecord(item) ||
+      typeof item.id !== "string" ||
+      typeof item.sourceId !== "string" ||
+      typeof item.sourceName !== "string" ||
+      typeof item.duration !== "number" ||
+      !Number.isFinite(item.duration) ||
+      !Array.isArray(item.waveform) ||
+      !isRecord(item.position) ||
+      typeof item.position.x !== "number" ||
+      typeof item.position.y !== "number" ||
+      typeof item.playbackRate !== "number" ||
+      typeof item.volumeDb !== "number" ||
+      typeof item.loop !== "boolean" ||
+      !item.waveform.every((point) => typeof point === "number" && Number.isFinite(point)) ||
+      ["sampleStart", "sampleEnd", "loopStart", "loopEnd"].some(
+        (key) => item[key] !== undefined && (typeof item[key] !== "number" || !Number.isFinite(item[key])),
+      )) {
+      throw new Error(`Sound thing ${index + 1} in this project is invalid.`);
+    }
+
+    const hasCardMix = item.color !== undefined || item.pan !== undefined || item.muted !== undefined || item.solo !== undefined;
+    if (hasCardMix && (version < CARD_MIX_VERSION || (item.color !== undefined && !isCardColor(item.color)) || !validCardMix(item))) {
+      throw new Error(`Sound thing ${index + 1} has invalid card mix or color settings.`);
+    }
+    if (item.bookmarks !== undefined && (version < BOOKMARK_VERSION || !validBookmarks(item.bookmarks))) {
+      throw new Error("Invalid knob bookmarks.");
+    }
+    const mode = version >= INSTRUMENT_VERSION ? item.mode : undefined;
+    const instrument = mode === "instrument" ? item.instrument : undefined;
+    const tempo = version >= TEMPO_VERSION ? item.tempo : undefined;
+    const rack = version >= RACK_VERSION && mode === "drumRack" ? item.rack : undefined;
+    if (mode !== undefined && mode !== "sample" && mode !== "instrument" && !(version >= RACK_VERSION && mode === "drumRack")
+      && !(version >= SOURCE_SLOTS_VERSION && mode === "empty")) {
+      throw new Error(`Sound thing ${index + 1} uses an unsupported mode.`);
+    }
+    if ((mode === "empty") !== (item.sourceId === "")) throw new Error(`Sound thing ${index + 1} has an invalid source.`);
+    if (item.parts !== undefined && (version < SOURCE_SLOTS_VERSION || (mode !== undefined && mode !== "sample")
+      || !Array.isArray(item.parts) || item.parts.length > maxParts || !item.parts.every(isAudioRegion))) {
+      throw new Error(`Sound thing ${index + 1} has invalid combined regions.`);
+    }
+    if (item.overdubs !== undefined && (version < OVERDUB_VERSION || (mode !== undefined && mode !== "sample")
+      || !Array.isArray(item.overdubs) || item.overdubs.length > maxOverdubs || !item.overdubs.every(isOverdubVersion))) {
+      throw new Error(`Sound thing ${index + 1} has invalid overdub history.`);
+    }
+    const sample = mode === undefined || mode === "sample";
+    if (item.samplePitch !== undefined && (version < SAMPLE_PITCH_VERSION || !sample || !validSamplePitch(item.samplePitch))) {
+      throw new Error("Invalid sample pitch settings.");
+    }
+    if (item.width !== undefined && (version < STEREO_WIDTH_VERSION || mode === "empty" || !validStereoWidth(item.width))) {
+      throw new Error("This project contains invalid stereo width settings.");
+    }
+    if (item.loopCrossfadeMs !== undefined && (version < LOOP_CROSSFADE_VERSION || !sample || !validLoopCrossfade(item.loopCrossfadeMs))) {
+      throw new Error("This project contains an invalid loop crossfade.");
+    }
+    const hasCurves = hasFadeCurves(item);
+    if (hasCurves && version < FADE_CURVE_VERSION) throw new Error("Fade curves require project format 29.");
+    const hasFades = item.fadeIn !== undefined || item.fadeOut !== undefined || hasCurves;
+    const noteVoices = version >= NOTE_VOICE_VERSION;
+    const rackDefaults = version >= RACK_DEFAULTS_VERSION;
+    const padLoops = version >= PAD_LOOP_VERSION;
+    const padLimit = rackDefaults ? maxDrumPads : version >= SOURCE_SLOTS_VERSION ? legacyMaxDrumPads : padsPerPage;
+    if (hasFades && (!(sample && version >= SAMPLE_FADES_VERSION || mode === "instrument" && noteVoices) || !validSampleFades(item))) {
+      throw new Error(`Sound thing ${index + 1} has invalid sample fades.`);
+    }
+    const midiRecord = mode === "empty" && version >= MIDI_RECORD_VERSION;
+    if (item.midiBindings !== undefined && (version < LOOP_MIDI_VERSION || (!sample && !midiRecord)
+      || !isLoopMidiBindings(item.midiBindings, midiRecord ? recordMidiActions : loopMidiActions))) {
+      throw new Error(`Sound thing ${index + 1} has invalid loop controls.`);
+    }
+    if (item.overdubSource !== undefined && (version < LOOP_MIDI_VERSION || !sample || !isOverdubSource(item.overdubSource))) {
+      throw new Error(`Sound thing ${index + 1} has invalid loop controls.`);
+    }
+    if (item.loopRecording !== undefined && (!midiRecord || !isBlankLoopSettings(item.loopRecording))) {
+      throw new Error(`Sound thing ${index + 1} has invalid loop recording settings.`);
+    }
+    if (mode === "instrument" && (!isRecord(instrument)
+      || (instrument.hold !== "play-through" && instrument.hold !== "loop" && !(noteVoices && instrument.hold === "gate"))
+      || (instrument.tune !== undefined && (!rackDefaults || typeof instrument.tune !== "number"
+        || !Number.isFinite(instrument.tune) || Math.abs(instrument.tune) > maxTransposeSemitones))
+      || Object.keys(instrumentRanges).some((key) => !Number.isFinite(instrument[key])))) {
+      throw new Error(`Sound thing ${index + 1} has invalid instrument settings.`);
+    }
+    if (tempo !== undefined && (!isRecord(tempo) || mode === "instrument" || mode === "drumRack" || !isBpm(tempo.originalBpm)
+      || (tempo.sync !== "off" && tempo.sync !== "repitch")
+      || (tempo.quantize !== "none" && tempo.quantize !== "beat" && tempo.quantize !== "bar")
+      || (tempo.phaseBeat !== undefined && !Number.isFinite(tempo.phaseBeat))
+      || (tempo.offsetBeats !== undefined && (version < BEAT_OFFSET_VERSION || !isBeatOffset(tempo.offsetBeats)))
+      || (tempo.beatOrigin !== undefined && (version < BEAT_ORIGIN_VERSION || !sample || !isBeatOrigin(tempo.beatOrigin, item.duration)))
+      || (tempo.linkReferenceId !== undefined && (version < LINK_SYNC_VERSION || !sample || !item.loop || tempo.sync !== "off"
+        || typeof tempo.linkReferenceId !== "string" || !tempo.linkReferenceId)))) {
+      throw new Error(`Sound thing ${index + 1} has invalid tempo settings.`);
+    }
+    if (mode === "drumRack" && (!isRecord(rack)
+      || !["transient", "beat", "region", "manual"].includes(String(rack.mode))
+      || !isBpm(rack.bpm) || typeof rack.sensitivity !== "number" || !Number.isFinite(rack.sensitivity)
+      || !Number.isInteger(rack.regions) || ![0.25, 0.5, 1, 2, 4].includes(Number(rack.beatDivision))
+      || !Array.isArray(rack.pads) || rack.pads.length > padLimit
+      || (rack.slices === undefined ? rack.pads.length === 0 : rack.pads.length !== 0)
+      || rack.pads.some((pad) => !isRecord(pad) || !Number.isFinite(pad.start) || !Number.isFinite(pad.volumeDb) || !Number.isInteger(pad.choke)
+        || !validPadVoiceSettings(pad, noteVoices, padLoops, version >= FADE_CURVE_VERSION, version >= STEREO_WIDTH_VERSION, version >= PAD_MIX_VERSION)))) {
+      throw new Error(`Sound thing ${index + 1} has invalid drum rack settings.`);
+    }
+    if (isRecord(rack)) {
+      const samples = rack.samples;
+      const slices = rack.slices;
+      if ((version < SOURCE_SLOTS_VERSION && (rack.padCount !== undefined || samples !== undefined))
+        || (rack.triggerMode !== undefined && (!rackDefaults ||
+          (rack.triggerMode !== "trigger" && rack.triggerMode !== "gate" && !(padLoops && rack.triggerMode === "loop"))))
+        || (rack.padCount !== undefined && (typeof rack.padCount !== "number" || !Number.isInteger(rack.padCount) || rack.padCount < 1 || rack.padCount > padLimit))
+        || (slices !== undefined && (version < INDEPENDENT_SLICES_VERSION || !isRecord(slices) || Object.entries(slices).some(([slot, slice]) => {
+          const index = Number(slot);
+          return String(index) !== slot || !Number.isInteger(index) || index < 0 || index >= padLimit
+            || !isRecord(slice) || !isDrumSlice(slice, Number(item.duration)) || !validPadVoiceSettings(slice, noteVoices, padLoops, version >= FADE_CURVE_VERSION, version >= STEREO_WIDTH_VERSION, version >= PAD_MIX_VERSION);
+        })))
+        || (samples !== undefined && (!isRecord(samples) || Object.entries(samples).some(([slot, sample]) => {
+          const index = Number(slot);
+          return String(index) !== slot || !Number.isInteger(index) || index < 0 || index >= padLimit
+            || !isRecord(sample) || !isPadSample(sample) || !validPadVoiceSettings(sample, noteVoices, padLoops, version >= FADE_CURVE_VERSION, version >= STEREO_WIDTH_VERSION, version >= PAD_MIX_VERSION);
+        })))) throw new Error(`Sound thing ${index + 1} has invalid drum rack pads.`);
+    }
+
+    const legacyCompatible = {
+      ...item,
+      mode,
+      instrument,
+      tempo,
+      ...(mode === "drumRack" && { rack }),
+      sampleStart: typeof item.sampleStart === "number" ? item.sampleStart : 0,
+      sampleEnd: typeof item.sampleEnd === "number" ? item.sampleEnd : item.duration,
+      loopStart: typeof item.loopStart === "number" ? item.loopStart : 0,
+      loopEnd: typeof item.loopEnd === "number" ? item.loopEnd : item.duration,
+    } as unknown as StoredSoundThing;
+
+    return normalizeStoredSoundThing(legacyCompatible);
+  });
+}
+
+function validateRoutingForCards(value: unknown, cards: StoredSoundThing[], allowEffectRoutes = true, allowDelays = true, allowReverbs = true,
+  allowControls = true, allowModulation = true, allowDynamics = true) {
+  return validateRouting(value, new Set(cards.filter((card) => card.sourceId).map((card) => card.id)),
+    new Set(cards.map((card) => card.id)), allowEffectRoutes, allowDelays, allowReverbs, allowControls, allowModulation, allowDynamics);
+}
+
+function validateLoopLinks(cards: StoredSoundThing[], allowGroups = true) {
+  const links = cards.filter((card) => card.tempo?.linkReferenceId);
+  if (!links.length) return false;
+  const loops = new Map(cards.filter((card) => card.sourceId && card.loop && card.tempo
+    && (card.mode === undefined || card.mode === "sample")).map((card) => [card.id, card]));
+  const references = new Set<string>();
+  const followers = new Set<string>();
+  let hasGroups = false;
+  for (const follower of links) {
+    const referenceId = follower.tempo!.linkReferenceId!;
+    const reference = loops.get(referenceId);
+    const sharedReference = references.has(referenceId);
+    if (!loops.has(follower.id) || follower.tempo?.sync !== "off" || !reference || reference.tempo?.linkReferenceId
+      || referenceId === follower.id || followers.has(follower.id) || (sharedReference && !allowGroups)) {
+      throw new Error("This project has an invalid loop sync link.");
+    }
+    hasGroups ||= sharedReference;
+    followers.add(follower.id);
+    references.add(referenceId);
+  }
+  return hasGroups;
+}
+
+export async function createProjectFile(
+  soundThings: StoredSoundThing[],
+  availableSources: AudioSourceRecord[],
+  masterBpm = defaultBpm,
+  routing?: RoutingGraph,
+): Promise<Blob> {
+  const normalized = soundThings.map(normalizeStoredSoundThing);
+  const graph = routing && (routing.filters.length || routing.delays?.length || routing.reverbs?.length
+    || routing.duckers?.length || routing.dynamics?.length || routing.routes.length || routing.controls?.length || routing.modulators?.length || routing.modulations?.length)
+    ? validateRoutingForCards(routing, normalized) : undefined;
+  const usedSourceIds = referencedSourceIds(soundThings, graph);
+  const sources = availableSources.filter((source) => usedSourceIds.has(source.id));
+
+  for (const sourceId of usedSourceIds) {
+    if (!sources.some((source) => source.id === sourceId)) {
+      throw new Error("A card is missing its audio source. The project could not be exported.");
+    }
+  }
+
+  const audioSources: ProjectAudioSource[] = [];
+  const archive: Record<string, Uint8Array> = {};
+
+  for (const [index, source] of sources.entries()) {
+    const archivePath = `audio/source-${index + 1}.bin`;
+    audioSources.push({
+      id: source.id,
+      name: source.name,
+      mimeType: source.mimeType,
+      size: source.size,
+      duration: source.duration,
+      waveform: source.waveform,
+      archivePath,
+    });
+    archive[archivePath] = new Uint8Array(await source.blob.arrayBuffer());
+  }
+
+  const hasSyncGroups = validateLoopLinks(normalized);
+  const filterIds = new Set(graph?.filters.map(({ id }) => id));
+  const hasFilterChains = graph?.routes.some(({ soundId }) => filterIds.has(soundId));
+  const hasTempo = masterBpm !== defaultBpm || normalized.some((thing) => thing.tempo);
+  const hasRack = normalized.some((thing) => thing.mode === "drumRack");
+  const hasSlots = normalized.some((thing) => thing.mode === "empty" || thing.parts || (thing.rack && (rackPadCount(thing.rack) !== padsPerPage || thing.rack.samples)));
+  const hasOverdubs = normalized.some((thing) => thing.overdubs);
+  const hasLoopControls = normalized.some((thing) => thing.midiBindings || thing.overdubSource);
+  const hasMidiRecord = normalized.some((thing) => thing.midiBindings?.record || thing.loopRecording);
+  const hasSampleFades = normalized.some((thing) => thing.fadeIn || thing.fadeOut);
+  const hasNoteVoices = normalized.some((thing) => thing.mode === "instrument" && (thing.fadeIn || thing.fadeOut || thing.instrument?.hold === "gate")
+    || thing.rack && (thing.rack.pads[0]?.start !== thing.sampleStart || thing.rack.pads.some(hasPadVoiceSettings)
+      || Object.values(thing.rack.samples ?? {}).some(hasPadVoiceSettings)));
+  const hasRackDefaults = normalized.some(({ rack, instrument }) => instrument?.tune !== undefined || rack && (
+    rack.triggerMode || rackPadCount(rack) > legacyMaxDrumPads || rack.regions > legacyMaxDrumPads
+    || rack.pads.some((pad) => pad.gate === false) || Object.values(rack.samples ?? {}).some((pad) => pad.gate === false)));
+  const hasPadLoops = normalized.some(({ rack }) => rack && (rack.triggerMode === "loop"
+    || rack.pads.some((pad) => pad.gate === "loop") || Object.values(rack.slices ?? {}).some((pad) => pad.gate === "loop")
+    || Object.values(rack.samples ?? {}).some((pad) => pad.gate === "loop")));
+  const variablePatterns = graph?.modulators?.some(({ settings }) => settings.type === "pattern" && settings.steps.length !== patternSteps);
+  const hasCardMix = normalized.some(card => card.color || card.pan || card.muted || card.solo)
+    || routingEffects(graph).some(card => card.color) || graph?.modulators?.some(card => card.color);
+  const hasBookmarks = normalized.some(card => card.bookmarks) || routingEffects(graph).some(card => card.bookmarks)
+    || graph?.modulators?.some(card => card.bookmarks);
+  const hasCurves = normalized.some(card => hasFadeCurves(card) || (card.rack && [
+    ...card.rack.pads, ...Object.values(card.rack.slices ?? {}), ...Object.values(card.rack.samples ?? {})
+  ].some(hasFadeCurves))) || graph?.reverbs?.some(card => typeof card.settings.impulse !== "string" && hasFadeCurves(card.settings.impulse));
+  const hasPadBookmarks = normalized.some(({ rack }) => rack && [
+    ...rack.pads, ...Object.values(rack.slices ?? {}), ...Object.values(rack.samples ?? {}),
+  ].some(pad => pad.bookmarks !== undefined));
+  const hasPadMix = normalized.some(({ rack }) => rack && [
+    ...rack.pads, ...Object.values(rack.slices ?? {}), ...Object.values(rack.samples ?? {})
+  ].some(pad => pad.muted || pad.solo));
+  const version = usesCreativeFilters(graph) ? CREATIVE_FILTER_VERSION
+    : usesExtendedFilterLfo(graph) ? EXTENDED_FILTER_LFO_VERSION
+    : hasPadMix ? PAD_MIX_VERSION
+    : graph?.modulations?.some(link => link.parameter === "pan" || link.parameter === "width") ? STEREO_MODULATION_VERSION
+    : normalized.some(card => card.loopCrossfadeMs !== undefined) ? LOOP_CROSSFADE_VERSION
+    : graph?.dynamics?.length ? DYNAMICS_VERSION
+    : (hasPadBookmarks || normalized.some(card => card.width !== undefined)) ? STEREO_WIDTH_VERSION
+    : normalized.some(card => card.samplePitch !== undefined) ? SAMPLE_PITCH_VERSION
+    : hasCurves ? FADE_CURVE_VERSION
+    : graph?.modulations?.some(link => link.strength !== undefined || link.inverted !== undefined) ? MODULATION_AMOUNT_VERSION
+    : hasBookmarks ? BOOKMARK_VERSION
+    : graph?.reverbs?.some(card => card.settings.dry !== undefined) ? INDEPENDENT_REVERB_VERSION
+    : hasCardMix ? CARD_MIX_VERSION
+    : variablePatterns ? VARIABLE_PATTERN_VERSION
+    : hasPadLoops ? PAD_LOOP_VERSION
+    : graph?.modulators?.length ? MODULATION_VERSION
+    : graph?.duckers?.length ? CONTROL_VERSION
+    : graph?.reverbs?.length ? REVERB_VERSION
+    : graph?.delays?.length ? DELAY_VERSION
+    : normalized.some(({ rack }) => rack?.slices !== undefined) ? INDEPENDENT_SLICES_VERSION
+    : hasFilterChains ? FILTER_CHAIN_VERSION
+    : hasSyncGroups ? SYNC_GROUP_VERSION
+    : normalized.some((thing) => thing.tempo?.beatOrigin !== undefined) ? BEAT_ORIGIN_VERSION
+    : normalized.some((thing) => thing.tempo?.linkReferenceId) ? LINK_SYNC_VERSION
+    : normalized.some((thing) => thing.tempo?.offsetBeats) ? BEAT_OFFSET_VERSION
+    : hasRackDefaults ? RACK_DEFAULTS_VERSION : hasNoteVoices ? NOTE_VOICE_VERSION : hasSampleFades ? SAMPLE_FADES_VERSION
+    : hasMidiRecord ? MIDI_RECORD_VERSION : hasLoopControls ? LOOP_MIDI_VERSION : hasOverdubs ? OVERDUB_VERSION : graph ? ROUTING_VERSION
+    : hasSlots ? SOURCE_SLOTS_VERSION : hasRack ? RACK_VERSION : hasTempo ? TEMPO_VERSION
+    : normalized.some((thing) => thing.mode === "instrument") ? INSTRUMENT_VERSION : SAMPLER_VERSION;
+  const manifest: ProjectManifest = {
+    format: PROJECT_FORMAT,
+    version,
+    createdAt: new Date().toISOString(),
+    soundThings: normalized,
+    audioSources,
+    ...(version >= TEMPO_VERSION && { masterBpm }),
+    ...(graph && { routing: graph }),
+  };
+
+  archive[MANIFEST_PATH] = strToU8(JSON.stringify(manifest, null, 2));
+  const zipped = zipSync(archive, { level: 6 });
+  const bytes = zipped.buffer.slice(zipped.byteOffset, zipped.byteOffset + zipped.byteLength) as ArrayBuffer;
+  return new Blob([bytes], { type: "application/zip" });
+}
+
+export async function readProjectFile(file: File): Promise<ImportedProject> {
+  let archive: Record<string, Uint8Array>;
+  try {
+    archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
+  } catch {
+    throw new Error("This file is not a valid soundThing project archive.");
+  }
+
+  const manifestBytes = archive[MANIFEST_PATH];
+  if (!manifestBytes) throw new Error("This project is missing its manifest.");
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(strFromU8(manifestBytes));
+  } catch {
+    throw new Error("The project manifest could not be read.");
+  }
+
+  if (!isRecord(parsed) || parsed.format !== PROJECT_FORMAT) {
+    throw new Error("This is not a soundThing project file.");
+  }
+  if (parsed.version !== SAMPLER_VERSION && parsed.version !== INSTRUMENT_VERSION && parsed.version !== TEMPO_VERSION && parsed.version !== RACK_VERSION
+    && parsed.version !== SOURCE_SLOTS_VERSION && parsed.version !== ROUTING_VERSION && parsed.version !== OVERDUB_VERSION
+    && parsed.version !== LOOP_MIDI_VERSION && parsed.version !== MIDI_RECORD_VERSION && parsed.version !== SAMPLE_FADES_VERSION
+    && parsed.version !== NOTE_VOICE_VERSION && parsed.version !== RACK_DEFAULTS_VERSION && parsed.version !== BEAT_OFFSET_VERSION
+    && parsed.version !== LINK_SYNC_VERSION && parsed.version !== BEAT_ORIGIN_VERSION && parsed.version !== SYNC_GROUP_VERSION
+    && parsed.version !== FILTER_CHAIN_VERSION && parsed.version !== INDEPENDENT_SLICES_VERSION && parsed.version !== DELAY_VERSION
+    && parsed.version !== REVERB_VERSION && parsed.version !== CONTROL_VERSION && parsed.version !== MODULATION_VERSION
+    && parsed.version !== PAD_LOOP_VERSION && parsed.version !== VARIABLE_PATTERN_VERSION && parsed.version !== CARD_MIX_VERSION && parsed.version !== INDEPENDENT_REVERB_VERSION && parsed.version !== BOOKMARK_VERSION && parsed.version !== MODULATION_AMOUNT_VERSION && parsed.version !== FADE_CURVE_VERSION && parsed.version !== SAMPLE_PITCH_VERSION
+    && parsed.version !== STEREO_WIDTH_VERSION && parsed.version !== DYNAMICS_VERSION && parsed.version !== LOOP_CROSSFADE_VERSION && parsed.version !== STEREO_MODULATION_VERSION && parsed.version !== PAD_MIX_VERSION && parsed.version !== EXTENDED_FILTER_LFO_VERSION && parsed.version !== CREATIVE_FILTER_VERSION) {
+    throw new Error(`This project uses an unsupported format version (${String(parsed.version)}).`);
+  }
+  if (parsed.version >= TEMPO_VERSION && !isBpm(parsed.masterBpm)) throw new Error("This project has an invalid master tempo.");
+
+  const soundThings = validateSoundThings(parsed.soundThings, parsed.version);
+  if (new Set(soundThings.map((thing) => thing.id)).size !== soundThings.length) {
+    throw new Error("This project contains duplicate sound-thing IDs.");
+  }
+  validateLoopLinks(soundThings, parsed.version >= SYNC_GROUP_VERSION);
+  const bindings = soundThings.flatMap((thing) => Object.values(thing.midiBindings ?? {}).map(midiTriggerKey));
+  if (new Set(bindings).size !== bindings.length) throw new Error("This project contains duplicate loop MIDI bindings.");
+  const routing = parsed.version === ROUTING_VERSION || (parsed.version > ROUTING_VERSION && parsed.routing !== undefined)
+    ? validateRoutingForCards(parsed.routing, soundThings, parsed.version >= FILTER_CHAIN_VERSION, parsed.version >= DELAY_VERSION,
+      parsed.version >= REVERB_VERSION, parsed.version >= CONTROL_VERSION, parsed.version >= MODULATION_VERSION, parsed.version >= DYNAMICS_VERSION) : undefined;
+  if (parsed.version < CREATIVE_FILTER_VERSION && usesCreativeFilters(routing)) throw new Error("Creative filters require project format 37.");
+  if (parsed.version < EXTENDED_FILTER_LFO_VERSION && usesExtendedFilterLfo(routing)) {
+    throw new Error("Extended filters and random LFO shapes require project format 36.");
+  }
+  if (parsed.version < STEREO_MODULATION_VERSION && routing?.modulations?.some(link => link.parameter === "pan" || link.parameter === "width")) {
+    throw new Error("Stereo modulation requires project format 34.");
+  }
+  if (parsed.version < FADE_CURVE_VERSION && routing?.reverbs?.some(card => typeof card.settings.impulse !== "string" && hasFadeCurves(card.settings.impulse))) {
+    throw new Error("Fade curves require project format 29.");
+  }
+  if (parsed.version < MODULATION_AMOUNT_VERSION && routing?.modulations?.some(link => link.strength !== undefined || link.inverted !== undefined)) {
+    throw new Error("Modulation strength and direction require project format 28.");
+  }
+  if (parsed.version < BOOKMARK_VERSION && (routingEffects(routing).some(card => card.bookmarks)
+    || routing?.modulators?.some(card => card.bookmarks))) {
+    throw new Error("Knob bookmarks require project format 27.");
+  }
+  if (parsed.version < INDEPENDENT_REVERB_VERSION && routing?.reverbs?.some(card => card.settings.dry !== undefined)) {
+    throw new Error("Independent reverb gains require project format 26.");
+  }
+  if (parsed.version < CARD_MIX_VERSION && (routingEffects(routing).some(card => card.color) || routing?.modulators?.some(card => card.color))) {
+    throw new Error("Card colors require project format 25.");
+  }
+  if (parsed.version < VARIABLE_PATTERN_VERSION && routing?.modulators?.some(({ settings }) =>
+    settings.type === "pattern" && settings.steps.length !== patternSteps)) {
+    throw new Error("Variable automation resolution requires project format 24.");
+  }
+  if (!Array.isArray(parsed.audioSources)) {
+    throw new Error("The project manifest has no valid audio-source list.");
+  }
+
+  const audioSources: AudioSourceRecord[] = parsed.audioSources.map((item, index) => {
+    if (!isRecord(item) ||
+      typeof item.id !== "string" ||
+      typeof item.name !== "string" ||
+      typeof item.mimeType !== "string" ||
+      typeof item.size !== "number" ||
+      typeof item.duration !== "number" ||
+      !Array.isArray(item.waveform) ||
+      !item.waveform.every((point) => typeof point === "number" && Number.isFinite(point)) ||
+      typeof item.archivePath !== "string" ||
+      !item.archivePath.startsWith("audio/")) {
+      throw new Error(`Audio source ${index + 1} in this project is invalid.`);
+    }
+
+    const bytes = archive[item.archivePath];
+    if (!bytes || bytes.byteLength !== item.size) {
+      throw new Error(`Audio data for "${item.name}" is missing or incomplete.`);
+    }
+
+    return {
+      id: item.id,
+      name: item.name,
+      mimeType: item.mimeType,
+      size: item.size,
+      duration: item.duration,
+      waveform: item.waveform as number[],
+      blob: new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
+        type: item.mimeType,
+      }),
+    };
+  });
+
+  const sourceIds = new Set(audioSources.map((source) => source.id));
+  if (sourceIds.size !== audioSources.length) throw new Error("This project contains duplicate audio-source IDs.");
+  if ([...referencedSourceIds(soundThings, routing)].some((sourceId) => !sourceIds.has(sourceId))) {
+    throw new Error("One or more cards refer to missing audio sources.");
+  }
+
+  return { soundThings, audioSources,
+    ...(parsed.version >= TEMPO_VERSION && { masterBpm: parsed.masterBpm as number }), ...(routing && { routing }),
+  };
+}

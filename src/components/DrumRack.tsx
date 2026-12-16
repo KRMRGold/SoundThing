@@ -1,0 +1,468 @@
+import RangeSlider from "./RangeSlider";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { makePad, maxDrumBanks, maxDrumPads, midiNoteForPad, minimumSlice, moveRackPad, padForMidiNote, padKeys, padsPerPage,
+  padAudible, padTriggerMode, padUsesGate, rackPadCount, rackPadSequence, rackSlices, sliceRack, withRackSlices, type DrumRackSettings, type DrumSlice, type PadBookmarks, type PadTriggerMode, type SliceMode } from "../audio/drumRack";
+import { getDecodedAudio, readDrumPlayhead, readPlayingPads, subscribeToNoteActivity } from "../audio/engine";
+import { defaultPadEnvelope, maxTransposeSemitones } from "../audio/instrumentSettings";
+import { midiNoteName, useNoteInputFeedback } from "../audio/noteInputFeedback";
+import { carriesAudio, dragCardAudio, dragPadSequence, readDraggedPad } from "./audioDrop";
+import CardKnob from "./CardKnob";
+import EnvelopeControls from "./EnvelopeControls";
+import FadeControls from "./FadeControls";
+import SamplerWaveform from "./SamplerWaveform";
+import SilenceControls from "./SilenceControls";
+import type { SilenceEdit } from "../audio/sampleEditing";
+import { BpmInput } from "./TempoControls";
+
+const noPeaks: number[] = [];
+const padMoveType = "application/x-soundthing-pad-move";
+const triggerLabels = { trigger: "Trigger", gate: "Gate", loop: "Loop while held" };
+
+export default function DrumRack({ id, rack, audio, waveform, duration, start, end, page, onPage, onChange, onPlay, onDropSample, onAudioEdit, onSequenceCard, level }: {
+  id: string;
+  rack: DrumRackSettings;
+  audio?: AudioBuffer;
+  waveform: number[];
+  duration: number;
+  start: number;
+  end: number;
+  page: number;
+  onPage: (page: number) => void;
+  onChange: (value: DrumRackSettings, bookmarksOnly?: boolean) => void;
+  onPlay: (index: number) => Promise<(() => void) | undefined>;
+  onDropSample: (index: number, transfer: DataTransfer) => void;
+  onAudioEdit: (index: number, edit: SilenceEdit | "reverse" | "normalize" | "trim-silence") => void;
+  onSequenceCard: () => void;
+  level: ReactNode;
+}) {
+  const [selected, setSelected] = useState(0);
+  const [padFocus, setPadFocus] = useState(0);
+  const [showSlices, setShowSlices] = useState(false);
+  const [dropTarget, setDropTarget] = useState<number>();
+  const draggingPad = useRef<number | undefined>(undefined);
+  const pointerNotes = useRef(new Map<number, { pad: number; release?: () => void }>());
+  useEffect(() => {
+    const notes = pointerNotes.current;
+    const end = (event: PointerEvent) => { const press = notes.get(event.pointerId); notes.delete(event.pointerId); press?.release?.(); };
+    const clear = () => { for (const press of notes.values()) press.release?.(); notes.clear(); };
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("blur", clear);
+    return () => { window.removeEventListener("pointerup", end); window.removeEventListener("pointercancel", end); window.removeEventListener("blur", clear); clear(); };
+  }, []);
+  const [playingAll, setPlayingAll] = useState(false);
+  const sequenceRun = useRef(0);
+  const sequenceTimer = useRef<number | undefined>(undefined);
+  const sequenceRelease = useRef<(() => void) | undefined>(undefined);
+  const stopSequence = useCallback(() => {
+    sequenceRun.current += 1;
+    window.clearTimeout(sequenceTimer.current);
+    sequenceRelease.current?.();
+    sequenceRelease.current = undefined;
+    setPlayingAll(false);
+  }, []);
+  useEffect(() => stopSequence, [stopSequence]);
+  const { held, last } = useNoteInputFeedback(id);
+  const subscribe = useCallback((listener: () => void) => subscribeToNoteActivity(id, listener), [id]);
+  const readPads = useCallback(() => readPlayingPads(id), [id]);
+  const activity = useSyncExternalStore(subscribe, readPads);
+  const playing = new Set(activity ? activity.split(",").map(Number) : []);
+  const count = rackPadCount(rack);
+  const index = Math.min(selected, count - 1);
+  const slices = rackSlices(rack, end);
+  const sliceRanges = Object.entries(slices).map(([slot, slice]) => ({
+    index: Number(slot), sampleStart: slice.start, sampleEnd: slice.end,
+  }));
+  const sample = rack.samples?.[index];
+  const slice = slices[index];
+  const pad = sample ?? slice;
+  const selectedSlice = (showSlices || !sample) ? slice : undefined;
+  const sliceEnd = selectedSlice?.end ?? end;
+  const playingSlices = sliceRanges.filter(({ index }) => playing.has(index) && !rack.samples?.[index]);
+  const previewIndex = index;
+  const preview = rack.samples?.[previewIndex];
+  const previewAudio = preview && getDecodedAudio(preview.sourceId);
+  const previewVisible = Boolean(previewAudio && !showSlices);
+  const readPreviewPlayhead = useCallback(() => readDrumPlayhead(id, [previewIndex]), [id, previewIndex]);
+  const readSlicePlayhead = useCallback(() => readDrumPlayhead(id, activity
+    ? activity.split(",").map(Number).filter((slot) => !rack.samples?.[slot]) : []), [id, activity, rack.samples]);
+  const occupied = Math.max(0, ...[...Object.keys(slices), ...Object.keys(rack.samples ?? {})].map((slot) => Number(slot) + 1));
+  const bankCount = count / padsPerPage;
+  const lastPage = bankCount - 1;
+  const currentPage = Math.min(lastPage, page);
+  const offset = currentPage * padsPerPage;
+  const rackMode = rack.triggerMode ?? "trigger";
+  const freeSlot = Array.from({ length: maxDrumPads }, (_, slot) => slot).find((slot) => !slices[slot] && !rack.samples?.[slot]);
+
+  function changeBank(bank: number) {
+    const first = bank * padsPerPage;
+    if (index < first || index >= first + padsPerPage) selectPad(first);
+    else onPage(bank);
+  }
+
+  function select(slot: number) {
+    setSelected(slot);
+    onPage(Math.floor(slot / padsPerPage));
+  }
+
+  function selectPad(slot: number) {
+    if (slot !== index) {
+      setPadFocus((value) => value + 1);
+      setShowSlices(false);
+    }
+    select(slot);
+  }
+
+  function resizeBanks(banks: number) {
+    onChange({ ...rack, padCount: banks * padsPerPage });
+    changeBank(Math.min(currentPage, banks - 1));
+  }
+
+  function clamp(slot: number, time: number) {
+    return Math.max(0, Math.min(slices[slot].end - minimumSlice, time));
+  }
+
+  function move(slot: number, time: number) {
+    const entry = slices[slot];
+    if (entry && entry.start !== time) onChange(withRackSlices(rack, { ...slices, [slot]: { ...entry, start: time } }));
+  }
+
+  function insert(time: number) {
+    if (freeSlot === undefined || time < 0 || time > duration - minimumSlice) return;
+    const contains = ({ sampleStart, sampleEnd }: typeof sliceRanges[number]) => sampleStart <= time && time < sampleEnd;
+    const original = sliceRanges.find((entry) => entry.index === index && contains(entry)) ?? sliceRanges.find(contains);
+    const sliceEnd = original?.sampleEnd ?? sliceRanges.reduce((boundary, { sampleStart }) =>
+      sampleStart > time ? Math.min(boundary, sampleStart) : boundary, duration);
+    if (sliceEnd - time < minimumSlice || (original && time - original.sampleStart < minimumSlice)) return;
+    const nextSlices = { ...slices, [freeSlot]: { ...makePad(time), end: sliceEnd } };
+    if (original) nextSlices[original.index] = { ...slices[original.index], end: time };
+    onChange({ ...withRackSlices(rack, nextSlices), padCount: Math.max(count, (Math.floor(freeSlot / padsPerPage) + 1) * padsPerPage) });
+    setShowSlices(true);
+    select(freeSlot);
+  }
+
+  function releasePad(pointer: number) {
+    const press = pointerNotes.current.get(pointer);
+    pointerNotes.current.delete(pointer);
+    press?.release?.();
+  }
+
+  function updatePad(changes: Partial<DrumSlice>, bookmarksOnly = false) {
+    if (sample) {
+      onChange({ ...rack, samples: { ...rack.samples, [index]: { ...sample, ...changes } } }, bookmarksOnly);
+      return;
+    }
+    if (!slice) return;
+    if (rack.slices || changes.start !== undefined || changes.end !== undefined) {
+      onChange(withRackSlices(rack, { ...slices, [index]: { ...slice, ...changes } }), bookmarksOnly);
+      return;
+    }
+    const pads = rack.pads.map((entry, padIndex) => padIndex === index ? { ...entry, ...changes } : entry);
+    onChange({ ...rack, pads }, bookmarksOnly);
+  }
+
+  function movePad(from: number, to: number) {
+    const next = moveRackPad(rack, from, to, end);
+    if (next === rack) return;
+    onChange(next);
+    selectPad(to);
+  }
+
+  function padBookmark(key: keyof PadBookmarks) {
+    return { positions: pad?.bookmarks?.[key], onChange: (positions: number[]) => {
+      const bookmarks = { ...pad?.bookmarks };
+      if (positions.length) bookmarks[key] = positions;
+      else delete bookmarks[key];
+      updatePad({ bookmarks: Object.keys(bookmarks).length ? bookmarks : undefined }, true);
+    } };
+  }
+
+  function trimPad(edge: "start" | "end", time: number) {
+    if (!pad || !Number.isFinite(time)) return pad?.[edge];
+    const maximum = sample ? getDecodedAudio(sample.sourceId)?.duration ?? sample.end : duration;
+    const next = edge === "start"
+      ? Math.max(0, Math.min(pad.end - minimumSlice, time))
+      : Math.min(maximum, Math.max(pad.start + minimumSlice, time));
+    if (Math.abs(next - pad[edge]) > 0.000001) updatePad({ [edge]: next });
+    return next;
+  }
+
+  const sequence = rackPadSequence(rack, end, "");
+  function playAllPads() {
+    if (playingAll) { stopSequence(); return; }
+    if (!sequence.length) return;
+    const run = ++sequenceRun.current;
+    setPlayingAll(true);
+    let step = 0;
+    const playStep = () => {
+      if (sequenceRun.current !== run) return;
+      const entry = sequence[step];
+      if (!entry) { stopSequence(); return; }
+      selectPad(entry.index);
+      void onPlay(entry.index).then((release) => {
+        if (sequenceRun.current !== run) { release?.(); return; }
+        sequenceRelease.current = release;
+      });
+      step += 1;
+      sequenceTimer.current = window.setTimeout(() => {
+        sequenceRelease.current?.();
+        sequenceRelease.current = undefined;
+        playStep();
+      }, Math.max(30, entry.seconds * 1000));
+    };
+    playStep();
+  }
+
+  return (
+    <>
+      {previewVisible && preview && previewAudio ?
+        <SamplerWaveform focusRegion={`${padFocus}:${previewIndex}:${preview.sourceId}`} audio={previewAudio} duration={previewAudio.duration} waveform={noPeaks}
+          regionLabel="Pad sample region"
+          sampleStart={preview.start} sampleEnd={Math.min(preview.end, previewAudio.duration)} fades={preview}
+          onFadesChange={updatePad}
+          onDragRegion={(transfer) => dragCardAudio(transfer, id, previewIndex)} readOnly={previewIndex !== index} minimumRegion={minimumSlice}
+          active={playing.has(previewIndex)} viewSwitch={{ label: "Slices", onClick: () => setShowSlices(true) }}
+          playing={playing.has(previewIndex)} paused={false} readPlayhead={readPreviewPlayhead}
+          onRegionChange={({ sampleStart: start, sampleEnd: end }) => {
+            if (previewIndex === index && (preview.start !== start || preview.end !== end)) updatePad({ start, end });
+          }} /> :
+      <SamplerWaveform focusRegion={`slices:${padFocus}`} audio={audio} waveform={waveform} duration={duration} sampleStart={selectedSlice?.start ?? start} sampleEnd={sliceEnd}
+        fades={selectedSlice} onFadesChange={selectedSlice && !sample ? updatePad : undefined}
+        onDragRegion={slice && !sample ? (transfer) => dragCardAudio(transfer, id, index) : undefined}
+        playing={playingSlices.length > 0} paused={false} readPlayhead={readSlicePlayhead} minimumRegion={minimumSlice}
+        onRegionChange={({ sampleEnd }) => {
+          if (selectedSlice && sampleEnd !== selectedSlice.end) {
+            onChange(withRackSlices(rack, { ...slices, [index]: { ...selectedSlice, end: sampleEnd } }));
+          }
+        }}
+        activeSlices={playingSlices}
+        viewSwitch={previewAudio && showSlices ? { label: `Pad ${previewIndex + 1}`, onClick: () => setShowSlices(false) } : undefined}
+        slices={{ ranges: sliceRanges, active: selectedSlice ? index : -1,
+          onInsert: freeSlot !== undefined ? insert : undefined, onSelect: select, onMove: move, clamp }} />}
+      <div className="pad-navigation nodrag nopan nowheel">
+        <button type="button" className="card-action" aria-pressed={playingAll} disabled={!sequence.length && !playingAll}
+          title="Play every audible pad in order, back to back like one line"
+          onClick={playAllPads}>{playingAll ? "Stop" : "Play all pads"}</button>
+        <button type="button" className="card-action" draggable={sequence.length > 0} disabled={!sequence.length}
+          title="Make a new waveform card from every audible pad in order — or drag this onto the canvas"
+          onDragStart={(event) => { event.stopPropagation(); dragPadSequence(event.dataTransfer, id); }}
+          onClick={onSequenceCard}>Pads to waveform</button>
+        <label>Banks <select aria-label="Banks" value={bankCount} onChange={(event) => resizeBanks(Number(event.target.value))}>
+          {Array.from({ length: maxDrumBanks }, (_, index) => index + 1).map((banks) => <option key={banks} value={banks}
+            disabled={banks * padsPerPage < occupied}>{banks}</option>)}
+        </select></label>
+        <label>Default <select aria-label="Rack trigger mode" value={rackMode}
+          onChange={(event) => onChange({ ...rack, triggerMode: event.currentTarget.value as PadTriggerMode })}>
+          {Object.entries(triggerLabels).map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}
+        </select></label>
+        <output aria-label="Last pad note" className="note-readout">{last
+          ? `Pad ${padForMidiNote(last.note) + 1} · ${last.key ?? midiNoteName(last.note)} · MIDI ${last.note}`
+          : `Pad ${index + 1} · ${padKeys[index % padsPerPage]} · MIDI ${midiNoteForPad(index)}`}</output>
+      </div>
+      {lastPage > 0 && <div className="pad-overview nodrag nopan nowheel" role="group" aria-label="Pad banks" onKeyDown={(event) => {
+        const steps = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
+        if (!(event.key in steps)) return;
+        const step = steps[event.key as keyof typeof steps];
+        const bank = Math.max(0, Math.min(lastPage, currentPage + step));
+        event.preventDefault();
+        event.stopPropagation();
+        changeBank(bank);
+        event.currentTarget.querySelectorAll("button")[bank]?.focus();
+      }}>
+        {Array.from({ length: lastPage + 1 }, (_, bank) => {
+          const first = bank * padsPerPage;
+          const end = first + padsPerPage;
+          return <button type="button" key={bank} aria-label={`Pads ${first + 1}–${end}`} aria-pressed={bank === currentPage}
+            onClick={() => changeBank(bank)}
+            onDragEnter={(event) => { if (carriesAudio(event.dataTransfer)) changeBank(bank); }}
+            onDragOver={(event) => { if (carriesAudio(event.dataTransfer)) { event.preventDefault(); event.stopPropagation(); } }}
+            onDrop={(event) => { if (carriesAudio(event.dataTransfer)) { event.preventDefault(); event.stopPropagation(); } }}>
+            <span className="pad-bank-map" aria-hidden="true">
+              {Array.from({ length: padsPerPage }, (_, cell) => {
+                const slot = first + cell;
+                return <span key={cell} style={{ gridRow: 4 - Math.floor(cell / 4), gridColumn: cell % 4 + 1 }}
+                  data-filled={Boolean(rack.samples?.[slot] || slices[slot])} data-playing={playing.has(slot) || undefined} />;
+              })}
+            </span>
+            <span>{first + 1}–{end}</span>
+          </button>;
+        })}
+      </div>}
+      <div className="drum-pads nodrag nopan nowheel" role="group" aria-label="Drum pads">
+        {padKeys.map((key, localIndex) => {
+          const padIndex = offset + localIndex;
+          const loaded = rack.samples?.[padIndex];
+          const slot = loaded ?? slices[padIndex];
+          const filled = Boolean(slot);
+          const gate = filled && padUsesGate(rack, slot);
+          const note = midiNoteForPad(padIndex);
+          return <button type="button" key={localIndex} draggable={filled} style={{ gridRow: 4 - Math.floor(localIndex / 4), gridColumn: localIndex % 4 + 1 }}
+            aria-label={`Pad ${padIndex + 1}, MIDI ${note}, key ${key}`}
+            aria-description={`MIDI keyboard note ${midiNoteName(note)}`}
+            aria-pressed={index === padIndex} data-empty={!filled} data-playing={playing.has(padIndex) || undefined}
+            data-pad-muted={slot?.muted || undefined} data-pad-solo={slot?.solo || undefined}
+            data-pad-silent={filled && !padAudible(rack, padIndex, end) || undefined}
+            data-held={held.includes(note) || undefined} data-drop-target={dropTarget === padIndex || undefined}
+            title={filled ? `${loaded?.name ?? `Slice ${padIndex + 1}`} · Click to play, drag to copy or move` : "Drop audio here"}
+            onDragStart={(event) => {
+              if (!filled) { event.preventDefault(); return; }
+              event.stopPropagation();
+              for (const [pointer, press] of pointerNotes.current) if (press.pad === padIndex) releasePad(pointer);
+              draggingPad.current = padIndex;
+              dragCardAudio(event.dataTransfer, id, padIndex);
+              event.dataTransfer.setData(padMoveType, id);
+              event.dataTransfer.effectAllowed = "copyMove";
+            }}
+            onDragEnd={() => { draggingPad.current = undefined; setDropTarget(undefined); }}
+            onDragEnter={(event) => { if (carriesAudio(event.dataTransfer)) setDropTarget(padIndex); }}
+            onDragLeave={(event) => {
+              if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+                setDropTarget((current) => current === padIndex ? undefined : current);
+              }
+            }}
+            onDragOver={(event) => {
+              if (!carriesAudio(event.dataTransfer)) return;
+              event.preventDefault(); event.stopPropagation();
+              event.dataTransfer.dropEffect = draggingPad.current === undefined ? "copy" : "move";
+            }}
+            onDrop={(event) => {
+              if (!carriesAudio(event.dataTransfer)) return;
+              event.preventDefault(); event.stopPropagation(); setDropTarget(undefined);
+              if (event.dataTransfer.getData(padMoveType) === id) {
+                const from = readDraggedPad(event.dataTransfer);
+                if (from !== undefined) movePad(from, padIndex);
+                return;
+              }
+              selectPad(padIndex);
+              onDropSample(padIndex, event.dataTransfer);
+            }}
+            aria-keyshortcuts={filled ? "Alt+ArrowLeft Alt+ArrowRight" : undefined}
+            onKeyDown={(event) => {
+              if (!filled || !event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+              event.preventDefault(); event.stopPropagation();
+              movePad(padIndex, padIndex + (event.key === "ArrowLeft" ? -1 : 1));
+            }}
+            onPointerDown={(event) => {
+              if (event.button !== 0 || !gate) return;
+              // Mouse capture prevents native HTML drag from starting on a gated pad.
+              if (event.pointerType !== "mouse") event.currentTarget.setPointerCapture(event.pointerId);
+              selectPad(padIndex);
+              const pointer = event.pointerId;
+              const press: { pad: number; release?: () => void } = { pad: padIndex };
+              pointerNotes.current.set(pointer, press);
+              void onPlay(padIndex).then((release) => {
+                if (pointerNotes.current.get(pointer) === press) press.release = release;
+                else release?.();
+              });
+            }} onPointerUp={(event) => releasePad(event.pointerId)}
+            onPointerCancel={(event) => releasePad(event.pointerId)}
+            onLostPointerCapture={(event) => releasePad(event.pointerId)}
+            onClick={(event) => {
+              selectPad(padIndex);
+              if (filled && (!gate || event.detail === 0)) void onPlay(padIndex).then((release) => {
+                if (release) window.setTimeout(release, 150);
+              });
+            }}>
+            <span>{padIndex + 1}{filled && <small>{loaded?.name ?? "Slice"}</small>}</span><span className="pad-keys"><strong className="pad-note">{midiNoteName(note)}</strong><kbd>{key}</kbd></span>
+          </button>;
+        })}
+      </div>
+      {pad && <SilenceControls key={index} pad start={pad.start} end={pad.end}
+        onApply={(edit) => onAudioEdit(index, edit)} />}
+      <div className="card-performance rack-performance">
+      <div className="card-details rack-details">
+      {pad && <details className="pad-sound nodrag nopan nowheel" open>
+        <summary>Pad {index + 1} sound</summary>
+        <div className="pad-mix" role="group" aria-label="Selected pad mix">
+          <button type="button" className="card-action" aria-label="Pad mute" aria-pressed={Boolean(pad.muted)}
+            title="Mute this pad" onClick={() => updatePad({ muted: pad.muted ? undefined : true })}>M</button>
+          <button type="button" className="card-action" aria-label="Pad solo" aria-pressed={Boolean(pad.solo)}
+            title="Solo this pad across the rack" onClick={() => updatePad({ solo: pad.solo ? undefined : true })}>S</button>
+        </div>
+        <div className="sample-trim pad-fades" role="group" aria-label="Pad fades and pitch">
+          <FadeControls fades={pad} length={pad.end - pad.start} onChange={updatePad} bookmark={padBookmark} />
+          <CardKnob label="Pad pitch" resetValue={0} min={-maxTransposeSemitones} max={maxTransposeSemitones} step={1} value={pad.tune ?? 0}
+            bookmark={padBookmark("pitch")} display={(value) => `${value > 0 ? "+" : ""}${value} st`} onChange={(tune) => updatePad({ tune })} />
+        </div>
+        <button type="button" className="card-action reverse-pad" onClick={() => onAudioEdit(index, "reverse")}>Reverse pad</button>
+        <button type="button" className="card-action" title="Normalize this pad's audio to −1 dBFS"
+          onClick={() => onAudioEdit(index, "normalize")}>Normalize pad</button>
+        <button type="button" className="card-action" title="Trim silence from both ends of this pad"
+          onClick={() => onAudioEdit(index, "trim-silence")}>Trim silence</button>
+        <label className="pad-gate">Trigger mode <select aria-label="Pad trigger mode" value={pad.gate === undefined ? "inherit" : padTriggerMode(rack, pad)}
+          onChange={(event) => {
+            const mode = event.currentTarget.value;
+            updatePad({ gate: mode === "inherit" ? undefined : mode === "loop" ? "loop" : mode === "gate" });
+          }}>
+          <option value="inherit">Rack default · {triggerLabels[rackMode]}</option>
+          <option value="trigger">Trigger · Play through</option><option value="gate">Gate · Release on key up</option>
+          <option value="loop">Loop while held</option>
+        </select></label>
+        <EnvelopeControls settings={pad.envelope ?? defaultPadEnvelope} prefix="Pad"
+          onChange={(changes) => updatePad({ envelope: { ...(pad.envelope ?? defaultPadEnvelope), ...changes } })} />
+      </details>}
+      <details className="drum-settings nodrag nopan nowheel">
+        <summary>Slices &amp; pads</summary>
+        <div className="drum-options">
+          <label>Slice by <select aria-label="Slice by" value={rack.mode} onChange={(event) => onChange({ ...rack, mode: event.target.value as SliceMode })}>
+            <option value="transient">Transients</option><option value="beat">Beats</option>
+            <option value="region">Equal regions</option><option value="manual">Manual</option>
+          </select></label>
+          {rack.mode === "transient" && <label>Sensitivity <RangeSlider min={0} max={100} value={rack.sensitivity}
+            onChange={(event) => onChange({ ...rack, sensitivity: event.target.valueAsNumber })} /></label>}
+          {rack.mode === "beat" && <>
+            <label>BPM <BpmInput label="Slice BPM" value={rack.bpm} onChange={(bpm) => { if (bpm !== undefined) onChange({ ...rack, bpm }); }} /></label>
+            <label>Beats per slice <select value={rack.beatDivision} onChange={(event) => onChange({ ...rack, beatDivision: Number(event.target.value) })}>
+              {[0.25, 0.5, 1, 2, 4].map((beats) => <option key={beats} value={beats}>{beats}</option>)}
+            </select></label>
+          </>}
+          {rack.mode === "region" && <label>Regions <select value={rack.regions} onChange={(event) => onChange({ ...rack, regions: Number(event.target.value) })}>
+            {Array.from({ length: maxDrumPads }, (_, i) => <option key={i}>{i + 1}</option>)}
+          </select></label>}
+          {rack.mode === "manual" ? <button type="button" className="card-action" title="Double-click the waveform or split the selected slice"
+            disabled={freeSlot === undefined || !slice || slice.end - slice.start < 2 * minimumSlice}
+            onClick={() => { if (slice) insert((slice.start + slice.end) / 2); }}>Split pad</button>
+            : <button type="button" className="card-action" disabled={rack.mode === "transient" && !audio}
+              onClick={() => { onChange(sliceRack(rack, start, end, audio)); select(0); }}>Slice</button>}
+        </div>
+        <div className="drum-options">
+          <label>Pad <select aria-label="Edit pad" value={index} onChange={(event) => selectPad(Number(event.target.value))}>
+            {Array.from({ length: count }, (_, padIndex) => <option value={padIndex} key={padIndex}>{padIndex + 1}</option>)}
+          </select></label>
+          {pad && (["start", "end"] as const).map((edge) => <label key={edge}>{edge === "start" ? "Start" : "End"} (s)
+            <input type="number" aria-label={`Pad ${edge}`} step={0.001}
+            key={`${index}:${pad[edge]}`} defaultValue={Number(pad[edge].toFixed(6))}
+            onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+            onBlur={(event) => {
+              const next = trimPad(edge, event.target.valueAsNumber);
+              if (next !== undefined) event.target.value = String(Number(next.toFixed(6)));
+            }} /></label>)}
+          <label>Mute group <select aria-label="Mute group" aria-description="Pads in the same group stop each other."
+            value={pad?.choke ?? 0} disabled={!pad} onChange={(event) => updatePad({ choke: Number(event.target.value) })}>
+            <option value={0}>None</option>{[1, 2, 3, 4].map((group) => <option value={group} key={group}>Group {group}</option>)}
+          </select></label>
+          <button type="button" className="card-action" disabled={!pad} onClick={() => {
+            if (sample) {
+              const samples = { ...rack.samples };
+              delete samples[index];
+              onChange({ ...rack, samples: Object.keys(samples).length ? samples : undefined });
+            } else {
+              const remaining = { ...slices };
+              delete remaining[index];
+              onChange(withRackSlices(rack, remaining));
+            }
+          }}>{sample ? "Clear sound" : "Remove slice"}</button>
+        </div>
+        <p className="pad-group-help">Pads in the same group stop each other.</p>
+
+      </details>
+      </div>
+      <div className="rack-levels">
+      {pad && <CardKnob label="Pad level" title="Volume of the selected pad" min={-60} max={6} step={1} resetValue={0} value={pad.volumeDb}
+        bookmark={padBookmark("level")} display={(value) => `${value} dB`} onChange={(volumeDb) => updatePad({ volumeDb })} />}
+      {level}
+      </div>
+      </div>
+    </>
+  );
+}

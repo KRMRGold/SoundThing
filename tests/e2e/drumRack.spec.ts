@@ -1,0 +1,626 @@
+import { expect, test, type Page } from "@playwright/test";
+import { makeToneWav } from "../fixtures/audio";
+import { dropAudio, projectAction } from "../fixtures/canvasActions";
+
+declare global {
+  interface Window { sendPad: (data: number[]) => void }
+}
+
+async function addRack(page: Page, wav = makeToneWav({ segments: [440, 880].map((freq) => ({ freq, seconds: 2 })) })) {
+  await page.goto("/");
+  await dropAudio(page, { name: "two-hits.wav", mimeType: "audio/wav", buffer: Buffer.from(wav) });
+  await page.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await page.getByRole("button", { name: /fit view/i }).click();
+  const rack = page.getByRole("article", { name: "Drum rack two-hits.wav" });
+  await rack.getByText("Slices & pads", { exact: true }).click();
+  await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
+  await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
+  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+  return rack;
+}
+
+test("double-click adds a slice when the current bank is full", async ({ page }) => {
+  const rack = await addRack(page);
+  await rack.getByRole("combobox", { name: "Regions" }).selectOption("16");
+  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+  const wave = rack.getByRole("group", { name: "Drum slices" });
+  await expect(wave.locator(".slice-marker")).toHaveCount(16);
+  const bounds = (await wave.boundingBox())!;
+  await wave.dblclick({ position: { x: bounds.width / 32, y: bounds.height * 0.7 } });
+  await expect(wave.locator(".slice-marker")).toHaveCount(17);
+  await expect(wave.getByRole("button", { name: "Slice 17 marker", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(rack.getByRole("combobox", { name: "Banks" })).toHaveValue("2");
+
+  await wave.dblclick({ position: { x: bounds.width * 15 / 32, y: bounds.height * 0.85 } });
+  await expect(wave.locator(".slice-marker")).toHaveCount(18);
+});
+
+test("double-click adds a slice after switching from a loaded pad to Slices", async ({ page }) => {
+  const rack = await addRack(page);
+  await rack.getByRole("button", { name: "Reverse pad", exact: true }).press("Enter");
+  await expect(rack.getByRole("group", { name: "Pad sample region" })).toBeVisible();
+  await rack.getByRole("button", { name: "Slices", exact: true }).click();
+  const wave = rack.getByRole("group", { name: "Drum slices" });
+  const bounds = (await wave.boundingBox())!;
+  await wave.dblclick({ position: { x: bounds.width * 0.25, y: bounds.height * 0.6 } });
+  await expect(wave.locator(".slice-marker")).toHaveCount(3);
+  await expect(wave.getByRole("button", { name: "Slice 3 marker", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("pad knob bookmarks follow the sound when moved and survive reopening", async ({ page }, testInfo) => {
+  const rack = await addRack(page);
+  const chooser = rack.getByRole("combobox", { name: "Edit pad", exact: true });
+  const pitch = rack.getByRole("slider", { name: "Pad pitch", exact: true });
+  const fade = rack.getByRole("slider", { name: "Fade In", exact: true });
+  const recallPitch = rack.getByRole("button", { name: "Recall Pad pitch bookmark 1", exact: true });
+  const recallFade = rack.getByRole("button", { name: "Recall Fade In bookmark 1", exact: true });
+
+  await pitch.fill("7");
+  await pitch.press("Alt+b");
+  await fade.fill("0.2");
+  await fade.press("Alt+b");
+  await pitch.press("0");
+  await chooser.selectOption({ value: "1" });
+  await expect(recallPitch).toHaveCount(0);
+  await pitch.fill("-3");
+  await pitch.press("Alt+b");
+  await rack.getByRole("button", { name: /^Pad 1,/ }).press("Alt+ArrowRight");
+  await expect(chooser).toHaveValue("1");
+  await expect(pitch).toHaveValue("0");
+  await recallPitch.press("Enter");
+  await expect(pitch).toHaveValue("7");
+  await fade.press("0");
+  await recallFade.press("Enter");
+  await expect(fade).toHaveValue("0.2");
+
+  const download = page.waitForEvent("download");
+  await projectAction(page, "Save project");
+  const archive = testInfo.outputPath("pad-bookmarks.soundthing");
+  await (await download).saveAs(archive);
+  const open = page.waitForEvent("filechooser");
+  await projectAction(page, "Open project");
+  await (await open).setFiles(archive);
+  await expect(page.getByText(/Opened pad-bookmarks\.soundthing/)).toBeVisible();
+  if (!(await chooser.isVisible())) await rack.getByText("Slices & pads", { exact: true }).press("Enter");
+  await chooser.selectOption({ value: "0" });
+  await expect(pitch).toHaveValue("-3");
+  await chooser.selectOption({ value: "1" });
+  await expect(pitch).toHaveValue("7");
+  await expect(recallFade).toBeVisible();
+  await recallPitch.press("Delete");
+  await expect(recallPitch).toHaveCount(0);
+  await chooser.selectOption({ value: "0" });
+  await expect(recallPitch).toBeVisible();
+});
+
+test("reverses one slice as a pad without changing its neighbors", async ({ page }) => {
+  const wav = makeToneWav({ segments: [440, 880, 660, 660].map((freq) => ({ freq, seconds: 1 })) });
+  const rack = await addRack(page, wav);
+  const first = rack.getByRole("button", { name: /^Pad 1,/ });
+  const second = rack.getByRole("button", { name: /^Pad 2,/ });
+  await rack.getByRole("button", { name: "Reverse pad", exact: true }).press("Enter");
+  await expect(rack.getByRole("group", { name: "Pad sample region" })).toBeVisible();
+  await expect(second).toContainText("Slice");
+  await first.press("Enter");
+  await frequency(page, 880);
+  await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
+  await expect(first).toContainText("Slice");
+  await first.press("Enter");
+  await frequency(page, 440);
+});
+
+test("normalizes one pad independently of the other slices", async ({ page }) => {
+  const rack = await addRack(page);
+  const first = rack.getByRole("button", { name: /^Pad 1,/ });
+  const second = rack.getByRole("button", { name: /^Pad 2,/ });
+  const rms = () => page.evaluate(() => window.__soundthingTest!.rms());
+  await rack.getByRole("button", { name: "Normalize pad", exact: true }).press("Enter");
+  await expect(rack.getByRole("group", { name: "Pad sample region" })).toBeVisible();
+  await first.press("Enter");
+  await frequency(page, 440);
+  await expect.poll(rms).toBeGreaterThan(0.25);
+  await expect.poll(rms).toBeLessThan(0.01);
+  await second.press("Enter");
+  await frequency(page, 880);
+  await expect.poll(rms).toBeLessThan(0.13);
+  await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
+  await expect(first).toContainText("Slice");
+});
+
+async function frequency(page: Page, pitch: number) {
+  await expect.poll(() => page.evaluate((pitch) => {
+    const hook = window.__soundthingTest!;
+    return hook.rms() > 0.01 && Math.abs(hook.dominantFrequency() - pitch) < 12;
+  }, pitch)).toBe(true);
+}
+
+test("slice fades stay aligned during a live marker drag, on commit and after Undo", async ({ page }) => {
+  const rack = await addRack(page);
+  const wave = rack.getByRole("group", { name: "Drum slices" });
+  // Read the PCM actually scheduled for each hit, without relying on wall-clock timing.
+  const hits = await page.evaluateHandle(() => {
+    const hits: { duration: number; early: number; middle: number }[] = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const duration = args[2];
+      const buffer = this.buffer;
+      if (duration && buffer) {
+        const pcm = buffer.getChannelData(0);
+        const peak = (seconds: number) => {
+          const frame = Math.round(((args[1] ?? 0) + seconds) * buffer.sampleRate);
+          return pcm.subarray(frame, frame + 256).reduce((max, sample) => Math.max(max, Math.abs(sample)), 0);
+        };
+        hits.push({ duration, early: peak(0.025), middle: peak(0.6) });
+      }
+      start.apply(this, args);
+    };
+    return hits;
+  });
+  async function checkHit(duration: number) {
+    const count = await hits.evaluate((values) => values.length);
+    await rack.getByRole("button", { name: /^Pad 1,/ }).click();
+    await expect.poll(() => hits.evaluate((values) => values.length)).toBe(count + 1);
+    const hit = await hits.evaluate((values) => values.at(-1)!);
+    expect(hit.duration).toBeCloseTo(duration, 1);
+    expect(hit.early).toBeLessThan(0.01);
+    expect(hit.middle).toBeGreaterThan(0.2);
+  }
+  const bounds = (await wave.boundingBox())!;
+  const fade = wave.getByRole("button", { name: "Fade in handle" });
+  const box = (await fade.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + bounds.width / 8, box.y + box.height / 2, { steps: 6 });
+  await page.mouse.up();
+  const guide = wave.locator(".waveform-fade.in");
+  const selection = wave.locator(".waveform-selection");
+  const marker = (await wave.getByRole("button", { name: "Slice 1 marker", exact: true }).boundingBox())!;
+  const before = (await guide.boundingBox())!;
+  await page.mouse.move(marker.x + marker.width / 2, marker.y + marker.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * 0.2, marker.y + marker.height / 2, { steps: 8 });
+  const draft = (await selection.boundingBox())!;
+  expect(draft.x).toBeGreaterThan(before.x + 20);
+  expect((await guide.boundingBox())!.x).toBeCloseTo(draft.x, 0);
+  await page.mouse.up();
+  expect((await guide.boundingBox())!.x).toBeCloseTo(draft.x, 0);
+  await checkHit(1.2);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(async () => (await guide.boundingBox())?.x).toBeCloseTo(before.x, 0);
+  await checkHit(2);
+  await fade.dblclick();
+  await expect(guide).toHaveCount(0);
+  await expect(wave.locator(".slice-marker")).toHaveCount(2);
+});
+
+test("zoom follows the edited pad across slices and loaded audio and leaves manual pans alone", async ({ page }) => {
+  const rack = await addRack(page);
+  const edit = rack.getByRole("combobox", { name: "Edit pad" });
+  const pan = rack.getByRole("slider", { name: "Pan waveform" });
+  await rack.getByRole("button", { name: "Zoom to slice" }).click();
+  await rack.getByRole("button", { name: "Zoom waveform in" }).click();
+  await expect(pan).toHaveAttribute("max", "3");
+  await rack.getByRole("button", { name: /^Pad 2,/ }).click();
+  await expect(pan).toHaveValue("2");
+  await pan.press("End");
+  await expect(pan).toHaveValue("3");
+  await edit.selectOption({ value: "0" });
+  await expect(pan).toHaveValue("0");
+  await rack.getByRole("button", { name: "Reverse pad" }).press("Enter");
+  const sample = rack.getByRole("group", { name: "Pad sample region" });
+  await expect(sample).toBeVisible();
+  await expect(pan).toHaveAttribute("max", "1");
+  await sample.getByRole("button", { name: "Fade in handle" }).press("ArrowRight");
+  await expect(rack.getByRole("slider", { name: "Fade In", exact: true })).toHaveValue("0.005");
+  await edit.selectOption({ value: "1" });
+  await expect(pan).toHaveAttribute("max", "3");
+  await expect(pan).toHaveValue("2");
+  await rack.getByRole("button", { name: "Full", exact: true }).click();
+  await edit.selectOption({ value: "0" });
+  await expect(pan).toHaveCount(0);
+});
+
+test("dragging a looping pad to the canvas copies its slice and fade and releases the pad", async ({ page }) => {
+  const rack = await addRack(page);
+  await rack.getByRole("combobox", { name: "Rack trigger mode" }).selectOption("loop");
+  await rack.getByRole("button", { name: "Fade out handle" }).press("ArrowLeft");
+  await page.getByRole("button", { name: /fit view/i }).click();
+  const pad = rack.getByRole("button", { name: /^Pad 1,/ });
+  await pad.dragTo(page.locator(".react-flow__pane"), { targetPosition: { x: 60, y: 150 } });
+  const samples = page.getByRole("article", { name: "two-hits.wav", exact: true });
+  await expect(samples).toHaveCount(2);
+  await expect(samples.last().getByRole("slider", { name: "End", exact: true })).toHaveValue("2");
+  await expect(samples.last().getByRole("slider", { name: "Fade Out", exact: true })).toHaveValue("0.005");
+  await expect(pad).toHaveAttribute("data-empty", "false");
+  await expect(pad).not.toHaveAttribute("data-playing", "true");
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().noteVoices)).toBe(0);
+});
+
+test("moves the first marker both ways and plays the pad with independent fades, pitch and gate", async ({ page }) => {
+  const rack = await addRack(page);
+  const marker = rack.getByRole("button", { name: "Slice 1 marker", exact: true });
+  await marker.press("Shift+ArrowRight");
+  await expect(rack.getByRole("spinbutton", { name: "Pad start" })).toHaveValue("0.01");
+  await marker.press("Shift+ArrowLeft");
+  await expect(rack.getByRole("spinbutton", { name: "Pad start" })).toHaveValue("0");
+  const wave = rack.getByRole("group", { name: "Drum slices" });
+  const bounds = (await wave.boundingBox())!;
+  const handle = (await marker.boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * 0.15, handle.y + handle.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await rack.getByRole("spinbutton", { name: "Pad start" }).inputValue())).toBeCloseTo(0.6, 1);
+
+  await rack.getByRole("slider", { name: "Fade In", exact: true }).press("ArrowRight");
+  await rack.getByRole("slider", { name: "Pad pitch" }).press("ArrowRight");
+  await rack.getByRole("slider", { name: "Pad release" }).press("Home");
+  await rack.getByRole("combobox", { name: "Pad trigger mode" }).selectOption("gate");
+  await expect(wave.locator(".waveform-fade.in")).toBeVisible();
+  await rack.getByRole("button", { name: "Arm", exact: true }).press("Enter");
+
+  const pad = rack.getByRole("button", { name: /^Pad 1,/ });
+  await page.keyboard.down("z");
+  await expect(pad).toHaveAttribute("data-held", "true");
+  await expect(rack.getByLabel("Last pad note")).toHaveText("Pad 1 · Z · MIDI 36");
+  await frequency(page, 440 * 2 ** (1 / 12));
+  await page.keyboard.up("z");
+  await expect(pad).not.toHaveAttribute("data-playing", "true");
+  await expect(pad).not.toHaveAttribute("data-held", "true");
+
+  await rack.getByRole("combobox", { name: "Edit pad" }).selectOption({ value: "1" });
+  await expect(rack.getByRole("slider", { name: "Fade In", exact: true })).toHaveValue("0");
+  await expect(rack.getByRole("combobox", { name: "Pad trigger mode" })).toHaveValue("inherit");
+  await rack.getByRole("combobox", { name: "Edit pad" }).selectOption({ value: "0" });
+  await expect(rack.getByRole("slider", { name: "Fade In", exact: true })).toHaveValue("0.005");
+  const download = page.waitForEvent("download");
+  await projectAction(page, "Save project");
+  await download;
+  await page.reload();
+  await expect(rack.getByRole("slider", { name: "Fade In", exact: true })).toHaveValue("0.005");
+  await expect(rack.getByRole("slider", { name: "Pad pitch" })).toHaveValue("1");
+  await expect(rack.getByRole("combobox", { name: "Pad trigger mode" })).toHaveValue("gate");
+});
+
+test("pads trim independently and move or swap sounds with their settings", async ({ page }, testInfo) => {
+  test.setTimeout(60_000);
+  const rack = await addRack(page);
+  const edit = rack.getByRole("combobox", { name: "Edit pad" });
+  const start = rack.getByRole("spinbutton", { name: "Pad start", exact: true });
+  const end = rack.getByRole("spinbutton", { name: "Pad end", exact: true });
+  const pad = (slot: number) => rack.getByRole("button", { name: new RegExp(`^Pad ${slot},`) });
+  const wave = rack.getByRole("group", { name: "Drum slices" });
+  const bounds = (await wave.boundingBox())!;
+  const trimHandle = wave.getByRole("button", { name: "Drag slice end" });
+  const handle = (await trimHandle.boundingBox())!;
+  const hit = await trimHandle.evaluate((element, point) => element.contains(document.elementFromPoint(point.x, point.y)), {
+    x: handle.x + handle.width / 2, y: handle.y + handle.height * 0.35,
+  });
+  expect(hit, "The trim handle must receive the pointer rather than an overlapping fade handle").toBe(true);
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height * 0.35);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * 0.35, handle.y + handle.height * 0.35, { steps: 6 });
+  await page.mouse.up();
+  const editedEnd = Number(await end.inputValue());
+  expect(editedEnd).toBeCloseTo(1.4, 1);
+  await start.fill("0.15");
+  await start.press("Enter");
+  await edit.selectOption({ value: "1" });
+  await expect(start).toHaveValue("2");
+  await expect(end).toHaveValue("4");
+  await edit.selectOption({ value: "0" });
+  await rack.getByRole("slider", { name: "Pad pitch", exact: true }).press("ArrowRight");
+  await rack.getByRole("combobox", { name: "Pad trigger mode" }).selectOption("gate");
+  await page.getByRole("button", { name: "Fit View" }).press("Enter");
+
+  await pad(1).dragTo(pad(5));
+  await expect(pad(1)).toHaveAttribute("data-empty", "true");
+  await expect(edit).toHaveValue("4");
+  await expect(start).toHaveValue("0.15");
+  await expect(end).toHaveValue(String(editedEnd));
+  const sound = rack.locator("details.pad-sound");
+  if (!(await sound.evaluate((element: HTMLDetailsElement) => element.open))) await sound.locator("summary").press("Enter");
+  await expect(rack.getByRole("slider", { name: "Pad pitch", exact: true })).toHaveValue("1");
+  await expect(rack.getByRole("combobox", { name: "Pad trigger mode" })).toHaveValue("gate");
+
+  await pad(5).dragTo(pad(2));
+  await expect(edit).toHaveValue("1");
+  await expect(end).toHaveValue(String(editedEnd));
+  await pad(5).press("Enter");
+  await frequency(page, 880);
+  await expect(start).toHaveValue("2");
+  await expect(end).toHaveValue("4");
+
+  await rack.getByRole("combobox", { name: "Banks", exact: true }).selectOption("2");
+  await page.getByRole("button", { name: "Fit View" }).press("Enter");
+  const source = (await pad(5).boundingBox())!;
+  const bank = rack.getByRole("button", { name: "Pads 17–32" });
+  const bankBounds = (await bank.boundingBox())!;
+  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bankBounds.x + bankBounds.width / 2, bankBounds.y + bankBounds.height / 2, { steps: 8 });
+  await expect(bank).toHaveAttribute("aria-pressed", "true");
+  const target = (await pad(17).boundingBox())!;
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(pad(17)).toHaveAttribute("data-empty", "false");
+  await expect(start).toHaveValue("2");
+  await expect(end).toHaveValue("4");
+
+  const saved = page.waitForEvent("download");
+  await projectAction(page, "Save project");
+  const path = testInfo.outputPath("independent-pads.soundthing");
+  await (await saved).saveAs(path);
+  const reopen = page.waitForEvent("filechooser");
+  await projectAction(page, "Open project");
+  await (await reopen).setFiles(path);
+  await expect(page.getByText(/Opened independent-pads\.soundthing/)).toBeVisible();
+  const details = rack.locator("details.drum-settings");
+  if (!(await details.evaluate((element: HTMLDetailsElement) => element.open))) await details.locator("summary").press("Enter");
+  await edit.selectOption({ value: "1" });
+  await expect(start).toHaveValue("0.15");
+  await expect(end).toHaveValue(String(editedEnd));
+  await edit.selectOption({ value: "16" });
+  await expect(start).toHaveValue("2");
+  await expect(end).toHaveValue("4");
+  await expect(pad(17)).toHaveAccessibleName("Pad 17, MIDI 52, key Z");
+});
+
+test("rack Gate applies to held pads and a Trigger override plays through after key release", async ({ page }) => {
+  const rack = await addRack(page);
+  const first = rack.getByRole("button", { name: /^Pad 1,/ });
+  const second = rack.getByRole("button", { name: /^Pad 2,/ });
+  await rack.getByRole("combobox", { name: "Rack trigger mode" }).selectOption("gate");
+  await rack.getByRole("button", { name: "Arm", exact: true }).press("Enter");
+  await page.keyboard.down("z");
+  await expect(first).toHaveAttribute("data-playing", "true");
+  await page.keyboard.up("z");
+  await expect(first).not.toHaveAttribute("data-playing", "true");
+
+  await rack.getByRole("combobox", { name: "Edit pad" }).selectOption({ value: "1" });
+  const mode = rack.getByRole("combobox", { name: "Pad trigger mode" });
+  await expect(mode).toHaveValue("inherit");
+  await mode.selectOption("trigger");
+  await second.press("x");
+  await expect(second).not.toHaveAttribute("data-held", "true");
+  await expect(second).toHaveAttribute("data-playing", "true");
+  await frequency(page, 880);
+
+  await mode.selectOption("inherit");
+  await second.focus();
+  await page.keyboard.down("x");
+  await expect(second).toHaveAttribute("data-playing", "true");
+  await page.keyboard.up("x");
+  await expect(second).not.toHaveAttribute("data-playing", "true");
+});
+
+async function installPadController(page: Page) {
+  await page.addInitScript(() => {
+    const note = new EventTarget();
+    const input = { id: "pads", name: "Pad controller", state: "connected", type: "input", onmidimessage: null as ((event: { data: Uint8Array }) => void) | null };
+    Object.defineProperty(note, "inputs", { value: new Map([[input.id, input]]) });
+    Object.defineProperty(navigator, "requestMIDIAccess", { value: async () => note });
+    window.sendPad = (data: number[]) => input.onmidimessage?.({ data: Uint8Array.from(data) });
+  });
+}
+
+test("Loop while held repeats only its own pad on mouse, keyboard and MIDI until release", async ({ page }) => {
+  await installPadController(page);
+  const rack = await addRack(page, makeToneWav({ segments: [440, 880].map((freq) => ({ freq, seconds: 0.15 })) }));
+  const first = rack.getByRole("button", { name: /^Pad 1,/ });
+  const mode = rack.getByRole("combobox", { name: "Rack trigger mode" });
+  await mode.selectOption("loop");
+  await rack.getByRole("button", { name: "Arm", exact: true }).press("Enter");
+  async function stillLooping() {
+    await expect(first).toHaveAttribute("data-playing", "true");
+    await page.waitForTimeout(400);
+    await frequency(page, 440);
+    await expect(first).toHaveAttribute("data-playing", "true");
+  }
+  await page.keyboard.down("z");
+  await stillLooping();
+  await page.keyboard.up("z");
+  await expect(first).not.toHaveAttribute("data-playing", "true");
+  await first.hover();
+  await page.mouse.down();
+  await stillLooping();
+  await page.mouse.up();
+  await expect(first).not.toHaveAttribute("data-playing", "true");
+  const override = rack.getByRole("combobox", { name: "Pad trigger mode" });
+  await override.selectOption("gate");
+  await first.focus();
+  await page.keyboard.down("z");
+  await expect(first).toHaveAttribute("data-playing", "true");
+  await expect(first).not.toHaveAttribute("data-playing", "true");
+  await page.keyboard.up("z");
+  await mode.selectOption("trigger");
+  await override.selectOption("loop");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("region", { name: "MIDI", exact: true }).getByRole("button", { name: "Enable MIDI" }).click();
+  await expect(page.getByRole("combobox", { name: "MIDI input" })).toHaveValue("pads");
+  await page.getByRole("button", { name: "Close settings" }).click();
+  await page.evaluate(() => window.sendPad([0x90, 36, 127]));
+  await stillLooping();
+  await page.evaluate(() => window.sendPad([0x80, 36, 0]));
+  await expect(first).not.toHaveAttribute("data-playing", "true");
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().noteVoices)).toBe(0);
+});
+
+test("click, keyboard and MIDI trigger slices from note 36; related pads choke each other", async ({ page }) => {
+  await installPadController(page);
+  const rack = await addRack(page);
+  await rack.getByRole("combobox", { name: "Mute group" }).selectOption("1");
+  await rack.getByRole("combobox", { name: "Edit pad" }).selectOption({ value: "1" });
+  await rack.getByRole("combobox", { name: "Mute group" }).selectOption("1");
+  const first = rack.getByRole("button", { name: "Pad 1, MIDI 36, key Z", exact: true });
+  const second = rack.getByRole("button", { name: "Pad 2, MIDI 37, key X", exact: true });
+  await first.click();
+  await frequency(page, 440);
+  await expect(first).toHaveAttribute("data-playing", "true");
+  const waveform = rack.getByRole("group", { name: "Drum slices" });
+  await expect(waveform.locator('[data-playing-slice="1"]')).toBeVisible();
+  await page.keyboard.press("x");
+  await frequency(page, 880);
+  await expect(second).toHaveAttribute("data-playing", "true");
+  await expect(first).not.toHaveAttribute("data-playing", "true");
+  await expect(waveform.locator('[data-playing-slice="2"]')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().noteVoices)).toBe(1);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("region", { name: "MIDI", exact: true }).getByRole("button", { name: "Enable MIDI" }).click();
+  await expect(page.getByRole("combobox", { name: "MIDI input" })).toHaveValue("pads");
+  await page.getByRole("button", { name: "Close settings" }).click();
+  await page.evaluate(() => window.sendPad([0x90, 37, 127]));
+  await frequency(page, 880);
+  await expect(waveform.locator('[data-playing-slice="2"]')).toBeVisible();
+  await expect(waveform.getByRole("button", { name: "Slice 1 marker" })).toHaveAttribute("aria-pressed", "true");
+  await expect(waveform.locator(".waveform-activity")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__soundthingTest!.inspectEngine().sources.length)).toBe(1);
+
+  const numberPad = rack.getByRole("button", { name: "Pad 13, MIDI 48, key 1", exact: true });
+  const sample = makeToneWav({ segments: [{ freq: 660, seconds: 2 }] });
+  const transfer = await page.evaluateHandle((bytes) => {
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(bytes)], "number-pad.wav", { type: "audio/wav" }));
+    return data;
+  }, Array.from(sample));
+  await numberPad.dispatchEvent("drop", { dataTransfer: transfer });
+  await transfer.dispose();
+  await expect(numberPad).toContainText("number-pad.wav");
+  await page.keyboard.press("1");
+  await expect(numberPad).toHaveAttribute("data-playing", "true");
+  await frequency(page, 660);
+  await expect(rack.getByRole("group", { name: "Pad sample region" }).locator(".waveform-activity")).toBeVisible();
+});
+
+test("manual and beat slicing save rack settings and leave the rack playable after deleting its sample card", async ({ page }, testInfo) => {
+  const rack = await addRack(page);
+  const mode = rack.getByRole("combobox", { name: "Slice by" });
+  await mode.selectOption("beat");
+  await rack.getByRole("combobox", { name: "Beats per slice" }).selectOption("4");
+  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+  await expect(rack.locator(".slice-marker")).toHaveCount(2);
+  await mode.selectOption("manual");
+  const wave = rack.getByRole("group", { name: "Drum slices" });
+  const bounds = (await wave.boundingBox())!;
+  await wave.click({ position: { x: bounds.width * 0.75, y: bounds.height / 2 } });
+  await expect(rack.getByRole("combobox", { name: "Edit pad" })).toHaveValue("1");
+  await expect(wave.locator(".waveform-selection")).toHaveCSS("width", await wave.evaluate((el) => `${el.clientWidth / 2}px`));
+  await wave.dblclick({ position: { x: bounds.width * 0.25, y: bounds.height / 2 } });
+  await expect(rack.locator(".slice-marker")).toHaveCount(3);
+  const timing = rack.getByRole("spinbutton", { name: "Pad start" });
+  await timing.fill("0.9");
+  await timing.press("Enter");
+  await rack.getByRole("slider", { name: "Pad level" }).press("Home");
+  const sample = page.locator(".sound-thing").filter({ has: page.getByRole("button", { name: "Create drum rack", exact: true }) });
+  await sample.getByRole("button", { name: "Play", exact: true }).click();
+  await rack.getByRole("button", { name: "Pad 2, MIDI 37, key X", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const engine = window.__soundthingTest!.inspectEngine();
+    return [engine.playing.length, engine.noteVoices];
+  })).toEqual([1, 1]);
+  await sample.getByRole("button", { name: "Delete card" }).click();
+  await expect(sample).toHaveCount(0);
+  await rack.getByRole("button", { name: "Pad 2, MIDI 37, key X", exact: true }).click();
+  await frequency(page, 880);
+
+  const download = page.waitForEvent("download");
+  await projectAction(page, "Save project");
+  const path = testInfo.outputPath("rack.soundthing");
+  await (await download).saveAs(path);
+  await page.reload();
+  await expect(rack.locator(".slice-marker")).toHaveCount(3);
+  const context = await page.context().browser()!.newContext();
+  try {
+    const fresh = await context.newPage();
+    await fresh.goto(page.url());
+    const picker = fresh.waitForEvent("filechooser");
+    await projectAction(fresh, "Open project");
+    await (await picker).setFiles(path);
+    await expect(fresh.getByText(/Opened rack\.soundthing/)).toBeVisible();
+    const reopened = fresh.getByRole("article", { name: "Drum rack two-hits.wav" });
+    await reopened.getByText("Slices & pads", { exact: true }).click();
+    await expect(reopened.getByRole("combobox", { name: "Slice by" })).toHaveValue("manual");
+    await reopened.getByRole("combobox", { name: "Edit pad" }).selectOption({ value: "2" });
+    await expect(reopened.getByRole("spinbutton", { name: "Pad start" })).toHaveValue("0.9");
+    await expect(reopened.getByRole("slider", { name: "Pad level" })).toHaveValue("-60");
+  } finally {
+    await context.close();
+  }
+});
+
+ test("shows mapped musical notes on drum pads and resets pad controls", async ({ page }) => {
+  const rack = await addRack(page);
+  await expect(rack.getByRole("button", { name: /^Pad 1,/ }).locator(".pad-note")).toHaveText("C2");
+  await expect(rack.getByRole("button", { name: /^Pad 2,/ }).locator(".pad-note")).toHaveText("C♯2");
+  const level = rack.getByRole("slider", { name: "Pad level", exact: true });
+  await level.press("ArrowDown");
+  await expect(level).toHaveValue("-1");
+  await level.dblclick();
+  await expect(level).toHaveValue("0");
+});
+
+
+test("rack controls are visible, slice zero is aligned, and repeated auditions preserve a zoomed view", async ({ page }) => {
+  const rack = await addRack(page);
+  await expect(rack.getByRole("button", { name: "Reverse pad", exact: true })).toBeVisible();
+  await expect(rack.getByRole("slider", { name: "Rack level", exact: true })).toBeVisible();
+  await expect(rack.getByRole("slider", { name: "Pad level", exact: true })).toBeVisible();
+  const wave = rack.getByRole("group", { name: "Drum slices" });
+  const line = wave.locator('[data-slice-marker-line="1"]');
+  expect(await line.evaluate((el) => (el as HTMLElement).offsetLeft)).toBe(0);
+  await rack.getByRole("button", { name: "Zoom to slice" }).click();
+  await rack.getByRole("button", { name: "Zoom waveform in" }).click();
+  const pan = rack.getByRole("slider", { name: "Pan waveform" });
+  await pan.press("Home");
+  await pan.press("ArrowRight");
+  const before = await pan.inputValue();
+  const first = rack.getByRole("button", { name: /^Pad 1,/ });
+  await first.click();
+  await expect(pan).toHaveValue(before);
+  const head = wave.locator(".waveform-playhead");
+  await expect(head).toBeVisible();
+  const position = await head.evaluate((el) => (el as HTMLElement).style.transform);
+  await expect.poll(() => head.evaluate((el) => (el as HTMLElement).style.transform)).not.toBe(position);
+  await first.click();
+  await expect(pan).toHaveValue(before);
+});
+
+
+test("selected pad mute and solo silence only the intended pads", async ({ page }) => {
+  const rack = await addRack(page);
+  const select = rack.getByRole("combobox", { name: "Edit pad" });
+  const mute = rack.getByRole("button", { name: "Pad mute", exact: true });
+  const solo = rack.getByRole("button", { name: "Pad solo", exact: true });
+  const pad1 = rack.getByRole("button", { name: /^Pad 1,/ });
+  const pad2 = rack.getByRole("button", { name: /^Pad 2,/ });
+  await select.selectOption("0");
+  await mute.press("Enter");
+  await expect(pad1).toHaveAttribute("data-pad-silent", "true");
+  await expect(pad2).not.toHaveAttribute("data-pad-silent", "true");
+  await mute.press("Enter");
+  await solo.press("Enter");
+  await expect(pad2).toHaveAttribute("data-pad-silent", "true");
+  await pad2.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeLessThan(0.005);
+  await pad1.press("Enter");
+  await frequency(page, 440);
+  await select.selectOption("0");
+  await solo.press("Enter");
+  await expect(pad2).not.toHaveAttribute("data-pad-silent", "true");
+});
+
+test("play all pads runs the sequence and pads to waveform makes an editable card", async ({ page }) => {
+  const rack = await addRack(page);
+  const playAll = rack.getByRole("button", { name: "Play all pads", exact: true });
+  await expect(playAll).toBeEnabled();
+  await playAll.click();
+  await expect(rack.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  await rack.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(playAll).toBeVisible();
+
+  await rack.getByRole("button", { name: "Pads to waveform", exact: true }).click();
+  const card = page.getByRole("article", { name: /pads in order/ });
+  await expect(card).toBeVisible();
+  await expect(card.getByText("2 clips", { exact: true })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Trim silence", exact: true })).toBeVisible();
+});

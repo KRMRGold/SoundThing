@@ -1,0 +1,731 @@
+import * as Tone from "tone";
+import { getCardInput, resetCardMixer } from "./cardMixer";
+import { prepareLoopBuffer, type LoopBuffer } from "./loopBuffer";
+import { NoteVoiceBank, type NoteVoiceOptions } from "./noteVoices";
+import { maxPlaybackRate, minPlaybackRate, normalizeSampleFades, planPlayback, playheadAt, validLoopCrossfade, type PlaybackSettings } from "./playback";
+import { SyncedLoop } from "./syncedLoop";
+import { alignBeatOffset, beatOffset, defaultBpm, playbackBpmsMatch, resolveBeatOrigin, TempoClock, type SampleTempo } from "./tempo";
+import { padAudible, padTriggerMode, rackPadCount, rackSlice, type DrumRackSettings } from "./drumRack";
+import { createRecordingMonitor, type RecordingPreviewSource } from "./recordingMonitor";
+import { defaultPadEnvelope } from "./instrumentSettings";
+import { ClickMonitor } from "./metronome";
+import { planLoopStart } from "./tempo";
+
+export type { PlaybackSettings } from "./playback";
+export type { NoteVoiceOptions } from "./noteVoices";
+
+type ActivePlayer = {
+  player: Tone.Player;
+  buffer: Tone.ToneAudioBuffer;
+  startedAt: number;
+  startOffset: number;
+  settings: PlaybackSettings;
+  loopBuffer?: LoopBuffer;
+  onStop?: () => void;
+};
+
+const trimFade = 0.005;
+const trimLead = 0.008;
+
+const buffers = new Map<string, Tone.ToneAudioBuffer>();
+const players = new Map<string, ActivePlayer>();
+const syncedLoops = new Map<string, { voice: SyncedLoop; onStop?: () => void }>();
+let tempoClock = new TempoClock();
+let clickMonitor: ClickMonitor | undefined;
+let clickVolume = 100;
+export function setMetronomeVolume(volume: number) {
+  if (!Number.isFinite(volume)) return;
+  clickVolume = Math.max(0, Math.min(100, volume));
+  clickMonitor?.setVolume(clickVolume);
+}
+function monitorClicks() {
+  const context = Tone.getContext().rawContext as AudioContext;
+  if (!clickMonitor || clickMonitor.context !== context) {
+    clickMonitor?.dispose();
+    clickMonitor = new ClickMonitor(context, () => tempoClock, clickVolume);
+  }
+  return clickMonitor;
+}
+export async function startMetronome() { await resumeAudioEngine(); monitorClicks().start(); }
+export function stopMetronome() { clickMonitor?.stop(); }
+export function monitorCountIn(times: readonly number[], end: number) { return monitorClicks().countIn(times, end); }
+const pausedOffsets = new Map<string, number>();
+const pendingStarts = new Map<string, { settings: PlaybackSettings; tempo?: SampleTempo }>();
+const noteBanks = new Map<NoteVoiceBank, string>();
+const rackBanks = new Map<string, Map<number, { sourceId: string; bank: NoteVoiceBank }>>();
+const noteActivityListeners = new Map<string, Set<() => void>>();
+const instrumentBanks = new Map<string, Set<NoteVoiceBank>>();
+
+export type DecodedSource = {
+  duration: number;
+  waveform: number[];
+};
+
+export type PreparedAudioSource = DecodedSource & { audio: AudioBuffer };
+
+export function normalizePlaybackSettings(
+  settings: Partial<PlaybackSettings>,
+  duration: number,
+): PlaybackSettings {
+  const minimumRegion = Math.min(0.01, duration);
+  const sampleStart = Math.min(Math.max(settings.sampleStart ?? 0, 0), duration - minimumRegion);
+  const sampleEnd = Math.min(Math.max(settings.sampleEnd ?? duration, sampleStart + minimumRegion), duration);
+  const loopStart = Math.min(Math.max(settings.loopStart ?? sampleStart, sampleStart), sampleEnd - minimumRegion);
+  const loopEnd = Math.min(Math.max(settings.loopEnd ?? sampleEnd, loopStart + minimumRegion), sampleEnd);
+
+  return {
+    playbackRate: Math.min(Math.max(settings.playbackRate ?? 1, minPlaybackRate), maxPlaybackRate),
+    volumeDb: Math.min(Math.max(settings.volumeDb ?? -6, -60), 6),
+    loop: settings.loop ?? false,
+    sampleStart,
+    sampleEnd,
+    loopStart,
+    loopEnd,
+    ...(validLoopCrossfade(settings.loopCrossfadeMs) && { loopCrossfadeMs: settings.loopCrossfadeMs }),
+    ...normalizeSampleFades(settings),
+  };
+}
+
+export async function prepareAudioSource(bytes: ArrayBuffer): Promise<PreparedAudioSource> {
+  const context = Tone.getContext().rawContext as AudioContext;
+  const audio = await context.decodeAudioData(bytes);
+  return { audio, ...describeAudio(audio) };
+}
+
+export function describeAudio(audio: AudioBuffer): DecodedSource {
+  const channel = audio.getChannelData(0);
+  const bucketCount = 72;
+  const bucketSize = Math.max(1, Math.floor(channel.length / bucketCount));
+  const waveform = Array.from({ length: bucketCount }, (_, index) => {
+    const start = index * bucketSize;
+    const end = Math.min(channel.length, start + bucketSize);
+    let peak = 0;
+    for (let cursor = start; cursor < end; cursor += 1) {
+      peak = Math.max(peak, Math.abs(channel[cursor]));
+    }
+    return peak;
+  });
+
+  return { duration: audio.duration, waveform };
+}
+
+export function retainAudioSource(sourceId: string, source: PreparedAudioSource) {
+  if (!buffers.has(sourceId)) buffers.set(sourceId, new Tone.ToneAudioBuffer(source.audio));
+}
+
+export function getDecodedAudio(sourceId: string): AudioBuffer | undefined {
+  return buffers.get(sourceId)?.get();
+}
+
+export function releaseAudioSources(sourceIds: Iterable<string>) {
+  const released = new Set(sourceIds);
+  for (const [id, banks] of rackBanks) {
+    if ([...banks.values()].some(({ sourceId }) => released.has(sourceId))) stopDrumRack(id);
+  }
+  for (const [bank, sourceId] of noteBanks) {
+    if (released.has(sourceId)) bank.dispose();
+  }
+  for (const sourceId of released) {
+    buffers.get(sourceId)?.dispose();
+    buffers.delete(sourceId);
+  }
+}
+
+export function hasAudioInUse(): boolean {
+  if (players.size > 0 || syncedLoops.size > 0 || pausedOffsets.size > 0 || pendingStarts.size > 0) return true;
+  for (const bank of noteBanks.keys()) {
+    if (bank.activeVoiceCount > 0) return true;
+  }
+  return false;
+}
+
+export function resumeAudioEngine() {
+  return Tone.start();
+}
+
+export function isAudioEngineRunning() {
+  return Tone.getContext().state === "running";
+}
+
+export function scheduleLoopCapture(bars: number, maximumSeconds: number, countIn: boolean | number = false) {
+  const rate = Tone.getContext().sampleRate;
+  const earliest = Tone.immediate() + 0.05;
+  const bpm = tempoClock.bpm;
+  const launch = planLoopStart(tempoClock, earliest, bars, countIn);
+  const start = Math.ceil(launch.time * rate);
+  const frames = Math.round((bars ? bars * 4 * 60 / bpm : maximumSeconds) * rate);
+  const tempo: SampleTempo | undefined = bars
+    ? { originalBpm: bpm, sync: "repitch", quantize: "none", phaseBeat: launch.beat % (bars * 4) }
+    : undefined;
+  return { start, end: start + frames, tempo, countInTimes: launch.countInTimes };
+}
+
+export function scheduleOverdub(id: string, maximumSeconds: number) {
+  const voice = syncedLoops.get(id)?.voice;
+  const active = players.get(id);
+  if (!voice && !active?.settings.loop) throw new Error("Play the loop before overdubbing.");
+  const region = voice?.region ?? active!.settings;
+  const { sampleStart, sampleEnd } = region;
+  const speed = voice?.playbackRate ?? active!.settings.playbackRate;
+  const duration = (sampleEnd - sampleStart) / speed;
+  if (duration > maximumSeconds) throw new Error("Choose a loop of two minutes or less to overdub.");
+
+  const earliest = Math.max(Tone.immediate() + 0.05, (voice ?? active!).startedAt);
+  const position = voice?.getPosition(earliest) ?? currentPosition(active!, earliest);
+  const boundary = earliest + (sampleEnd - position) / speed;
+  const rate = Tone.getContext().sampleRate;
+  return {
+    start: Math.ceil(boundary * rate),
+    end: Math.ceil((boundary + duration) * rate),
+    valid: () => {
+      if (voice) return syncedLoops.get(id)?.voice === voice && voice.playbackRate === speed;
+      return players.get(id) === active && active!.settings.loop && active!.settings.playbackRate === speed
+        && active!.settings.sampleStart === sampleStart && active!.settings.sampleEnd === sampleEnd;
+    },
+  };
+}
+
+export function createRecordingStream(master: boolean, input?: MediaStream) {
+  const context = Tone.getContext().rawContext as AudioContext;
+  const destination = context.createMediaStreamDestination();
+  const external = input ? context.createMediaStreamSource(input) : undefined;
+  const monitor = createRecordingMonitor(context);
+  let masterConnected = false;
+  function dispose() {
+    if (masterConnected) Tone.disconnect(Tone.getDestination(), monitor.input);
+    external?.disconnect();
+    monitor.dispose();
+    destination.stream.getTracks().forEach((track) => track.stop());
+  }
+  try {
+    monitor.input.connect(destination);
+    if (master) {
+      Tone.connect(Tone.getDestination(), monitor.input);
+      masterConnected = true;
+    }
+    external?.connect(monitor.input);
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+  return {
+    stream: destination.stream,
+    startPreview(): RecordingPreviewSource {
+      const startedAt = context.currentTime;
+      return { elapsed: () => context.currentTime - startedAt, readPeak: monitor.readPeak };
+    },
+    dispose,
+  };
+}
+
+export function createNoteVoiceBank(sourceId: string, options: NoteVoiceOptions = {}, soundThingId?: string,
+  onActivityChange?: () => void, onDispose?: () => void) {
+  const audio = buffers.get(sourceId)?.get();
+  if (!audio) throw new Error("This note voice bank's audio source is not loaded.");
+  const context = Tone.getContext().rawContext as BaseAudioContext;
+  const bank = new NoteVoiceBank(context, audio, options, () => {
+    noteBanks.delete(bank);
+    onDispose?.();
+  }, onActivityChange);
+  Tone.connect(bank.output, getCardInput(soundThingId));
+  noteBanks.set(bank, sourceId);
+  return bank;
+}
+
+export function createInstrumentVoiceBank(id: string, sourceId: string, options: NoteVoiceOptions) {
+  const banks = instrumentBanks.get(id) ?? new Set<NoteVoiceBank>();
+  const bank = createNoteVoiceBank(sourceId, options, id, () => notifyNoteActivity(id), () => {
+    banks.delete(bank);
+    if (!banks.size) instrumentBanks.delete(id);
+  });
+  banks.add(bank);
+  instrumentBanks.set(id, banks);
+  return bank;
+}
+
+export type DrumTarget = {
+  id: string;
+  sourceId: string;
+  sampleEnd: number;
+  volumeDb: number;
+  rack: DrumRackSettings;
+};
+
+export function readPlayingPads(id: string): string {
+  return [...(rackBanks.get(id) ?? [])].flatMap(([index, { bank }]) => bank.activeVoiceCount ? [index] : []).join(",");
+}
+
+// Choose the newest audible voice belonging to the waveform being edited.
+export function readDrumPlayhead(id: string, indices: readonly number[]): number | null {
+  const banks = rackBanks.get(id);
+  let latest: { position: number; startedAt: number } | null = null;
+  for (const index of indices) {
+    const head = banks?.get(index)?.bank.readFixedRatePlayhead();
+    if (head && (!latest || head.startedAt >= latest.startedAt)) latest = head;
+  }
+  return latest?.position ?? null;
+}
+
+export function readInstrumentPlaying(id: string): boolean {
+  for (const bank of instrumentBanks.get(id) ?? []) if (bank.activeVoiceCount) return true;
+  return false;
+}
+
+function notifyNoteActivity(id: string) {
+  noteActivityListeners.get(id)?.forEach((listener) => listener());
+}
+
+export function subscribeToNoteActivity(id: string, listener: () => void) {
+  const listeners = noteActivityListeners.get(id) ?? new Set();
+  noteActivityListeners.set(id, listeners);
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) noteActivityListeners.delete(id);
+  };
+}
+
+export function triggerDrumPad({ id, sourceId, sampleEnd, volumeDb, rack }: DrumTarget, index: number, velocity: number) {
+  if (index < 0 || index >= rackPadCount(rack)) return;
+  const sample = rack.samples?.[index];
+  const pad = sample ?? rackSlice(rack, index, sampleEnd);
+  const padSourceId = sample?.sourceId ?? sourceId;
+  const audio = getDecodedAudio(padSourceId);
+  if (!pad || !audio || pad.start >= audio.duration) return;
+  let banks = rackBanks.get(id);
+  if (!banks) rackBanks.set(id, banks = new Map());
+  if (pad.choke && padAudible(rack, index, sampleEnd)) {
+    for (const [other, voice] of banks) {
+      if (other !== index && (rack.samples?.[other] ?? rackSlice(rack, other, sampleEnd))?.choke === pad.choke) voice.bank.choke();
+    }
+  }
+  const mode = padTriggerMode(rack, pad);
+  let bank = banks.get(index)?.bank;
+  if (!bank) {
+    bank = createNoteVoiceBank(padSourceId, {
+      rootNote: 60, polyphony: 1, loop: mode === "loop", ...(pad.envelope ?? defaultPadEnvelope),
+      ...normalizeSampleFades(pad), tune: pad.tune,
+      volumeDb: padAudible(rack, index, sampleEnd) ? volumeDb + pad.volumeDb : -160, sampleStart: pad.start,
+      sampleEnd: Math.min(audio.duration, pad.end),
+    }, id, () => notifyNoteActivity(id));
+    banks.set(index, { sourceId: padSourceId, bank });
+  }
+  bank.output.gain.setTargetAtTime(padAudible(rack, index, sampleEnd) ? 10 ** ((volumeDb + pad.volumeDb) / 20) : 0,
+    bank.output.context.currentTime, 0.004);
+  const voice = bank.noteOn(60, velocity);
+  return mode === "trigger" ? undefined : voice.release;
+}
+
+export function releaseAllNoteVoices() {
+  for (const bank of noteBanks.keys()) bank.releaseAll();
+  for (const id of [...rackBanks.keys()]) stopDrumRack(id);
+}
+
+export function updateDrumRackMix({ id, rack, sampleEnd, volumeDb }: DrumTarget) {
+  for (const [index, { bank }] of rackBanks.get(id) ?? []) {
+    const pad = rack.samples?.[index] ?? rackSlice(rack, index, sampleEnd);
+    const gain = pad && padAudible(rack, index, sampleEnd) ? 10 ** ((volumeDb + pad.volumeDb) / 20) : 0;
+    bank.output.gain.setTargetAtTime(gain, bank.output.context.currentTime, 0.004);
+  }
+}
+
+export function stopDrumRack(id: string) {
+  const banks = rackBanks.get(id);
+  rackBanks.delete(id);
+  if (banks) for (const { bank } of banks.values()) bank.dispose();
+}
+
+export async function registerAudioSource(sourceId: string, blob: Blob): Promise<DecodedSource> {
+  const source = await prepareAudioSource(await blob.arrayBuffer());
+  releaseAudioSources([sourceId]);
+  retainAudioSource(sourceId, source);
+  return { duration: source.duration, waveform: source.waveform };
+}
+
+function currentPosition(active: ActivePlayer, time = active.player.context.immediate()): number {
+  return playheadAt(active.settings, active.startOffset, time - active.startedAt);
+}
+
+export function getSoundThingPlayhead(soundThingId: string): number | null {
+  const synced = syncedLoops.get(soundThingId)?.voice;
+  if (synced) return Tone.immediate() < synced.startedAt && synced.fadeIn === 0 ? null : synced.getPosition();
+  const active = players.get(soundThingId);
+  return active ? currentPosition(active) : pausedOffsets.get(soundThingId) ?? null;
+}
+
+export function getFreeLoopPlaybackRate(id: string): number | undefined {
+  const active = players.get(id);
+  if (active?.settings.loop) return active.settings.playbackRate;
+}
+
+function readLoopBeat(id: string, tempo: SampleTempo, now: number, at: number) {
+  const { originalBpm } = tempo;
+  const synced = syncedLoops.get(id)?.voice;
+  if (synced) {
+    if (synced.startedAt > now && !synced.fadeIn) return;
+    return { beat: (synced.getPosition(at) - resolveBeatOrigin(tempo, synced.region)) * originalBpm / 60,
+      bpm: synced.playbackRate * originalBpm };
+  }
+  const active = players.get(id);
+  if (!active?.settings.loop || (active.startedAt > now && !active.player.fadeIn)) return;
+  return { beat: (currentPosition(active, at) - resolveBeatOrigin(tempo, active.settings)) * originalBpm / 60,
+    bpm: active.settings.playbackRate * originalBpm };
+}
+
+export function readBeatAlignment(targetId: string, targetTempo: SampleTempo, referenceId: string, referenceTempo: SampleTempo) {
+  if (targetId === referenceId) return;
+  const now = Tone.immediate();
+  const at = now + trimLead;
+  const target = readLoopBeat(targetId, targetTempo, now, at);
+  const reference = readLoopBeat(referenceId, referenceTempo, now, at);
+  if (target && reference && playbackBpmsMatch(target.bpm, reference.bpm)) {
+    return alignBeatOffset(targetTempo.offsetBeats ?? 0, target.beat, reference.beat);
+  }
+}
+
+function startSyncedLoop(soundThingId: string, audio: AudioBuffer, settings: SyncedLoop["region"], tempo: SampleTempo,
+  repaired?: LoopBuffer | null, scheduled?: { time: number; beat: number; position?: number; fadeIn?: number }) {
+  const context = Tone.getContext().rawContext as BaseAudioContext;
+  const voice = new SyncedLoop(context, audio, settings, tempo, tempoClock, context.currentTime + 0.02, repaired, scheduled);
+  Tone.connect(voice.output, getCardInput(soundThingId));
+  return voice;
+}
+
+export function setMasterTempo(bpm: number) {
+  if (tempoClock.bpm === bpm) return;
+  const now = Tone.immediate();
+  tempoClock.change(bpm, now);
+  clickMonitor?.reschedule();
+  for (const [soundThingId, active] of syncedLoops) {
+    const { voice } = active;
+    if (now < voice.startedAt && voice.fadeIn === 0) {
+      const scheduled = { time: tempoClock.timeAt(voice.startBeat), beat: voice.startBeat };
+      voice.dispose();
+      active.voice = startSyncedLoop(soundThingId, voice.audio, voice.region, voice.tempo, voice.repaired, scheduled);
+    } else {
+      voice.updateRate(Math.max(now, voice.startedAt));
+    }
+  }
+}
+
+export function getModulationClock() {
+  return tempoClock.anchor(Tone.immediate());
+}
+
+function createActivePlayer(
+  soundThingId: string,
+  buffer: Tone.ToneAudioBuffer,
+  settings: PlaybackSettings,
+  requestedOffset: number | undefined,
+  onStop?: () => void,
+  existingLoopBuffer?: LoopBuffer | null,
+  handoff?: { time: number; fadeIn: number },
+): ActivePlayer {
+  const plan = planPlayback(settings, requestedOffset);
+  const loopBuffer = existingLoopBuffer === undefined
+    ? prepareLoopBuffer(buffer.get()!, settings.sampleStart, settings.sampleEnd, settings)
+    : existingLoopBuffer ?? undefined;
+  const sourceOffset = loopBuffer?.sourceOffset ?? 0;
+  const player = new Tone.Player({ url: loopBuffer?.audio ?? buffer, fadeIn: handoff?.fadeIn ?? 0 });
+  Tone.connect(player, getCardInput(soundThingId));
+  player.playbackRate = settings.playbackRate;
+  player.volume.value = settings.volumeDb;
+  player.loop = settings.loop;
+  player.setLoopPoints(settings.sampleStart - sourceOffset, settings.sampleEnd - sourceOffset);
+
+  const active: ActivePlayer = {
+    player,
+    buffer,
+    startedAt: handoff?.time ?? Tone.now(),
+    startOffset: plan.offset,
+    settings,
+    loopBuffer,
+    onStop,
+  };
+
+  player.onstop = () => {
+    if (players.get(soundThingId)?.player !== player) return;
+    players.delete(soundThingId);
+    pausedOffsets.delete(soundThingId);
+    // Tone advances its offline clock before rendering samples; disconnecting here would erase the render.
+    if (!player.context.isOffline) player.dispose();
+    onStop?.();
+  };
+
+  players.set(soundThingId, active);
+  player.start(active.startedAt, plan.offset - sourceOffset, plan.sourceDuration);
+  return active;
+}
+
+function handoffPlayer(id: string, active: ActivePlayer, buffer: Tone.ToneAudioBuffer, settings: PlaybackSettings,
+  loopBuffer?: LoopBuffer | null, adjustPosition?: (position: number) => number, earliest?: number) {
+  const now = active.player.context.immediate();
+  const pending = now < active.startedAt;
+  const naturalEnd = active.settings.loop ? Infinity
+    : active.startedAt + (active.settings.sampleEnd - active.startOffset) / active.settings.playbackRate;
+  if (now >= naturalEnd) return;
+  const time = pending ? active.startedAt : Math.min(earliest ?? now + trimLead, Math.max(now, naturalEnd - trimFade));
+  const fadeIn = pending ? active.player.toSeconds(active.player.fadeIn) : Math.max(0, Math.min(trimFade, naturalEnd - time));
+  const position = currentPosition(active, time);
+  createActivePlayer(id, buffer, settings, adjustPosition?.(position) ?? position, active.onStop, loopBuffer, { time, fadeIn });
+  const { player, settings: previous } = active;
+  if (pending) {
+    player.onstop = () => undefined;
+    player.dispose();
+    return;
+  }
+  player.onstop = () => { if (!player.context.isOffline) player.dispose(); };
+  if (fadeIn > 0) {
+    player.volume.setValueAtTime(previous.volumeDb, time);
+    player.volume.linearRampToValueAtTime(-Infinity, time + fadeIn);
+  }
+  if (time + fadeIn < naturalEnd) player.stop(time + fadeIn);
+}
+
+function handoffSyncedLoop(id: string, active: { voice: SyncedLoop }, audio: AudioBuffer, region: SyncedLoop["region"],
+  tempo = active.voice.tempo, adjustPosition?: (position: number) => number) {
+  const old = active.voice;
+  const repaired = audio === old.audio && !playbackAudioChanged(old.region, region) ? old.repaired ?? null : undefined;
+  const now = Tone.immediate();
+  const pending = now < old.startedAt;
+  const time = pending ? old.startedAt : now + trimLead;
+  const beat = pending ? old.startBeat : tempoClock.beatAt(time);
+  const oldPosition = old.getPosition(time);
+  const position = pending && old.fadeIn === 0 ? undefined
+    : planPlayback({ ...region, loop: true }, adjustPosition?.(oldPosition) ?? oldPosition).offset;
+  const fadeIn = pending ? old.fadeIn : trimFade;
+  active.voice = startSyncedLoop(id, audio, region, tempo, repaired, { time, beat, position, fadeIn });
+  if (pending) old.dispose();
+  else old.fadeOut(time, trimFade);
+}
+
+function shiftedLoopPosition(region: Pick<PlaybackSettings, "sampleStart" | "sampleEnd">, position: number, bpm: number, offset: number) {
+  const beats = (position - region.sampleStart) * bpm / 60 - offset;
+  return region.sampleStart + beatOffset(beats, bpm, region.sampleEnd - region.sampleStart);
+}
+
+export function synchronizeLinkedLoop(id: string, tempo: SampleTempo, referenceId: string, referenceTempo: SampleTempo): number | undefined {
+  const follower = players.get(id);
+  const reference = syncedLoops.get(referenceId)?.voice ?? players.get(referenceId);
+  if (!follower?.settings.loop || !reference || id === referenceId) return;
+  const now = Tone.immediate();
+  const referenceFade = reference instanceof SyncedLoop ? reference.fadeIn : reference.player.fadeIn;
+  const readyAt = Math.max(referenceFade ? now : reference.startedAt, follower.player.fadeIn ? now : follower.startedAt);
+  if (readyAt > now) return readyAt - now;
+
+  const at = Math.max(now + trimLead, follower.startedAt, reference.startedAt);
+  const beat = readLoopBeat(referenceId, referenceTempo, now, at);
+  if (!beat) return;
+  const playbackRate = beat.bpm / tempo.originalBpm;
+  if (playbackRate < minPlaybackRate || playbackRate > maxPlaybackRate) return;
+  const { settings } = follower;
+  const bpm = tempo.originalBpm;
+  const current = (currentPosition(follower, at) - resolveBeatOrigin(tempo, settings)) * bpm / 60;
+  const shift = alignBeatOffset(0, current + (tempo.offsetBeats ?? 0), beat.beat);
+  if (playbackRate === settings.playbackRate && Math.abs(shift) < 0.001) return;
+  handoffPlayer(id, follower, follower.buffer, { ...settings, playbackRate }, follower.loopBuffer ?? null,
+    (position) => shiftedLoopPosition(settings, position, bpm, shift), at);
+}
+
+export function updateSoundThingBeatTiming(id: string, settings: PlaybackSettings, previous: SampleTempo | undefined, tempo: SampleTempo) {
+  const offsetChange = (tempo.offsetBeats ?? 0) - (previous?.offsetBeats ?? 0);
+  const originChanged = previous?.beatOrigin !== tempo.beatOrigin;
+  if ((!offsetChange && !originChanged) || !settings.loop) return;
+  const pending = pendingStarts.get(id);
+  if (pending) pending.tempo = tempo;
+
+  const synced = syncedLoops.get(id);
+  const playing = players.get(id);
+  const region = synced?.voice.region ?? playing?.settings ?? settings;
+  const originShift = synced ? (resolveBeatOrigin(previous, region) - resolveBeatOrigin(tempo, region)) * tempo.originalBpm / 60 : 0;
+  const difference = offsetChange + originShift;
+  const shift = (position: number) => shiftedLoopPosition(region, position, tempo.originalBpm, difference);
+  if (synced) {
+    handoffSyncedLoop(id, synced, synced.voice.audio, { ...region }, tempo, difference ? shift : undefined);
+  } else if (!difference) {
+    return;
+  } else if (playing?.settings.loop) {
+    handoffPlayer(id, playing, playing.buffer, playing.settings, playing.loopBuffer ?? null, shift);
+  } else {
+    const paused = pausedOffsets.get(id);
+    if (paused !== undefined) pausedOffsets.set(id, shift(paused));
+  }
+}
+
+export function swapLoopAudio(id: string, sourceId: string, settings: PlaybackSettings) {
+  const buffer = buffers.get(sourceId);
+  const active = players.get(id);
+  const synced = syncedLoops.get(id);
+  if (!buffer || !settings.loop || (!synced && !active?.settings.loop)) return false;
+  const region = normalizePlaybackSettings(settings, buffer.duration);
+  if (synced) handoffSyncedLoop(id, synced, buffer.get()!, region);
+  else handoffPlayer(id, active!, buffer, region);
+  return true;
+}
+
+export async function playSoundThing(
+  soundThingId: string,
+  sourceId: string,
+  settings: PlaybackSettings,
+  onStop?: () => void,
+  tempo?: SampleTempo,
+): Promise<boolean> {
+  const start = { settings, tempo };
+  pendingStarts.set(soundThingId, start);
+  try {
+    await resumeAudioEngine();
+    if (pendingStarts.get(soundThingId) !== start) return false;
+  } finally {
+    if (pendingStarts.get(soundThingId) === start) pendingStarts.delete(soundThingId);
+  }
+
+  const buffer = buffers.get(sourceId);
+  if (!buffer) throw new Error("This sound thing's audio source is not loaded.");
+  const config = normalizePlaybackSettings(start.settings, buffer.duration);
+  const offset = pausedOffsets.get(soundThingId);
+  const activeTempo = start.tempo;
+  stopSoundThing(soundThingId);
+
+  if (config.loop && activeTempo?.sync === "repitch") {
+    const voice = startSyncedLoop(soundThingId, buffer.get()!, config, activeTempo);
+    syncedLoops.set(soundThingId, { voice, onStop });
+    return true;
+  }
+
+  const initialOffset = config.loop && activeTempo?.offsetBeats
+    ? shiftedLoopPosition(config, config.sampleStart, activeTempo.originalBpm, activeTempo.offsetBeats) : undefined;
+  createActivePlayer(soundThingId, buffer, config, offset ?? initialOffset, onStop);
+  return true;
+}
+
+export function pauseSoundThing(soundThingId: string): boolean {
+  pendingStarts.delete(soundThingId);
+  const synced = syncedLoops.get(soundThingId)?.voice;
+  if (synced) {
+    const position = synced.getPosition();
+    stopSoundThing(soundThingId);
+    pausedOffsets.set(soundThingId, position);
+    return true;
+  }
+  const active = players.get(soundThingId);
+  if (!active) return false;
+
+  const offset = currentPosition(active);
+  players.delete(soundThingId);
+  active.player.onstop = () => undefined;
+  active.player.stop();
+  active.player.dispose();
+
+  if (active.settings.loop || offset < active.settings.sampleEnd) {
+    pausedOffsets.set(soundThingId, offset);
+    return true;
+  }
+  pausedOffsets.delete(soundThingId);
+  active.onStop?.();
+  return false;
+}
+
+export function stopSoundThing(soundThingId: string): void {
+  pendingStarts.delete(soundThingId);
+  const synced = syncedLoops.get(soundThingId);
+  if (synced) {
+    syncedLoops.delete(soundThingId);
+    synced.voice.dispose();
+  }
+  const active = players.get(soundThingId);
+  pausedOffsets.delete(soundThingId);
+  if (!active) return;
+  players.delete(soundThingId);
+  active.player.onstop = () => undefined;
+  active.player.stop();
+  active.player.dispose();
+}
+
+function playbackAudioChanged(previous: SyncedLoop["region"], next: SyncedLoop["region"]) {
+  return previous.sampleStart !== next.sampleStart || previous.sampleEnd !== next.sampleEnd
+    || previous.fadeIn !== next.fadeIn || previous.fadeOut !== next.fadeOut
+    || previous.fadeInCurve !== next.fadeInCurve || previous.fadeOutCurve !== next.fadeOutCurve
+    || previous.loopCrossfadeMs !== next.loopCrossfadeMs;
+}
+
+export function updateSoundThingSettings(
+  soundThingId: string,
+  settings: Partial<PlaybackSettings>,
+): void {
+  const pending = pendingStarts.get(soundThingId);
+  if (pending) pending.settings = { ...pending.settings, ...settings };
+  const synced = syncedLoops.get(soundThingId);
+  if (synced) {
+    const old = synced.voice;
+    const region = normalizePlaybackSettings({ ...old.region, ...settings }, old.audio.duration);
+    if (settings.loop === false) {
+      stopSoundThing(soundThingId);
+      synced.onStop?.();
+    } else if (playbackAudioChanged(old.region, region)) {
+      handoffSyncedLoop(soundThingId, synced, old.audio, region);
+    } else if (settings.volumeDb !== undefined) {
+      old.setVolume(settings.volumeDb);
+    }
+    return;
+  }
+  const active = players.get(soundThingId);
+  if (!active) return;
+
+  const nextSettings = normalizePlaybackSettings(
+    { ...active.settings, ...settings },
+    active.buffer.duration,
+  );
+  if (playbackAudioChanged(active.settings, nextSettings)) {
+    handoffPlayer(soundThingId, active, active.buffer, nextSettings);
+    return;
+  }
+  if (active.settings.loop && nextSettings.loop && nextSettings.playbackRate !== active.settings.playbackRate) {
+    handoffPlayer(soundThingId, active, active.buffer, nextSettings, active.loopBuffer ?? null);
+    return;
+  }
+  const restartRequired =
+    nextSettings.playbackRate !== active.settings.playbackRate ||
+    nextSettings.loop !== active.settings.loop;
+
+  if (restartRequired) {
+    const position = currentPosition(active);
+    stopSoundThing(soundThingId);
+    if (!nextSettings.loop && position >= nextSettings.sampleEnd) {
+      active.onStop?.();
+      return;
+    }
+    const prepared = nextSettings.loop === active.settings.loop ? active.loopBuffer ?? null : undefined;
+    createActivePlayer(soundThingId, active.buffer, nextSettings, position, active.onStop, prepared);
+    return;
+  }
+
+  active.settings = nextSettings;
+  active.player.volume.value = nextSettings.volumeDb;
+}
+
+export function disposeAudioEngine(masterBpm = defaultBpm): void {
+  clickMonitor?.dispose();
+  clickMonitor = undefined;
+  for (const id of rackBanks.keys()) stopDrumRack(id);
+  pendingStarts.clear();
+  for (const id of [...players.keys()]) stopSoundThing(id);
+  for (const id of syncedLoops.keys()) stopSoundThing(id);
+  resetCardMixer();
+  tempoClock = new TempoClock(masterBpm);
+  releaseAudioSources(buffers.keys());
+  pausedOffsets.clear();
+}
+
+export function inspectAudioEngine() {
+  return {
+    sources: [...buffers.keys()],
+    playing: [...players].map(([id, active]) => ({
+      id,
+      position: currentPosition(active),
+      settings: { ...active.settings },
+    })),
+    paused: [...pausedOffsets].map(([id, position]) => ({ id, position })),
+    synced: [...syncedLoops].map(([id, { voice }]) => ({ id, rate: voice.playbackRate, startedAt: voice.startedAt })),
+    noteVoices: [...noteBanks.keys()].reduce((count, bank) => count + bank.activeVoiceCount, 0),
+  };
+}

@@ -1,0 +1,28 @@
+export const cardColors = ["amber", "red", "green", "blue", "purple", "pink", "gray"] as const;
+export type CardColor = typeof cardColors[number];
+export const maxSamplePitch = 12;
+export const defaultStereoWidth = 100;
+export const maxStereoWidth = 200;
+export type CardMix = { pan?: number; width?: number; muted?: boolean; solo?: boolean; samplePitch?: number };
+export function validStereoWidth(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= maxStereoWidth;
+}
+export function validSamplePitch(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && Math.abs(value) <= maxSamplePitch;
+}
+export type KnobBookmarks = Record<string, number[]>;
+export type CardPresentation = { color?: CardColor; bookmarks?: KnobBookmarks };
+export function validBookmarks(value: unknown): value is KnobBookmarks {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value) &&
+    Object.keys(value).length <= 64 && Object.entries(value).every(([key, positions]) =>
+      /^[a-zA-Z][a-zA-Z0-9 _-]{0,39}$/.test(key) && Array.isArray(positions) && positions.length <= 8 &&
+      positions.every(position => typeof position === "number" && Number.isFinite(position) && Math.abs(position) <= 100000)));
+}
+export function isCardColor(value: unknown): value is CardColor {
+  return cardColors.some(color => color === value);
+}
+export function validCardMix(value: { pan?: unknown; muted?: unknown; solo?: unknown }) {
+  return (value.pan === undefined || (typeof value.pan === "number" && Number.isFinite(value.pan) && value.pan >= -1 && value.pan <= 1))
+    && (value.muted === undefined || typeof value.muted === "boolean")
+    && (value.solo === undefined || typeof value.solo === "boolean");
+}

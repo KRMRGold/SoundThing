@@ -1,0 +1,473 @@
+import * as Tone from "tone";
+import { delaySeconds, filterUsesGain, filterUsesResonance, isCreativeFilter, maxDelaySeconds, type AudioRoute, type ControlRoute, type EffectSettings, type StoredEffect } from "./routing";
+import { createCreativeFilter } from "./creativeFilters";
+import { createDucker } from "./ducker";
+import { createCompressor, createDistortion } from "./dynamics";
+import type { ModulationClock, ModulationRoute, ParameterId, StoredModulator } from "./modulation";
+import { ModulationEngine, type ParameterBinding } from "./modulationEngine";
+import { createReverbBuffer, maxReverbPreDelay } from "./reverb";
+import { defaultBpm } from "./tempo";
+import { createSamplePitch } from "./samplePitch";
+import { defaultStereoWidth, type CardMix } from "./cardPresentation";
+
+type MixerOutput = { send: GainNode; target: EffectChannel | null | undefined };
+type SoundChannel = MixerOutput & { input: GainNode; level: GainNode; pan: StereoPannerNode; gate: GainNode;
+  pitch?: ReturnType<typeof createSamplePitch>; semitones?: number; width?: ReturnType<typeof connectStereoWidth> };
+type ReadSource = (sourceId: string) => AudioBuffer | undefined;
+type ModulationPlan = {
+  sources: readonly StoredModulator[];
+  links: readonly ModulationRoute[];
+  levels: ReadonlyMap<string, number>;
+  clock: ModulationClock;
+};
+
+function bindParameter(base: number, param: AudioParam, factor = 1): ParameterBinding {
+  return { base, outputs: [{ param, factor }] };
+}
+
+function connectStereoWidth(context: BaseAudioContext, input: AudioNode, output: AudioNode, width: number) {
+  const stereo = context.createGain();
+  stereo.channelCount = 2;
+  stereo.channelCountMode = "explicit";
+  const split = context.createChannelSplitter(2);
+  const merge = context.createChannelMerger(2);
+  const paths = [0, 1].flatMap(from => [0, 1].map(to => {
+    const gain = context.createGain();
+    split.connect(gain, from).connect(merge, 0, to);
+    return { gain, sameChannel: from === to };
+  }));
+  function adjust(percent: number, initialize = false) {
+    // Mid stays at unity. Side is scaled by width, so mono sources keep their level.
+    const side = percent / 100;
+    for (const { gain, sameChannel } of paths) {
+      const weight = (1 + (sameChannel ? side : -side)) / 2;
+      if (initialize) gain.gain.value = weight;
+      else gain.gain.setTargetAtTime(weight, context.currentTime, 0.01);
+    }
+  }
+  adjust(width, true);
+  input.disconnect(output);
+  input.connect(stereo).connect(split);
+  merge.connect(output);
+  return { adjust, outputs: paths.map(({ gain, sameChannel }) => ({ param: gain.gain, factor: sameChannel ? 0.005 : -0.005 })), dispose() {
+    stereo.disconnect();
+    split.disconnect();
+    for (const { gain } of paths) gain.disconnect();
+    merge.disconnect();
+  } };
+}
+
+class EffectChannel implements MixerOutput {
+  readonly input: GainNode;
+  readonly send: GainNode;
+  target: MixerOutput["target"];
+  private readonly processor: BiquadFilterNode | DelayNode | ConvolverNode | GainNode | DynamicsCompressorNode;
+  private readonly distortion?: ReturnType<typeof createDistortion>;
+  private readonly compressor?: ReturnType<typeof createCompressor>;
+  private readonly feedback?: GainNode;
+  private readonly preDelay?: DelayNode;
+  private readonly wetLimiter?: DynamicsCompressorNode;
+  private readonly ducker?: ReturnType<typeof createDucker>;
+  private readonly standardFilterWet?: GainNode;
+  private creative?: ReturnType<typeof createCreativeFilter>;
+  private readonly dry: GainNode;
+  private readonly wet: GainNode;
+  private settings?: EffectSettings;
+  private bpm?: number;
+
+  constructor(private readonly context: BaseAudioContext, settings: EffectSettings, bpm: number, readSource?: ReadSource,
+    onParametersChanged?: () => void) {
+    this.input = context.createGain();
+    this.send = context.createGain();
+    this.dry = context.createGain();
+    this.wet = context.createGain();
+    if (settings.type === "delay") {
+      this.processor = context.createDelay(maxDelaySeconds);
+      this.feedback = context.createGain();
+      this.processor.connect(this.feedback).connect(this.processor);
+    } else if (settings.type === "reverb") {
+      this.processor = context.createConvolver();
+      this.preDelay = context.createDelay(maxReverbPreDelay / 1000);
+      // A tonal or sustained custom impulse can build substantial resonant gain.
+      this.wetLimiter = context.createDynamicsCompressor();
+      this.wetLimiter.threshold.value = -12;
+      this.wetLimiter.knee.value = 0;
+      this.wetLimiter.ratio.value = 20;
+      this.wetLimiter.attack.value = 0;
+      this.wetLimiter.release.value = 0.12;
+    } else if (settings.type === "ducker") {
+      this.ducker = createDucker(context, settings, onParametersChanged);
+      this.processor = this.ducker.gain;
+    } else if (settings.type === "distortion") {
+      this.distortion = createDistortion(context);
+      this.processor = this.distortion.input;
+    } else if (settings.type === "compressor") {
+      this.compressor = createCompressor(context);
+      this.processor = this.compressor.input;
+    } else {
+      this.processor = context.createBiquadFilter();
+      this.standardFilterWet = context.createGain();
+    }
+    this.update(settings, bpm, readSource);
+    this.input.connect(this.dry);
+    if (this.preDelay) this.input.connect(this.preDelay).connect(this.processor);
+    else this.input.connect(this.processor);
+    if (this.wetLimiter) this.processor.connect(this.wetLimiter).connect(this.wet);
+    else if (this.standardFilterWet) this.processor.connect(this.standardFilterWet).connect(this.wet);
+    else (this.distortion?.output ?? this.compressor?.output ?? this.processor).connect(this.wet);
+    this.dry.connect(this.send);
+    this.wet.connect(this.send);
+  }
+
+  update(settings: EffectSettings, bpm: number, readSource?: ReadSource) {
+    const previous = this.settings;
+    if (previous === settings && (settings.type !== "delay" || this.bpm === bpm)) return;
+    const previousBpm = this.bpm;
+    const wasReady = !("buffer" in this.processor) || this.processor.buffer !== null;
+    this.settings = settings;
+    this.bpm = bpm;
+    const time = this.context.currentTime;
+    const apply = (param: AudioParam, value: number, glide: number) => {
+      if (previous) param.setTargetAtTime(value, time, glide);
+      else param.value = value;
+    };
+    if (settings.type === "delay" && "delayTime" in this.processor && this.feedback) {
+      if (previous?.type !== "delay" || previous.beats !== settings.beats || previousBpm !== bpm) {
+        apply(this.processor.delayTime, delaySeconds(settings.beats, bpm), 0.012);
+      }
+      if (previous?.type !== "delay" || previous.feedback !== settings.feedback) {
+        apply(this.feedback.gain, settings.feedback / 100, 0.008);
+      }
+    } else if (settings.type === "reverb" && "buffer" in this.processor && this.preDelay) {
+      if (previous?.type !== "reverb" || previous.impulse !== settings.impulse || previous.decay !== settings.decay) {
+        const source = typeof settings.impulse === "string" ? undefined : readSource?.(settings.impulse.sourceId);
+        this.processor.buffer = createReverbBuffer(this.context, settings, source);
+      }
+      if (previous?.type !== "reverb" || previous.preDelayMs !== settings.preDelayMs) {
+        apply(this.preDelay.delayTime, settings.preDelayMs / 1000, 0.012);
+      }
+    } else if (settings.type === "ducker" && this.ducker) {
+      this.ducker.update(settings);
+    } else if (settings.type === "distortion" && this.distortion) {
+      this.distortion.update(settings, apply);
+      apply(this.send.gain, settings.bypass ? 1 : Tone.dbToGain(settings.output), 0.01);
+    } else if (settings.type === "compressor" && this.compressor) {
+      this.compressor.update(settings, apply);
+    } else if ("cutoff" in settings && "frequency" in this.processor) {
+      if (isCreativeFilter(settings.type)) {
+        if (this.creative?.kind !== settings.type) {
+          this.disposeCreative();
+          this.creative = createCreativeFilter(this.context, settings);
+          this.input.connect(this.creative.input);
+          this.creative.output.connect(this.wet);
+        } else this.creative.update(settings);
+        if (this.standardFilterWet) this.standardFilterWet.gain.value = 0;
+      } else {
+        this.disposeCreative();
+        if (this.standardFilterWet) this.standardFilterWet.gain.value = 1;
+        if (settings.type !== previous?.type) this.processor.type = settings.type as BiquadFilterType;
+      if (previous?.type !== settings.type || settings.cutoff !== previous.cutoff) {
+        apply(this.processor.frequency, Math.min(settings.cutoff, this.context.sampleRate / 2), 0.008);
+      }
+      if (previous?.type !== settings.type || settings.resonance !== previous.resonance) {
+        apply(this.processor.Q, settings.resonance, 0.008);
+      }
+      if (previous?.type !== settings.type || settings.gainDb !== previous.gainDb) {
+        apply(this.processor.gain, filterUsesGain(settings.type) ? settings.gainDb ?? 0 : 0, 0.008);
+      }
+      }
+    }
+    const previousMix = previous && "mix" in previous ? previous.mix : 100;
+    const mix = "mix" in settings ? settings.mix : 100;
+    const ready = !("buffer" in this.processor) || this.processor.buffer !== null;
+    const wet = settings.bypass || !ready ? 0 : mix / 100;
+    const dry = settings.bypass || !ready ? 1 : settings.type === "reverb" && settings.dry !== undefined ? settings.dry / 100 : 1 - wet;
+    const previousDry = previous?.type === "reverb" ? previous.dry : undefined;
+    const nextDry = settings.type === "reverb" ? settings.dry : undefined;
+    if (settings.bypass !== previous?.bypass || mix !== previousMix || ready !== wasReady || previousDry !== nextDry) {
+      apply(this.dry.gain, dry, 0.005);
+      apply(this.wet.gain, wet, 0.005);
+    }
+  }
+
+  get controlInput() {
+    return this.ducker?.key;
+  }
+
+  modulationParameter(id: ParameterId): ParameterBinding | undefined {
+    const { settings, processor } = this;
+    if (!settings) return;
+    if (id === "mix" && "mix" in settings) {
+      return { base: settings.mix, enabled: !settings.bypass && (!("buffer" in processor) || processor.buffer !== null),
+        outputs: settings.type === "reverb" && settings.dry !== undefined
+          ? [{ param: this.wet.gain, factor: 0.01 }]
+          : [{ param: this.dry.gain, factor: -0.01 }, { param: this.wet.gain, factor: 0.01 }] };
+    }
+    if (settings.type === "delay" && id === "feedback" && this.feedback) {
+      return bindParameter(settings.feedback, this.feedback.gain, 0.01);
+    }
+    if (settings.type === "reverb" && id === "preDelay" && this.preDelay) {
+      return bindParameter(settings.preDelayMs, this.preDelay.delayTime, 0.001);
+    }
+    if (settings.type === "ducker" && (id === "amount" || id === "release")) {
+      const param = this.ducker?.parameter(id);
+      if (param) return id === "amount" ? bindParameter(settings.amount, param, 0.01) : bindParameter(settings.releaseMs, param, 0.001);
+    }
+    if ("frequency" in processor && "cutoff" in settings && !isCreativeFilter(settings.type)) {
+      if (id === "cutoff") return { ...bindParameter(settings.cutoff, processor.frequency), ceiling: this.context.sampleRate / 2 };
+      if (id === "resonance") return { ...bindParameter(settings.resonance, processor.Q), enabled: filterUsesResonance(settings.type) };
+    }
+  }
+
+  private disposeCreative() {
+    if (!this.creative) return;
+    this.input.disconnect(this.creative.input);
+    this.creative.dispose(); this.creative = undefined;
+  }
+
+  dispose() {
+    this.disposeCreative();
+    this.input.disconnect();
+    this.processor.disconnect();
+    this.standardFilterWet?.disconnect();
+    this.feedback?.disconnect();
+    this.preDelay?.disconnect();
+    this.wetLimiter?.disconnect();
+    this.ducker?.dispose();
+    this.distortion?.dispose();
+    this.compressor?.dispose();
+    this.wet.disconnect();
+    this.dry.disconnect();
+  }
+}
+
+class CardMixer {
+  private readonly channels = new Map<string, SoundChannel>();
+  private mix: ReadonlyMap<string, CardMix> = new Map();
+  private soloActive = false;
+  private readonly effects = new Map<string, EffectChannel>();
+  private readonly captures = new Map<GainNode, (id: string) => boolean>();
+  private readonly controlConnections = new Map<string, { sourceId: string; output: GainNode; input: GainNode }>();
+  private soundIds = new Set<string>();
+  private routes = new Map<string, string>();
+  private readonly modulation: ModulationEngine;
+  private modulationPlan?: ModulationPlan;
+
+  constructor(private readonly context: BaseAudioContext) {
+    this.modulation = new ModulationEngine(context);
+  }
+
+  private connectTarget(channel: MixerOutput, target: EffectChannel | null) {
+    if (target) channel.send.connect(target.input);
+    else Tone.connect(channel.send, Tone.getDestination());
+    channel.target = target;
+  }
+
+  private disconnectTarget(channel: MixerOutput) {
+    if (channel.target === undefined) return;
+    if (channel.target) channel.send.disconnect(channel.target.input);
+    else Tone.disconnect(channel.send, Tone.getDestination());
+    channel.target = undefined;
+  }
+
+  private channel(id: string) {
+    const existing = this.channels.get(id);
+    if (existing) return existing;
+    const channel: SoundChannel = { input: this.context.createGain(), level: this.context.createGain(), pan: this.context.createStereoPanner(),
+      gate: this.context.createGain(), send: this.context.createGain(), target: undefined };
+    // Explicit stereo upmix preserves the old unity center gain for mono sources.
+    channel.pan.channelCount = 2;
+    channel.pan.channelCountMode = "explicit";
+    channel.input.connect(channel.level).connect(channel.pan).connect(channel.gate).connect(channel.send);
+    const mix = this.mix.get(id);
+    this.setSamplePitch(channel, mix?.samplePitch ?? 0);
+    if (mix?.width !== undefined && mix.width !== defaultStereoWidth) {
+      channel.width = connectStereoWidth(this.context, channel.level, channel.pan, mix.width);
+    }
+    channel.pan.pan.value = mix?.pan ?? 0;
+    channel.gate.gain.value = mix?.muted || (this.soloActive && !mix?.solo) ? 0 : 1;
+    for (const [capture, includes] of this.captures) {
+      if (includes(id)) channel.level.connect(capture);
+    }
+    this.channels.set(id, channel);
+    const destination = this.routes.get(id);
+    this.connectTarget(channel, destination ? this.effects.get(destination) ?? null : null);
+    return channel;
+  }
+
+  // Lazily insert pitch processing upstream of the level/capture tap.
+  // Cards at their default pitch incur no processor cost; resetting bypasses the wet signal.
+  private setSamplePitch(channel: SoundChannel, semitones: number) {
+    if (semitones === (channel.semitones ?? 0)) return;
+    if (!channel.pitch) {
+      channel.input.disconnect(channel.level);
+      channel.pitch = createSamplePitch(this.context, channel.input, channel.level, semitones);
+    } else {
+      channel.pitch.tune(semitones);
+    }
+    channel.semitones = semitones;
+  }
+
+  input(id: string) {
+    return this.channel(id).input;
+  }
+
+  output(id: string) {
+    return this.effects.get(id)?.send ?? (this.soundIds.has(id) ? this.channel(id).send : undefined);
+  }
+
+  private refreshModulation() {
+    const plan = this.modulationPlan;
+    if (!plan) {
+      this.modulation.update([]);
+      return;
+    }
+    const sources = new Map(plan.sources.map(({ id, settings }) => [id, settings]));
+    this.modulation.update(plan.links.flatMap((route) => {
+      const settings = sources.get(route.sourceId);
+      if (!settings) return [];
+      const { targetId, parameter } = route;
+      const level = plan.levels.get(targetId);
+      let binding: ParameterBinding | undefined;
+      if (level !== undefined && parameter === "level") {
+        binding = { ...bindParameter(level, this.channel(targetId).level.gain), gain: true };
+      } else if (level !== undefined && parameter === "pan") {
+        binding = bindParameter(this.mix.get(targetId)?.pan ?? 0, this.channel(targetId).pan.pan);
+      } else if (level !== undefined && parameter === "width") {
+        const channel = this.channel(targetId);
+        const base = this.mix.get(targetId)?.width ?? defaultStereoWidth;
+        channel.width ??= connectStereoWidth(this.context, channel.level, channel.pan, base);
+        binding = { base, outputs: channel.width.outputs };
+      } else binding = this.effects.get(targetId)?.modulationParameter(parameter);
+      return binding ? [{ route, settings, binding, clock: plan.clock }] : [];
+    }));
+  }
+
+  captureCards(excludedId: string, sourceId?: string) {
+    const input = this.context.createGain();
+    const includes = (id: string) => id !== excludedId && (sourceId === undefined || id === sourceId);
+    this.captures.set(input, includes);
+    for (const [id, channel] of this.channels) {
+      if (includes(id)) channel.level.connect(input);
+    }
+    return {
+      input,
+      dispose: () => {
+        if (!this.captures.delete(input)) return;
+        for (const [id, channel] of this.channels) {
+          if (includes(id)) channel.level.disconnect(input);
+        }
+        input.disconnect();
+      },
+    };
+  }
+
+  update(soundIds: Set<string>, effects: readonly StoredEffect[], routes: readonly AudioRoute[], bpm: number, readSource?: ReadSource,
+    controls: readonly ControlRoute[] = [], modulation?: ModulationPlan, mix: ReadonlyMap<string, CardMix> = new Map()) {
+    const previousMix = this.mix;
+    this.soundIds = soundIds;
+    this.mix = mix;
+    this.soloActive = [...mix.values()].some(value => value.solo);
+    for (const id of soundIds) {
+      const channel = this.channels.get(id);
+      if (!channel) continue;
+      const value = mix.get(id);
+      this.setSamplePitch(channel, value?.samplePitch ?? 0);
+      const width = value?.width ?? defaultStereoWidth;
+      if (width !== (previousMix.get(id)?.width ?? defaultStereoWidth)) {
+        if (channel.width) channel.width.adjust(width);
+        else if (width !== defaultStereoWidth) channel.width = connectStereoWidth(this.context, channel.level, channel.pan, width);
+      }
+      channel.pan.pan.setTargetAtTime(value?.pan ?? 0, this.context.currentTime, 0.01);
+      channel.gate.gain.setTargetAtTime(value?.muted || (this.soloActive && !value?.solo) ? 0 : 1, this.context.currentTime, 0.01);
+    }
+    this.routes = new Map(routes.map(({ soundId, filterId }) => [soundId, filterId]));
+    const activeEffects = new Set(effects.map(({ id }) => id));
+    for (const { id, settings } of effects) {
+      const effect = this.effects.get(id);
+      if (effect) effect.update(settings, bpm, readSource);
+      else this.effects.set(id, new EffectChannel(this.context, settings, bpm, readSource, () => this.refreshModulation()));
+    }
+    const controlSources = new Map(controls.map(({ sourceId, targetId }) => [targetId, sourceId]));
+    for (const [id, { sourceId, output, input }] of this.controlConnections) {
+      if (sourceId === controlSources.get(id)) continue;
+      output.disconnect(input);
+      this.controlConnections.delete(id);
+    }
+    const changes = new Map<MixerOutput, EffectChannel | null>();
+    const collectChange = (id: string, channel: MixerOutput) => {
+      const targetId = this.routes.get(id);
+      const target = targetId && activeEffects.has(targetId) ? this.effects.get(targetId) ?? null : null;
+      if (target !== channel.target) changes.set(channel, target);
+    };
+    for (const [id, channel] of this.channels) {
+      if (!soundIds.has(id)) {
+        channel.input.disconnect();
+        channel.pitch?.dispose();
+        channel.level.disconnect();
+        channel.width?.dispose();
+        channel.pan.disconnect();
+        channel.gate.disconnect();
+        this.disconnectTarget(channel);
+        this.channels.delete(id);
+      } else collectChange(id, channel);
+    }
+    for (const [id, effect] of this.effects) {
+      if (!activeEffects.has(id)) {
+        this.disconnectTarget(effect);
+        effect.dispose();
+        this.effects.delete(id);
+      } else collectChange(id, effect);
+    }
+    // Disconnect old routes before connecting replacements. Leave analyser taps connected.
+    for (const channel of changes.keys()) this.disconnectTarget(channel);
+    for (const [channel, target] of changes) {
+      this.connectTarget(channel, target);
+    }
+    for (const { sourceId, targetId } of controls) {
+      if (this.controlConnections.has(targetId)) continue;
+      const output = this.output(sourceId);
+      const input = this.effects.get(targetId)?.controlInput;
+      if (!output || !input) continue;
+      output.connect(input);
+      this.controlConnections.set(targetId, { sourceId, output, input });
+    }
+    this.modulationPlan = modulation;
+    this.refreshModulation();
+  }
+}
+
+const mixers = new WeakMap<BaseAudioContext, CardMixer>();
+
+export function configureCardMixer(soundIds: Set<string>, effects: readonly StoredEffect[], routes: readonly AudioRoute[], bpm: number,
+  readSource?: ReadSource, controls?: readonly ControlRoute[], modulation?: ModulationPlan, mix?: ReadonlyMap<string, CardMix>) {
+  const context = Tone.getContext().rawContext as BaseAudioContext;
+  let mixer = mixers.get(context);
+  if (!mixer) {
+    mixer = new CardMixer(context);
+    mixers.set(context, mixer);
+  }
+  mixer.update(soundIds, effects, routes, bpm, readSource, controls, modulation, mix);
+}
+
+export function getCardInput(id: string | undefined) {
+  const context = Tone.getContext().rawContext as BaseAudioContext;
+  return (id && mixers.get(context)?.input(id)) || Tone.getDestination();
+}
+
+export function getCardOutput(id: string) {
+  const context = Tone.getContext().rawContext as BaseAudioContext;
+  return mixers.get(context)?.output(id);
+}
+
+export function captureCards(excludedId: string, sourceId?: string) {
+  const context = Tone.getContext().rawContext as BaseAudioContext;
+  const mixer = mixers.get(context);
+  if (!mixer) throw new Error("The card mixer is unavailable.");
+  return mixer.captureCards(excludedId, sourceId);
+}
+
+export function resetCardMixer() {
+  const context = Tone.getContext().rawContext as BaseAudioContext;
+  mixers.get(context)?.update(new Set(), [], [], defaultBpm);
+}

@@ -1,0 +1,237 @@
+import { validComb, validFormant, type CombSettings, type FormantSettings } from "./creativeFilterSettings";
+import { minBpm } from "./tempo";
+import { isCardColor, validBookmarks, type CardPresentation } from "./cardPresentation";
+import { isReverbSettings, type ReverbSettings } from "./reverb";
+import { isDynamicsSettings, type DynamicsSettings } from "./dynamics";
+import { acceptsModulation, isStoredModulator, modulationTargetKey, parameterRegistry, validModulationAmount,
+  type ModulationRoute, type ParameterTarget, type StoredModulator } from "./modulation";
+
+export const legacyFilterTypes = ["lowpass", "highpass", "bandpass"] as const;
+export const standardFilterTypes = [...legacyFilterTypes, "notch", "allpass", "lowshelf", "highshelf", "peaking"] as const;
+export const filterTypes = [...standardFilterTypes, "comb", "formant"] as const;
+export function isCreativeFilter(type: typeof filterTypes[number]) { return type === "comb" || type === "formant"; }
+export const maxFilterGain = 18;
+export function filterUsesGain(type: typeof filterTypes[number]) { return type === "lowshelf" || type === "highshelf" || type === "peaking"; }
+export function filterUsesResonance(type: typeof filterTypes[number]) { return !isCreativeFilter(type) && type !== "lowshelf" && type !== "highshelf"; }
+export const minCutoff = parameterRegistry.cutoff.min;
+export const maxCutoff = parameterRegistry.cutoff.max;
+export const maxResonance = parameterRegistry.resonance.max;
+
+export type FilterSettings = {
+  type: typeof filterTypes[number];
+  cutoff: number;
+  resonance: number;
+  gainDb?: number;
+  comb?: CombSettings;
+  formant?: FormantSettings;
+  bypass: boolean;
+};
+
+export const defaultFilter: FilterSettings = { type: "lowpass", cutoff: 1_200, resonance: 0.7, bypass: false };
+
+export const delayDivisions = [
+  { beats: 0.25, label: "1/16" }, { beats: 0.5, label: "1/8" }, { beats: 0.75, label: "Dotted 1/8" },
+  { beats: 1, label: "1/4" }, { beats: 2, label: "1/2" },
+] as const;
+export const maxDelayFeedback = parameterRegistry.feedback.max;
+export type DelaySettings = {
+  type: "delay";
+  beats: typeof delayDivisions[number]["beats"];
+  feedback: number;
+  mix: number;
+  bypass: boolean;
+};
+export const defaultDelay: DelaySettings = { type: "delay", beats: 0.5, feedback: 35, mix: 30, bypass: false };
+export const minDuckerRelease = parameterRegistry.release.min;
+export const maxDuckerRelease = parameterRegistry.release.max;
+export type DuckerSettings = { type: "ducker"; amount: number; releaseMs: number; bypass: boolean };
+export const defaultDucker: DuckerSettings = { type: "ducker", amount: 70, releaseMs: 180, bypass: false };
+export type EffectSettings = FilterSettings | DelaySettings | ReverbSettings | DuckerSettings | DynamicsSettings;
+
+export function effectParameterTarget({ type }: EffectSettings): ParameterTarget | undefined {
+  if (type === "distortion" || type === "compressor") return;
+  return type === "delay" || type === "reverb" || type === "ducker" ? type : "filter";
+}
+
+export function delaySeconds(beats: DelaySettings["beats"], bpm: number) {
+  return beats * 60 / bpm;
+}
+export const maxDelaySeconds = delaySeconds(2, minBpm);
+
+export type StoredEffect<T extends EffectSettings = EffectSettings> = CardPresentation & {
+  id: string;
+  name: string;
+  position: { x: number; y: number };
+  settings: T;
+};
+export type StoredFilter = StoredEffect<FilterSettings>;
+export type StoredDelay = StoredEffect<DelaySettings>;
+export type StoredReverb = StoredEffect<ReverbSettings>;
+export type StoredDucker = StoredEffect<DuckerSettings>;
+
+// filterId is the destination field in the portable archive for every effect type.
+export type AudioRoute = { soundId: string; filterId: string };
+export type ControlRoute = { sourceId: string; targetId: string };
+export type RoutingGraph = {
+  filters: StoredFilter[];
+  delays?: StoredDelay[];
+  reverbs?: StoredReverb[];
+  duckers?: StoredDucker[];
+  dynamics?: StoredEffect<DynamicsSettings>[];
+  routes: AudioRoute[];
+  controls?: ControlRoute[];
+  modulators?: StoredModulator[];
+  modulations?: ModulationRoute[];
+};
+
+export function routingEffects(routing: RoutingGraph | undefined): StoredEffect[] {
+  return routing ? [...routing.filters, ...(routing.delays ?? []), ...(routing.reverbs ?? []), ...(routing.duckers ?? []), ...(routing.dynamics ?? [])] : [];
+}
+
+type SignalOutputs = ReadonlyMap<string, ReadonlySet<string>>;
+
+export function signalOutputs(routing: RoutingGraph | undefined): SignalOutputs {
+  const graph = new Map<string, Set<string>>();
+  const add = (sourceId: string, targetId: string) => {
+    const targets = graph.get(sourceId) ?? new Set<string>();
+    targets.add(targetId);
+    graph.set(sourceId, targets);
+  };
+  for (const { soundId, filterId } of routing?.routes ?? []) add(soundId, filterId);
+  for (const { sourceId, targetId } of routing?.controls ?? []) add(sourceId, targetId);
+  return graph;
+}
+
+export function canConnectSignal(outputs: SignalOutputs, sourceId: string, targetId: string) {
+  const visited = new Set<string>();
+  const pending = [targetId];
+  while (pending.length) {
+    const id = pending.pop()!;
+    if (id === sourceId) return false;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    for (const next of outputs.get(id) ?? []) pending.push(next);
+  }
+  return true;
+}
+
+function hasSignalCycle(outputs: SignalOutputs) {
+  const inbound = new Map<string, number>();
+  for (const [source, targets] of outputs) {
+    if (!inbound.has(source)) inbound.set(source, 0);
+    for (const target of targets) inbound.set(target, (inbound.get(target) ?? 0) + 1);
+  }
+  const pending = [...inbound].flatMap(([id, count]) => count === 0 ? [id] : []);
+  let processed = 0;
+  while (pending.length) {
+    const id = pending.pop()!;
+    processed++;
+    for (const target of outputs.get(id) ?? []) {
+      const remaining = inbound.get(target)! - 1;
+      inbound.set(target, remaining);
+      if (remaining === 0) pending.push(target);
+    }
+  }
+  return processed !== inbound.size;
+}
+
+function isFilterSettings(value: unknown): value is FilterSettings {
+  if (!value || typeof value !== "object") return false;
+  const { type, cutoff, resonance, bypass, gainDb, comb, formant } = value as Partial<FilterSettings>;
+  return type !== undefined && filterTypes.includes(type)
+    && typeof cutoff === "number" && cutoff >= minCutoff && cutoff <= maxCutoff
+    && typeof resonance === "number" && resonance >= 0.1 && resonance <= maxResonance
+    && (gainDb === undefined || (typeof gainDb === "number" && Number.isFinite(gainDb) && Math.abs(gainDb) <= maxFilterGain))
+    && (comb === undefined || validComb(comb)) && (formant === undefined || validFormant(formant))
+    && typeof bypass === "boolean";
+}
+
+function isDelaySettings(value: unknown): value is DelaySettings {
+  if (!value || typeof value !== "object") return false;
+  const { type, beats, feedback, mix, bypass } = value as Partial<DelaySettings>;
+  return type === "delay" && delayDivisions.some((division) => division.beats === beats)
+    && typeof feedback === "number" && feedback >= 0 && feedback <= maxDelayFeedback
+    && typeof mix === "number" && mix >= 0 && mix <= 100 && typeof bypass === "boolean";
+}
+
+function isDuckerSettings(value: unknown): value is DuckerSettings {
+  if (!value || typeof value !== "object") return false;
+  const { type, amount, releaseMs, bypass } = value as Partial<DuckerSettings>;
+  return type === "ducker" && typeof amount === "number" && amount >= 0 && amount <= 100
+    && typeof releaseMs === "number" && releaseMs >= minDuckerRelease && releaseMs <= maxDuckerRelease && typeof bypass === "boolean";
+}
+
+function isStoredEffect<T extends EffectSettings>(value: unknown, validate: (settings: unknown) => settings is T): value is StoredEffect<T> {
+  if (!value || typeof value !== "object") return false;
+  const { id, name, position, settings, color, bookmarks } = value as Partial<StoredEffect>;
+  return typeof id === "string" && id.length > 0 && typeof name === "string" && name.trim().length > 0
+    && (color === undefined || isCardColor(color)) && (bookmarks === undefined || validBookmarks(bookmarks))
+    && !!position && Number.isFinite(position.x) && Number.isFinite(position.y) && validate(settings);
+}
+
+// Each card sends to one downstream effect or to the master.
+export function validateRouting(value: unknown, soundIds: Set<string>, cardIds = soundIds, allowEffectRoutes = true, allowDelays = true,
+  allowReverbs = true, allowControls = true, allowModulation = true, allowDynamics = true): RoutingGraph {
+  if (!value || typeof value !== "object") throw new Error("This project has no valid audio routing.");
+  const { filters, delays, reverbs, duckers, dynamics, routes, controls, modulators, modulations } = value as Partial<RoutingGraph>;
+  if (!Array.isArray(filters) || !filters.every((filter) => isStoredEffect(filter, isFilterSettings)) || !Array.isArray(routes)
+    || (delays !== undefined && (!allowDelays || !Array.isArray(delays) || !delays.every((delay) => isStoredEffect(delay, isDelaySettings))))
+    || (reverbs !== undefined && (!allowReverbs || !Array.isArray(reverbs) || !reverbs.every((reverb) => isStoredEffect(reverb, isReverbSettings))))
+    || (duckers !== undefined && (!allowControls || !Array.isArray(duckers) || !duckers.every((ducker) => isStoredEffect(ducker, isDuckerSettings))))
+    || (dynamics !== undefined && (!allowDynamics || !Array.isArray(dynamics) || !dynamics.every(effect => isStoredEffect(effect, isDynamicsSettings))))
+    || (controls !== undefined && (!allowControls || !Array.isArray(controls)))
+    || (modulators !== undefined && (!allowModulation || !Array.isArray(modulators) || !modulators.every(isStoredModulator)))
+    || (modulations !== undefined && (!allowModulation || !Array.isArray(modulations)))) {
+    throw new Error("This project has invalid effect settings or audio routing.");
+  }
+
+  const effectIds = new Set<string>();
+  const routing = { filters, ...(delays?.length && { delays }), ...(reverbs?.length && { reverbs }), ...(duckers?.length && { duckers }),
+    ...(dynamics?.length && { dynamics }),
+    routes, ...(controls?.length && { controls }), ...(modulators?.length && { modulators }), ...(modulations?.length && { modulations }) };
+  const parameterTargets = new Map<string, ParameterTarget>([...soundIds].map((id) => [id, "sound"]));
+  for (const effect of routingEffects(routing)) {
+    if (effectIds.has(effect.id) || cardIds.has(effect.id)) throw new Error("This project contains duplicate card IDs.");
+    effectIds.add(effect.id);
+    const kind = effectParameterTarget(effect.settings);
+    if (kind) parameterTargets.set(effect.id, kind);
+  }
+
+  const outputs = new Map<string, string>();
+  for (const entry of routes) {
+    if (!entry || typeof entry !== "object") throw new Error("This project has an invalid audio connection.");
+    const { soundId, filterId } = entry;
+    if ((!soundIds.has(soundId) && !(allowEffectRoutes && effectIds.has(soundId)))
+      || !effectIds.has(filterId) || outputs.has(soundId)) {
+      throw new Error("This project has an invalid audio connection.");
+    }
+    outputs.set(soundId, filterId);
+  }
+  const duckerIds = new Set(duckers?.map(({ id }) => id));
+  const keyed = new Set<string>();
+  for (const entry of controls ?? []) {
+    if (!entry || typeof entry !== "object" || (!soundIds.has(entry.sourceId) && !effectIds.has(entry.sourceId))
+      || !duckerIds.has(entry.targetId) || keyed.has(entry.targetId)) {
+      throw new Error("This project has an invalid control connection.");
+    }
+    keyed.add(entry.targetId);
+  }
+  if (hasSignalCycle(signalOutputs(routing))) throw new Error("This project contains an audio routing cycle.");
+
+  const modulatorIds = new Set<string>();
+  for (const { id } of modulators ?? []) {
+    if (cardIds.has(id) || effectIds.has(id) || modulatorIds.has(id)) throw new Error("This project contains duplicate card IDs.");
+    modulatorIds.add(id);
+  }
+  const mapped = new Set<string>();
+  for (const link of modulations ?? []) {
+    if (!link || typeof link !== "object" || !modulatorIds.has(link.sourceId)
+      || !acceptsModulation(parameterTargets.get(link.targetId), link.parameter) || !validModulationAmount(link)) {
+      throw new Error("This project has an incompatible modulation connection.");
+    }
+    const key = modulationTargetKey(link);
+    if (mapped.has(key)) throw new Error("This project maps a parameter more than once.");
+    mapped.add(key);
+  }
+  return routing;
+}

@@ -1,0 +1,143 @@
+import * as Tone from "tone";
+import { captureCards } from "./cardMixer";
+import { monitorCountIn, scheduleLoopCapture, scheduleOverdub } from "./engine";
+import type { BlankLoopSettings } from "./loopRecordingSettings";
+import { encodeWave } from "./sampleEditing";
+import { createRecordingMonitor, type RecordingPreviewSource } from "./recordingMonitor";
+import type { SampleTempo } from "./tempo";
+
+const captureUrl = new URL("./loopCapture.worklet.js?no-inline", import.meta.url);
+const modules = new WeakMap<AudioContext, Promise<void>>();
+const maximumSeconds = 120;
+
+export type LoopCaptureSettings =
+  | (BlankLoopSettings & { countIn?: number })
+  | { source: "mic" | "otherCards"; overdubId: string }
+  | { source: "card"; overdubId: string; sourceCardId: string };
+export type LoopTake =
+  | { blob: Blob; tempo?: SampleTempo }
+  | { channels: Float32Array[]; valid: () => boolean };
+type Message = { type: "started" | "finished" } | { type: "samples"; channels: Float32Array[] };
+
+export async function startLoopCapture(settings: LoopCaptureSettings, signal: AbortSignal, onStarted: (preview: RecordingPreviewSource) => void) {
+  const tone = Tone.getContext();
+  const context = tone.rawContext as AudioContext;
+  if (!context.audioWorklet) throw new Error("Loop recording needs a browser with AudioWorklet support.");
+  if (settings.source === "mic" && !navigator.mediaDevices?.getUserMedia) throw new Error("Audio input is unavailable in this browser.");
+  const resumed = Tone.start();
+  void resumed.catch(() => {});
+  let stream: MediaStream | undefined;
+  let tap: ReturnType<typeof captureCards> | undefined;
+  let monitor: ReturnType<typeof createRecordingMonitor> | undefined;
+  let cancelClicks: (() => void) | undefined;
+  try {
+    if (settings.source === "mic") {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        video: false,
+      });
+    }
+    signal.throwIfAborted();
+    let module = modules.get(context);
+    if (!module) {
+      module = context.audioWorklet.addModule(captureUrl.href).catch((error: unknown) => {
+        modules.delete(context);
+        throw error;
+      });
+      modules.set(context, module);
+    }
+    await Promise.all([module, resumed]);
+    signal.throwIfAborted();
+
+    const schedule = "overdubId" in settings
+      ? scheduleOverdub(settings.overdubId, maximumSeconds) : scheduleLoopCapture(settings.bars, maximumSeconds, settings.countIn);
+    const { start, end } = schedule;
+    const microphone = stream ? context.createMediaStreamSource(stream) : undefined;
+    const recorder = tone.createAudioWorkletNode("soundthing-loop-capture", {
+      channelCount: 2, channelCountMode: "explicit", outputChannelCount: [1],
+      processorOptions: { start, end },
+    });
+    if (settings.source === "otherCards" || settings.source === "card") {
+      tap = captureCards(settings.overdubId, settings.source === "card" ? settings.sourceCardId : undefined);
+    }
+    const source = microphone ?? tap?.input ?? Tone.getDestination();
+    const meter = monitor = createRecordingMonitor(context);
+    const duration = ("overdubId" in settings || settings.bars > 0) ? (end - start) / context.sampleRate : undefined;
+    const startedAt = start / context.sampleRate;
+    if ("countInTimes" in schedule && schedule.countInTimes.length) cancelClicks = monitorCountIn(schedule.countInTimes, startedAt);
+
+    let sourceConnected = false;
+    function release() {
+      cancelClicks?.();
+      signal.removeEventListener("abort", abort);
+      stream?.getAudioTracks().forEach((track) => track.removeEventListener("ended", endInput));
+      if (sourceConnected) Tone.disconnect(source, meter.input);
+      meter.dispose();
+      recorder.disconnect();
+      recorder.port.close();
+      tap?.dispose();
+      stream?.getTracks().forEach((track) => track.stop());
+    }
+
+    const chunks: Float32Array[][] = [];
+    let frames = 0;
+    let rejectTake: (reason: unknown) => void;
+    function abort() { release(); rejectTake(signal.reason); }
+    function endInput() { recorder.port.postMessage("stop"); }
+
+    const take = new Promise<LoopTake>((resolve, reject) => {
+      rejectTake = reject;
+      recorder.onprocessorerror = () => {
+        release();
+        reject(new Error("The browser could not finish recording this loop."));
+      };
+      recorder.port.onmessage = ({ data }: MessageEvent<Message>) => {
+        if (data.type === "started") onStarted({
+          elapsed: () => context.currentTime - startedAt, readPeak: meter.readPeak, duration,
+        });
+        if (data.type === "samples") {
+          chunks.push(data.channels);
+          frames += data.channels[0].length;
+        }
+        if (data.type !== "finished") return;
+        release();
+        try {
+          const overdub = "valid" in schedule;
+          if (frames < Math.floor(context.sampleRate * 0.01)
+            || ((overdub || schedule.tempo) && frames !== end - start)) {
+            throw new Error("The take ended too early. Record again to make a loop.");
+          }
+          const audio = [new Float32Array(frames), new Float32Array(frames)];
+          let offset = 0;
+          for (const channels of chunks) {
+            audio[0].set(channels[0], offset);
+            audio[1].set(channels[1], offset);
+            offset += channels[0].length;
+          }
+          resolve(overdub ? { channels: audio, valid: () => !signal.aborted && schedule.valid() }
+            : { blob: encodeWave(audio, context.sampleRate), tempo: schedule.tempo });
+        } catch (error) {
+          reject(error);
+        }
+      };
+      signal.addEventListener("abort", abort, { once: true });
+      stream?.getAudioTracks().forEach((track) => track.addEventListener("ended", endInput, { once: true }));
+      try {
+        Tone.connect(source, meter.input);
+        sourceConnected = true;
+        Tone.connect(meter.input, recorder);
+        recorder.connect(context.destination);
+      } catch (error) {
+        release();
+        reject(error);
+      }
+    });
+    return { take, stop: endInput };
+  } catch (error) {
+    cancelClicks?.();
+    monitor?.dispose();
+    tap?.dispose();
+    stream?.getTracks().forEach((track) => track.stop());
+    throw error;
+  }
+}

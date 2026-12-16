@@ -1,0 +1,320 @@
+import { defaultStereoWidth, isCardColor, validSamplePitch, validStereoWidth, validBookmarks, type CardPresentation, type CardMix } from "../audio/cardPresentation";
+import { referencedSourceIds, remapRoutingSources, remapSources, unreferencedSourceIds } from "./sourceReferences";
+import { normalizeInstrumentSettings, type InstrumentSettings } from "../audio/instrumentSettings";
+import { isBeatOrigin, isBpm, normalizeSampleTempo, type SampleTempo } from "../audio/tempo";
+import { normalizeDrumRack, type DrumRackSettings } from "../audio/drumRack";
+import { isAudioRegion, maxParts, type AudioRegion } from "../audio/sampleEditing";
+import { validateRouting, type RoutingGraph } from "../audio/routing";
+import { isOverdubSource, isOverdubVersion, maxOverdubs, type OverdubSource, type OverdubVersion } from "../audio/overdub";
+import { isLoopMidiBindings, loopMidiActions, recordMidiActions, type LoopMidiBindings } from "../audio/loopMidi";
+import { isBlankLoopSettings, type BlankLoopSettings } from "../audio/loopRecordingSettings";
+import { normalizeSampleFades, validLoopCrossfade, type SampleFades } from "../audio/playback";
+
+const DATABASE_NAME = "soundthing-workspace";
+const DATABASE_VERSION = 1;
+const SOURCE_STORE = "audio-sources";
+const WORKSPACE_STORE = "workspaces";
+
+export type AudioSourceRecord = {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  blob: Blob;
+  duration: number;
+  waveform: number[];
+  contentHash?: string;
+};
+
+export type StoredSoundThing = SampleFades & CardPresentation & CardMix & {
+  id: string;
+  sourceId: string;
+  sourceName: string;
+  duration: number;
+  waveform: number[];
+  position: { x: number; y: number };
+  playbackRate: number;
+  volumeDb: number;
+  loop: boolean;
+  sampleStart: number;
+  sampleEnd: number;
+  loopStart: number;
+  loopEnd: number;
+  loopCrossfadeMs?: number;
+  mode?: "sample" | "instrument" | "drumRack" | "empty";
+  instrument?: InstrumentSettings;
+  tempo?: SampleTempo;
+  rack?: DrumRackSettings;
+  parts?: AudioRegion[];
+  overdubs?: OverdubVersion[];
+  overdubSource?: OverdubSource;
+  midiBindings?: LoopMidiBindings;
+  loopRecording?: BlankLoopSettings;
+};
+
+export type WorkspaceSnapshot = {
+  soundThings: StoredSoundThing[];
+  hasUnsavedChanges: boolean;
+  masterBpm?: number;
+  routing?: RoutingGraph;
+  projectHandle?: FileSystemFileHandle;
+  downloadName?: string;
+};
+
+type WorkspaceRecord = WorkspaceSnapshot & { id: "current" | "previous"; savedAt: string };
+
+export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundThing {
+  const duration = Math.max(0.01, Number.isFinite(value.duration) ? value.duration : 0.01);
+  const minimumRegion = Math.min(0.01, duration);
+  const sampleStart = Math.min(Math.max(Number.isFinite(value.sampleStart) ? value.sampleStart : 0, 0), duration - minimumRegion);
+  const sampleEnd = Math.min(Math.max(Number.isFinite(value.sampleEnd) ? value.sampleEnd : duration, sampleStart + minimumRegion), duration);
+  const loopStart = Math.min(Math.max(Number.isFinite(value.loopStart) ? value.loopStart : sampleStart, sampleStart), sampleEnd - minimumRegion);
+  const loopEnd = Math.min(Math.max(Number.isFinite(value.loopEnd) ? value.loopEnd : sampleEnd, loopStart + minimumRegion), sampleEnd);
+  const { rack, parts, overdubs, overdubSource, midiBindings, loopRecording, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
+  const sample = value.mode === undefined || value.mode === "sample";
+  const blank = value.mode === "empty";
+  const midiActions = blank ? recordMidiActions : loopMidiActions;
+  const versions = sample && Array.isArray(overdubs) ? overdubs.filter(isOverdubVersion).slice(-maxOverdubs) : [];
+  const tempo = normalizeSampleTempo(value.tempo && {
+    ...value.tempo, beatOrigin: sample && isBeatOrigin(value.tempo.beatOrigin, duration) ? value.tempo.beatOrigin : undefined,
+  });
+
+  return {
+    ...fields,
+    color: isCardColor(value.color) ? value.color : undefined,
+    bookmarks: validBookmarks(value.bookmarks) && Object.keys(value.bookmarks).length ? value.bookmarks : undefined,
+    pan: typeof value.pan === "number" && Number.isFinite(value.pan) && value.pan >= -1 && value.pan <= 1 && value.pan !== 0 ? value.pan : undefined,
+    width: !blank && validStereoWidth(value.width) && value.width !== defaultStereoWidth ? value.width : undefined,
+    samplePitch: sample && validSamplePitch(value.samplePitch) && value.samplePitch !== 0 ? value.samplePitch : undefined,
+    muted: value.muted === true ? true : undefined,
+    solo: value.solo === true ? true : undefined,
+    sampleStart,
+    sampleEnd,
+    loopStart,
+    loopEnd,
+    loopCrossfadeMs: sample && validLoopCrossfade(value.loopCrossfadeMs) ? value.loopCrossfadeMs : undefined,
+    ...((sample || value.mode === "instrument") && normalizeSampleFades({ fadeIn, fadeOut, fadeInCurve, fadeOutCurve })),
+    instrument: value.mode === "instrument" ? normalizeInstrumentSettings(value.instrument) : undefined,
+    tempo: value.mode === "instrument" || value.mode === "drumRack" ? undefined : tempo,
+    ...(value.mode === "drumRack" && { rack: normalizeDrumRack(rack, sampleStart, sampleEnd, duration) }),
+    ...(Array.isArray(parts) && parts.length && { parts: parts.filter(isAudioRegion).slice(0, maxParts) }),
+    ...(versions.length > 0 && { overdubs: versions }),
+    ...(sample && isOverdubSource(overdubSource) && overdubSource !== "otherCards" && { overdubSource }),
+    ...((sample || blank) && isLoopMidiBindings(midiBindings, midiActions) && Object.keys(midiBindings).length > 0 && { midiBindings }),
+    ...(blank && isBlankLoopSettings(loopRecording) && { loopRecording }),
+  };
+}
+
+function openDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains(SOURCE_STORE)) {
+        database.createObjectStore(SOURCE_STORE, { keyPath: "id" });
+      }
+      if (!database.objectStoreNames.contains(WORKSPACE_STORE)) {
+        database.createObjectStore(WORKSPACE_STORE, { keyPath: "id" });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function readRequest<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function transact<T>(
+  stores: string | string[],
+  mode: IDBTransactionMode,
+  work: (transaction: IDBTransaction) => T | Promise<T>,
+): Promise<T> {
+  const database = await openDatabase();
+  try {
+    const transaction = database.transaction(stores, mode);
+    const completed = new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error ?? new Error("Browser storage transaction was aborted."));
+    });
+    try {
+      const [result] = await Promise.all([(async () => work(transaction))(), completed]);
+      return result;
+    } catch (error) {
+      try { transaction.abort(); } catch { /* The transaction may have already aborted. */ }
+      throw error;
+    }
+  } finally {
+    database.close();
+  }
+}
+
+export async function hashAudioBytes(bytes: ArrayBuffer): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function backfillSourceHashes(): Promise<void> {
+  const sources = await transact(SOURCE_STORE, "readonly", (transaction) =>
+    readRequest<AudioSourceRecord[]>(transaction.objectStore(SOURCE_STORE).getAll()));
+  const updates = new Map<string, Pick<AudioSourceRecord, "contentHash" | "blob">>();
+  for (const source of sources) {
+    if (source.contentHash && !(source.blob instanceof File)) continue;
+    try {
+      const bytes = await source.blob.arrayBuffer();
+      updates.set(source.id, {
+        contentHash: await hashAudioBytes(bytes),
+        blob: source.blob instanceof File ? new Blob([bytes], { type: source.mimeType }) : source.blob,
+      });
+    } catch {
+      // Old File-backed records may no longer be readable after the original file is moved.
+    }
+  }
+  if (updates.size === 0) return;
+  await transact(SOURCE_STORE, "readwrite", async (transaction) => {
+    const store = transaction.objectStore(SOURCE_STORE);
+    for (const [id, update] of updates) {
+      const current = await readRequest<AudioSourceRecord | undefined>(store.get(id));
+      if (current && (!current.contentHash || current.blob instanceof File)) store.put({ ...current, ...update });
+    }
+  });
+}
+
+async function upsertAudioSources(store: IDBObjectStore, sources: AudioSourceRecord[]) {
+  const resolved = new Map<string, string>();
+  if (sources.length === 0) return resolved;
+  const stored = await readRequest<AudioSourceRecord[]>(store.getAll());
+  const idsByHash = new Map<string, string>();
+  for (const source of stored) {
+    if (source.contentHash && !idsByHash.has(source.contentHash)) idsByHash.set(source.contentHash, source.id);
+  }
+  for (const source of sources) {
+    const existingId = source.contentHash ? idsByHash.get(source.contentHash) : undefined;
+    resolved.set(source.id, existingId ?? source.id);
+    if (existingId) continue;
+    store.add(source);
+    if (source.contentHash) idsByHash.set(source.contentHash, source.id);
+  }
+  return resolved;
+}
+
+export async function storeAudioSource(source: AudioSourceRecord): Promise<string> {
+  return transact(SOURCE_STORE, "readwrite", async (transaction) => {
+    const resolved = await upsertAudioSources(transaction.objectStore(SOURCE_STORE), [source]);
+    return resolved.get(source.id)!;
+  });
+}
+
+export function loadAudioSources(sourceIds: string[]): Promise<AudioSourceRecord[]> {
+  if (sourceIds.length === 0) return Promise.resolve([]);
+  return transact(SOURCE_STORE, "readonly", async (transaction) => {
+    const store = transaction.objectStore(SOURCE_STORE);
+    return Promise.all([...new Set(sourceIds)].map(async (id) => {
+      const source = await readRequest<AudioSourceRecord | undefined>(store.get(id));
+      if (!source) throw new Error("A sound thing is missing its audio source.");
+      return source;
+    }));
+  });
+}
+
+function putWorkspace(store: IDBObjectStore, id: WorkspaceRecord["id"], snapshot: WorkspaceSnapshot) {
+  store.put({ ...snapshot, id, savedAt: new Date().toISOString() } satisfies WorkspaceRecord);
+}
+
+export function saveWorkspace(snapshot: WorkspaceSnapshot): Promise<void> {
+  return transact(WORKSPACE_STORE, "readwrite", (transaction) => {
+    putWorkspace(transaction.objectStore(WORKSPACE_STORE), "current", snapshot);
+  });
+}
+
+async function findUnusedSources(transaction: IDBTransaction, liveSources: ReadonlySet<string>) {
+  const [keys, workspaces] = await Promise.all([
+    readRequest(transaction.objectStore(SOURCE_STORE).getAllKeys()),
+    readRequest<WorkspaceRecord[]>(transaction.objectStore(WORKSPACE_STORE).getAll()),
+  ]);
+  const sourceIds = keys.filter((key): key is string => typeof key === "string");
+  const preservedSources = new Set(liveSources);
+  for (const workspace of workspaces) {
+    for (const id of referencedSourceIds([], workspace.routing)) preservedSources.add(id);
+  }
+  return unreferencedSourceIds(sourceIds, workspaces.map((workspace) => workspace.soundThings ?? []), preservedSources);
+}
+
+export function listUnusedAudioSources(liveSources: ReadonlySet<string>): Promise<string[]> {
+  return transact([SOURCE_STORE, WORKSPACE_STORE], "readonly", (transaction) => findUnusedSources(transaction, liveSources));
+}
+
+export type AudioStorageSummary = { projectBytes: number; protectedBytes: number; unusedBytes: number; unusedCount: number };
+
+export function summarizeAudioStorage(projectSources: ReadonlySet<string>, liveSources: ReadonlySet<string>): Promise<AudioStorageSummary> {
+  return transact([SOURCE_STORE, WORKSPACE_STORE], "readonly", async (transaction) => {
+    const [unused, sources] = await Promise.all([
+      findUnusedSources(transaction, liveSources),
+      readRequest<AudioSourceRecord[]>(transaction.objectStore(SOURCE_STORE).getAll()),
+    ]);
+    const unusedIds = new Set(unused);
+    const summary: AudioStorageSummary = { projectBytes: 0, protectedBytes: 0, unusedBytes: 0, unusedCount: unused.length };
+    for (const source of sources) {
+      const size = source.blob.size;
+      if (projectSources.has(source.id)) summary.projectBytes += size;
+      else if (unusedIds.has(source.id)) summary.unusedBytes += size;
+      else summary.protectedBytes += size;
+    }
+    return summary;
+  });
+}
+
+export function deleteUnusedAudioSources(approvedIds: string[], liveSources: ReadonlySet<string>): Promise<string[]> {
+  const approved = new Set(approvedIds);
+  return transact([SOURCE_STORE, WORKSPACE_STORE], "readwrite", async (transaction) => {
+    // Check both workspace slots again in the same transaction as deletion.
+    const discarded = (await findUnusedSources(transaction, liveSources)).filter((id) => approved.has(id));
+    const store = transaction.objectStore(SOURCE_STORE);
+    for (const id of discarded) store.delete(id);
+    return discarded;
+  });
+}
+
+export function replaceWorkspace(next: WorkspaceSnapshot, previous: WorkspaceSnapshot, sources: AudioSourceRecord[] = []) {
+  return transact([SOURCE_STORE, WORKSPACE_STORE], "readwrite", async (transaction) => {
+    const remappedIds = await upsertAudioSources(transaction.objectStore(SOURCE_STORE), sources);
+    const current = {
+      ...next,
+      soundThings: next.soundThings.map((thing) => remapSources(thing, remappedIds)),
+      routing: remapRoutingSources(next.routing, remappedIds),
+    };
+    const workspaces = transaction.objectStore(WORKSPACE_STORE);
+    putWorkspace(workspaces, "previous", previous);
+    putWorkspace(workspaces, "current", current);
+    return { current, remappedIds };
+  });
+}
+
+export function loadWorkspaces() {
+  return transact(WORKSPACE_STORE, "readonly", async (transaction) => {
+    const store = transaction.objectStore(WORKSPACE_STORE);
+    const [current, previous] = await Promise.all([
+      readRequest<WorkspaceRecord | undefined>(store.get("current")),
+      readRequest<WorkspaceRecord | undefined>(store.get("previous")),
+    ]);
+    const normalize = (record: WorkspaceRecord): WorkspaceSnapshot => ({
+      soundThings: (record.soundThings ?? []).map(normalizeStoredSoundThing),
+      hasUnsavedChanges: record.hasUnsavedChanges === true,
+      projectHandle: record.projectHandle?.kind === "file" ? record.projectHandle : undefined,
+      downloadName: typeof record.downloadName === "string" ? record.downloadName : undefined,
+      masterBpm: isBpm(record.masterBpm) ? record.masterBpm : undefined,
+      ...(record.routing && {
+        routing: validateRouting(record.routing, new Set(record.soundThings.filter((card) => card.sourceId).map((card) => card.id)),
+          new Set(record.soundThings.map((card) => card.id))),
+      }),
+    });
+    return {
+      current: current ? normalize(current) : { soundThings: [], hasUnsavedChanges: false },
+      previous: previous ? normalize(previous) : null,
+    };
+  });
+}

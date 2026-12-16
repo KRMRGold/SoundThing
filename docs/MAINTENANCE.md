@@ -1,0 +1,747 @@
+---
+name: Soundthing Maintenance
+type: maintenance
+version: 0.8.36
+status: current
+project_version: 0.75.0
+design_document: ../Design-v0.1.0.md
+build_specification: ../build-spec.md
+workflow: https://github.com/KRMRGold/Meta-Modules/blob/main/workflows/Development-State-Machine-Workflow.md
+workflow_adopted_version: 1.6.0
+---
+
+# Soundthing — Maintenance
+
+This is the operational record of what is actually in the repository, what has been accepted, what remains a candidate, and where development should resume. It is not a replacement for the design document or the build specification.
+
+- **Design document:** `Design-v0.1.0.md` — product vision, principles, initial scope and long-term design direction.
+- **Build specification:** `build-spec.md` — proposed implementation milestones, architecture contracts, risks and detailed acceptance criteria.
+- **This document:** current implementation map, persistence and compatibility facts, verification evidence, unresolved decisions and maintenance state.
+
+The code and user-confirmed decisions establish what currently exists and what the project should do. The build spec guides upcoming milestones, but its proposals do not silently override later user decisions or become implemented facts.
+
+## Current project state
+
+| Item | Current state |
+|---|---|
+| Repository branch | `main` |
+| Development base commit | `d08490f` |
+| Maintenance audit commit | `d09837d8c8077cb12c1ce4a6a7bf6956f546553b` |
+| App/package candidate | `0.75.0` — drum-rack play-all-pads sequence, pads-to-waveform render (button + drag to canvas), trim-silence edit; verification pending. `0.74.0` — app themes registry (Original/Midnight/Forest/Paper) vs user-saved my themes, copy-as-app-theme-code; verification pending. 0.73.0 canvas background/grid snap/watermark also pending. |
+| Last accepted baseline | `0.3.0` |
+| Sampler candidate | `0.5.2` — automated M2 checks passed locally. Listening, normal use and exact hosted CI remain open. |
+| Canvas candidate | `0.6.1` — automated checks passed locally. Physical-mouse feel and exact hosted CI remain open. |
+| Project archive format | `soundthing-project` version `1` for samplers, `2` for instruments, `3` for tempo data, `4` for basic racks, `5` for blank cards, region lists or expanded rack data, `6` for filter cards and routing, `7` for overdub history, `8` for loop MIDI mappings and saved overdub inputs, `9` for blank-card recording settings and MIDI Record, `10` for sample fades, `11` for instrument fades, Gate, per-pad sound settings, or a moved first slice, `12` for instrument pitch, rack defaults and six full banks, `13` for nonzero beat offsets, `14` for loop sync pairs, `15` for custom Beat 1 markers, `16` for sync groups with shared references, `17` for filter chains, `18` for independent drum-pad ranges, `19` for Delay cards, `20` for convolution Reverb cards and custom impulses, `21` for Duckers and control routes, `22` for LFOs, automation patterns, and parameter mappings, `23` for held drum loops, `24` for non-eight-step automation patterns, `25` for card colors and sound mix, `26` for independent reverb gains, `27` for knob bookmarks, `28` for modulation strength/inversion, `29` for editable fade curves, `30` for independent sampler pitch, `31` for stereo width or drum pad bookmarks, `32` for Distortion and Compressor, `33` for loop crossfade, `34` for Pan/Width modulation, `35` for per-pad mute/solo, `36` for extended filters and random LFOs, and `37` for comb/formant filters |
+| Current automated checks | TypeScript, Vitest, Vite production build and Playwright |
+| Behavioral test evidence | See [the latest test record](TEST_RECORD.md) |
+| CI for 0.5.1 | PASS — [Build run 47268944211](https://github.com/KRMRGold/soundThing/actions/runs/47268944211), exact commit `d08490f` |
+| CI for maintenance audit | PASS — workflow run [#54](https://github.com/KRMRGold/soundThing/actions/runs/43149850894), exact documentation commit `d09837d` |
+| Browser/runtime acceptance | User-run checks for 0.3.0. Sampler listening and canvas acceptance remain open. |
+
+The accepted `0.3.0` baseline has recorded successful CI typecheck/build and user-run checks for playback, simultaneous sound things, independent settings, local workspace persistence, portable project save/open, separate Chrome-profile import, managed audio after moving the original file, and shared-source duplicates. The evidence is summarized in the design document.
+
+The 0.5.1 CI run exercised the expanded test pipeline. See the test record for the later local candidates.
+
+## Repository map
+
+The inspected default-branch tree contains these project files:
+
+| Path | Responsibility |
+|---|---|
+| `src/main.tsx` | React application entry point; mounts `App`, global CSS and React Flow CSS |
+| `src/App.tsx` | Main UI, React Flow canvas, sound-thing node component, React node state, import/export orchestration, playback callbacks and conversion between UI nodes and persisted sound things |
+| `src/editHistory.ts` | Bounded history for the open project, with grouped drag edits and redo invalidation after a new edit |
+| `src/cardLayout.ts` | Edge snapping, non-overlapping placement, and preserving offsets during group drags |
+| `src/components/SamplerWaveform.tsx` | Waveform zoom, pan, height, region selection, handles, playback highlights and playhead |
+| `src/audio/loopBuffer.ts` | Prepares a private playback buffer for sample fades or sharp loop seams |
+| `src/audio/waveform.ts` | Draws signed PCM ranges or individual samples from existing decoded audio, with cached extrema for wide views |
+| `src/audio/routing.ts`, `src/audio/cardMixer.ts` | Routing validation and Web Audio card outputs, including filters, beat-synced delays and bypass |
+| `src/audio/masterMeter.ts`, `src/components/MasterMeter.tsx` | Stereo master sample peaks and latched clip indicator |
+| `src/audio/loopCapture.ts`, `src/audio/loopCapture.worklet.js`, `src/audio/overdub.ts` | PCM capture, frame-exact fixed takes, loop overdub mixing, and stream release on cancel |
+| `src/audio/engine.ts` | Decoded buffer registry, Tone.js transport for sound cards, note-voice factory, master output and disposal |
+| `src/audio/noteVoices.ts` | Native Web Audio voices with pitch, region, loop, gain envelope and polyphony control |
+| `src/audio/drumRack.ts`, `src/components/DrumRack.tsx` | Onset detection, slice markers and banked pads with dropped audio |
+| `src/audio/sampleEditing.ts`, `src/components/EmptySound.tsx` | Waveform generation and drawing, plus offline rendering of combined regions and interior gaps |
+| `src/components/RecordingControl.tsx` | Master capture and optional browser-provided input, with recorded takes imported directly as sample cards |
+| `src/storage/sourceReferences.ts` | Source retention and remapping for cards, pad overrides and combined regions |
+| `src/audio/tempo.ts`, `src/audio/syncedLoop.ts` | Shared phase and quantized launch math, plus native repitched loops and rate automation |
+| `src/components/TempoControls.tsx` | Master and original tempo fields, tap tempo, sync mode and quantized start |
+| `src/audio/useInstrumentPlayer.ts` | Routes computer keys and parsed MIDI notes to the current instrument and manages held notes |
+| `src/components/CardKnob.tsx` | Rotary control used for card level, filter cutoff, and resonance. A native range input provides keyboard operation. |
+| `src/audio/loopMidi.ts`, `src/components/LoopMidiControl.tsx` | Loop transport and overdub bindings for a MIDI note or momentary CC input |
+| `src/audio/useMidiInput.ts`, `src/audio/midiMessages.ts` | Permission, input selection, device events, channel filtering and note-message decoding |
+| `src/components/InstrumentControls.tsx` | Root note, voice count, hold mode and collapsible envelope and velocity controls |
+| `src/audio/playback.ts` | Pure playback start, duration, and playhead calculations |
+| `src/audio/loopBuffer.ts` | Loop seam detection and private playback buffers for regions with an abrupt wrap |
+| `src/audio/testHooks.ts` | Opt-in development hook for master-signal analysis, engine snapshots and offline rendering |
+| `src/storage/workspace.ts` | IndexedDB database, audio-source records, workspace records, persisted sound-thing shape and normalization |
+| `src/storage/projectFile.ts` | ZIP-based `.soundthing` archive creation, manifest validation, audio asset extraction and project format version check |
+| `src/styles.css` | Application, sound-thing, waveform and React Flow styling |
+| `index.html` | HTML document entry point |
+| `vite.config.ts` | Vite and React build configuration |
+| `tsconfig.json` | TypeScript compiler configuration |
+| `package.json` / `package-lock.json` | App version, scripts, dependencies, runtime requirements and locked dependency tree |
+| `tests/`, `playwright.config.ts` | Unit and browser tests, deterministic audio generators and the 0.3.0 export fixture |
+| `.github/workflows/build.yml` | CI locked install, typecheck, unit tests, production build and Chromium tests |
+| `README.md` | User-facing project overview, local run instructions and documentation links |
+| `Design-v0.1.0.md` | Product design and development path |
+| `build-spec.md` | Detailed implementation roadmap and acceptance tests |
+| `docs/MAINTENANCE.md` | This living maintenance document |
+
+The [test record](TEST_RECORD.md) records the current sampler checks, M1 results and golden fixture provenance.
+
+### Current architecture (as implemented)
+
+- **UI/canvas:** React and React Flow. `App.tsx` owns the React Flow node state and renders each sound thing as a custom node.
+- **Application state:** sound-thing data currently lives inside React Flow node data and is converted to/from `StoredSoundThing` when persisted. A distinct application-owned model layer has not yet been implemented.
+- **Audio** — `engine.ts` manages decoded buffers by source ID, per-card `Tone.Player` instances and paused offsets. Instruments use the native note engine and share the decoded sources and Tone master output with sampler cards.
+- **Sampler math:** the engine normalizes settings and uses the pure `planPlayback` and `playheadAt` functions for source offsets, timing and loop wraps.
+- **Storage:** IndexedDB stores imported audio blobs and the current workspace. The portable project file is a ZIP archive containing `manifest.json` and referenced audio assets.
+- **Canvas/audio boundary:** A sound or effect card sends to one downstream effect or the master. Effects sum their inputs and apply bypass before sending their output. Card state owns the routes and effect settings, and React Flow edges render them. Connection checks reject cycles between cards. Deleting an effect reconnects upstream cards to its surviving downstream effect or the master. Routing edits apply to the mixer while playback continues.
+- A Delay card uses a Web Audio delay line with an internal feedback gain. Time follows the master BPM from a sixteenth note to a half note, including a dotted eighth. Feedback is capped at 85%. The mixer smooths live Time, Feedback, Mix and Bypass changes. [Web Audio DelayNode](https://www.w3.org/TR/webaudio/#DelayNode)
+- A Reverb card uses Web Audio convolution with six original synthesized responses and managed custom impulses. It limits the processing kernel to eight seconds. Decay applies a short taper to the private kernel, and the mixer protects the wet path against high resonant gain from custom impulses. The dry signal and original source stay intact. [Web Audio ConvolverNode](https://developer.mozilla.org/en-US/docs/Web/API/ConvolverNode/buffer)
+- Purple sync wires show stored Link Sync relationships and create the same reference-to-follower link. Orange control wires feed a Ducker's separate sidechain input. Audio and control routes share cycle checks. Format 21 stores Ducker settings and each Ducker's optional trigger source.
+- The Ducker uses an AudioWorklet to read the trigger's peak envelope and modulate program gain. Its controls set the amount of attenuation and release time. The audio output stays audible at unity when the worklet is unavailable.
+- M10 registers modulatable knobs with stable parameter IDs, compatible card types, ranges, scales, and units. A target knob accepts one modulation source, and a source can drive several knobs. Format 22 stores the LFO and Automation cards and their mapped parameter IDs.
+- The modulation AudioWorklet adds an offset to each target's existing audio parameter, preserving its saved setting for bypass and disconnect. Level modulation runs before capture and effect routing. Beat-synced LFOs and eight-step patterns read the engine's master clock and preserve its phase as the BPM changes. Free-rate LFOs read audio-context time. Unsupported worklets leave the saved values in effect.
+- **Dependency direction:** the intended long-term separation is UI → application state → audio engine. The current implementation has not completed that separation; refactor incrementally and preserve behavior and persisted data.
+
+### Direct dependencies
+
+The current `package.json` lists:
+
+- Runtime: `react` 19.3.1, `react-dom` 19.3.1, `@xyflow/react` ^12.12.0, `tone` ^15.1.22, `fflate` ^0.8.2.
+- Build/development: `vite` ^8.3.6, `@vitejs/plugin-react` ^6.0.1, `typescript` ^5.9.3, React type packages.
+- Node.js engine: `^20.19.0 || >=22.12.0`.
+
+No additional runtime or test framework should be introduced without a concrete milestone need.
+
+## Implemented behavior
+
+### Sound things and playback
+
+- Add audio from Files or by dropping audio onto the canvas.
+- Supported extensions in the import filter include WAV, MP3, OGG/OGA, FLAC, M4A, AAC and AIFF. Actual decoding depends on browser codec support.
+- Batch imports place each card in the nearest free space as it is added.
+- Each import creates a managed audio-source record with a generated ID, original file name and type, copied audio bytes, decoded duration and waveform peaks. As of 0.5.1, decoding and persistence both use a materialized blob so reopening or exporting the sound thing can survive moving the original. Older path-backed records may require the original files to be restored to their prior locations.
+- A sound thing references a source and has its own canvas position and playback settings.
+- Duplicating a sound thing creates a new sound-thing ID while reusing the same source ID; the duplicate starts with default rate/level/loop settings, independent of the original.
+- Playback supports Play, Pause, Resume, Stop, One-Shot and Loop, plus playback rate and level.
+- Sample start/end are per sound thing. Loop mode repeats the selected sample region; separate loop-in/loop-out controls were removed from the UI.
+- The original imported audio is treated as immutable; region edits change playback configuration, not the stored source bytes.
+- Saving writes a portable project archive to a chosen file or download and also saves the current workspace in IndexedDB.
+
+### Sampler interaction and playback details
+
+- `SamplerWaveform.tsx` keeps a draft selection while dragging and commits the selected region on pointer-up.
+- The waveform uses decoded samples for all channels. Wide views draw the true minimum and maximum in each column. At close zoom the display draws the sample points and the lines between them. Archived preview peaks provide a fallback if decoded audio is unavailable.
+- Scroll to zoom at the pointer, then middle-drag, Shift-scroll or use the pan slider to navigate, and use Region, Full and the expand control to change the view. View position and height are per card for the session. Region handles snap their pointer positions to decoded sample frames, subject to the existing minimum region length.
+- Each playing or paused sound has its own waveform playhead. It follows the source position, wraps within the selected loop, holds on Pause, and clears on Stop or One-Shot completion. Visible playheads share an animation frame and move by transform. Offscreen markers skip frame updates and catch up when they reappear.
+- The Start and End range sliders update settings on each input change and expose their values in seconds to assistive technology.
+- One-Shot passes the selected duration in source seconds to Tone.js, which handles the playback-rate conversion. A loop with a sharp boundary jump uses a per-voice copy of the selected region with a taper of up to 3 ms of source audio at each end. This keeps the stored source intact and requires an extra in-memory buffer for those active loops.
+- Start and End handle drags leave the active region playing while the selection is drafted. On release the new region takes over with a short crossfade. The new player preserves the source position when it falls inside the updated region and starts from the new boundary otherwise. This works for one-shots, regular loops and tempo-synced loops.
+- **Fade In** and **Fade Out** apply smooth volume curves to the selected sample region. They use source seconds, so a faster playback rate shortens their audible duration. If the region is shorter than the combined fades, playback and the waveform shorten both proportionally while retaining the settings. The bottom handles preview edits locally. The player prepares the new fade on release of a handle or knob and switches over at the current position. A moving slice flag and the fade overlay use the same draft start and end. The handles stop at the opposite fade. Double-click resets one fade.
+- Playback-rate or loop-mode changes recreate the active player at the calculated current position. Volume changes update the existing player.
+
+### Instruments and MIDI
+
+- **Instrument** creates a selected card with the original source ID and region. Root note, voice count, hold mode, volume, envelope and velocity are independent per card.
+- One armed card takes priority. With no arm, one selected instrument receives notes. Changing receiver clears its predecessor's voices. Disarm, active-device disconnect, window blur and page hide clear held notes.
+- **Enable MIDI** in Settings requests input access on a click with SysEx disabled. The same panel lists connected inputs, defaults to Omni and allows one-channel filtering. Per-card MIDI Learn links to this panel for connection setup. Computer keys cover C4–C5 and are ignored while editing fields or using modifier shortcuts. [Web MIDI API](https://www.w3.org/TR/webmidi/)
+- Loop cards learn **Play / Stop**, **Overdub**, and **Undo overdub** from the selected MIDI input. Note-on triggers reserve that note on its learned channel. Momentary CC triggers fire once as the value crosses into 64–127 and rearm below 64. The performance-note channel filter remains independent. SoundThing rejects conflicting loop assignments and leaves loop MIDI bindings off of duplicated cards. [MIDI Association message summary](https://midi.org/summary-of-midi-1-0-messages)
+- On reload SoundThing queries the browser's saved permission and reconnects only if it is granted. Audio resumes on an eligible page interaction. [Web Audio autoplay](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API/Best_practices#autoplay_policy)
+- The keyboard strip marks the root note and tracks held notes from the computer keyboard or MIDI. The **Pitch** knob saves an offset of up to 24 semitones in either direction and retunes held notes. MIDI pitch bend adds up to two semitones to that offset.
+- **Play through** lets the selected region finish when the player releases a key. **Gate** releases the note early if the key is lifted before the end. **Loop held** repeats the region and uses the configured envelope release on key-up.
+
+### Master tempo and sync
+
+- The toolbar sets project master BPM. The sample card's Tempo controls set original BPM (manual or Tap), Repitch, and start Now, Beat or Bar. Sample playback in Loop mode follows the master only with Repitch selected. The card shows original and effective BPM separately.
+- A loop card can calculate Original BPM from the selected source duration and a whole count of beats or 4/4 bars. The button previews the calculated BPM and applies it through the normal Original BPM edit, which supports Undo and existing project storage.
+- An independent loop with an Original BPM shows a playback BPM knob and number field on its card. Both edit the existing playback rate. Running speed changes crossfade briefly at the current loop position and reuse prepared loop audio. The original BPM and the playback rate save in the existing project format.
+- Beat Offset shifts an independent or master-synced loop by up to half a beat either way. Ctrl-drag gives 0.001-beat steps. The user offset saves separately from the captured master phase. Running loops crossfade to their new position at the same rate, and Undo restores the prior offset while playback continues.
+- Beat 1 is a draggable waveform flag for sample loops with Original BPM. Its position saves in source seconds. With the marker reset or outside the current selection, the grid uses the trim start. Moving Beat 1 updates master sync and linked playback when you release the flag. The edit supports Undo and Redo.
+- Align Beats samples both playing loops at a shared audio time. It uses each loop's Beat 1 and writes the target's new Beat Offset through the existing crossfade and Undo path. Both loops retain their BPM, and the project saves the offset without a reference link.
+- Link Sync stores one reference card ID in each follower's tempo settings. A reference can serve several followers and run independently or follow the master. Each follower crossfades to the reference's tempo and phase after timing changes. A stopped reference leaves followers at their last rates and their links resume when they play together. Deleting the reference or leaving Loop mode releases its followers. If a follower falls outside its playable rate range, its own link is released. Linked playback uses each loop's Beat 1 and works across repeats for loops trimmed to whole beats.
+- A shared 4/4 phase begins with the first synchronized loop. Later loops enter at the appropriate source offset. A tempo change preserves the grid phase, updates running rates in place and retimes queued starts. Resume rejoins the current grid. Trim regions to an exact whole number of beats for repeating beat alignment.
+- The [benchmark and licensing record](decisions.md#m7-tempo-sync-and-stretching) covers pitch-preserving options for a later mode.
+
+### Canvas
+
+- Sound cards use a shared, approximately square footprint at rest and grow when details or the expanded waveform are open. Start, End, Level, filter cutoff, and resonance use vertical-drag knobs with displayed values and native keyboard adjustment.
+- **Zoom to selection**, **Drag audio**, and the grip on the selected waveform act on the waveform selection. Copies to an empty card, the canvas or a pad share the source and carry fade settings. When a region with fades is appended to a sample, the clip keeps those fades in its audio so they follow it through reordering. A combined card lists sequential clips. The **Record from** field and layer count belong to overdub, with **Undo last layer** on the card.
+- Left-drag on empty canvas space selects intersecting sound things (`selectionOnDrag`, partial selection).
+- Dragging selected sound things moves the selection; ordinary node dragging remains available.
+- Middle-drag pans the canvas background. Over a zoomed waveform, it pans that waveform.
+- **×** deletes one card. Backspace and Delete remove a selection in one history step. Focused form fields keep both keys. Deleting a card stops its playback and preserves audio still used by other cards. Surviving cards follow the removed effects’ outputs to the next remaining effect or Master.
+- Dragging a card near another snaps adjacent edges with a 12 canvas-unit gap. Group drags preserve spacing. Restored layouts are not reflowed on load, so cards saved at a narrower width may overlap until rearranged; when a card grows into another, the layout separates the overlapping cards using their measured bounds.
+- React Flow MiniMap and zoom controls use dark styling.
+- The waveform, transport, duplicate button and setting controls use React Flow's `nodrag`, `nopan` and `nowheel` interaction classes. The waveform starts region edits on primary-button input.
+- The upper-left canvas is clear of status overlays. Project operations and errors appear inline in the footer. Automatic workspace restore has no success message.
+
+### Drum racks
+
+- **Create drum rack** makes a new card from the selected region of a sampler. Each rack references the original source ID. Deleting the sample card preserves audio while a rack still references it.
+- Transient, beat and equal-region modes generate source slices within the selected range. A pad can trim either end independently using the waveform or **Slices & pads** fields. Double-clicking inside a slice splits it and assigns the new piece to the first free slot. The other pad assignments retain their notes.
+- Within a rack, dragging a populated pad moves or swaps its slice, loaded audio and settings. Slots own the MIDI notes. The rack preserves the source used by each pad and the underlying slice of a loaded override.
+- A rack shares one waveform viewport between slices and loaded audio. Selecting a pad centers a short region or shows the start of a longer region. The viewport retains its duration in seconds, showing all available audio for a shorter source. **Full** clears that zoom. The selection does not recenter on manual pan or trim.
+- Each rack has up to six complete banks of 16 pads. Slicing expands the bank count to fit the detected or requested slices. The **Banks** selector sets the count manually. Drag a selected waveform region or audio file onto any slot. The overview switches banks by click, arrow key, or drag hover.
+- The rack **Default** offers Trigger, Gate and Loop while held. Trigger plays once. Gate releases a one-shot early. Loop while held repeats the pad range using the note voice bank and its seam treatment. Both held modes use the pad envelope on computer-key up, MIDI note off or pointer release. Dragging a held pad releases the pointer voice. **Pad sound** can override the rack mode and edit the fades, pitch and ADSR.
+- **Play all pads** plays the audible pads in order as one line; **Pads to waveform** (or dragging it to the canvas) renders them in order into one editable waveform card.
+- Click pads directly, or select or arm the rack for the printed computer keys and MIDI. Pads 1–92 retain notes 36–127 and the last four use notes 32–35. The pad lights follow active voices, separately from the edit selection. Playing a pad in a **Mute group** releases the other pads in that group in the same rack.
+
+## Persisted data and compatibility
+
+### IndexedDB schema
+
+- Database: `soundthing-workspace`
+- Database version: `1`
+- Object stores: `audio-sources` (keyed by `id`) and `workspaces` (keyed by `id`)
+- Workspace record IDs are `current` and `previous`. Each includes the sound things and an unsaved-changes flag. Earlier records without the flag load as saved.
+
+Audio-source record fields, defined in `src/storage/workspace.ts`:
+
+- `id`
+- `name`
+- `mimeType`
+- `size`
+- `blob`
+- `duration`
+- `waveform`
+- `contentHash` when computed
+
+Stored sound-thing fields, defined in `src/storage/workspace.ts` and assembled from React Flow node data in `src/App.tsx`:
+
+- `id`
+- `sourceId`
+- `sourceName`
+- `duration`
+- `waveform`
+- `position: { x, y }`
+- `playbackRate`
+- `volumeDb`
+- `loop`
+- `sampleStart`
+- `sampleEnd`
+- `loopStart`
+- `loopEnd`
+- `mode: "instrument"` and `instrument` settings for instrument cards. Missing mode loads as a sampler.
+
+### Sampler settings and invariants
+
+`PlaybackSettings` is defined in `src/audio/playback.ts` and includes these fields.
+
+- `playbackRate`
+- `volumeDb`
+- `loop`
+- `sampleStart`
+- `sampleEnd`
+- `loopStart` and `loopEnd` (legacy-compatible persisted fields; the current playback loop uses the selected sample region instead)
+- Optional `fadeIn` and `fadeOut` in source seconds for sample cards and instruments. Pads hold their own fades and may also store an envelope, gate mode, and pitch offset.
+
+The workspace and project-file modules normalize sample boundaries. The minimum selected region is up to 10 ms, limited by source duration. The intended invariant is `0 <= sampleStart < sampleEnd <= duration`. Sample-region positions are measured in seconds relative to the original source; future tempo values are planned in BPM and beat positions. Do not rename or remove persisted fields without a migration or compatibility mapping.
+
+Instrument settings persist the root note, polyphony, hold mode, attack, decay, sustain, release and velocity sensitivity. Device, channel, arm state and held notes belong to the live session. A sampler's `tempo` stores original BPM, sync mode and quantization. The workspace snapshot stores master BPM and restores it in both current and previous workspaces.
+
+### Portable project format
+
+- Format identifier: `soundthing-project`
+- Version `1` for sample-only exports, `2` when an instrument is present, `3` when the master BPM differs from the default or a sampler has tempo settings, and `4` when a basic drum rack is present. Version `5` preserves blank cards, combined region lists, and rack pad counts and external sample overrides.
+- ZIP archive contains `manifest.json` and audio data under `audio/`.
+- Manifest contains `format`, `version`, `createdAt`, `soundThings` and `audioSources`.
+- Each project audio-source entry includes source metadata and an `archivePath`; the audio bytes are stored at that path.
+- The loader validates the archive, manifest, sound-thing fields, source metadata, archive paths, byte lengths and source references before returning an imported project.
+- Legacy sound things without sampler boundary fields default to the full source on load.
+- The loader reads versions 1–37. A missing master tempo in older files defaults to 120 BPM. Versions 4 and up validate rack settings and pad lists. Versions 5 and up validate dropped pad and composite region sources. Versions 6 and up validate stored filter settings and single-output routes with existing destinations. Versions 7 and up carry overdub checkpoints and their audio. Versions 8 and up validate loop MIDI bindings and retain the selected overdub input. Versions 9 and up store blank-card MIDI Record bindings and valid input and length settings. Version 10 adds sample fades, version 11 adds note and pad voice settings, and version 12 adds instrument tuning, rack trigger defaults and pads 93–96. Version 17 allows filter-to-filter routes and rejects cycles. Version 18 stores independent slice ranges by pad slot. Version 19 stores Delay cards and validates mixed effect routes. Version 20 adds Reverb settings and includes any managed impulse audio, even when it has no sampler or rack using it. Version 21 stores Ducker cards and their separate control connections. Version 22 stores modulation cards and compatible parameter mappings. Version 23 supports rack `triggerMode: "loop"` and per-pad `gate: "loop"`. Inherited, explicit Trigger and Gate are still encoded as omitted, false and true respectively. Version 30 stores independent sampler pitch. Version 31 stores stereo width and pad knob bookmarks. Version 32 stores Distortion and Compressor cards. Version 33 stores adjustable loop crossfades. Version 34 stores Pan/Width modulation mappings. Version 35 stores per-pad mute and solo. Version 36 stores extended filter modes/gain and random LFO shapes. Version 37 stores comb/formant modes and their saved settings. Older racks derive each slice end from the next stored start until an edit stores independent ranges. Partial banks in older projects round up to a full bank. Exports use the earliest version that can represent their settings.
+
+### Current project-open and storage behavior
+
+- On open, the app validates the archive and prepares audio before replacing either workspace record. One IndexedDB transaction writes imported sources, the previous snapshot and the new current snapshot. A failed decode or write leaves the existing workspace and recovery slot available.
+- The current canvas prompts before replacing unsaved edits. **Restore previous workspace** swaps it with the saved previous canvas. Playback stops on a successful switch, and the restored canvas keeps its sound settings and positions.
+- Identical imports reuse a stored source ID by SHA-256. The app backfills hashes and materializes readable legacy File-backed audio. File names remain per card.
+- **Protect browser storage** requests browser persistence. The app warns before retaining audio with at least 100 MB of decoded samples or ten minutes of stereo audio. These thresholds are set in `src/audio/importSize.ts`.
+- With browser file picker support, **Save project** writes to the current file. **Save project as…** in Settings chooses a new file and makes it current. The current and recovery workspace slots retain their own file handles through reload. The browser may ask to renew write access. Picker cancellation and failed writes preserve the current target.
+- **Settings → Project → Save project as…** is always available. If the native save picker is unavailable or blocked, SoundThing asks for the download name. New project names use the local date. Each workspace slot remembers its download name for later saves. Only the browser workspace stores this information and file handles.
+- **Save project regression — user reported 2026-12-14 (open):** Save project and Ctrl/Command+S behave like Save project as… instead of updating the active project. Investigate the command dispatch, retained file handle and permission checks before changing the implementation. Both ordinary save entry points must use the same save-in-place operation: overwrite the current project when a writable target is known, request a location only for the first save or when the target cannot be recovered, and preserve the current target if a picker is cancelled or a write fails. Save project as… (Ctrl/Command+Shift+S) deliberately chooses a new target. For download-only browsers, retain the documented download fallback and clearly distinguish it from saving in place; keep the IndexedDB workspace save working independently. Regression checks: first save, repeated menu and shortcut saves to the same target without a picker or duplicate file when direct writing is supported, reopen/reload with the retained handle, Save As target switching, cancellation, permission loss, and download fallback. Actual cause and runtime behavior remain unverified.
+- **Settings → Storage → Clean unused audio** is independent of project saving and downloading. The panel reports encoded audio bytes by current project, additional protected sources, and unused sources. Collection confirms the count and protects the live canvas, the current and previous saved snapshots, and open edit history. The deletion transaction rechecks these references and limits deletion to the approved set. The estimate cannot guarantee other tabs are closed; cleanup retains exclusive workspace-lock checks.
+- Current tabs hold shared Web Locks while their canvases are open. Cleanup uses an exclusive lock after checking for active, paused, or pending playback. Users should close older tabs because they do not participate in the lock.
+- Archive-wide decompression limits remain open.
+
+## Build, CI and verification
+
+Available scripts:
+
+```sh
+npm install
+npm run dev
+npm run typecheck
+npm test
+npm run build
+npm run preview
+npx playwright install chromium
+npm run test:e2e
+```
+
+`npm run build` runs `npm run typecheck` followed by `vite build`.
+
+The updated GitHub Actions workflow targets pushes and pull requests on `main`. It uses Node 24 and runs `npm ci`, typecheck, Vitest, the production build and Playwright Chromium. The browser suite checks the built assets, so build before running it.
+
+### Test infrastructure
+
+- Vitest checks WAV generation and the archive read/write contract. Playwright exercises signal analysis, transport, simultaneous playback, disk-file retention, IndexedDB restoration and portable archives in fresh browser storage.
+- The fixture generators create segmented tones and impulses. The golden archive was exported through the accepted 0.3.0 application using synthetic audio.
+- The analyser, engine snapshots and offline render helper are available to the browser suite through `window.__soundthingTest`. Vite loads the hook only in development when `VITE_TEST_HOOKS=1`. The production bundle test also runs after a build with the flag set.
+- The sampler and canvas acceptance inventories below cover the remaining automated and human checks.
+
+### Verification evidence labels
+
+Use these distinctions in future updates:
+
+- **PASS:** a check actually ran or trustworthy results exist for the exact candidate.
+- **FAIL:** a check ran and did not meet its expectation.
+- **BLOCKED:** a concrete environment, permission, dependency or platform limitation prevented execution.
+- **NOT RUN:** the check was not attempted.
+- **Implemented:** code exists, but behavior may not have been tested.
+- **User-confirmed:** the user reports the behavior works in their environment.
+- **Accepted:** required acceptance gate has been met, or a specific blocked limitation has been explicitly accepted by the user.
+
+A source inspection, test plan, successful build, or test file existing is not behavioral execution evidence.
+
+## Development workflow and documentation
+
+Soundthing initially adopted the [Development State Machine Workflow](https://github.com/KRMRGold/Meta-Modules/blob/main/workflows/Development-State-Machine-Workflow.md) at internal version **1.6.0** and follows the current canonical workflow.
+
+The project design also records these applicable Meta-Modules: PAFC, Intent & Clarity, Discovery & Exploration, Capability & Agency, Testing & Verification, and Tool Use and Consent Boundaries.
+
+Use the workflow proportionately:
+
+- Preserve the last accepted code version and identify each candidate by exact SemVer version and commit.
+- Implement one milestone at a time; do not begin the next milestone while required acceptance checks remain unresolved.
+- Inspect the candidate, run available checks, repair failures and rerun affected regression tests.
+- Update this document from actual evidence, not planned behavior.
+- Keep one current file per living document; Git history is the revision archive.
+- The user prefers direct commits to `main` for this solo project, no unnecessary PR workflow, and no proliferation of versioned document copies.
+
+### Documentation roles
+
+| Document | Role | Current state |
+|---|---|---|
+| `Design-v0.1.0.md` | Product vision, principles, scope, product decisions and open design questions | Exists; v0.1.4 |
+| `build-spec.md` | Detailed milestone plan, architecture contracts, test plan, risks, non-goals and milestone acceptance criteria | Exists; v0.1.0 |
+| `docs/MAINTENANCE.md` | Current implementation map, accepted/candidate state, persistence, evidence, known risks and next work | This file |
+| `docs/TEST_RECORD.md` | Latest candidate test run with commands and evidence | Exists |
+| `docs/decisions.md` | Evidence-backed records for significant technical spikes and deviations | M5 voice engine decision and measurements |
+| Milestone document | Reconciled reconstruction-quality specification for a declared complete milestone | Create only when the user declares the app complete to the desired scope |
+
+Do not create the test record or decisions log just to populate the folder. Create them when M1/M5 or later work makes their distinct purpose useful. This maintenance file remains the one current operational document.
+
+## Roadmap and milestone state
+
+The build spec maps its milestones to the design document's stages. The sequence below is the current proposed order; it is not a claim that future features are approved in every detail.
+
+| Milestone | Purpose | Current state / gate |
+|---|---|---|
+| M1 | Baseline, code map, candidate/tag inventory, automated test harness, deterministic fixtures, golden 0.3.0 project and CI expansion | Harness implemented and 0.5.1 hosted CI passed. No local or hosted tags were present when checked. |
+| M2 | Verify the sampler introduced in 0.4.1 | 0.5.2 fixes One-Shot duration, sharp loop transitions and slider units. Local automated checks passed. Listening, normal use and exact hosted CI remain open. |
+| M3 | Verify the canvas interactions introduced in 0.5.0 | Automated checks passed in 0.6.1 after fixing pan, zoom and region-edit conflicts inside cards. Physical-mouse feel and exact hosted CI remain open. |
+| M4 | Source retention, deduplication, storage safety and recoverable project opening | 0.8.0 adds reference-aware cleanup to the source reuse, recovery and storage safeguards in 0.7.0. Hosted CI remains open. |
+| M5 | Research and prototype the note-triggered voice engine | 0.9.0 implements a native voice bank behind the engine API. The [decision record](decisions.md) compares both Tone.js alternatives. The [test record](TEST_RECORD.md) covers local acceptance. |
+| M6 | Sample-based instruments and live MIDI input | Implemented in 0.10.0 with computer-keyboard fallback and version 2 archives. Physical MIDI acceptance and hosted CI remain open. |
+| M7 | Master tempo and synchronization | 0.12.0 implements the shared grid, manual and tapped source BPM, quantized starts and repitch. Pitch-preserving stretch remains research. |
+| M8 | Slicing and drum racks | Racks support up to 96 pads in banks of 16. 0.38.0 adds independent pad ranges and drag-to-move or swap. Real-loop and physical MIDI acceptance remain open. |
+| M9 | Audio/control graph, effects racks and routing | 0.15.0 adds the master peak meter and filter routing. 0.37.0 adds live filter chains with wires, bypass, Undo and archive persistence. 0.39.0 adds tempo-synced Delay cards and mixed effect chains. 0.40.0 adds convolution Reverb. 0.41.0 adds the live scope. 0.42.0 adds sync wires and separate control wiring for a sidechain Ducker. 0.64.0 adds routable Distortion and Compressor cards with bypass, independent settings and project persistence. |
+| M10 | Automation and LFOs | 0.43.0 implements the parameter registry, typed mappings for sound and effect controls, Hz and tempo-synced LFOs, and looping eight-step automation with Step and Ramp curves. |
+| M11 | Recording, export, recovery and desktop evaluation | 0.16.0 adds manual and fixed-bar live loop capture on blank cards. 0.17.0 adds one-pass overdubs with undo on playing loops. 0.18.0 adds single-card overdub inputs. 0.19.0 adds MIDI Learn for loop transport and overdubbing. Offline graph export, recovery snapshots, individual card outputs for the general recorder, and desktop evaluation remain open. |
+
+## Recording and sample editing
+
+- **Silence selection** and **Keep selection** are visible on the sampler and instrument. **Silence pad** is visible on a rack with a populated pad selected. **Add a gap** retains its expandable controls for entering a time or position and duration. Optional 3 ms fades smooth the edit.
+- **Keep selection** trims a sample or instrument to its playback range. **Reverse** flips the full waveform and mirrors the playback region. Combined cards retain their clip list in the new order or range. **Reverse pad** edits the selected slot's audio independently. The edits use managed audio sources and the existing archive format and Undo history.
+- The open canvas holds 200 undo steps. History covers card layout, creation, deletion, playback settings, audio edits, pad assignments, and project tempo. A pointer drag is one step. Playback, selection, viewport changes and bank browsing are session controls. Saving keeps history available. Closing, reloading, or switching workspaces clears it.
+
+- Blank-card **Record loop** captures PCM from the master mix or a browser audio input. The input is left out of speaker monitoring during capture. One take can be active at a time. Manual recording stops on command or at two minutes. Fixed capture starts at the next bar and uses the chosen number of audio frames for 1, 2, 4 or 8 bars. Master BPM stays fixed during a fixed take. Playback joins the current clock phase once the sound is ready. The optional phase marker is saved with existing tempo settings. Older versions can still play the WAV.
+- Blank cards can learn **Record**. A second press finishes a running manual take. Fixed takes finish after the chosen length. Since 0.21.0, completing the first take moves the learned trigger to the same card's **Overdub** action. A mapped mic take keeps the mic as its overdub input. A mapped mix take uses the default **Other cards** input. Undoing the initial take restores the blank card's Record binding and recording settings. The completed card uses the existing sample MIDI settings in the project format.
+- **Overdub** starts at the playing region's next wrap and captures a single cycle from the microphone or the sum of other cards before filter routing. The rendered mix keeps the base region, rate, and tempo. A short phase-preserving crossfade swaps it into playback. **Undo overdub** swaps back to the previous mix. The workspace and archive retain up to 200 checkpoints per card. Each checkpoint uses a full audio source and counts toward storage. Destructive region edits such as combining or inserting silence operate on the current mix and clear its overdub stack as part of that undoable edit.
+- The overdub input picker also accepts a single named sample, instrument, or drum rack. It taps that card's audio before filter routing and supports cards that begin playing after the overdub is armed. If the input card is deleted during a take, capture is cancelled and the user chooses another input before starting again.
+- Toolbar recording taps the live master output. The browser provides audio input and shared audio after the user chooses a source. The app can include those inputs in the take without sending them to the speakers.
+- The recording monitor reads peaks from each channel of the recorder's own feed. The toolbar and card previews show a rolling waveform and elapsed audio-clock time only during active capture. Fixed lengths show progress along the bottom of the waveform. The display keeps a fixed-size history and releases its frame callback when the take ends or is cancelled.
+- A combined card plays a rendered WAV with regions placed sequentially. Its ordered region list retains source IDs and sample times so editing and reopening work with the original audio. The render accepts up to 64 regions and ten minutes of total duration.
+- Confirm physical input and a browser-provided shared audio source during acceptance. Use the live-looping design to prioritize future routing, capture, and performance work.
+
+### Waveform performance backlog
+
+- Position, size and selection updates keep the card data used by the mixer, tempo and recording controls stable. Audio and routing edits still refresh those controls. Project saves use the latest canvas positions. See the [card drag profile](TEST_RECORD.md#card-drag-and-filter-chain-candidate-0371) for the results with 20 and 50 playing loops.
+- Run `node tests/bench/waveforms.mjs` with Playwright Chromium or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to an installed browser. The benchmark exercises 20 and 50 cards with one shared stereo source or distinct stereo files, both idle and playing. It captures open and restore time, decoded audio and canvas memory estimates, frame timing, canvas paints, and silent blocks at the browser audio graph.
+- Compare future changes against the [local benchmark](TEST_RECORD.md#live-trim-and-waveform-load-candidate-0142) on the same hardware and browser. Continue profiling long sources and denser projects before changing waveform caching or offscreen playhead updates.
+
+### Waveform feedback
+
+- The [moving playhead](../build-spec.md#sampler-waveform-playhead) is implemented in 0.6.0. The sampler listening and normal-use checks remain open.
+- The **Scope** control beside the Master meter opens a single live trace. Select **Master** for the post-effects mix or **Selected card** for the selected audio or effect card's current output. The scope reads left and right channels independently, keeps its display state in the session, and releases its analyser and animation callback when closed. Route changes keep the selected output tap connected.
+
+### M1 baseline and test-harness tasks
+
+- The baseline and candidate commits are present locally. Both `git tag --list` and the hosted tag inventory were empty. The tag operation requires explicit authorization under the current workflow.
+- GitHub reported a successful Build run for 0.5.1 commit `d08490f`.
+
+### Candidate acceptance inventories
+
+**0.4.1 sampler:** verify region bounds and displayed duration (including dragging past source edges); One-Shot starts/ends exactly at selected boundaries; Loop repeats only the selected region and remains clean across multiple loops; pause/resume position; rate/level changes; independence of two sound things sharing a source; workspace and project persistence; 0.3.0 compatibility; keyboard-accessible start/end sliders with values exposed in seconds. Human checks include listening for buzzing/clicks and one normal-use session.
+
+**0.5.0 canvas:** MiniMap/control contrast; selection rectangle; group movement; ordinary single-node movement; middle-mouse pan without changing selection; controls inside nodes do not trigger drag/selection; zoom and MiniMap navigation. Human check: gestures feel right with a real mouse.
+
+Detailed step-by-step criteria remain in the design document and build spec; this list is the maintenance test inventory summary.
+
+## Storage and project safety work (M4)
+
+The build spec identifies these concrete improvements:
+
+- SHA-256 content hashes on import; reuse matching sources and remap references rather than storing duplicates. Keep existing opaque source IDs stable for existing data and backfill hashes on first load.
+- Reference-aware cleanup: delete a source only when no sound thing references it and no active operation uses it; never clean up during playback.
+- Import warning for long or memory-heavy audio (proposed defaults: 10 minutes of stereo audio or approximately 100 MB decoded).
+- Request persistent browser storage with `navigator.storage.persist()`; show whether the request was granted and warn if denied.
+- Before replacing a workspace on project open, retain one recoverable previous-workspace slot and prompt for unsaved changes.
+- Validate the complete archive before touching the current workspace; apply an open atomically so a failed import cannot leave a half-replaced workspace.
+- Test repeated project opens, shared-source deletion, randomized reference lifecycles, restore-previous-workspace, large-file warnings, golden fixtures and browser restart/site-data behavior.
+
+### Decisions and remaining work
+
+The user approved reusing byte-identical audio on December 4, 2026. Existing source IDs remain stable and cards keep independent settings. Cleanup runs only from the explicit Settings storage cleanup action, with the confirmation and workspace checks above.
+
+## Architecture contracts for future work
+
+These are target contracts, not current implementation facts:
+
+1. The audio engine should expose a small framework-independent API for loading sources, creating voices, applying settings, playing/stopping, reading playhead state, disposal and events.
+2. Sampler calculations should be pure and independent of Tone.js and wall-clock APIs.
+3. Application state should own sound things, sources, project data and (from M9) the typed audio/sync/control graph.
+4. React Flow renders the graph and handles spatial interaction; it must not become the authority for audio routing, synchronization or modulation.
+5. The application owns source retention/reference counting; the audio engine owns decoded buffers/voices only while the application says they are live.
+6. Every player, voice and analyser needs an explicit disposal path; callbacks must not fire after disposal.
+7. The future audio graph uses typed `audio`, `sync` and `control` ports. Connections must be validated; audio cycles are rejected unless an explicit delay makes them safe. The application graph is authoritative and is compiled into Web Audio nodes.
+8. Project format changes require migrations. Accept older supported versions through a migration chain, reject newer versions with a clear version-specific error, validate before modifying the workspace, and never partially apply a failed open.
+9. Keep audio source bytes immutable; transformations create new source assets and preserve provenance.
+
+## Risks and non-goals
+
+### Known project risks
+
+| Risk | Current mitigation / required response |
+|---|---|
+| 0.4.1 and 0.5.0 may contain regressions | Verify before feature expansion; do not infer acceptance from user saying an interaction is pretty good |
+| Project format changes could break saved work | Golden fixtures and explicit migrations are not implemented yet |
+| Unreferenced audio can accumulate | Content-hash reuse limits duplicates. Settings storage cleanup collects unreferenced browser audio on request. |
+| Browser storage can be evicted; decoded audio can consume substantial memory | Browser storage protection and a decoded-size warning are implemented. Keep portable project files for recovery. |
+| Opening a project replaces the current workspace | Recoverable previous-workspace slot and unsaved-change prompt planned |
+| Voice architecture may constrain instruments/drum racks | M5 verified the native voice bank. M6 checks MIDI hardware, envelopes and playback feel. |
+| MIDI support and latency vary by browser/device | Feature detection, clear unsupported-browser message and human hardware tests |
+| Time-stretch libraries may have restrictive licenses | M7 records the MIT-licensed Signalsmith and Tone candidates and the GPL/commercial Rubber Band options. |
+| An AudioWorklet can be unavailable or fail to load | The Ducker keeps its program signal at unity and shows that the sidechain is unavailable. |
+| Automated checks cannot judge sound quality | Combine signal/analyser/offline-render checks with human listening |
+| Canvas and audio graph can drift apart | Application graph is authoritative; generate canvas edges from it and test consistency |
+
+### Non-goals from the current build spec
+
+Do not build these unless the user deliberately changes scope:
+
+- VST or other third-party plugin support.
+- MIDI-file import, MIDI output to hardware, or MIDI System Exclusive support.
+- A conventional timeline/arrangement view; automation is currently planned as looping patterns locked to master tempo, keeping the canvas non-timeline.
+- Cloud sync, accounts, collaboration, telemetry, backend services or network requirements.
+- Mobile-first layout or Safari support.
+- A rewrite of existing canvas/audio code purely for style.
+- Changes to accepted 0.3.0 behavior outside a recorded milestone.
+
+The build spec proposes current Chrome and Edge as supported targets, Firefox as best-effort for playback, and Safari as unsupported. This browser policy is marked **proposed / not yet confirmed by the user**. M6 detects Web MIDI availability and requests permission from the **Enable MIDI** button.
+
+## Performance workflow and interaction backlog (2026-12-13)
+
+User requests from the latest playing sessions; detailed product requirements belong in the [living design](../Design-v0.1.0.md), especially Sections 2–7, 9 and 14. The following is an actionable work inventory, not an implementation or acceptance record. Initial audit used `b86d30b` (0.34.0); refreshed source inspection at `7687ff9` (0.43.0). See the [test record](TEST_RECORD.md) for local candidate checks. Hands-on acceptance remains separate.
+
+| Item | Evidence / next work |
+|---|---|
+| Waveform end and smaller selections | 0.45.0 aligns the visible trim line with the actual edge and scales its snap distance with the canvas zoom. Shared 10 ms minimum still applies to trim length. |
+| Knobs and disclosure alignment | 0.44.0 candidate implements explicit per-parameter reset defaults for all CardKnob instances, double-click and focused 0 reset, Rate and selected-pad Level rotary controls, and a Silence summary text-alignment rule. Browser suite and local layout/normal-use verification pending; envelope sliders remain separate controls. |
+| BPM controls | 0.55.0 candidate simplifies tempo summary to effective BPM and sync status; unset tempo reads Set BPM. Adds explicit Use master BPM source metadata action. Existing tap, region calculation, beat alignment and persistent sync retained. Further hands-on improvement remains open. |
+| Knob bookmarks | Up to eight positions per supported knob. Alt-click or Alt+B adds, clicking a dot recalls, and Shift-click or Delete removes. Reset keeps bookmarks. As of 0.63.0, a pad sound carries its Level, Pitch and fade bookmarks through moves and project or preset saves. |
+| Waveform fades | 0.56.0 candidate adds smooth/linear/slow/fast fade curves via Shift-click, right-click or focused C on existing waveform handles. Shared taper and waveform overlay use the same gain function. Sample, instrument, pad and impulse settings persist in archive 29; older projects retain smooth fades. Verify rendering, drag transfers and normal-use behavior. |
+| Pad extraction | The user reports that whole-pad dragging mostly works. Keep the existing copy and move behavior. Check pad-to-canvas, blank-card, rack and convolution targets when changing gestures. Direct instrument conversion remains separate. |
+| Pad playback | 0.47.0 adds Loop while held with rack defaults and per-pad overrides in format 23. Real controller feel remains to be checked. |
+| Visible MIDI note on each pad | 0.44.0 candidate renders pitch names on every pad using the shared midiNoteName convention (C4 = MIDI 60), with distinct computer-key shortcut. Added a browser regression for C2/C♯2 and Pad level reset; all-bank appearance and physical-controller correspondence remain to be verified. |
+| Files and Settings panels | 0.62.0 adds root chooser access from Up, selected waveform and pad WAV exports, and editable single-card presets. Files supports direct folder access, folder input snapshots, folder drops, filtering, preview and import. Exports request write access only when saving. Save As or download is available for read-only folders. Project actions are in Settings. Either panel can open independently and takes no width while closed. Theme controls and device test UI remain open. |
+| Slice zoom | 0.47.0 follows the selected pad across slices and loaded samples while retaining the visible time span, manual pan and Full. |
+| Normalize | 0.45.0 peak-normalizes selected samples, instruments, and pads to −1 dBFS using a private source. It applies one gain across channels, preserves the rest of the source and supports Undo. Card Level exposes the existing +6 dB playback range. |
+| Multi-card delete | 0.47.0 enables Delete and Backspace for the current selection. Regression coverage includes focused controls, grouped undo/redo and deleting two routed effects. |
+| Disconnect wires | 0.51.0 candidate lets users drag a wire's target end onto empty canvas to disconnect; audio returns to Master, control and sync links are cleared, and all mappings represented by a modulation wire are removed together. Verify graph/audio consistency, pointer behavior and undo. |
+| Convolution reverb | 0.43.0 USER-REPORTED NOT WORKING. 0.44.0 candidate has a separate labeled Load file action and visible Drop audio here waveform target with drag highlight. The preview renders a reduced-rate version of the impulse kernel. Waveform-region and populated-pad drops target the dedicated area, preserving region/fades. Browser regression and real pointer/listening verification pending; 0.53.0 candidate adds independent Wet/Dry knobs and preserves legacy linked Mix until either gain is edited. |
+| Orange node | 0.43.0 source identifies orange ports/wires as Ducker sidechain triggers. Improve discoverability of purpose and connection types; confirm this is the specific UI element the user meant if still unclear. |
+| Drum Rack event looper | Record pad events directly on rack, immediately loop, play/overdub while other cards run, duplicate pattern and settings with + for independent pitch/timing variations. Keep separate from Pattern Rack. |
+| Separate Pattern Rack | User-confirmed 2026-12-14: connected-card workflow supersedes copy-first design. Each musical event connection creates a channel row controlling existing sample/instrument/compatible drum cards without changing their positions, settings or audio routing. FL Studio-style step editor, optional piano roll, independent transport/BPM/length, polymeter and sync. Allow channel fan-out/layering and several racks targeting the same sound, with event ownership and safe release; preserve patterns on disconnect/deletion. Independent sound copies remain optional for variations. See design Section 6; not implemented. |
+| Performance timing knobs | Expose existing audio-loop BPM and Beat Offset as consistent performance controls; add independent per-recorded-part Timing (whole-pattern offset), Tightness (0–100% non-destructive quantization strength), and Swing for event-based Drum Rack and Pattern Rack recordings, plus rack-level tempo/timing. Keep pitch and level accessible. Preserve original event timestamps; adjust while playing without requiring a MIDI editor. Verify independent channels, neutral/reset behavior, persistence, duplication, undo and loop-boundary scheduling. See design Section 9; exact grid, ranges and scheduling remain open. |
+| Retrospective audio recording | Capture previous 30 or 60 seconds of the app mix into a new playable card; bounded local rolling buffer, no interruption of playback. |
+
+### 0.61.0 waveform and Files candidate
+
+- 0.60.0 CI [run 49122324582](https://github.com/KRMRGold/soundThing/actions/runs/49122324582): typecheck, unit tests and build passed; 146 browser tests passed and six failed (obsolete folder-upload baseline, canvas group drag, pitch frequency, two storage cases and Beat Offset drag). The independent pitch frequency failure remains unresolved and must retain its existing assertion.
+- Candidate adds upper fade-length handles, visible shared gain curves and separate vertical curve handles selecting existing four shapes with keyboard reset. No archive change; continuous tension is still pending. Files previews one lazy-read audio file at a time using temporary object URLs and a separate HTML audio element at 35% volume, not the routed master mix. Closing Files, changing folders, or starting a different preview releases the prior audio.
+- Updated the baseline test to use a read-only directory handle and remove the original folder entry, widened layout fixtures to avoid unintended overlap with 420px cards, adjusted performance row sizing, and added fade and audition browser checks. These are unverified candidates; storage/canvas/tempo failures require rerun and investigation if still present. Remaining approved tasks are pending.
+
+### Next approved implementation queue (2026-12-13)
+
+The first five items have local candidates. The waveform handles support four curve shapes. Continuous tension remains open. The detailed fade interaction and compatibility requirements are in the living design under Waveform editing refinements.
+
+1. Waveform fade handles and visible curve/tension controls; verify against existing trim and fade behaviors.
+2. Sample audition in Files; lazy-read only the selected audio, stop previous audition when another begins, and leave active cards unchanged.
+3. Stereo width knob with a 100% default and 0–200% range (0.63.0).
+4. Pad-specific knob bookmarks for Level, Pitch, Fade In and Fade Out (0.63.0).
+5. Wire tooltips with signal type, connected cards and modulation parameters (0.63.0).
+
+### Effects and editing queue
+
+1. Distortion card with Drive, Tone, Output level and Wet / dry (0.64.0).
+2. Compressor card with Threshold, Ratio, Attack, Release and Makeup gain (0.64.0).
+3. Loop crossfade with an adjustable blend between the loop end and beginning (0.64.0).
+4. Crossfader card with independent A/B playback for sounds, racks and groups.
+5. Continuous fade curves shared by waveform previews, playback and rendered audio, with compatibility for the four existing shapes.
+6. Sample-accurate trimming that allows selections under 10 ms and reaches the original audio boundaries.
+7. Modulation of an LFO's rate or depth from another LFO or automation card. Preserve timing and reject control cycles.
+
+**Approved follow-up (2026-12-14; planned, not implemented):** shared output Gain on every audio-processing effect card; standalone Gain and Limiter cards; compact Master volume and optional final limiter with adjustable ceiling, peak/gain-reduction indications and proposed enabled/−1 dBFS defaults. See [gain staging design](../Design-v0.1.0.md#gain-staging-limiter-and-master-output-protection) and [M9 acceptance checks](../build-spec.md#m9-audiocontrol-graph-effects-racks-and-routing-design-stage-6). Preserve existing effect controls, routing, recording semantics and project compatibility. Implementation remains subject to the existing verification gate.
+
+See the test record for local verification.
+
+### 0.65.0 preview and stereo modulation candidate
+
+- Files preview volume is adjustable from 0–100%, initially 35%, independent of the master mix. It applies to an active audition and subsequent previews in the current session. Closing Files still stops audition.
+- Pan and Width are registered modulation targets. Existing bookmark keys and saved base values are retained; width uses the same mid/side gain paths. Format 34 is used only for projects with these mappings. Source changes and regression tests prepared; local runtime verification not available in the GitHub-only session.
+
+### 0.65.1 repair candidate
+
+- [CI run 49240931894](https://github.com/KRMRGold/soundThing/actions/runs/49240931894), exact 0.65.0 commit `39652d2`: typecheck, 65 unit tests and build passed; 154 browser checks passed and five failed. The prior scrollbar-only run also failed the two slice-marker and shared sampler region cases.
+- Repair: separate slice-marker and fade-handle hit areas, avoid an extra implicit status region in Files preview volume, group identical modulation output factors and handle empty worklet channels. Add modulation failure diagnostics and isolate Pan before Width in the regression. Add immediate sampler region assertions to localize the unresolved shared-region failure. The modulation failure's cause and the sampler region failure are not confirmed. Do not mark accepted until rerun.
+- Keep new feature implementation behind the regression gate. No local runtime available in this session.
+
+### 0.65.2 repair candidate
+
+- [CI run 49242355187](https://github.com/KRMRGold/soundThing/actions/runs/49242355187), exact 0.65.1 commit `c4d3d9e`: typecheck, unit tests and build passed; 157 of 159 browser checks passed. Both prior slice-marker failures, Files export and shared sampler region regression passed on this run.
+- Two failures remained: drum pad end drag received 2s instead of 1.4s; the new fade lane overlaps the old trim handle hit region. Stereo modulation test could not locate its Pan output because the filter used a locator already scoped to the containing article.
+- 0.65.2 places the slice-end drag handle below the fade lane while keeping the visible boundary line. Added a pointer hit-test assertion before the existing trim gesture. Corrected the relative Playwright locator for both live stereo readouts and retained all original value and bypass assertions.
+- These repairs are source-backed candidates, not verified until CI reruns. No new feature implementation before the regression gate clears.
+
+### 0.66.0 compact performance batch
+
+- Toolbar Metronome and Count-in toggles are session controls. The metronome follows the existing TempoClock, accents beat one, and routes low-level clicks directly to the audio output outside the internal master mix. The optional one-bar count-in applies to new blank-card loop recordings (manual and fixed; including MIDI Record). It starts after input preparation and ends on the recording boundary; cancel stops pending clicks. Overdub timing and separate toolbar MediaRecorder workflow remain unchanged. The click is not included in internal mix recordings; microphone bleed is possible.
+- Selected-pad M/S controls affect only that rack, including other banks and held voices. Mute wins over solo; multiple solos are allowed. Settings follow pad moves, normalize and persist in format 35. Mix-only edits preserve the voice banks; muted pads can still trigger silently but do not choke other pads.
+- 0.65.2 CI completed successfully (run 49244195672). No additional audio graph/filter changes made. Added tests; full 0.66.0 verification remains pending.
+
+### 0.67.0 small sound-design and recording batch
+
+- Existing Filter card adds notch, all-pass, low-shelf, high-shelf and peaking EQ modes. Shelf/peaking gain is adjustable ±18 dB; shelf modes hide the inapplicable resonance knob. Existing resonance mappings are retained but inactive for shelves. The native biquad base magnitude response is drawn on a compact logarithmic graph (20 Hz–20 kHz at reference 48 kHz, excludes live modulation; all-pass has flat magnitude but changes phase).
+- Existing LFO card adds smooth random and sample-and-hold shapes, seeded per card so all mapped parameters share the same random stream. Rate, sync, depth and bypass follow existing LFO behavior. The preview is illustrative for random modes. Extended types/gain use archive format 36; older archives remain readable and legacy-only exports retain their prior format.
+- Settings adds metronome volume (0–100%, relative to prior click level) and one-, two- or four-bar count-in. Toolbar toggles remain. Both are session settings. Stabilized the capture callback so changing count-in does not trigger workspace restoration.
+- Prior pad-only commit `5e4ce49` passed CI run 49245615122. The full 0.66.0 commit `e4a02bd` passed typecheck, unit tests and production build; 160/161 browser checks passed, with count-in test timing out before locating the blank-card recording controls. New candidate includes a targeted fix and regression checks. Full CI, listening and layout acceptance remain pending.
+
+### 0.68.0 creative filter candidate
+
+- Existing Filter card adds Resonant comb and Formant modes; keep independent settings when switching between modes, route through existing audio connections and bypass. Project format 37 preserves the modes/settings; older formats remain readable.
+- Comb: sample-rate-aware fractional delay in a stereo AudioWorklet, avoiding the native graph-cycle minimum delay; 20–4000 Hz nominal spacing, feedback 0–96%, damping, positive/negative polarity, wet/dry mix, and resonant feedback or feed-forward mode. Positive polarity emphasizes multiples of the nominal frequency; negative polarity shifts the resonance grid. Damping and fractional interpolation affect the exact tuning. Gain is normalized and feedback state bounded. Unavailable worklet passes dry audio. This is an original candidate informed by the Vital/comb and filtered-delay research, not a Vital reproduction.
+- Formant: three weighted parallel native band-pass filters, A/E/I/O/U presets, continuous logarithmic frequency interpolation, ±12 semitone shift, focus and mix. Approximate vowel model rather than vocal synthesis.
+- Base frequency-response graphs show the modeled magnitude at reference 48 kHz (not live modulation or phase); prior cutoff/resonance mappings are preserved but inactive in these modes. New mappings to the inactive controls are blocked. Custom parameter modulation, MIDI key tracking, listening comparisons and improved mode-transition smoothing remain follow-up work.
+- Added archive validation, parameter range/interpolation unit checks, live routing UI and direct offline comb impulse-response tests. No new candidate runtime tests executed locally. Previous 0.67.0 latest CI passed typecheck, unit tests and build, browser run still in progress at inspection. Earlier filter/LFO-only commit passed 162/163 browser checks; count-in test was still failing before the later callback repair. Verify exact candidate CI and listening before acceptance.
+
+### 0.69.0 appearance playground candidate
+
+- Small layout icon beside SoundThing opens a separate tab at `?playground=1`. Query route supports static hosting under the same app path without a new server route. The real Canvas component and workspace persistence do not mount in the playground.
+- Reuses actual CanvasCard rendering with synthetic waveform fixtures and local preview-only callbacks. Includes sampler, instrument, rack, blank, LFO, automation and effect examples including comb/formant. Cards can move, be added, duplicated, renamed, recolored, collapsed, deleted or arranged; real audio playback, recording and project changes are excluded.
+- Controls theme palettes/colors, card width/height/padding/radius, knob/button sizes, waveform height, label size, pad dimensions, effect knob columns, card spacing/arrangement, gradient, shadow, grid and wire visibility. Scope overrides to preview; some hardcoded details retain original styling. Layout spacing applies via Arrange. Appearance preferences persist under a separate localStorage key. Export JSON captures appearance and current positions; it is not an audio project or importable production theme.
+- Regression added for entry, isolated preview, sizing, palette, persistence and reset. No project archive schema change. Exact candidate CI and manual visual acceptance pending. 0.67.0 full version commit CI passed at inspection; 0.68.0 CI still running.
+
+**Approved playground follow-up (2026-12-14; 0.70.0 implementation candidate, verification pending):** Add a dedicated waveform color picker in the appearance playground, independent of card accent and background colors. Apply the selected color live to waveform previews using a shared theme property across waveform-bearing card types (sample, instrument, drum rack and effect impulse where applicable). Preserve selection, fade, trim and playhead readability; reuse existing color picker, reset, preview-only persistence and JSON export behavior. Also expose slider colors in the playground, including the Automation and LFO card controls: independent color selectors for the active fill/value and inactive track, and thumb/handle color where applicable. Reuse shared slider theme properties across equivalent controls, with live preview and readable contrast; include these properties in playground reset, persistence and design JSON export. Add an independent waveform fade/fader color selector for fade handles, curves and associated shading, separate from the waveform and general slider colors; retain visible trim and selection boundaries and include it in the same live preview, reset, persistence and JSON export. Add independent wire color selectors for each existing connection type (audio, modulation/control, sync and sidechain), including matching port colors where appropriate; preserve type-specific visual distinctions and hover/selection readability. Reuse shared theme properties and include wire colors in live previews, reset, persistence and JSON export. Add an independent selected-card highlight color selector for the existing selection border/outline and any associated highlight, separate from the card's ordinary accent color. Preview single and multiple selections across card types, preserve keyboard-focus visibility, and include the shared theme property in reset, persistence and JSON export. Verify live updates, reset, reload and export without changing the real audio workspace.
+
+**Filter response graph playground follow-up (2026-12-14; 0.70.0 candidate):** Make the Filter card's frequency-response display fit its usable card area better. Expose independent graph width/height or responsive fit, internal padding and graph placement controls in the playground using the real Filter card. Verify axes, labels and response curve remain readable without clipping or horizontal overflow at different card sizes, collapsed states and representative filter modes. Include settings in reset, preview persistence and design JSON export. Candidate prepared; no production graph layout defaults changed.
+
+### 0.70.0 expanded appearance playground candidate
+
+- 0.69.0 exact source commit [c3f0f32](https://github.com/KRMRGold/SoundThing/commit/c3f0f32090f7a54098364db54ebd81c5bbaff2d7) passed [CI 49249367221](https://github.com/KRMRGold/SoundThing/actions/runs/49249367221). The preceding 0.68.0 source candidate CI failed; 0.69.0 is the later passing source candidate.
+- New isolated preview settings: waveform, fade handles/curves, active/inactive slider and handle colors, audio/modulation/sync/sidechain wire and port colors, selected-card outline; filter graph width/height/padding/top spacing. The shared canvas waveform drawing reads the playground CSS variable with existing production fallback and repaints when playground appearance changes. Added sync and sidechain preview examples. Settings use existing reset, persistence and JSON export.
+- New preview insertion and duplication use available-space placement without moving pre-existing nodes. Actual workspace placement and its measured-size collision resolver are a separate outstanding task; measured-size preview fit and manual visual acceptance remain unverified.
+- Package and lock versions updated. Added browser checks for rendered colors, graph dimensions, selection, persistence/export/reset and stable preview insertion. Source changes inspected via GitHub; local runtime and user working tree unavailable. Candidate CI [49463039538](https://github.com/KRMRGold/SoundThing/actions/runs/49463039538) for code/test commit `a9ecbf9` was in progress at inspection. Do not mark accepted until exact code checks and visual review.
+
+### 0.71.0 adopted card appearance candidate
+
+- Prior 0.70.0 code/test commit [a9ecbf9](https://github.com/KRMRGold/SoundThing/commit/a9ecbf9af700226e1a2d6a8563deb39cfd0107a7) passed [CI 49463039538](https://github.com/KRMRGold/SoundThing/actions/runs/49463039538); its documentation head also passed CI 49463101399.
+- User approved applying the exported design: 530 px desktop width, 100 px minimum height, 9 px padding, 0 px corner radius, 34 px knobs, 28 px buttons, 80 px waveform, 11 px labels, four effect knob columns, 50 px drum pads / 0 px gap, 35% shadow, stacked labels and the original palette. `src/appearanceDefaults.ts` supplies both the live CSS defaults and playground reset. Keep responsive narrow-screen behavior, functional control states, existing newer preview colors and filter graph settings. Playground arrangement defaults are 20 px spacing / five columns; actual workspace snap gap remains independent.
+- Do not import the exported example coordinates. The default width used by placement now follows the shared baseline. Skip automatic overlap resolution for restored cards' initial measurement so changing the appearance does not itself migrate saved layouts; subsequent explicit resizing/movement follows existing behavior. Wider cards may overlap until manually rearranged. Production insertion stability is still a separate backlog item.
+- Package and lock version 0.71.0. Added a browser test for the live and playground defaults and updated reset assertions. Candidate code/test commit `5ed53bd`; exact CI and manual layout acceptance pending at documentation time. Local working tree and runtime not accessible.
+
+### 0.72.0 theme editor and shared controls candidate
+
+- Prior 0.71.0 documentation head [CI 49468383724](https://github.com/KRMRGold/SoundThing/actions/runs/49468383724): typecheck, unit tests and build passed, browser tests 166 passed / 4 failed (live Filter name locator, canvas undo/delete, canvas control interaction layout, shared sampler region). Do not treat 0.71.0 as accepted; corrected the Filter locator, other previous failures need exact rerun/diagnosis.
+- Shared visible native RangeSlider across automation steps, mapping strength, waveform pan, rack sensitivity, preview volume, metronome volume and playground ranges; vertical thumb matches track width. Rotary inputs remain CardKnob. Start/End/Fade In/Fade Out have regular bookmark controls. Trim/fade constraints retained; no new audio modulation parameter or audio engine changes.
+- Individual reset controls for all playground color, range and boolean settings; main toolbar Original and Reset appearance restore adopted geometry/current workspace colors. Added waveform background and knob gradient colors/toggle. Playground state remains isolated and persisted under existing `soundthing-appearance-playground-v1` storage key.
+- Workspace Settings Theme Editor: live color/gradient edits, Original, named theme selector, Make theme, deletion of selected saved theme, per-property and global reset. Playground Make theme saves color/gradient settings only without applying them to workspace. Active theme/draft/saved themes persist under `soundthing-themes-v1` in localStorage; same-origin tab changes synchronize, no project schema changes, no account/cloud sync. Storage errors reported. Existing functional-state colors are retained where not yet tokenized.
+- Added browser tests for individual reset, gradient/background, theme creation, selection, reload persistence, and trim/fade bookmarks. Code/test commit `2a5dc82` [CI 49475775629](https://github.com/KRMRGold/SoundThing/actions/runs/49475775629) passed typecheck/unit/build; browser tests in progress at inspection. Final candidate includes zero-range knob guard and package version bump after that commit; exact CI and visual acceptance pending. Local runtime and working tree inaccessible.
+- Browser-test repair (2026-12-15): the canvas fixture still spaced restored cards for the pre-0.71 card width, so adopted 530px cards overlapped and the canvas undo/delete and interaction cases failed deterministically; fixture respaced (also clear of edge-snapping distance), canvas spec 12/12. Load-sensitive timeouts in playground separation, silent overdub and Link Sync given suite-precedent timeouts; MIDI Learn test waits for the waiting prompt; stereo Width RMS measured over an 8192-sample window. Local full suite went 168/173 → 171/173 with the last two flakes then passing 3/3 repeats each; exact CI Build #204 for repair commit `92e5af1` passed. See test record. Listening/visual acceptance still pending.
+- Header version is injected from `package.json` at build time (`__APP_VERSION__` in `vite.config.ts`), so version bumps no longer leave the header behind; the branding browser test asserts the header matches `package.json`.
+
+### 0.75.0 drum-rack sequence, pads-to-waveform and trim-silence candidate
+
+- **Play all pads** on the rack card plays every populated, audible pad in slot order back-to-back like one line. Timing is each pad's own slice length adjusted by its pitch offset (no master-BPM quantization), so slices cut from a loop reconstruct that loop; muted pads and pads silenced by another pad's solo are skipped, empty slots are skipped rather than padded with silence. The playing pad is selected/highlighted (bank follows), Gate/Loop voices are released at each step, and the button becomes **Stop**.
+- **Pads to waveform** renders the same sequence offline into one new waveform card (button beside Play all pads, or drag the button onto the canvas to place it). The render honors pad level, pitch, fades and mute/solo; pad ADSR envelopes are not baked in. The card keeps its clip list (up to the 64-clip limit) so clips can be reordered/removed and all normal waveform editing applies; creation is one Undo step.
+- **Trim silence** joins the existing waveform edits (silence selection, keep selection, reverse, normalize, fades, gaps): on sampler/instrument cards it trims silent head/tail inside the selection at −60 dBFS with a 2 ms guard; on a rack it trims the selected pad. Undoable, no project schema change.
+
+### 0.74.0 app themes vs my themes candidate
+
+- Settings Theme Editor (open by default) separates **App themes** (built into the app, grouped first in the selector, cannot be deleted or overwritten — editing one becomes an unsaved custom copy) from **My themes** (saved by the user in this browser under the existing `soundthing-themes-v1` key, deletable and renamable). Built-ins now live in the `appThemes` registry in `src/themes.ts`: Original plus Midnight, Forest and Paper. Adding an app theme is one declarative `appTheme(id, name, {color overrides})` entry; omitted colors inherit Original.
+- "Copy as app theme code" in the editor copies the current colors as a paste-ready registry entry, bridging a user-saved theme into a shipped app theme. This overlaps the portable-theme follow-up below only as a developer export; standalone theme JSON import/export and embedded project themes remain planned separately, not implemented here.
+- No project schema change; tab sync and storage key unchanged.
+
+**Approved portable theme follow-up (2026-12-15; planned):** Optional embedded color/gradient theme snapshot in project data, with a simple include-theme preference and choice on open to use it for that project or save it to the browser theme library. Continue to remember global themes and active appearance locally; do not silently overwrite them. Add standalone theme JSON import/export for optional backups and sharing, validate supported fields and handle name collisions explicitly. Keep old project compatibility, preserve embedded snapshots on round-trip, and never include unrelated themes or playground geometry. Project archive version/compatibility handling to be decided during implementation. See design and build-spec acceptance. No code or schema changes yet.
+
+### Approved creative filters and routing usability backlog
+
+**Approved interaction backlog (2026-12-14): Multi-card bypass.** Reuse the existing multi-selection (including box selection) to expose a group Bypass action for selected bypass-capable cards. Provide explicit Bypass selected and Enable selected actions (or an equivalent mixed-state control that bypasses all when any selected eligible card is enabled, and enables all when all are bypassed). Apply only to selected cards that already support bypass, including audio effects and modulation cards; skip ordinary sound cards without changing their mute, playback or selection state. Preserve routing, parameter values and mappings, and use the existing click-free bypass behavior during playback. Apply the group edit as one Undo/Redo step and persist each card's resulting bypass state normally. Verify mixed/all-enabled/all-bypassed selections, ineligible cards, unaffected unselected cards, live audio and modulation behavior, undo/redo and save/open. Planned, not implemented.
+
+| Task | Scope / acceptance direction |
+|---|---|
+| Resonant comb filter | 0.68.0 implementation candidate; verify tuning/ring-down, listening, add optional key tracking and modulation. |
+| Formant filter | 0.68.0 implementation candidate; verify vowel morphing and listening; modulation follow-up. |
+| Freeform filter | Draw desired frequency-response curve; compare real-time DSP approaches; actual audio, reset, edit and presets. |
+| Filter curve morphing | Modulate between two saved compatible curves with stable endpoints. |
+| Discoverable patching | Highlight compatible destinations, explain rejected connections, contextual add/insert menu on wire or empty drop, visible input/output purpose and lightweight previews. Learn through use without prior modular synthesis knowledge. |
+| Control-signal processors | Delay, filtering, smoothing, splitter and mixer for compatible control signals. Explicit signal identity, timing, safe bounds and fan-out. |
+| Parallel audio and multi-driver modulation | Existing backlog expanded with visible independent connections and send levels; explicit combination and feedback rules; no silent replacement. |
+
+See living design Section 7 for details. Prioritize the resonant comb and contextual patching after verification. These are approved future tasks, not implemented features.
+
+**Future Pattern Card concept (2026-12-15):** Renoise-inspired modular arrangement card containing an ordered, independently playable sequence of patterns, Pattern Racks and waveform/audio regions. Drag in references, reorder, repeat, set entry durations, advance and loop; keep source cards in place and optionally synchronize the card. Distinct from simultaneous-channel Pattern Racks and scene recall. Explore nested Pattern Cards only after shared event/transport ownership and cycle-safe references are established. See design Section 6 and build-spec follow-up. Deferred concept, not part of the current implementation batch.
+
+### Additional confirmed performance features
+
+**New approved backlog (2026-12-14; not implemented):**
+
+- **Stable placement on insertion:** Adding/importing/duplicating cards leaves every existing card coordinate and viewport unchanged; locate free space for only the new card. Reconcile the current overlap resolver with this rule. Test dense layouts, grouped/locked cards, repeated imports, drop locations, undo/redo and explicit Arrange separately.
+- **Multi-interface audio input:** Feasibility spike for simultaneous independent audio sources from multiple interfaces/devices and channels; verify permissions, routing, synchronization, latency, disconnects and resource cleanup on real hardware. Output routing scope not yet specified. See design Section 10.
+- **Picture drag-and-drop to sound:** Explore image sonification and image-to-waveform generation; use managed audio and reversible edits. Compare spectrogram synthesis and pixel/wavetable approaches before choosing a default. See design Section 4.
+- **Instrument-style cards:** Continue the later-stage VCV Rack / Reason-inspired front-panel direction using actual playground variants and shared theme/parameter controls. See design Section 3. Do not force a rack layout or rewrite the audio engine.
+
+
+These are user-approved future requirements, not accepted implementations. See living design Sections 3, 6, 7 and 14.
+
+| Item | Next work / acceptance direction |
+|---|---|
+| Retrospective MIDI/event recording | Bounded recent note/pad event history; capture without having pressed Record, choose a useful recent range and loop as editable events. Preserve velocity, duration and timing; keep independent from retrospective audio. |
+| Independent channel lengths | Pattern Rack channels can loop over different beat counts at the same rack BPM; verify phase and wrap independently, including recording another channel while others run. |
+| Shared event engine | Reuse recording/scheduling for instruments, Drum Racks and Pattern Racks; avoid three independent implementations. Verify held notes, event boundaries, release, overdub, velocity and non-destructive timing. |
+| Scenes / musical combinations | Recall groups of playing cards/patterns and optionally settings, without a global clip grid or timeline. Exact capture scope, launch behavior, snapshots/references and deleted-card behavior remain open. |
+| Universal MIDI Learn | Extend existing loop transport MIDI mapping to all applicable performance controls using shared parameter metadata; clear mapping/removal, soft takeover, relative encoders, persistence and conflict handling. |
+| Freeze / render to audio | One action creates an independent audio card from a pattern, instrument, rack or processed sound; preserve original editable material and avoid manual recorder routing. Decide render length, effect tails, dry/wet and shared routing behavior; verify no unrelated audio captured or playback interrupted. |
+| Mute / Solo | 0.51.0 candidate adds mute and multi-solo to source cards, including instrument and drum rack outputs, preserving transport. Muted/unsoloed signals also stop feeding their effects and sidechains; existing tails continue. Individual pad/channel solo remains future work. |
+| Automation card usability | USER-REPORTED DIFFICULT TO USE: user cannot readily tell how the current card works. 0.49.0 candidate adds direct graph editing, Step/Ramp rendering, mapped active playheads, parameter ranges and selectable 4/8/16/32-step resolution with archive format 24 for non-eight-step patterns. LFO previews show signed depth and cycle duration. User and CI verification pending. 0.50.0 adds direct drag mapping and worklet-reported live target feedback while preserving saved values. Modulating modulators remains separate. |
+| Parameter-first automation | 0.44.0 candidate adds right-click / Shift+F10 menu for currently registered sound/effect knobs; creates a mapped LFO or Automation in a single undoable edit, initially bypassed, and can remove an existing mapping. Existing wire mapping remains. Browser regression pending. Base/effective-value display, navigation to controlling card, broader parameters, MIDI Learn/bookmarks and modulating modulators remain open. |
+| Modulating modulators | Extend typed parameter registry and engine beyond current sound/filter/delay/reverb/ducker targets to meaningful LFO and Automation parameters (e.g. LFO Rate/Depth). Support chains of modulators; start with acyclic dependencies as proposed, reject cycles clearly, and investigate deliberately delayed feedback separately. Verify rate changes, phase, bounded values, scheduling, bypass, undo, deletion and save/open. See design Section 7. |
+| Record knob movements | Capture mouse/MIDI control movements into editable looping automation; discuss live override, overdub, interpolation and interactions with LFOs. |
+| Metronome and count-in | Optional helpers for live recording; preserve immediate free recording. |
+| Velocity sensitivity | Preserve note velocity in event recording and playback; verify consistent response on applicable inputs and voices. |
+| Note / step probability | Optional creative variation, 100% plays deterministically; discuss repeatable randomness and export. |
+| Reusable presets | 0.62.0 saves and loads independent single-card presets with required assets, including custom Reverb impulses. Cross-card connections and MIDI assignments belong to projects. Reusable groups with internal routing remain planned. |
+| Performance mode | 0.55.0 candidate adds reversible Perform toolbar toggle; hides detailed edit panels while leaving playing, transports, essential knobs and graph previews intact. Verify layout and live usability. |
+| Panic / All Notes Off | 0.52.0 candidate adds Panic to release all note voices and held pads without stopping sample loops; existing effect tails remain. |
+
+### Modular instrument construction and graph expansion
+
+User approved these directions, with particular enthusiasm for building reusable custom instruments from connected cards. These remain future requirements, not implemented or accepted features. See living design Sections 2, 3, 7 and 10.
+
+| Item | Next work / acceptance direction |
+|---|---|
+| Reusable custom instruments | Group samples, instruments, sequencers, effects and modulators into named reusable devices. Preserve internal layout and connections; collapsed front panel exposes selected controls/macros, expand to edit internals. Group/ungroup, save/load through Files, duplicate independent graph and settings while sharing audio assets. Prioritize this as a design exploration; define exposed ports, MIDI targeting and external dependencies before implementation. |
+| Macro controls | Independent custom-named knobs mapped to multiple parameters with per-destination ranges and inverse direction; expose macros on device front panels, MIDI Learn, automate/modulate, bookmark and reset. Reuse typed parameter metadata. |
+| Editable modulation connections | 0.55.0 candidate adds per-target 0–100% strength and inversion to mapping rows, persisted in format 28. Custom endpoints and wire-based editing remain open. Existing single-driver constraints remain. |
+| Additional control sources | Explore Random, envelope follower, sample and hold, triggered envelope, XY pad, step modulation and smoothing. Reuse the existing Automation step capability and shared mapping engine; prioritize clear signals, defaults and bounded outputs. |
+| Musical event wires | Primary Pattern Rack connection type; per-channel note/trigger outputs to existing cards, also useful for pad-to-envelope and other compatible links. Distinct from audio/sync/continuous modulation; preserve independent ordinary card duplication. Define note ownership, release/disconnect, fan-out, compatibility and cycle behavior. |
+| Spatial organization | 0.57.0 candidate adds session-only per-card editor collapse and manual drag lock, hover highlighting of wire endpoints, and click-to-center modulation targets. Wire-type visibility exists. Named/colored collapsible groups and independent duplication of connected groups with remapped internal links remain open. Preserve playback and original relationships; define external link policy and nesting. |
+| Real-time performance and diagnostics | Evaluate audio scheduling, input latency, active voices, audio memory and graph scaling. Optional diagnostic panel with measured or clearly labeled estimated metrics; stress-test uninterrupted playback, avoid misleading audio CPU readings and diagnostic overhead. |
+
+### Further confirmed musical performance and sound design features
+
+User-approved future work; these are not implemented or accepted features. See the living design Sections 3, 4, 7, 10 and 14.
+
+| Item | Next work / acceptance direction |
+|---|---|
+| Background MIDI performance | 0.44.0 candidate removes visibility restriction for hardware MIDI note-on and separates keyboard-only focus/visibility release from hardware MIDI. Page hide, device changes and disarming retain full release behavior. Mock MIDI test exercises blur, hidden note-on/off and page hide. Test physical MIDI on minimized browser, background tab and another app; browser suspension limits remain. No support for closed/discarded page claimed. |
+| Beat repeat / rolls / stutters | Momentary rhythmic repeat, reverse and gate effects on sounds/groups, with selectable divisions, MIDI mapping and return to normal playback phase after release. |
+| Crossfader card | Assign independent sounds, racks or groups to A/B, adjust live blend while both continue playing. MIDI Learn and automation; evaluate gain law and signal routing. |
+| Musical note effects | Arpeggiator, chord generator, scale quantizer, transpose, strum, note repeat and velocity processing through typed event connections. Preserve note release, timing and compatibility; make appropriate parameters automatable. |
+| Granular sampling | Play and transform managed audio regions with grain position, size, density, spray, pitch and scan speed controls. Evaluate stable live performance, overlap and resource bounds. |
+| Parallel routing | Multiple audio destinations, independent sends/returns, shared effects and parallel processing; retain simple single-output workflow. |
+| Mixer and bus cards | Combine and control signals with clear routing, gain, clipping and latency behavior. |
+| Preset morph | Interpolate supported parameters between saved compatible configurations; automate and MIDI-map morph amount, preserve endpoints. |
+| Pitch-preserving stretch | User explicitly requests selectable Repitch versus Stretch/Pitch lock for Rate changes, including free playback without BPM metadata and synced loops. Independent pitch transposition in Stretch mode. Keep processing mode separate from sync choice. Evaluate material-appropriate algorithms, live timing, sound quality, CPU, latency and licensing using existing decision record; preserve settings and old projects. |
+| Loop crossfade | 0.64.0 adds non-destructive seam blending on sample loops. Auto retains the legacy de-click, 0 ms bypasses seam processing, and 1–250 ms blends the two boundaries without shortening the loop. The blend is limited to half the selected duration on each side. |
+| Stereo pan and width | 0.51.0 candidate adds sound-card stereo pan with unity center and a separate mute/solo gain stage. 0.63.0 adds stereo width; 0.65.0 adds Pan/Width modulation (candidate, tests pending). |
+| Root-note detection | Detect likely sample pitch with manual root-note override and ambiguity feedback. |
+| Scales and tuning | Optional per-instrument scale constraints, alternate scales and microtonal tuning; preserve independent musical objects. |
+| MIDI output | Explicit external/virtual device and channel selection for patterns and note processors; scheduling, release/disconnect and feedback avoidance. |
+| Project snapshots | Named workspace versions and independent creative branches; preserve graph, patterns and audio assets, distinguish from recovery, scenes, presets and undo. |
+
+### 0.44.4 storage and endpoint follow-up
+
+- User approved separating cleanup from project saving and moving it into Settings. New collapsible right panel reports project, additionally protected and unused encoded audio bytes. Cleanup leaves the saved project untouched and does not download a file; normal Save remains explicit. Protected workspace/history references, confirmation, playback/recording guards, exclusive cross-tab locking and transactional rollback are retained. Updated storage regression cases for the separate action and zero unused bytes after cleanup.
+- 0.44.3 CI [#94](https://github.com/KRMRGold/soundThing/actions/runs/49086335097): 53 unit passed, typecheck/build passed, 124 browser passed, one failed. The instrument zoomed source-end selection expected 3.1370068027210882 s and received 3.133174603174603 s. Candidate normalizes near-end pan positions within half a source frame, handles Home/End explicitly, and allows a four-pixel source-edge snap; original exact endpoint regression remains unchanged. 
+- Code commit `127afcd`, [CI #95](https://github.com/KRMRGold/soundThing/actions/runs/49087026256), pending at record time. UI and local acceptance remain open.
+
+### 0.44.3 gap-edit view follow-up
+
+- User reports gap insertion always goes to Full view. Candidate removes source-ID remount of sampler waveform (stable card key), retaining zoom/expansion and clamping view to current duration on source edits. Selection and loop boundaries are remapped around the inserted gap rather than reset to the whole clip: insert before shifts the range, inside or at edges extends it, after leaves it unchanged. Beat-origin adjustment remains in place. Added boundary unit test and updated browser regression to verify retained zoom, selection and full source duration.
+- 0.44.2 CI [#91](https://github.com/KRMRGold/soundThing/actions/runs/49084929817): typecheck/build and all 52 unit tests passed; 124 browser passed, one failed (zoomed waveform exact-source-end selection). All earlier gap-rendering and stale grip failures passed. 0.44.3 code commit `30db02e`, [CI #93](https://github.com/KRMRGold/soundThing/actions/runs/49086272737), pending at record time. Exact source-end failure remains separately open.
+- Rate processing requirements clarified in design section 9; no time-stretch implementation in this candidate.
+
+### 0.44.2 audio-editing and knob follow-up
+
+- User still finds Add a gap confusing and wants Keep selection alongside it. The candidate moves Keep selection into Silence, retaining undo and independent source editing. Gap UI states that audio is inserted rather than replaced and previews insertion time, duration and new length. Position choices retain their existing semantics.
+- Gap generation and region rendering now use decoded source sample rate rather than always rendering at 48 kHz, to avoid a second resampling step that caused duration drift and nonzero boundary samples in CI. Region offsets are aligned to source frames. Verify actual silence, preserved neighboring audio, duration, crop, undo and reopen; no claim of listening acceptance.
+- Fixed readout column widths in performance and trim knobs, including Level and Pad level, to prevent changing digits shifting controls. Added a knob-position regression. Check compact layouts in actual use.
+- 0.44.1 CI [#89](https://github.com/KRMRGold/soundThing/actions/runs/49083989643): typecheck/build/52 unit pass; 119 browser pass, five fail. Rate gesture failure resolved; pad regression contained an obsolete grip reference (fixed in 0.44.2). Three gap-related cases and zoomed instrument endpoint remained failing. Candidate code `7762b5d`, [CI #91](https://github.com/KRMRGold/soundThing/actions/runs/49084929817), pending at record time.
+
+### 0.44.1 follow-up from user testing
+
+- User reports 0.44.0 generally works well enough and likes parameter-first right-click creation. Automation/LFO cards themselves remain insufficiently useful: control destinations and modulating modulators, discoverability and editing behavior remain backlog work. Do not interpret the menu improvement as acceptance of the automation system.
+- User wants whole-pad dragging, not six-dot handles. Candidate `f38654e` makes populated pads draggable, keeps click/hold playback and keyboard triggering, releases gated pointer voices when native drag begins or pointer ends/cancels, and retains existing same-rack move/swap versus external copy behavior. Removed grip and associated spacing. Regression tests now drag pad buttons directly.
+- Desktop cards widened from 360 to 380 px, with corresponding layout fallback and approximately unchanged minimum height. Header retains name/version only; removed S mark and playable-canvas text. Silence/MIDI Learn summaries share font size, line height and flex alignment. Exact visual alignment and whole-pad mouse behavior need normal-use confirmation.
+- 0.44.0 runs [#87](https://github.com/KRMRGold/soundThing/actions/runs/49082720613) and [#88](https://github.com/KRMRGold/soundThing/actions/runs/49082870607): TypeScript/build pass, 52 unit pass, 119 browser pass and 5 fail. Three silence/gap/reversal assertions, one Rate gesture assertion (old horizontal slider test), one zoomed waveform endpoint assertion. Updated Rate test to vertical drag without reducing its behavioral threshold. Other failures remain open. Candidate [#89](https://github.com/KRMRGold/soundThing/actions/runs/49083989643) pending at record time.
+
+### 0.44.0 browser implementation candidate
+
+- Code commits: `7285d62` controls/MIDI/fixture work, `d11b875` resets, `c85f43c` drag targets, `aa14fd4` parameter context menu, `afd28c2` fixture-rate test correction and version. No archive format change. No local checkout or hardware verification.
+- Baseline CI [#82](https://github.com/KRMRGold/soundThing/actions/runs/49081414496) (0.43.0): 51 unit pass; typecheck/build pass; 111 browser pass, 9 fail. Most failures showed one/two audio-sample duration differences or exact numeric/CSS serialization differences. Default test WAV fixtures now match the observed CI context rate of 44.1 kHz, with explicit 24 kHz fixture support retained in unit tests. Exact source-end tests compare the authored value attribute rather than the browser range input's decimal serialization.
+- First candidate runs #83–86: typecheck passed, two fixture unit assertions failed because their assumed 24 kHz rate changed; subsequent commit made the rate explicit and added a default fixture frame-count test. Exact code candidate [CI #87](https://github.com/KRMRGold/soundThing/actions/runs/49082720613) typecheck/unit/build steps passed as inspected; full browser results not yet available at documentation time. See test record.
+- Remaining scope: confirm browser suite and user acceptance, investigate any remaining failures without weakening behavioral assertions, validate physical MIDI and pointer feel, then continue with the other backlog items.
+
+### Requirements reconciliation and verification follow-up
+
+- Audit prior chat/design requests against the actual local/remote implementation, maintenance notes and tests; report implemented, partial, missing, changed, deferred and unverified items with evidence. Preserve the distinction between documented intentions and accepted functionality.
+- Remote inspection at `b86d30b`: reverse is an audio edit although design calls for a non-destructive playback toggle; individual card audio is available for overdubbing but standalone single-card capture needs verification; one-shot overdubbing, WAV/MP3/FLAC export, custom reverb and hardware-style card refinement are documented requirements to reconcile with the newer local build. Date-based filenames need verification. Do not silently close these items.
+- Correct documentation drift: README contains conflicting current-version statements; maintenance has stale sample-boundary editing descriptions and inconsistent archive compatibility statements. Reconcile against current source and history, rather than guessing.
+- Latest inspected [Build run #66](https://github.com/KRMRGold/soundThing/actions/runs/48931952653) at `b86d30b`: TypeScript, production build and 43 unit tests passed; browser tests 98 passed, 8 failed. Investigate exact numeric/waveform assertions and timing failures before accepting the candidate; do not weaken assertions without behavioral evidence. Recheck the latest CI/local candidate before starting new implementation.
+- Suggested order, subject to discussion: verification and documentation reconciliation; waveform and existing control fixes; pad and routing interactions; convolver refinements and bookmarks; Drum Rack event recording; retrospective capture and separate Pattern Rack design. No fixed release commitments.
+
+## Open decisions and deferred UX questions
+
+- **Live sample-boundary editing:** should playback continue while dragging start/end? If yes, should changes affect the current voice immediately, only the next trigger, or be selectable? Current behavior stops playback on boundary changes.
+- **Large-file warnings:** confirm practical warning thresholds and user-facing behavior before implementation.
+- **Browser support:** Chrome/Edge target and Firefox best-effort remain proposed, not confirmed.
+- **Canvas gestures:** selection/move/pan are implemented and user-reported as pretty good; opening and playing gestures remain open.
+- **Source retention/provenance:** future transformations should preserve source lineage and never silently mutate a shared source.
+- **Audio architecture choices:** voice engine, time-stretch, transient detection, sidechain and desktop packaging each require the research/spikes described in the build spec.
+- **Effects, connection types, automation, LFOs, original-tempo markers, recording and desktop capabilities:** use the build spec's milestone spikes and acceptance criteria rather than deciding them prematurely.
+
+## Maintenance rules
+
+- Keep this as the single current maintenance document; update it in place. Git history is the archive.
+- Keep the design document focused on vision, principles and product decisions; keep the build spec focused on milestone plans and detailed acceptance criteria.
+- Update the current state and code map when implementation changes. Distinguish designed, implemented, source-checked, runtime-tested, user-confirmed, accepted and deferred work.
+- Preserve persisted field names and project compatibility. Any data-shape change needs an explicit migration/compatibility plan.
+- Do one milestone at a time. Inspect the existing code before editing; do not implement a roadmap item merely because it appears in the build spec.
+- Verify against the exact commit. Report PASS, FAIL, BLOCKED or NOT RUN honestly. User-run checks and automated checks are different evidence.
+- Prefer the existing stack and dependencies. Justify new dependencies by a concrete need.
+- Do not add backend services, analytics or network requirements; the project is browser-first and local.
+- The user prefers direct commits to `main` for this solo project, one living document per purpose, and Git history for provenance. Avoid unnecessary versioned document copies or PR overhead.

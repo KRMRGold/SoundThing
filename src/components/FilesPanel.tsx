@@ -1,0 +1,295 @@
+import RangeSlider from "./RangeSlider";
+import { useEffect, useRef, useState } from "react";
+import { cardAudioType } from "./audioDrop";
+import { canChooseExportFile, chooseExportFile, downloadFile, isCardPreset, writeFile, type FileExport } from "../storage/fileAccess";
+import { allowFolderWrites, canChooseSampleFolder, canWriteFolder, chooseSampleFolder, readChosenFolder, readDroppedFolder,
+  writeFolderExport, type FolderEntry, type SampleFolder } from "../storage/sampleFolders";
+
+type DirectoryView = { trail: SampleFolder[]; entries: FolderEntry[] };
+type PendingExport = { file: FileExport; folder?: SampleFolder; chooseDestination?: boolean; useDownload?: boolean };
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const entryName = (entry: FolderEntry) => entry.kind === "file" ? entry.name : entry.folder.name;
+
+export const folderAudioType = "application/x-soundthing-folder-file";
+
+export default function FilesPanel({ open, disabled, onClose, onImport, onDragFile, onDragEnd, selected,
+  exportSelection, exportCard }: {
+  open: boolean;
+  disabled: boolean;
+  onClose: () => void;
+  onImport: (read: () => Promise<File>) => void;
+  onDragFile: (transfer: DataTransfer, read: () => Promise<File>) => void;
+  onDragEnd: () => void;
+  selected?: { id: string; canExportSelection: boolean };
+  exportSelection: (cardId: string, transfer?: DataTransfer) => FileExport | undefined;
+  exportCard: (id: string) => FileExport | undefined;
+}) {
+  const [view, setView] = useState<DirectoryView>({ trail: [], entries: [] });
+  const [filter, setFilter] = useState("");
+  const [message, setMessage] = useState("");
+  const [pending, setPending] = useState(false);
+  const [folderDrag, setFolderDrag] = useState(false);
+  const [pickerBlocked, setPickerBlocked] = useState(false);
+  const [queued, setQueued] = useState<PendingExport>();
+  const folderInput = useRef<HTMLInputElement>(null);
+  const working = useRef(false);
+  const audition = useRef<{ audio?: HTMLAudioElement; url?: string } | null>(null);
+  const [auditionName, setAuditionName] = useState<string>();
+  const [previewVolume, setPreviewVolume] = useState(35);
+  const previewVolumeRef = useRef(35);
+  function changePreviewVolume(percent: number) {
+    previewVolumeRef.current = percent;
+    setPreviewVolume(percent);
+    if (audition.current?.audio) audition.current.audio.volume = percent / 100;
+  }
+  function releaseAudition() {
+    const active = audition.current;
+    audition.current = null;
+    if (active?.audio) { active.audio.pause(); active.audio.removeAttribute("src"); active.audio.load(); }
+    if (active?.url) URL.revokeObjectURL(active.url);
+  }
+  function stopAudition() { releaseAudition(); setAuditionName(undefined); }
+  useEffect(() => {
+    if (!open) stopAudition();
+    return releaseAudition;
+  }, [open]);
+  async function preview(entry: Extract<FolderEntry, { kind: "file" }>) {
+    if (auditionName === entry.name && audition.current) { stopAudition(); return; }
+    stopAudition();
+    const active: { audio?: HTMLAudioElement; url?: string } = {};
+    audition.current = active;
+    setAuditionName(entry.name);
+    setMessage("");
+    try {
+      const file = await entry.read();
+      if (audition.current !== active) return;
+      active.url = URL.createObjectURL(file);
+      const audio = new Audio(active.url);
+      active.audio = audio;
+      audio.volume = previewVolumeRef.current / 100;
+      audio.onended = () => { if (audition.current === active) stopAudition(); };
+      audio.onerror = () => { if (audition.current === active) { stopAudition(); setMessage("Couldn't preview that audio file."); } };
+      await audio.play();
+    } catch {
+      if (audition.current === active) { stopAudition(); setMessage("Couldn't preview that audio file."); }
+    }
+  }
+  const folder = view.trail.at(-1);
+  const keyword = filter.trim().toLocaleLowerCase();
+  const visible = view.entries.filter((entry) => entryName(entry).toLocaleLowerCase().includes(keyword));
+
+  async function run(action: () => Promise<void>, errorMessage: string) {
+    if (working.current) return;
+    working.current = true;
+    setPending(true);
+    setMessage("");
+    try {
+      await action();
+    } catch {
+      setMessage(errorMessage);
+    } finally {
+      working.current = false;
+      setPending(false);
+    }
+  }
+
+  async function show(trail: SampleFolder[], resetFilter = true) {
+    stopAudition();
+    const entries = await trail.at(-1)!.read();
+    entries.sort((a, b) => a.kind === b.kind
+      ? collator.compare(entryName(a), entryName(b))
+      : a.kind === "directory" ? -1 : 1);
+    setView({ trail, entries });
+    if (resetFilter) setFilter("");
+  }
+
+  function choose() {
+    if (working.current) return;
+    if (pickerBlocked || !canChooseSampleFolder()) {
+      folderInput.current?.click();
+      return;
+    }
+    void run(async () => {
+      try {
+        const chosen = await chooseSampleFolder(folder?.handle);
+        if (chosen) await show([chosen]);
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (error instanceof DOMException && ["NotAllowedError", "SecurityError"].includes(error.name)) {
+          setPickerBlocked(true);
+          setMessage("Choose the folder again, or drop a folder here.");
+          return;
+        }
+        throw error;
+      }
+    }, "Couldn't open that folder.");
+  }
+
+  async function writeToFolder(request: PendingExport, handle: FileSystemDirectoryHandle) {
+    const filename = await writeFolderExport(handle, request.file.name, await request.file.contents());
+    setQueued(undefined);
+    setMessage(`Saved ${filename}`);
+    if (request.folder === folder) await show(view.trail, false).catch(() => {});
+  }
+
+  function queueFile(file: FileExport | undefined, saveIfAllowed = false) {
+    if (disabled || queued || working.current) return;
+    if (!file) {
+      setMessage("Select audio to save.");
+      return;
+    }
+    const request = { file, folder };
+    setQueued(request);
+    setMessage("");
+    const handle = folder?.handle;
+    if (saveIfAllowed && handle) void run(async () => {
+      if (await canWriteFolder(handle)) await writeToFolder(request, handle);
+    }, "Couldn't save that file. Try again or choose another location.");
+  }
+
+  function saveQueued() {
+    if (!queued) return;
+    const { file, folder: destination, chooseDestination, useDownload } = queued;
+    void run(async () => {
+      if (destination?.handle && !chooseDestination) {
+        try {
+          await allowFolderWrites(destination.handle);
+          await writeToFolder(queued, destination.handle);
+        } catch (error) {
+          if (error instanceof DOMException && ["NotAllowedError", "SecurityError"].includes(error.name)) {
+            setQueued({ ...queued, chooseDestination: true });
+            setMessage("Folder write access was unavailable. Choose a save location.");
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
+      let handle: FileSystemFileHandle | undefined;
+      if (!useDownload) {
+        try {
+          handle = await chooseExportFile(file.name, destination?.handle);
+        } catch (error) {
+          if (error instanceof DOMException && error.name === "AbortError") return;
+          if (error instanceof DOMException && ["NotAllowedError", "SecurityError"].includes(error.name)) {
+            setQueued({ ...queued, useDownload: true });
+            setMessage("File picker was blocked. Download the file instead.");
+            return;
+          }
+          throw error;
+        }
+      }
+      const contents = await file.contents();
+      if (handle) await writeFile(handle, contents);
+      else downloadFile(contents, file.name);
+      setMessage(handle ? `Saved ${handle.name}` : `Sent ${file.name} to browser downloads.`);
+      setQueued(undefined);
+    }, "Couldn't save that file.");
+  }
+
+  return <aside id="files-panel" className="files-panel" aria-label="Files" hidden={!open}
+    aria-busy={pending || undefined} data-folder-drag={folderDrag || undefined}
+    onKeyDown={(event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    }}
+    onDragOver={(event) => {
+      event.preventDefault();
+      const acceptsFolder = !working.current && (event.dataTransfer.types.includes("Files")
+        || (!disabled && !queued && event.dataTransfer.types.includes(cardAudioType)));
+      event.dataTransfer.dropEffect = acceptsFolder ? "copy" : "none";
+      setFolderDrag(acceptsFolder);
+    }}
+    onDragLeave={(event) => {
+      if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setFolderDrag(false);
+    }}
+    onDrop={(event) => {
+      event.preventDefault();
+      setFolderDrag(false);
+      if (event.dataTransfer.types.includes(cardAudioType)) {
+        if (!disabled && !queued && !working.current) {
+          queueFile(exportSelection(event.dataTransfer.getData(cardAudioType), event.dataTransfer), true);
+        }
+        return;
+      }
+      const dropped = readDroppedFolder(event.dataTransfer.items);
+      if (dropped) void run(async () => show([await dropped]), "Couldn't open that folder.");
+    }}>
+    <header>
+      <strong>Files</strong>
+      <button type="button" className="icon-button delete-card" title="Close files" aria-label="Close files" onClick={onClose}>×</button>
+    </header>
+    <input ref={folderInput} type="file" className="hidden-input" {...{ webkitdirectory: "" }} multiple
+      onChange={(event) => {
+        const files = event.currentTarget.files;
+        const selected = files && readChosenFolder(files);
+        event.currentTarget.value = "";
+        if (selected) void run(() => show([selected]), "Couldn't open that folder.");
+        else setMessage("No files found in that folder.");
+      }} />
+    <div className="files-actions">
+      <button type="button" className="toolbar-button" disabled={pending} onClick={choose}>Choose folder…</button>
+      {folder && <button type="button" className="toolbar-button" aria-label="Parent folder"
+        title={view.trail.length > 1 ? "Parent folder" : "Choose the parent folder"}
+        disabled={pending}
+        onClick={() => {
+          if (view.trail.length === 1) choose();
+          else void run(() => show(view.trail.slice(0, -1)), "Couldn't read the parent folder.");
+        }}>↑</button>}
+      {folder && !folder.snapshot && <button type="button" className="toolbar-button" aria-label="Refresh folder"
+        title="Refresh folder" disabled={pending}
+        onClick={() => void run(() => show(view.trail, false), "Couldn't refresh this folder.")}>↻</button>}
+    </div>
+    {selected && !queued && <div className="files-actions">
+      {selected.canExportSelection && <button type="button" className="toolbar-button" disabled={pending || disabled}
+        onClick={() => queueFile(exportSelection(selected.id))}>Save selection…</button>}
+      <button type="button" className="toolbar-button" disabled={pending || disabled}
+        onClick={() => queueFile(exportCard(selected.id))}>Save card…</button>
+    </div>}
+    {queued && <div className="files-save" aria-label="Export file">
+      <div className="files-path">{queued.file.name}</div>
+      {queued.folder?.handle && !queued.chooseDestination && <div className="files-path">{queued.folder.name}</div>}
+      <div className="files-actions">
+        <button type="button" className="toolbar-button primary" disabled={pending} onClick={saveQueued}>
+          {queued.folder?.handle && !queued.chooseDestination ? "Save in folder" :
+            canChooseExportFile() && !queued.useDownload ? "Save as…" : "Download"}
+        </button>
+        <button type="button" className="toolbar-button" disabled={pending} onClick={() => { setQueued(undefined); setMessage(""); }}>Cancel</button>
+      </div>
+    </div>}
+    {!folder && <p className="files-folder-drop">Drop a folder here</p>}
+    {folder && <>
+      <div className="files-path" aria-label="Current folder" title={view.trail.map(({ name }) => name).join("/")}>
+        {view.trail.map(({ name }) => name).join(" / ")}
+      </div>
+      <input className="files-search" type="search" placeholder="Filter this folder" aria-label="Filter files"
+        value={filter} onChange={(event) => setFilter(event.currentTarget.value)} />
+      <label className="files-preview-volume">Preview volume
+        <RangeSlider min={0} max={100} step={1} value={previewVolume} aria-label="Preview volume"
+          onChange={event => changePreviewVolume(event.currentTarget.valueAsNumber)} />
+        <span aria-hidden="true">{previewVolume}%</span>
+      </label>
+      <ul className="files-list" aria-label="Folder contents">
+        {visible.map((entry) => entry.kind === "directory"
+          ? <li key={`folder:${entry.folder.name}`}><button type="button" className="files-entry" disabled={pending}
+            title={entry.folder.name} onClick={() => void run(() => show([...view.trail, entry.folder]), "Couldn't open that folder.")}>
+            <span className="files-entry-icon" aria-hidden="true">›</span><span>{entry.folder.name}</span>
+          </button></li>
+          : <li className="files-audio-row" key={`file:${entry.name}`}><button type="button" className="files-entry" disabled={disabled || pending}
+            draggable title={`${entry.name} · Click or drag to add`}
+            onClick={() => onImport(entry.read)}
+            onDragStart={(event) => onDragFile(event.dataTransfer, entry.read)} onDragEnd={onDragEnd}>
+            <span className="files-entry-icon" aria-hidden="true">{isCardPreset(entry.name) ? "▣" : "♪"}</span><span>{entry.name}</span>
+          </button>{!isCardPreset(entry.name) && <button type="button" className="files-audition" disabled={disabled || pending}
+            aria-label={`${auditionName === entry.name ? "Stop preview" : "Preview"} ${entry.name}`}
+            title={auditionName === entry.name ? "Stop preview" : "Preview audio"}
+            onClick={() => void preview(entry)}>{auditionName === entry.name ? "■" : "▶"}</button>}</li>)}
+      </ul>
+      {!visible.length && <p className="files-empty">{keyword ? "No matches." : "No audio files or folders here."}</p>}
+    </>}
+    {message && <p className="files-status" role="status">{message}</p>}
+  </aside>;
+}

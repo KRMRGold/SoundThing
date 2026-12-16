@@ -1,0 +1,207 @@
+import { expect, test } from "@playwright/test";
+test("appearance playground is separate from the audio workspace",async({page})=>{
+  test.setTimeout(60_000);
+  await page.goto("/");
+  const entry=page.getByRole("link",{name:"Appearance playground"});
+  await expect(entry).toHaveAttribute("href","?playground=1");
+  await expect(entry).toHaveAttribute("target","_blank");
+  const popupPromise=page.waitForEvent("popup");
+  await entry.click();
+  const preview=await popupPromise;
+  await expect(preview.getByRole("complementary",{name:"Appearance controls"})).toBeVisible();
+  await expect(preview.locator(".app-shell")).toHaveCount(0);
+  const filter=preview.getByRole("article",{name:"Filter",exact:true});
+  await expect(filter).toBeAttached();
+  const width=preview.getByRole("slider",{name:"Card width",exact:true});
+  await width.fill("500");
+  await expect(filter).toHaveCSS("width","500px");
+  await preview.getByRole("button",{name:"Midnight",exact:true}).click();
+  await expect(filter).toHaveCSS("color","rgb(233, 239, 249)");
+  await preview.getByRole("button",{name:"Arrange",exact:true}).click();
+  await filter.getByRole("combobox",{name:"Filter type"}).selectOption("highpass");
+  await preview.reload();
+  await expect(preview.getByRole("slider",{name:"Card width",exact:true})).toHaveValue("500");
+  await preview.getByRole("button",{name:"Reset appearance",exact:true}).click();
+  await expect(preview.getByRole("slider",{name:"Card width",exact:true})).toHaveValue("530");
+  await expect(page.getByRole("link",{name:"Appearance playground"})).toBeVisible();
+  await expect(page.locator(".appearance-playground")).toHaveCount(0);
+  await preview.close();
+});
+
+
+test("playground colors and filter geometry update actual previews and persist", async ({page}) => {
+  await page.goto("/?playground=1");
+  const sample = page.getByRole("article", {name:"Sample", exact:true});
+  const filter = page.getByRole("article", {name:"Filter", exact:true});
+  const color = (name:string) => page.getByLabel(name, {exact:true});
+  await expect(sample.locator(".waveform-samples")).toBeAttached();
+  await color("Waveform color").fill("#336699");
+  await expect.poll(() => sample.locator(".waveform-samples").evaluate((element) => {
+    const canvas = element as HTMLCanvasElement;
+    const pixels = canvas.getContext("2d")!.getImageData(0,0,canvas.width,canvas.height).data;
+    for(let i=0;i<pixels.length;i+=4) {
+      if(pixels[i]===51 && pixels[i+1]===102 && pixels[i+2]===153 && pixels[i+3]>0) return true;
+    }
+    return false;
+  })).toBe(true);
+  await color("Fader color").fill("#11aa77");
+  await expect(sample.locator(".waveform-fade-line").first()).toHaveCSS("stroke","rgb(17, 170, 119)");
+  await color("Slider active fill").fill("#aa33ee");
+  await color("Slider track").fill("#222244");
+  await color("Slider handle").fill("#ffaa33");
+  const automation = page.getByRole("article",{name:"Automation",exact:true});
+  const step = automation.getByRole("slider",{name:"Step 1",exact:true});
+  await expect(step).toHaveCSS("background-image", /rgb\(170, 51, 238\).*rgb\(34, 34, 68\)/);
+  await expect.poll(() => step.evaluate(el=>getComputedStyle(el,"::-webkit-slider-thumb").getPropertyValue("--pg-sliderHandle").trim())).toBe("#ffaa33");
+  for (const [name, selector, value, rgb] of [
+    ["Audio wire",".audio-wire","#ff3344","rgb(255, 51, 68)"],
+    ["Modulation wire",".modulation-wire","#33aaee","rgb(51, 170, 238)"],
+    ["Sync wire",".sync-wire","#aabbcc","rgb(170, 187, 204)"],
+    ["Sidechain wire",".control-wire","#ff8800","rgb(255, 136, 0)"],
+  ]) {
+    await color(name).fill(value);
+    await expect(page.locator(selector+" .react-flow__edge-path").first()).toHaveCSS("stroke",rgb);
+  }
+  await color("Selected card color").fill("#ee44aa");
+  await filter.locator(".sound-thing-heading").click();
+  await expect(filter).toHaveCSS("outline-color","rgb(238, 68, 170)");
+  await page.getByRole("slider",{name:"Filter graph height",exact:true}).fill("160");
+  await page.getByRole("slider",{name:"Filter graph width",exact:true}).fill("80");
+  await page.getByRole("slider",{name:"Filter graph padding",exact:true}).fill("10");
+  const graph = filter.getByRole("img",{name:"Filter frequency response"});
+  await expect(graph).toHaveCSS("height","160px");
+  await expect(graph).toHaveCSS("padding-left","10px");
+  await expect.poll(() => graph.evaluate(el=>el.getBoundingClientRect().width < el.closest("article")!.getBoundingClientRect().width)).toBe(true);
+  await page.reload();
+  await expect(color("Waveform color")).toHaveValue("#336699");
+  await expect(color("Selected card color")).toHaveValue("#ee44aa");
+  await expect(page.getByRole("slider",{name:"Filter graph height",exact:true})).toHaveValue("160");
+  const downloadPromise=page.waitForEvent("download");
+  await page.getByRole("button",{name:"Export design",exact:true}).click();
+  const download=await downloadPromise;
+  expect(download.suggestedFilename()).toBe("soundthing-appearance.json");
+  const stream=await download.createReadStream();
+  const chunks:Buffer[]=[];
+  for await(const chunk of stream) chunks.push(Buffer.from(chunk));
+  const exported=JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  expect(exported.appearance.waveformColor).toBe("#336699");
+  expect(exported.appearance.filterGraphHeight).toBe(160);
+  await page.getByRole("button",{name:"Reset appearance",exact:true}).click();
+  await expect(color("Waveform color")).toHaveValue("#dfa982");
+  await expect(page.getByRole("slider",{name:"Filter graph height",exact:true})).toHaveValue("112");
+});
+
+test("adding a preview card does not move existing nodes", async ({page})=>{
+  await page.goto("/?playground=1");
+  const nodes=page.locator(".playground-canvas .react-flow__node");
+  await expect(nodes).toHaveCount(15);
+  await page.getByRole("button",{name:"Arrange",exact:true}).click();
+  const positions = () => nodes.evaluateAll(elements=>Object.fromEntries(elements.map(el=>[el.getAttribute("data-id"),(el as HTMLElement).style.transform])));
+  const before=await positions();
+  await page.getByRole("button",{name:"Add card",exact:true}).click();
+  await expect(nodes).toHaveCount(16);
+  const after=await positions();
+  for(const [id,position] of Object.entries(before)) expect(after[id]).toBe(position);
+});
+
+
+test("accepted card appearance is the live and playground default", async ({page})=>{
+  await page.goto("/");
+  await page.getByRole("button",{name:"New card",exact:true}).click();
+  const card=page.locator(".canvas-wrap .sound-thing").first();
+  await expect(card).toHaveCSS("width","530px");
+  await expect(card).toHaveCSS("min-height","100px");
+  await expect(card).toHaveCSS("padding-top","9px");
+  await expect(card).toHaveCSS("border-top-left-radius","0px");
+  await page.getByLabel("Add effects or modulation",{exact:true}).selectOption("Filter");
+  const filter=page.getByRole("article",{name:"Filter 1",exact:true});
+  await expect(filter).toHaveCSS("width","530px");
+  await expect(filter.locator(".card-knob-body").first()).toHaveCSS("width","34px");
+  await expect(filter.locator(".card-knob").first()).toHaveCSS("font-size","11px");
+  await expect.poll(()=>filter.locator(".effect-knobs").evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(4);
+
+  await page.goto("/?playground=1");
+  await page.getByRole("button",{name:"Reset appearance",exact:true}).click();
+  for(const [name,value] of [["Card width","530"],["Minimum card height","100"],["Card padding","9"],["Corner radius","0"],["Knob diameter","34"],["Button height","28"],["Waveform height","80"],["Label size","11"],["Card spacing","20"],["Arrange columns","5"],["Effect knob columns","4"],["Drum pad height","50"],["Drum pad gap","0"],["Shadow strength","35"]]){
+    await expect(page.getByRole("slider",{name,exact:true})).toHaveValue(value);
+  }
+  const sample=page.getByRole("article",{name:"Sample",exact:true});
+  await expect(sample).toHaveCSS("width","530px");
+  await expect(sample.locator(".waveform-editor").first()).toHaveCSS("height","80px");
+  const rack=page.locator(".playground-canvas .react-flow__node[data-id=preview-rack]");
+  await expect(rack.locator(".drum-pads")).toHaveCSS("gap","0px");
+  await expect(rack.locator(".drum-pads button").first()).toHaveCSS("min-height","50px");
+  await expect(page.locator(".appearance-playground")).toHaveAttribute("data-stacked","true");
+});
+
+
+test("individual playground settings reset to the current workspace baseline",async({page})=>{
+  await page.goto("/?playground=1");
+  const width=page.getByRole("slider",{name:"Card width",exact:true});
+  await width.fill("600");
+  const background=page.getByLabel("Waveform background",{exact:true});
+  await background.fill("#123456");
+  const waveform=page.getByRole("article",{name:"Sample",exact:true}).locator(".waveform-editor").first();
+  await expect(waveform).toHaveCSS("background-color","rgb(18, 52, 86)");
+  await page.getByRole("button",{name:"Reset Waveform background",exact:true}).click();
+  await expect(background).toHaveValue("#171513");
+  await expect(width).toHaveValue("600");
+  await page.getByRole("button",{name:"Reset Card width",exact:true}).click();
+  await expect(width).toHaveValue("530");
+  await page.getByLabel("Knob gradient light",{exact:true}).fill("#334455");
+  await expect(page.getByRole("article",{name:"Filter",exact:true}).locator(".card-knob-dial").first()).toHaveCSS("background-image",/rgb\(51, 68, 85\)/);
+  await page.getByRole("checkbox",{name:"Knob gradient",exact:true}).uncheck();
+  await expect(page.getByRole("article",{name:"Filter",exact:true}).locator(".card-knob-dial").first()).toHaveCSS("background-image","none");
+  await page.getByRole("button",{name:"Reset Knob gradient",exact:true}).click();
+  await expect(page.getByRole("checkbox",{name:"Knob gradient",exact:true})).toBeChecked();
+});
+
+test("save and switch a theme from the playground and workspace settings",async({page})=>{
+  await page.goto("/?playground=1");
+  await page.getByLabel("Card surface",{exact:true}).fill("#334455");
+  await page.getByLabel("Waveform background",{exact:true}).fill("#112233");
+  await page.getByRole("textbox",{name:"Theme name",exact:true}).fill("My blue theme");
+  await page.getByRole("button",{name:"Make theme",exact:true}).click();
+  await expect(page.locator(".playground-top [role=status]")).toContainText("Theme saved");
+  await page.goto("/");
+  await page.getByRole("button",{name:"New card",exact:true}).click();
+  await page.getByRole("button",{name:"Settings",exact:true}).click();
+  const select=page.getByLabel("Active theme",{exact:true});
+  await expect(select).toHaveValue("original");
+  await select.selectOption({label:"My blue theme"});
+  await expect(page.locator(".canvas-wrap .sound-thing").first()).toHaveCSS("background-image",/rgb\(51, 68, 85\)/);
+  await page.reload();
+  await page.getByRole("button",{name:"Settings",exact:true}).click();
+  await expect(select.locator("option:checked")).toHaveText("My blue theme");
+  await expect(page.getByRole("button",{name:"Delete my theme",exact:true})).toBeVisible();
+  await page.getByLabel("Card surface",{exact:true}).fill("#556677");
+  await page.getByRole("textbox",{name:"Theme name",exact:true}).fill("My second theme");
+  await page.getByRole("button",{name:"Save as my theme",exact:true}).click();
+  await expect(select.locator("option:checked")).toHaveText("My second theme");
+  await page.getByRole("button",{name:"Reset appearance",exact:true}).click();
+  await expect(select).toHaveValue("original");
+  await expect(page.getByRole("button",{name:"Delete my theme",exact:true})).toHaveCount(0);
+  await select.selectOption({label:"Midnight"});
+  await expect(select).toHaveValue("midnight");
+  await expect(page.getByText(/is an app theme/)).toBeVisible();
+  await select.selectOption({label:"My blue theme"});
+  await page.goto("/?playground=1");
+  await page.getByRole("button",{name:"Original",exact:true}).click();
+  await expect(page.getByLabel("Card surface",{exact:true})).toHaveValue("#334455");
+  await expect(page.getByLabel("Waveform background",{exact:true})).toHaveValue("#112233");
+});
+
+test("sample trim and fade knobs support normal bookmark controls",async({page})=>{
+  await page.goto("/?playground=1");
+  const sample=page.getByRole("article",{name:"Sample",exact:true});
+  for(const label of ["Start","End","Fade In","Fade Out"]){
+    const knob=sample.getByRole("slider",{name:label,exact:true});
+    const value=await knob.inputValue();
+    await knob.press("Alt+b");
+    const recall=sample.getByRole("button",{name:`Recall ${label} bookmark 1`,exact:true});
+    await expect(recall).toBeAttached();
+    await knob.press(label==="End"?"ArrowDown":"ArrowUp");
+    await recall.click();
+    await expect(knob).toHaveValue(value);
+  }
+});

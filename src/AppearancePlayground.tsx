@@ -1,0 +1,221 @@
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { Background, Controls, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow, type Connection, type Edge, type NodeTypes } from "@xyflow/react";
+import { CanvasCard, availableTargetParameters, canvasRouting, cardViewContext, routingControls, type SoundThingData, type SoundThingNode } from "./App";
+import { defaultFilter, defaultDelay, defaultDucker, canConnectSignal, routingEffects, signalOutputs } from "./audio/routing";
+import { defaultReverb } from "./audio/reverb";
+import { defaultDistortion, defaultCompressor } from "./audio/dynamics";
+import { defaultLfo, defaultPattern, modulationTargetKey, type ModulationTarget } from "./audio/modulation";
+import { appendCard } from "./cardLayout";
+import RangeSlider from "./components/RangeSlider";
+import { defaultAppearance } from "./appearanceDefaults";
+import { themeColors, readThemes, normalizeTheme, saveTheme, themeEvent, themeStorageKey } from "./themes";
+import { defaultInstrument } from "./audio/instrumentSettings";
+import { makePad, normalizeDrumRack } from "./audio/drumRack";
+
+const nodeTypes: NodeTypes = { soundThing: CanvasCard };
+const storageKey = "soundthing-appearance-playground-v1";
+const colors = themeColors;
+const ranges = [
+  ["width","Card width",280,640,10,defaultAppearance.width,"px"],
+  ["height","Minimum card height",100,560,10,defaultAppearance.height,"px"],
+  ["padding","Card padding",4,28,1,defaultAppearance.padding,"px"],
+  ["radius","Corner radius",0,30,1,defaultAppearance.radius,"px"],
+  ["knob","Knob diameter",20,60,1,defaultAppearance.knob,"px"],
+  ["control","Button height",20,44,1,defaultAppearance.control,"px"],
+  ["waveform","Waveform height",48,220,4,defaultAppearance.waveform,"px"],
+  ["filterGraphWidth","Filter graph width",40,100,5,100,"%"],
+  ["filterGraphHeight","Filter graph height",48,240,4,112,"px"],
+  ["filterGraphPadding","Filter graph padding",0,24,1,6,"px"],
+  ["filterGraphOffset","Filter graph top spacing",0,32,1,4,"px"],
+  ["font","Label size",9,16,1,defaultAppearance.font,"px"],
+  ["gap","Card spacing",12,100,4,defaultAppearance.gap,"px"],
+  ["columns","Arrange columns",1,5,1,defaultAppearance.columns,""],
+  ["knobColumns","Effect knob columns",1,4,1,defaultAppearance.knobColumns,""],
+  ["padHeight","Drum pad height",28,96,2,defaultAppearance.padHeight,"px"],
+  ["padGap","Drum pad gap",0,14,1,defaultAppearance.padGap,"px"],
+  ["shadow","Shadow strength",0,70,5,defaultAppearance.shadow,"%"]
+] as const;
+type ColorKey = typeof colors[number][0];
+type RangeKey = typeof ranges[number][0];
+type Appearance = Record<ColorKey,string> & Record<RangeKey,number> & { gradient: boolean; knobGradient: boolean; stacked: boolean; grid: boolean; wires: boolean };
+const defaults: Appearance = defaultAppearance;
+const palettes: Record<string,Partial<Appearance>> = {
+  Midnight: {canvas:"#10131b",surface:"#212631",panel:"#171d27",text:"#e9eff9",muted:"#9aa9bd",border:"#424d61",accent:"#94b9f2",effect:"#91d5b8",modulation:"#c4acf0"},
+  Plum: {canvas:"#17121b",surface:"#34273a",panel:"#241c2b",text:"#f3e8f3",muted:"#bea9c1",border:"#66516e",accent:"#e1a1bf",effect:"#a9c9a6",modulation:"#bba9e4"},
+  Paper: {canvas:"#e3dfd5",surface:"#f5f1e8",panel:"#eae3d7",text:"#302c27",muted:"#62594e",border:"#aaa090",accent:"#89542d",effect:"#477c62",modulation:"#527a9d"},
+  Graphite: {canvas:"#141414",surface:"#292929",panel:"#1d1d1d",text:"#ededed",muted:"#b3b3b3",border:"#535353",accent:"#d0d0d0",effect:"#b3d0b7",modulation:"#a4bfd5"}
+};
+function loadAppearance(): Appearance {
+  const next = {...defaults,...readThemes().colors};
+  try {
+    const value = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+    if (!value || typeof value !== "object") return next;
+    for (const [key] of colors) if (typeof value[key] === "string" && /^#[0-9a-f]{6}$/i.test(value[key])) next[key] = value[key];
+    for (const [key,,min,max] of ranges) if (typeof value[key] === "number" && Number.isFinite(value[key])) next[key] = Math.min(max,Math.max(min,value[key]));
+    for (const key of ["gradient","knobGradient","stacked","grid","wires"] as const) if (typeof value[key] === "boolean") next[key] = value[key];
+  } catch { /* use defaults if storage is unavailable */ }
+  return next;
+}
+const waveform = Array.from({length:512},(_,i) => (0.23+0.6*Math.abs(Math.sin(i*0.071)))*Math.exp(-((i%64)/90))*(0.75+0.25*Math.cos(i*1.8)));
+const rack = () => normalizeDrumRack({...normalizeDrumRack(undefined,0,4),mode:"manual",pads:Array.from({length:8},(_,i)=>makePad(i*0.5))},0,4);
+const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
+  {id:"preview-sample",name:"Sample",data:{loop:true,fadeIn:0.12,fadeOut:0.3,outputEffectId:"preview-filter",tempo:{originalBpm:120,sync:"off",quantize:"none"}}},
+  {id:"preview-filter",name:"Filter",data:{effect:defaultFilter,outputEffectId:"preview-delay"}},
+  {id:"preview-delay",name:"Delay",data:{effect:defaultDelay}},
+  {id:"preview-instrument",name:"Instrument",data:{instrument:defaultInstrument}},
+  {id:"preview-rack",name:"Drum rack",data:{rack:rack()}},
+  {id:"preview-lfo",name:"LFO",data:{modulator:{...defaultLfo,bypass:true},modulationTargets:[{targetId:"preview-filter",parameter:"cutoff"}]}},
+  {id:"preview-automation",name:"Automation",data:{modulator:{...defaultPattern,bypass:true}}},
+  {id:"preview-reverb",name:"Reverb",data:{effect:defaultReverb}},
+  {id:"preview-comb",name:"Comb",data:{effect:{...defaultFilter,type:"comb"}}},
+  {id:"preview-formant",name:"Formant",data:{effect:{...defaultFilter,type:"formant"}}},
+  {id:"preview-distortion",name:"Distortion",data:{effect:defaultDistortion}},
+  {id:"preview-compressor",name:"Compressor",data:{effect:defaultCompressor}},
+  {id:"preview-ducker",name:"Ducker",data:{effect:defaultDucker,controlSourceId:"preview-rack"}},
+  {id:"preview-sync",name:"Synced sample",data:{loop:true,tempo:{originalBpm:120,sync:"off",quantize:"none",linkReferenceId:"preview-sample"}}},
+  {id:"preview-blank",name:"Blank sound",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[]}}
+];
+const noop = () => {};
+// Preserve existing preview node coordinates and place only the incoming card.
+function placePreviewCard(current:SoundThingNode[], card:SoundThingNode, width:number, height:number):SoundThingNode[] {
+  const measured = card.measured ?? {width,height};
+  const occupied = current.map(node=>({...node,measured:node.measured??{width,height}}));
+  const placed = appendCard(occupied,{...card,measured}).at(-1)!;
+  return [...current,{...card,position:placed.position}];
+}
+function Playground() {
+  const [appearance,setAppearance] = useState(loadAppearance);
+  const [workspaceTheme,setWorkspaceTheme] = useState(()=>readThemes().colors);
+  const [themeName,setThemeName] = useState("");
+  const [themeNotice,setThemeNotice] = useState("");
+  const baseline = {...defaults,...workspaceTheme};
+  useEffect(()=>{
+    const sync=()=>setWorkspaceTheme(readThemes().colors);
+    const storage=(event:StorageEvent)=>{if(event.key===themeStorageKey)sync();};
+    window.addEventListener(themeEvent,sync);window.addEventListener("storage",storage);
+    return ()=>{window.removeEventListener(themeEvent,sync);window.removeEventListener("storage",storage);};
+  },[]);
+  function makeTheme() {
+    try {saveTheme(readThemes(),themeName,normalizeTheme(appearance));setThemeName("");setThemeNotice("Theme saved. Choose it in workspace Settings.");}
+    catch(error){setThemeNotice(error instanceof Error?error.message:"Could not save theme.");}
+  }
+  const [nodes,setNodes,onNodesChange] = useNodesState<SoundThingNode>([]);
+  const [locked,setLocked] = useState<ReadonlySet<string>>(new Set());
+  const [example,setExample] = useState(examples[0].id);
+  const [storageNotice,setStorageNotice] = useState("");
+  const { fitView, getViewport } = useReactFlow<SoundThingNode>();
+  const patch = useCallback((id:string,change:Partial<SoundThingData> | ((data:SoundThingData)=>Partial<SoundThingData>)) => {
+    setNodes(current=>current.map(node=>node.id===id?{...node,data:{...node.data,...(typeof change==="function"?change(node.data):change)}}:node));
+  },[setNodes]);
+  const makeNode = useCallback((id:string,name:string,extra:Partial<SoundThingData>={},position={x:0,y:0}):SoundThingNode => ({
+    id,type:"soundThing",position,data:{
+      previewOnly:true,sourceId:extra.effect||extra.modulator?"":"appearance-fixture",sourceName:name,duration:4,waveform,playing:false,paused:false,
+      sampleStart:0,sampleEnd:4,loopStart:0,loopEnd:4,playbackRate:1,volumeDb:-6,loop:false,
+      onCardChange:(id,changes)=>patch(id,changes),onSettingsChange:(id,changes)=>patch(id,changes),
+      onEffectChange:(id,update)=>patch(id,d=>d.effect?{effect:update(d.effect)}:{}),
+      onPlay:id=>patch(id,{playing:true,paused:false}),onPause:id=>patch(id,{playing:false,paused:true}),onStop:id=>patch(id,{playing:false,paused:false}),
+      onCreateInstrument:id=>patch(id,{instrument:defaultInstrument,rack:undefined}),
+      onCreateRack:id=>patch(id,{rack:rack(),instrument:undefined}),
+      onRackChange:(id,rack)=>patch(id,{rack}),onPadPage:(id,padPage)=>patch(id,{padPage}),
+      onPadPlay:async()=>undefined,onArm:noop,onAudioDrop:noop,onLoadFile:noop,onLoadImpulse:noop,
+      onGenerate:id=>patch(id,{sourceId:"appearance-fixture",duration:4,sampleStart:0,sampleEnd:4,loopStart:0,loopEnd:4,waveform}),
+      onAudioEdit:(id,edit)=>{if(edit==="reverse")patch(id,d=>({waveform:[...d.waveform].reverse()}));},
+      onPartsChange:(id,parts)=>patch(id,{parts}),onPianoError:noop,
+      onInstrumentChange:(id,changes)=>patch(id,d=>({instrument:{...defaultInstrument,...d.instrument,...changes}})),
+      onTempoChange:(id,tempo)=>patch(id,{tempo}),onLoopRecordingChange:(id,loopRecording)=>patch(id,{loopRecording}),
+      onUndoOverdub:noop,onOverdub:noop,onOverdubSource:(id,overdubSource)=>patch(id,{overdubSource}),
+      onDuplicate:id=>setNodes(current=>{const original=current.find(n=>n.id===id);return original?placePreviewCard(current,{...original,id:crypto.randomUUID(),selected:false,position:{x:original.position.x+70,y:original.position.y+70},data:{...original.data,sourceName:original.data.sourceName+" copy"}},original.measured?.width??defaults.width,original.measured?.height??400):current;}),
+      ...extra
+    }
+  }),[patch,setNodes]);
+  const resetCards = useCallback(()=>{
+    setLocked(new Set());
+    setNodes(examples.map((e,i)=>makeNode(e.id,e.name,e.data,{x:(i%defaults.columns)*(defaults.width+defaults.gap),y:Math.floor(i/defaults.columns)*760})));
+  },[makeNode,setNodes]);
+  useEffect(()=>{resetCards();},[resetCards]);
+  useEffect(()=>{try{localStorage.setItem(storageKey,JSON.stringify(appearance));}catch{setStorageNotice("Appearance storage unavailable; export to keep changes.");}},[appearance]);
+  const update = <K extends keyof Appearance,>(key:K,value:Appearance[K])=>setAppearance(current=>({...current,[key]:value}));
+  const resetSetting = <K extends keyof Appearance,>(key:K) => update(key,baseline[key]);
+  const resetButton = (key:keyof Appearance,label:string) => <button type="button" className="playground-reset" aria-label={`Reset ${label}`} title={`Reset ${label} to workspace default`} disabled={appearance[key]===baseline[key]} onClick={()=>resetSetting(key)}>↶</button>;
+  const checks = [["gradient","Card gradient"],["knobGradient","Knob gradient"],["stacked","Labels above knobs"],["grid","Canvas grid"],["wires","Show wires"]] as const;
+  const checkRow = ([key,label]:typeof checks[number]) => <div className="playground-check" key={key}><label><input type="checkbox" checked={appearance[key]} onChange={e=>update(key,e.target.checked)}/> {label}</label>{resetButton(key,label)}</div>;
+  const arrange = () => {
+    setNodes(current=>{
+      let rowY=0,rowHeight=0;
+      return current.map((node,i)=>{
+        const col=i%appearance.columns;
+        if(i && !col){rowY+=rowHeight+appearance.gap;rowHeight=0;}
+        rowHeight=Math.max(rowHeight,node.measured?.height??appearance.height,appearance.height);
+        return {...node,position:{x:col*(appearance.width+appearance.gap),y:rowY}};
+      });
+    });
+    requestAnimationFrame(()=>requestAnimationFrame(()=>void fitView({padding:0.12,duration:180})));
+  };
+  const routing = useMemo(()=>canvasRouting(nodes),[nodes]);
+  const effects = useMemo(()=>routingEffects(routing),[routing]);
+  const outputs = useMemo(()=>signalOutputs(routing),[routing]);
+  const setOutput = (id:string,outputEffectId?:string)=>{if(!outputEffectId||canConnectSignal(outputs,id,outputEffectId))patch(id,{outputEffectId});};
+  const mapParameter = (id:string,target:ModulationTarget)=>patch(id,d=>({modulationTargets:[...(d.modulationTargets??[]).filter(t=>modulationTargetKey(t)!==modulationTargetKey(target)),target]}));
+  const unmapParameter = (id:string,target:ModulationTarget)=>patch(id,d=>({modulationTargets:d.modulationTargets?.filter(t=>modulationTargetKey(t)!==modulationTargetKey(target))}));
+  const edges:Edge[] = appearance.wires ? [
+    ...nodes.flatMap(n=>n.data.tempo?.linkReferenceId && nodes.some(source=>source.id===n.data.tempo?.linkReferenceId) ? [{id:"s-"+n.id,source:n.data.tempo.linkReferenceId,target:n.id,sourceHandle:"sync-out",targetHandle:"sync-in",className:"sync-wire"}] : []),
+    ...(routing?.routes??[]).map(({soundId,filterId})=>({id:"a-"+soundId,source:soundId,target:filterId,sourceHandle:"audio-out",targetHandle:"audio-in",className:"audio-wire"})),
+    ...(routing?.modulations??[]).map(({sourceId,targetId,parameter})=>({id:"m-"+sourceId+"-"+targetId+"-"+parameter,source:sourceId,target:targetId,sourceHandle:"modulation-out",targetHandle:"modulation-in",className:"modulation-wire"})),
+    ...(routing?.controls??[]).map(({sourceId,targetId})=>({id:"c-"+targetId,source:sourceId,target:targetId,sourceHandle:"control-out",targetHandle:"control-in",className:"control-wire"}))
+  ]: [];
+  function connect(wire:Connection) {
+    if(wire.sourceHandle==="audio-out"&&wire.targetHandle==="audio-in")setOutput(wire.source,wire.target);
+    else if(wire.sourceHandle==="control-out"&&wire.targetHandle==="control-in")patch(wire.target,{controlSourceId:wire.source});
+    else if(wire.sourceHandle==="sync-out"&&wire.targetHandle==="sync-in"&&wire.source!==wire.target)patch(wire.target,d=>d.tempo?{tempo:{...d.tempo,linkReferenceId:wire.source}}:{});
+  }
+  const context = {
+    effects,outputs,bpm:120,signalSources:nodes.filter(n=>n.data.sourceId||n.data.effect).map(n=>({id:n.id,name:n.data.sourceName})),
+    hasModulators:nodes.some(n=>n.data.modulator),
+    destinations:nodes.map(n=>({id:n.id,name:n.data.sourceName,parameters:availableTargetParameters(n.data)})),
+    mapped:new Set((routing?.modulations??[]).map(modulationTargetKey)),cancelMapping:noop,mapParameter,unmapParameter,
+    updateMapping:mapParameter,updateModulator:(id:string,modulator:NonNullable<SoundThingData["modulator"]>)=>patch(id,{modulator:{...modulator,bypass:true}}),
+    setOutput,setControlSource:(id:string,controlSourceId?:string)=>patch(id,{controlSourceId})
+  };
+  const style = Object.fromEntries([...colors.map(([key])=>["--pg-"+key,appearance[key]]),...ranges.map(([key,,,,,,unit])=>["--pg-"+key,appearance[key]+unit]),["--pg-shadow-alpha",appearance.shadow/100],["--pg-card-background",appearance.gradient?"linear-gradient(145deg,var(--pg-surface),var(--pg-panel))":"var(--pg-surface)"]]) as CSSProperties;
+  function exportAppearance() {
+    const blob=new Blob([JSON.stringify({appearance,cardLayout:nodes.map(n=>({name:n.data.sourceName,position:n.position}))},null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="soundthing-appearance.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  return <main className="appearance-playground" style={style} data-stacked={appearance.stacked} data-knob-gradient={appearance.knobGradient}>
+    <header className="playground-top"><div><strong>SoundThing · Playground</strong><small>Appearance only · no audio or project changes</small></div>
+      <div><input aria-label="Theme name" placeholder="Theme name" value={themeName} maxLength={80} onChange={event=>setThemeName(event.currentTarget.value)}/><button className="toolbar-button" disabled={!themeName.trim()} onClick={makeTheme}>Make theme</button><button className="toolbar-button" onClick={exportAppearance}>Export design</button><a className="toolbar-button" href={window.location.pathname}>Main workspace</a></div>
+    {themeNotice&&<small role="status">{themeNotice}</small>}
+    </header>
+    <div className="playground-body">
+      <aside className="playground-sidebar" aria-label="Appearance controls">
+        <section><h2>Theme</h2><div className="playground-presets">{Object.entries(palettes).map(([name,palette])=><button key={name} className="toolbar-button" onClick={()=>setAppearance(current=>({...current,...palette}))}>{name}</button>)}</div>
+          {colors.map(([key,label])=><div className="playground-color" key={key}><label>{label}<input type="color" aria-label={label} value={appearance[key]} onChange={e=>update(key,e.target.value)}/></label><span>{appearance[key]}</span>{resetButton(key,label)}</div>)}
+          {checks.slice(0,2).map(checkRow)}
+        </section>
+        <section><h2>Cards &amp; layout</h2>
+          {ranges.map(([key,label,min,max,step,,unit])=><div className="playground-range" key={key}><span>{label}</span><output>{appearance[key]}{unit}</output>{resetButton(key,label)}<RangeSlider aria-label={label} min={min} max={max} step={step} value={appearance[key]} onChange={e=>update(key,e.currentTarget.valueAsNumber)}/></div>)}
+          {checks.slice(2).map(checkRow)}
+          {storageNotice&&<small role="status">{storageNotice}</small>}
+        </section>
+      </aside>
+      <div className="playground-main">
+        <div className="playground-actions"><button className="toolbar-button" title="Use current main workspace appearance" onClick={()=>setAppearance({...baseline})}>Original</button><button className="toolbar-button" onClick={()=>setAppearance({...baseline})}>Reset appearance</button><select aria-label="Example card" value={example} onChange={e=>setExample(e.target.value)}>{examples.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select>
+          <button className="toolbar-button" onClick={()=>{const e=examples.find(x=>x.id===example)!;const view=getViewport();setNodes(current=>placePreviewCard(current,makeNode(crypto.randomUUID(),e.name,e.data,{x:(80-view.x)/view.zoom,y:(80-view.y)/view.zoom}),appearance.width,appearance.height));}}>Add card</button>
+          <button className="toolbar-button" onClick={arrange}>Arrange</button>
+          <button className="toolbar-button" onClick={()=>void fitView({padding:0.12,duration:180})}>Fit view</button>
+          <button className="toolbar-button" onClick={resetCards}>Reset cards</button>
+        </div>
+        <div className="playground-canvas" aria-label="Preview canvas">
+          <routingControls.Provider value={context}>
+            <cardViewContext.Provider value={{locked,toggleLock:id=>setLocked(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;})}}>
+              <ReactFlow<SoundThingNode> nodes={nodes.map(n=>({...n,draggable:!locked.has(n.id)}))} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onConnect={connect} fitView minZoom={0.1} maxZoom={2} panOnDrag={[1,2]} selectionOnDrag>
+                {appearance.grid&&<Background gap={24} color={appearance.border}/>}<Controls showInteractive={false}/>
+              </ReactFlow>
+            </cardViewContext.Provider>
+          </routingControls.Provider>
+        </div>
+      </div>
+    </div>
+  </main>;
+}
+export default function AppearancePlayground(){return <ReactFlowProvider><Playground/></ReactFlowProvider>;}

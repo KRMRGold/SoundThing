@@ -1,0 +1,82 @@
+export const fadeCurves = ["smooth", "linear", "slow", "fast"] as const;
+export type FadeCurve = typeof fadeCurves[number];
+export type SampleFades = { fadeIn?: number; fadeOut?: number; fadeInCurve?: FadeCurve; fadeOutCurve?: FadeCurve };
+
+export function fadeGain(progress: number, curve: FadeCurve = "smooth") {
+  const x = Math.max(0, Math.min(1, progress));
+  if (curve === "linear") return x;
+  if (curve === "slow") return x * x;
+  if (curve === "fast") return 1 - (1 - x) ** 2;
+  return (1 - Math.cos(Math.PI * x)) / 2;
+}
+
+export function hasFadeCurves(value: { fadeInCurve?: unknown; fadeOutCurve?: unknown }) {
+  return value.fadeInCurve !== undefined || value.fadeOutCurve !== undefined;
+}
+
+export const minPlaybackRate = 0.05;
+export const maxPlaybackRate = 4;
+export const maxLoopCrossfadeMs = 250;
+
+export function validLoopCrossfade(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= maxLoopCrossfadeMs;
+}
+
+export type PlaybackSettings = SampleFades & {
+  playbackRate: number;
+  volumeDb: number;
+  loop: boolean;
+  sampleStart: number;
+  sampleEnd: number;
+  loopStart: number;
+  loopEnd: number;
+  loopCrossfadeMs?: number;
+};
+
+export function normalizeSampleFades({ fadeIn, fadeOut, fadeInCurve, fadeOutCurve }: SampleFades): SampleFades {
+  return {
+    ...(typeof fadeIn === "number" && Number.isFinite(fadeIn) && fadeIn > 0 && { fadeIn }),
+    ...(typeof fadeOut === "number" && Number.isFinite(fadeOut) && fadeOut > 0 && { fadeOut }),
+    ...(fadeInCurve && fadeInCurve !== "smooth" && fadeCurves.includes(fadeInCurve) && { fadeInCurve }),
+    ...(fadeOutCurve && fadeOutCurve !== "smooth" && fadeCurves.includes(fadeOutCurve) && { fadeOutCurve }),
+  };
+}
+
+export function validSampleFades({ fadeIn, fadeOut, fadeInCurve, fadeOutCurve }: { fadeIn?: unknown; fadeOut?: unknown; fadeInCurve?: unknown; fadeOutCurve?: unknown }) {
+  return [fadeIn, fadeOut].every((fade) => fade === undefined || (typeof fade === "number" && Number.isFinite(fade) && fade >= 0))
+    && [fadeInCurve, fadeOutCurve].every(curve => curve === undefined || fadeCurves.some(value => value === curve));
+}
+
+export function fitSampleFades({ fadeIn = 0, fadeOut = 0 }: SampleFades, length: number) {
+  const longest = Math.max(fadeIn, fadeOut);
+  if (fadeIn + fadeOut <= length) return { fadeIn, fadeOut };
+  const fractionIn = (fadeIn / longest) / (fadeIn / longest + fadeOut / longest);
+  return { fadeIn: length * fractionIn, fadeOut: length * (1 - fractionIn) };
+}
+
+type SampleRegion = Pick<PlaybackSettings, "loop" | "sampleStart" | "sampleEnd">;
+
+export function planPlayback(region: SampleRegion, requestedOffset = region.sampleStart) {
+  const offset = requestedOffset >= region.sampleStart && requestedOffset < region.sampleEnd
+    ? requestedOffset
+    : region.sampleStart;
+
+  return {
+    offset,
+    // Tone.Player scales the requested duration by its playback rate.
+    sourceDuration: region.loop ? undefined : region.sampleEnd - offset,
+  };
+}
+
+export function playheadAt(
+  settings: SampleRegion & Pick<PlaybackSettings, "playbackRate">,
+  offset: number,
+  elapsedSeconds: number,
+) {
+  const position = offset + Math.max(0, elapsedSeconds * settings.playbackRate);
+  if (settings.loop && position >= settings.sampleEnd) {
+    const length = settings.sampleEnd - settings.sampleStart;
+    return settings.sampleStart + ((position - settings.sampleEnd) % length);
+  }
+  return Math.min(position, settings.sampleEnd);
+}
