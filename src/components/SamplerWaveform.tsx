@@ -640,7 +640,7 @@ export default function SamplerWaveform({
               data-slice-marker-line={index + 1} style={{ left: `clamp(0px, ${percent(time)}%, calc(100% - 1px))` }} />
             <button type="button" className={`slice-marker${index === slices.active ? " active" : ""}${time === viewStart ? " at-start" : time === viewEnd ? " at-end" : ""}`}
             aria-label={`Slice ${index + 1} marker`} title={`Pad ${index + 1} start · ${start.toFixed(3)}s · Drag to trim`}
-            style={{ left: `clamp(9px, ${percent(time)}%, calc(100% - 9px))` }}
+            style={{ left: `${percent(time)}%` }}
             aria-pressed={index === slices.active}
             onDoubleClick={(event) => event.stopPropagation()}
             onPointerDown={(event) => {
