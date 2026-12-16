@@ -1,121 +1,174 @@
 import { expect, test } from "vitest";
 import { strFromU8, unzipSync } from "fflate";
 import {
-  addPatternEntryToRow, addPatternRow, expandPattern, hasSimultaneousRows, isPatternSettings,
-  maxPatternEntries, movePatternEntryInRow, movePatternRow, normalizePatternSettings,
-  patternBpm, patternEntryCount, patternSettingsForProject, patternStepSeconds, patternTotalBeats,
-  removePatternEntry, updatePatternRow, type PatternSettings,
+  addPatternCell, addPatternColumn, expandPatternColumn, isPatternSettings,
+  maxPatternEntries, movePatternCell, movePatternColumn, normalizePatternSettings,
+  patternBpm, patternCellAtBeat, patternEntryCount, patternSettingsForProject,
+  patternStepSeconds, patternTotalBeats, removePatternCell, removePatternColumn,
+  updatePatternCellBeats, updatePatternColumnLength, type PatternSettings,
 } from "../../src/audio/patternCard";
 import { createProjectFile, readProjectFile } from "../../src/storage/projectFile";
 import { normalizeStoredSoundThing, type AudioSourceRecord, type StoredSoundThing } from "../../src/storage/workspace";
 import { makeToneWav } from "../fixtures/audio";
 
+// Column 1 loops over 4 beats, column 2 over 3: polymeter.
 const settings: PatternSettings = {
-  rows: [
-    { entries: [{ cardId: "a" }, { cardId: "b" }], beats: 4, repeats: 2 },
-    { entries: [{ cardId: "b" }], beats: 0.5, repeats: 1 },
-    { entries: [{ cardId: "a" }], beats: 2, repeats: 3 },
+  columns: [
+    { cells: [{ cardId: "a", beats: 2 }, { cardId: "b", beats: 2 }], lengthBeats: 4 },
+    { cells: [{ cardId: "b", beats: 1 }, { cardId: null, beats: 1 }, { cardId: "a", beats: 1 }], lengthBeats: 3 },
   ],
 };
 
-test("expands rows into ordered steps; entries in a row trigger together", () => {
-  expect(expandPattern(settings)).toEqual([
-    { rowIndex: 0, repeatIndex: 0, cardIds: ["a", "b"], beats: 4 },
-    { rowIndex: 0, repeatIndex: 1, cardIds: ["a", "b"], beats: 4 },
-    { rowIndex: 1, repeatIndex: 0, cardIds: ["b"], beats: 0.5 },
-    { rowIndex: 2, repeatIndex: 0, cardIds: ["a"], beats: 2 },
-    { rowIndex: 2, repeatIndex: 1, cardIds: ["a"], beats: 2 },
-    { rowIndex: 2, repeatIndex: 2, cardIds: ["a"], beats: 2 },
+test("columns expand independently over their own beat lengths", () => {
+  expect(expandPatternColumn(settings.columns[0])).toEqual([
+    { cellIndex: 0, cardId: "a", beats: 2, startBeats: 0 },
+    { cellIndex: 1, cardId: "b", beats: 2, startBeats: 2 },
   ]);
-  expect(expandPattern({ rows: [] })).toEqual([]);
-  expect(patternTotalBeats(settings)).toBe(14.5);
-  expect(patternEntryCount(settings)).toBe(4);
-  expect(hasSimultaneousRows(settings)).toBe(true);
+  expect(expandPatternColumn(settings.columns[1])).toEqual([
+    { cellIndex: 0, cardId: "b", beats: 1, startBeats: 0 },
+    { cellIndex: 1, cardId: null, beats: 1, startBeats: 1 },
+    { cellIndex: 2, cardId: "a", beats: 1, startBeats: 2 },
+  ]);
+  // Cells ending early leave a silent remainder; cells past the length clip.
+  expect(expandPatternColumn({ cells: [{ cardId: "a", beats: 1 }], lengthBeats: 4 })).toEqual([
+    { cellIndex: 0, cardId: "a", beats: 1, startBeats: 0 },
+    { cellIndex: -1, cardId: null, beats: 3, startBeats: 1 },
+  ]);
+  expect(expandPatternColumn({
+    cells: [{ cardId: "a", beats: 3 }, { cardId: "b", beats: 3 }], lengthBeats: 4,
+  })).toEqual([
+    { cellIndex: 0, cardId: "a", beats: 3, startBeats: 0 },
+    { cellIndex: 1, cardId: "b", beats: 1, startBeats: 3 },
+  ]);
+  expect(patternTotalBeats(settings)).toBe(4);
+  expect(patternEntryCount(settings)).toBe(5);
+  expect(patternCellAtBeat(settings.columns[1], 3)).toBe(0); // 3-beat loop wraps
+  expect(patternCellAtBeat(settings.columns[1], 4)).toBe(1); // polymeter phase
+  expect(patternCellAtBeat(settings.columns[0], 4)).toBe(0);
+  expect(patternCellAtBeat({ cells: [{ cardId: "a", beats: 1 }], lengthBeats: 4 }, 2)).toBe(-1);
 });
 
-test("step timing follows beats at the master BPM", () => {
+test("seamless advance: same card across cells merges, Pause is explicit silence", () => {
+  // a -> a flows as one segment: no stop, no retrigger between cells.
+  expect(expandPatternColumn({
+    cells: [{ cardId: "a", beats: 1 }, { cardId: "a", beats: 1 }, { cardId: "b", beats: 1 }],
+    lengthBeats: 3,
+  })).toEqual([
+    { cellIndex: 0, cardId: "a", beats: 2, startBeats: 0 },
+    { cellIndex: 2, cardId: "b", beats: 1, startBeats: 2 },
+  ]);
+  // A Pause between them is the only thing that silences the column.
+  expect(expandPatternColumn({
+    cells: [{ cardId: "a", beats: 1 }, { cardId: null, beats: 1 }, { cardId: "a", beats: 1 }],
+    lengthBeats: 3,
+  }).map((segment) => segment.cardId)).toEqual(["a", null, "a"]);
+});
+
+test("step timing follows beats at the card BPM", () => {
   expect(patternStepSeconds(4, 120)).toBe(2);
   expect(patternStepSeconds(1, 60)).toBe(1);
   expect(patternStepSeconds(0.5, 240)).toBe(0.125);
-  const totalSeconds = expandPattern(settings)
-    .reduce((total, step) => total + patternStepSeconds(step.beats, 90), 0);
-  expect(totalSeconds).toBeCloseTo(patternTotalBeats(settings) * 60 / 90);
 });
 
-test("migrates legacy flat entries to one-entry rows keeping timing", () => {
+test("migrates legacy rows by transposing, preserving simultaneous timing", () => {
+  // Rows: [a+b for 8 beats] then [b for 0.5] then [a for 6] (beats*repeats).
   expect(normalizePatternSettings({
-    entries: [
-      { cardId: "a", beats: 100, repeats: 0 },
-      { cardId: "b", beats: 0.01, repeats: 2.6 },
-      { cardId: "", beats: 4, repeats: 1 },
-      { beats: 4, repeats: 1 },
-      "nope",
-      { cardId: "c" },
+    rows: [
+      { entries: [{ cardId: "a" }, { cardId: "b" }], beats: 4, repeats: 2 },
+      { entries: [{ cardId: "b" }], beats: 0.5, repeats: 1 },
+      { entries: [{ cardId: "a" }], beats: 2, repeats: 3 },
     ],
   })).toEqual({
-    rows: [
-      { entries: [{ cardId: "a" }], beats: 64, repeats: 1 },
-      { entries: [{ cardId: "b" }], beats: 0.25, repeats: 3 },
-      { entries: [{ cardId: "c" }], beats: 4, repeats: 1 },
+    columns: [
+      {
+        cells: [
+          { cardId: "a", beats: 8 }, { cardId: "b", beats: 0.5 }, { cardId: "a", beats: 6 },
+        ],
+        lengthBeats: 14.5,
+      },
+      {
+        cells: [
+          { cardId: "b", beats: 8 }, { cardId: null, beats: 0.5 }, { cardId: null, beats: 6 },
+        ],
+        lengthBeats: 14.5,
+      },
     ],
   });
-  expect(normalizePatternSettings(undefined)).toEqual({ rows: [] });
-  expect(normalizePatternSettings({ entries: "nope" })).toEqual({ rows: [] });
-  expect(normalizePatternSettings({ rows: [{ entries: [], beats: 4, repeats: 1 }] })).toEqual({ rows: [] });
-  const many = { entries: Array.from({ length: maxPatternEntries + 5 }, () => ({ cardId: "a", beats: 1, repeats: 1 })) };
-  expect(patternEntryCount(normalizePatternSettings(many))).toBe(maxPatternEntries);
 });
 
-test("strict validation accepts rows and legacy entries, rejects out-of-range values", () => {
+test("migrates legacy flat entries to one column keeping timing", () => {
+  expect(normalizePatternSettings({
+    entries: [
+      { cardId: "a", beats: 4, repeats: 2 },
+      { cardId: "b", beats: 0.5, repeats: 1 },
+      { cardId: "", beats: 4, repeats: 1 },
+      "nope",
+    ],
+  })).toEqual({
+    columns: [{
+      cells: [{ cardId: "a", beats: 8 }, { cardId: "b", beats: 0.5 }],
+      lengthBeats: 8.5,
+    }],
+  });
+  expect(normalizePatternSettings(undefined)).toEqual({ columns: [] });
+  expect(normalizePatternSettings({ columns: [{ cells: [], lengthBeats: 4 }] })).toEqual({ columns: [] });
+  const many = {
+    columns: [{
+      cells: Array.from({ length: maxPatternEntries + 5 }, () => ({ cardId: "a", beats: 1 })),
+      lengthBeats: 64,
+    }],
+  };
+  expect(patternEntryCount(normalizePatternSettings(many))).toBeLessThanOrEqual(maxPatternEntries);
+});
+
+test("strict validation accepts columns and legacy shapes, rejects bad values", () => {
   expect(isPatternSettings(settings)).toBe(true);
-  expect(isPatternSettings({ rows: [] })).toBe(true);
+  expect(isPatternSettings({ columns: [] })).toBe(true);
   expect(isPatternSettings({ entries: [{ cardId: "a", beats: 4, repeats: 1 }] })).toBe(true);
-  expect(isPatternSettings({ rows: [{ entries: [{ cardId: "a" }], beats: 0.1, repeats: 1 }] })).toBe(false);
-  expect(isPatternSettings({ rows: [{ entries: [], beats: 4, repeats: 1 }] })).toBe(false);
-  expect(isPatternSettings({ entries: [{ cardId: "a", beats: 4, repeats: 1.5 }] })).toBe(false);
+  expect(isPatternSettings({ rows: [{ entries: [{ cardId: "a" }], beats: 4, repeats: 1 }] })).toBe(true);
+  expect(isPatternSettings({ columns: [{ cells: [{ cardId: "a", beats: 0.1 }], lengthBeats: 4 }] })).toBe(false);
+  expect(isPatternSettings({ columns: [{ cells: [], lengthBeats: 4 }] })).toBe(false);
+  expect(isPatternSettings({ columns: [{ cells: [{ cardId: "", beats: 1 }], lengthBeats: 4 }] })).toBe(false);
   expect(isPatternSettings(undefined)).toBe(false);
 });
 
-test("adds rows and beside entries, updates, moves and removes without mutating", () => {
-  const added = addPatternRow(settings, "c");
-  expect(added.rows).toHaveLength(4);
-  expect(added.rows[3]).toEqual({ entries: [{ cardId: "c" }], beats: 4, repeats: 1 });
-  expect(settings.rows).toHaveLength(3);
-  expect(addPatternRow(settings, "")).toBe(settings);
+test("adds columns and cells, updates, moves and removes without mutating", () => {
+  const added = addPatternColumn(settings, "c");
+  expect(added.columns).toHaveLength(3);
+  expect(added.columns[2]).toEqual({ cells: [{ cardId: "c", beats: 4 }], lengthBeats: 4 });
+  expect(settings.columns).toHaveLength(2);
+  expect(addPatternColumn(settings, "")).toBe(settings);
 
-  const beside = addPatternEntryToRow(settings, 1, "c");
-  expect(beside.rows[1].entries.map((entry) => entry.cardId)).toEqual(["b", "c"]);
-  expect(addPatternEntryToRow(settings, 9, "c")).toBe(settings);
+  const withCell = addPatternCell(settings, 0, "c");
+  expect(withCell.columns[0].cells.map((cell) => cell.cardId)).toEqual(["a", "b", "c"]);
+  expect(withCell.columns[0].lengthBeats).toBe(5); // loop grows to fit
+  const clipped: PatternSettings = { columns: [{ cells: [{ cardId: "a", beats: 4 }], lengthBeats: 3 }] };
+  expect(addPatternCell(clipped, 0, "b").columns[0].lengthBeats).toBe(3); // explicit short length stays
+  const withPause = addPatternCell(settings, 1, null);
+  expect(withPause.columns[1].cells.at(-1)).toEqual({ cardId: null, beats: 1 });
 
-  const updated = updatePatternRow(settings, 1, { beats: 8, repeats: 4 });
-  expect(updated.rows[1]).toMatchObject({ beats: 8, repeats: 4 });
-  expect(updatePatternRow(settings, 9, { beats: 8 })).toBe(settings);
-
-  expect(movePatternRow(settings, 0, 2).rows.map((row) => row.beats)).toEqual([0.5, 2, 4]);
-  expect(movePatternRow(settings, 0, 0)).toBe(settings);
-  expect(movePatternEntryInRow(settings, 0, 0, 1).rows[0].entries.map((e) => e.cardId)).toEqual(["b", "a"]);
-
-  // Removing the last entry of a row removes the row.
-  expect(removePatternEntry(settings, 1, 0).rows).toHaveLength(2);
-  expect(removePatternEntry(settings, 0, 0).rows[0].entries.map((e) => e.cardId)).toEqual(["b"]);
-  expect(removePatternEntry(settings, 9, 0)).toBe(settings);
+  expect(updatePatternColumnLength(settings, 1, 6).columns[1].lengthBeats).toBe(6);
+  expect(updatePatternCellBeats(settings, 0, 0, 3).columns[0].cells[0].beats).toBe(3);
+  expect(movePatternColumn(settings, 0, 1).columns.map((column) => column.lengthBeats)).toEqual([3, 4]);
+  expect(movePatternCell(settings, 0, 0, 1).columns[0].cells.map((cell) => cell.cardId)).toEqual(["b", "a"]);
+  expect(removePatternCell(settings, 0, 0).columns[0].cells.map((cell) => cell.cardId)).toEqual(["b"]);
+  expect(removePatternColumn(settings, 0).columns).toHaveLength(1);
+  const single: PatternSettings = { columns: [{ cells: [{ cardId: "a", beats: 1 }], lengthBeats: 1 }] };
+  expect(removePatternCell(single, 0, 0).columns).toHaveLength(0);
 });
 
 test("card BPM applies only when sync is off; mutators preserve it", () => {
-  expect(patternBpm({ rows: [] }, 120)).toBe(120);
-  expect(patternBpm({ rows: [], bpm: 90 }, 120)).toBe(120);
-  expect(patternBpm({ rows: [], bpm: 90, sync: false }, 120)).toBe(90);
+  expect(patternBpm({ columns: [] }, 120)).toBe(120);
+  expect(patternBpm({ columns: [], bpm: 90 }, 120)).toBe(120);
+  expect(patternBpm({ columns: [], bpm: 90, sync: false }, 120)).toBe(90);
   expect(normalizePatternSettings({ entries: [{ cardId: "a", beats: 4, repeats: 1 }], bpm: 90, sync: false }))
-    .toEqual({ rows: [{ entries: [{ cardId: "a" }], beats: 4, repeats: 1 }], bpm: 90, sync: false });
-  expect(normalizePatternSettings({ rows: [], bpm: 9999 })).toEqual({ rows: [] });
-  expect(addPatternRow({ rows: [], bpm: 90, sync: false }, "a")).toMatchObject({ bpm: 90, sync: false });
-  expect(isPatternSettings({ rows: [], bpm: 90, sync: false })).toBe(true);
-  expect(isPatternSettings({ rows: [], bpm: 9999 })).toBe(false);
+    .toEqual({ columns: [{ cells: [{ cardId: "a", beats: 4 }], lengthBeats: 4 }], bpm: 90, sync: false });
+  expect(normalizePatternSettings({ columns: [], bpm: 9999 })).toEqual({ columns: [] });
+  expect(addPatternColumn({ columns: [], bpm: 90, sync: false }, "a")).toMatchObject({ bpm: 90, sync: false });
+  expect(isPatternSettings({ columns: [], bpm: 9999 })).toBe(false);
 });
 
-test("project shape stays legacy unless a row is simultaneous", () => {
-  expect(patternSettingsForProject({ rows: [{ entries: [{ cardId: "a" }], beats: 2, repeats: 3 }] }))
-    .toEqual({ entries: [{ cardId: "a", beats: 2, repeats: 3 }] });
+test("project shape is the columns shape", () => {
   expect(patternSettingsForProject(settings)).toBe(settings);
 });
 
@@ -134,31 +187,41 @@ const pattern: StoredSoundThing = {
   position: { x: 600, y: 0 }, playbackRate: 1, volumeDb: -6, loop: false,
   sampleStart: 0, sampleEnd: 0.01, loopStart: 0, loopEnd: 0.01,
   mode: "pattern",
-  pattern: { rows: [
-    { entries: [{ cardId: "sound" }], beats: 4, repeats: 2 },
-    { entries: [{ cardId: "deleted-card" }], beats: 2, repeats: 1 },
-  ] },
+  pattern: {
+    columns: [
+      { cells: [{ cardId: "sound", beats: 4 }, { cardId: null, beats: 1 }], lengthBeats: 5 },
+      { cells: [{ cardId: "deleted-card", beats: 3 }], lengthBeats: 3 },
+    ],
+  },
 };
 
-test("round-trips a pattern card in format 38, keeping missing-card entries", async () => {
+test("round-trips pattern columns in format 40, keeping Pause and missing cells", async () => {
   const archive = await createProjectFile([sound, pattern], [source], 120);
   const manifest = JSON.parse(strFromU8(unzipSync(new Uint8Array(await archive.arrayBuffer()))["manifest.json"]));
-  expect(manifest.version).toBe(38);
+  expect(manifest.version).toBe(40);
   const imported = await readProjectFile(new File([archive], "pattern.soundthing"));
   expect(imported.soundThings).toEqual([sound, pattern]);
   expect(imported.audioSources.map(({ id }) => id)).toEqual([source.id]);
 });
 
-test("simultaneous rows round-trip in format 39; legacy format 38 still loads", async () => {
-  const simultaneous: StoredSoundThing = {
-    ...pattern,
-    pattern: { rows: [{ entries: [{ cardId: "sound" }, { cardId: "deleted-card" }], beats: 4, repeats: 1 }] },
-  };
-  const archive = await createProjectFile([sound, simultaneous], [source], 120);
-  const manifest = JSON.parse(strFromU8(unzipSync(new Uint8Array(await archive.arrayBuffer()))["manifest.json"]));
-  expect(manifest.version).toBe(39);
-  const imported = await readProjectFile(new File([archive], "rows.soundthing"));
-  expect(imported.soundThings).toEqual([sound, simultaneous]);
+test("legacy format 38/39 pattern shapes still load and migrate", async () => {
+  for (const [version, legacy] of [
+    [38, { entries: [{ cardId: "sound", beats: 4, repeats: 2 }] }],
+    [39, { rows: [{ entries: [{ cardId: "sound" }, { cardId: "deleted-card" }], beats: 4, repeats: 1 }] }],
+  ] as const) {
+    const archive = await createProjectFile([sound, pattern], [source], 120);
+    const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+    const manifest = JSON.parse(strFromU8(files["manifest.json"]));
+    manifest.version = version;
+    manifest.soundThings = manifest.soundThings.map((thing: StoredSoundThing) =>
+      thing.mode === "pattern" ? { ...thing, pattern: legacy } : thing);
+    const { zipSync, strToU8 } = await import("fflate");
+    const rebuilt = zipSync({ ...files, "manifest.json": strToU8(JSON.stringify(manifest)) });
+    const imported = await readProjectFile(new File([rebuilt], "legacy.soundthing"));
+    const loaded = imported.soundThings.find((thing) => thing.mode === "pattern");
+    expect(loaded?.pattern?.columns.length).toBeGreaterThan(0);
+    expect(loaded?.pattern?.columns[0].cells[0].cardId).toBe("sound");
+  }
 });
 
 test("projects without pattern cards keep their older format version", async () => {
@@ -168,15 +231,18 @@ test("projects without pattern cards keep their older format version", async () 
 });
 
 test("rejects pattern cards referencing themselves or another pattern card", async () => {
-  const self = { ...pattern, pattern: { rows: [{ entries: [{ cardId: "pattern" }], beats: 4, repeats: 1 }] } };
+  const self = { ...pattern, pattern: { columns: [{ cells: [{ cardId: "pattern", beats: 4 }], lengthBeats: 4 }] } };
   await expect(createProjectFile([sound, self], [source])).rejects.toThrow("cannot reference itself");
-  const other = { ...pattern, id: "pattern-2", pattern: { rows: [{ entries: [{ cardId: "pattern" }], beats: 4, repeats: 1 }] } };
+  const other = {
+    ...pattern, id: "pattern-2",
+    pattern: { columns: [{ cells: [{ cardId: "pattern", beats: 4 }], lengthBeats: 4 }] },
+  };
   await expect(createProjectFile([sound, pattern, other], [source])).rejects.toThrow("another pattern card");
 });
 
 test("normalize keeps pattern settings only on pattern cards", () => {
   expect(normalizeStoredSoundThing(pattern).pattern).toEqual(pattern.pattern);
   expect(normalizeStoredSoundThing({ ...sound, pattern: pattern.pattern }).pattern).toBeUndefined();
-  expect(normalizeStoredSoundThing({ ...pattern, pattern: undefined }).pattern).toEqual({ rows: [] });
+  expect(normalizeStoredSoundThing({ ...pattern, pattern: undefined }).pattern).toEqual({ columns: [] });
   expect(normalizeStoredSoundThing(sound).mode).toBeUndefined();
 });

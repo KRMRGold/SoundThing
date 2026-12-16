@@ -383,3 +383,17 @@ test("card collapse and drag lock remain independent of the other cards", async 
   await first.getByRole("button", { name: "Expand card", exact: true }).click();
   await expect(trim(first)).toBeVisible();
 });
+
+test("toggle interactivity freezes card dragging until turned back on", async ({ page }) => {
+  const nodes = cards(page);
+  const toggle = page.getByRole("button", { name: "Toggle Interactivity", exact: true });
+  await expect(toggle).toBeVisible();
+  await toggle.click();
+  const before = await translations(nodes);
+  const start = await center(nodes.nth(0).locator(".sound-thing-heading"));
+  await drag(page, start, { x: start.x + 90, y: start.y + 50 });
+  expect(await translations(nodes)).toEqual(before);
+  await toggle.click();
+  await drag(page, start, { x: start.x + 90, y: start.y + 50 });
+  await expect.poll(() => translations(nodes)).not.toEqual(before);
+});

@@ -31,20 +31,27 @@ export default function StorageStatus() {
     }
   }
 
+  // navigator.storage.persist(): asks the browser not to auto-clear
+  // this site's local storage (saved projects/samples) when space runs
+  // low. It does not back anything up or send it anywhere.
   const label = {
     checking: "Checking local storage…",
-    available: "Local browser storage",
-    protected: "Browser storage protected",
-    denied: "Browser may clear local storage",
-    unavailable: "Storage protection unavailable",
+    available: "Local storage not protected",
+    protected: "Local storage protected from auto-clear",
+    denied: "Browser declined storage protection",
+    unavailable: "Storage protection unavailable in this browser",
   }[protection];
+  const explanation = "Asks your browser to keep SoundThing's local projects and samples "
+    + "instead of auto-clearing them when storage runs low. Nothing is uploaded.";
 
   return (
     <div className="storage-status">
-      <span role="status">{label}</span>
+      <span role="status" title={explanation}>{label}</span>
       {(protection === "available" || protection === "denied") && (
-        <button className="storage-protection-button" disabled={requesting} onClick={() => void protectStorage()}>
-          {requesting ? "Requesting…" : "Protect browser storage"}
+        <button className="storage-protection-button" disabled={requesting}
+          title={explanation} onClick={() => void protectStorage()}>
+          {requesting ? "Requesting…" : protection === "denied"
+            ? "Ask again to protect local storage" : "Protect local storage"}
         </button>
       )}
     </div>

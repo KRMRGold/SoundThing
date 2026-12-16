@@ -50,11 +50,11 @@ export default function ThemeEditor() {
     <details open><summary>Theme editor</summary>
       <p>App themes ship with SoundThing and can't be deleted; editing one makes an unsaved custom copy. My themes are saved in this browser only.</p>
       {themeColors.map(([key,label])=><div className="theme-color-row" key={key}>
-        <label>{label}<input type="color" aria-label={label} value={state.colors[key]} onChange={event=>edit(key,event.currentTarget.value)}/></label>
+        <label htmlFor={`theme-color-${key}`}>{label}</label><input id={`theme-color-${key}`} type="color" aria-label={label} value={state.colors[key]} onChange={event=>edit(key,event.currentTarget.value)}/>
         <button type="button" aria-label={`Reset ${label}`} title="Reset to Original" disabled={state.colors[key]===original[key]} onClick={()=>edit(key,original[key])}>↶</button>
       </div>)}
       {([["gradient","Card gradient"],["knobGradient","Knob gradient"]] as const).map(([key,label])=><div className="theme-color-row" key={key}>
-        <label>{label}<input type="checkbox" checked={state.colors[key]} onChange={event=>edit(key,event.currentTarget.checked)}/></label>
+        <label htmlFor={`theme-color-${key}`}>{label}</label><input id={`theme-color-${key}`} type="checkbox" checked={state.colors[key]} onChange={event=>edit(key,event.currentTarget.checked)}/>
         <button type="button" aria-label={`Reset ${label}`} disabled={state.colors[key]===original[key]} onClick={()=>edit(key,original[key])}>↶</button>
       </div>)}
       <label>Theme name <input aria-label="Theme name" value={name} maxLength={80} onChange={event=>setName(event.currentTarget.value)}/></label>

@@ -78,7 +78,7 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-ducker",name:"Ducker",data:{effect:defaultDucker,controlSourceId:"preview-rack"}},
   {id:"preview-sync",name:"Synced sample",data:{loop:true,tempo:{originalBpm:120,sync:"off",quantize:"none",linkReferenceId:"preview-sample"}}},
   {id:"preview-blank",name:"Blank sound",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[]}},
-  {id:"preview-pattern",name:"Pattern 1",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],pattern:{rows:[{entries:[{cardId:"preview-sample"},{cardId:"preview-instrument"}],beats:4,repeats:2},{entries:[{cardId:"preview-rack"}],beats:2,repeats:1}]}}}
+  {id:"preview-pattern",name:"Pattern 1",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],pattern:{columns:[{cells:[{cardId:"preview-sample",beats:4},{cardId:"preview-rack",beats:2}],lengthBeats:6},{cells:[{cardId:"preview-instrument",beats:3},{cardId:null,beats:1}],lengthBeats:4}]}}}
 ];
 const noop = () => {};
 // Preserve existing preview node coordinates and place only the incoming card.
@@ -123,7 +123,7 @@ function Playground() {
       onCreateRack:id=>patch(id,{rack:rack(),instrument:undefined}),
       onRackChange:(id,rack)=>patch(id,{rack}),onPadPage:(id,padPage)=>patch(id,{padPage}),
       onPadPlay:async()=>undefined,onArm:noop,onAudioDrop:noop,onLoadFile:noop,onLoadImpulse:noop,
-      onPatternChange:(id,pattern)=>patch(id,{pattern}),onPatternPlay:id=>patch(id,{playing:true,patternRow:0}),onPatternStop:id=>patch(id,{playing:false,patternRow:undefined}),
+      onPatternChange:(id,pattern)=>patch(id,{pattern}),onPatternPlay:id=>patch(id,{playing:true,patternCells:[0,0]}),onPatternStop:id=>patch(id,{playing:false,patternCells:undefined}),
       onGenerate:id=>patch(id,{sourceId:"appearance-fixture",duration:4,sampleStart:0,sampleEnd:4,loopStart:0,loopEnd:4,waveform}),
       onAudioEdit:(id,edit)=>{if(edit==="reverse")patch(id,d=>({waveform:[...d.waveform].reverse()}));},
       onPartsChange:(id,parts)=>patch(id,{parts}),onPianoError:noop,
@@ -195,7 +195,7 @@ function Playground() {
     <div className="playground-body">
       <aside className="playground-sidebar" aria-label="Appearance controls">
         <section><h2>Theme</h2><div className="playground-presets">{Object.entries(palettes).map(([name,palette])=><button key={name} className="toolbar-button" onClick={()=>setAppearance(current=>({...current,...palette}))}>{name}</button>)}</div>
-          {colors.map(([key,label])=><div className="playground-color" key={key}><label>{label}<input type="color" aria-label={label} value={appearance[key]} onChange={e=>update(key,e.target.value)}/></label><span>{appearance[key]}</span>{resetButton(key,label)}</div>)}
+          {colors.map(([key,label])=><div className="playground-color" key={key}><label htmlFor={`playground-color-${key}`}>{label}</label><input id={`playground-color-${key}`} type="color" aria-label={label} value={appearance[key]} onChange={e=>update(key,e.target.value)}/><span>{appearance[key]}</span>{resetButton(key,label)}</div>)}
           {checks.slice(0,2).map(checkRow)}
         </section>
         <section><h2>Canvas</h2>

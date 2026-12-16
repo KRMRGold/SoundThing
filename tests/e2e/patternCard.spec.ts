@@ -25,7 +25,7 @@ test.beforeEach(async ({ page }) => {
   await readyCanvas(page);
 });
 
-test("plays entries in order at the master BPM, loops, highlights, and stops what it started", async ({ page }) => {
+test("plays cells in order at the master BPM, loops, highlights, and stops what it started", async ({ page }) => {
   await dropAudio(page, [
     { name: "low.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })) },
     { name: "high.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 880, seconds: 3 }] })) },
@@ -37,17 +37,17 @@ test("plays entries in order at the master BPM, loops, highlights, and stops wha
   await expect(pattern).toContainText("Pattern 1");
   await expect(pattern.getByRole("button", { name: "Play", exact: true })).toBeDisabled();
 
-  const addEntry = pattern.getByLabel("Add row");
+  const addEntry = pattern.getByLabel("Add column");
   await addEntry.selectOption({ label: "Sound · low.wav" });
-  await addEntry.selectOption({ label: "Sound · high.wav" });
-  const entries = pattern.locator(".pattern-row");
+  await pattern.getByLabel("Add cell to column 1").selectOption({ label: "Sound · high.wav" });
+  const entries = pattern.locator(".pattern-cell");
   await expect(entries).toHaveCount(2);
   await expect(entries.nth(0)).toContainText("low.wav");
   await expect(entries.nth(1)).toContainText("high.wav");
 
-  // Two beats per entry at the default 120 BPM: one second each.
-  for (const index of [0, 1]) {
-    const beats = pattern.getByLabel(`Beats for row ${index + 1}`);
+  // Two beats per cell at the default 120 BPM: one second each.
+  for (const label of ["Beats for low.wav in column 1", "Beats for high.wav in column 1"]) {
+    const beats = pattern.getByLabel(label);
     await beats.fill("2");
     await beats.press("Enter");
     await expect(beats).toHaveValue("2");
@@ -55,9 +55,9 @@ test("plays entries in order at the master BPM, loops, highlights, and stops wha
 
   // Undo/redo cover pattern edits like other card edits.
   await page.keyboard.press("Control+z");
-  await expect(pattern.getByLabel("Beats for row 2")).toHaveValue("4");
+  await expect(pattern.getByLabel("Beats for high.wav in column 1")).toHaveValue("1");
   await page.keyboard.press("Control+Shift+z");
-  await expect(pattern.getByLabel("Beats for row 2")).toHaveValue("2");
+  await expect(pattern.getByLabel("Beats for high.wav in column 1")).toHaveValue("2");
 
   await pattern.getByRole("button", { name: "Play", exact: true }).click();
   await expectTone(page, 440);
@@ -84,11 +84,11 @@ test("dragging a card in adds an entry; an independently playing card is not sto
   await page.getByRole("button", { name: "Pattern", exact: true }).click();
   const pattern = page.locator(".pattern-card");
   await dragCardInto(sound, pattern, page);
-  const entries = pattern.locator(".pattern-row");
+  const entries = pattern.locator(".pattern-cell");
   await expect(entries).toHaveCount(1);
   await expect(entries.nth(0)).toContainText("tone.wav");
 
-  const beats = pattern.getByLabel("Beats for row 1");
+  const beats = pattern.getByLabel("Beats for tone.wav in column 1");
   await beats.fill("1");
   await beats.press("Enter");
 
@@ -128,15 +128,15 @@ test("instrument entries play the root note and rack entries play pads in order"
 
   await page.getByRole("button", { name: "Pattern", exact: true }).click();
   const pattern = page.locator(".pattern-card");
-  const addEntry = pattern.getByLabel("Add row");
+  const addEntry = pattern.getByLabel("Add column");
   await addEntry.selectOption({ label: "Instrument · tone.wav" });
-  await addEntry.selectOption({ label: "Drum rack · tone.wav" });
-  const entries = pattern.locator(".pattern-row");
+  await pattern.getByLabel("Add cell to column 1").selectOption({ label: "Drum rack · tone.wav" });
+  const entries = pattern.locator(".pattern-cell");
   await expect(entries).toHaveCount(2);
+  const cellBeats = pattern.locator(".pattern-cell .pattern-entry-field input");
   for (const index of [0, 1]) {
-    const beats = pattern.getByLabel(`Beats for row ${index + 1}`);
-    await beats.fill("2");
-    await beats.press("Enter");
+    await cellBeats.nth(index).fill("2");
+    await cellBeats.nth(index).press("Enter");
   }
 
   const noteVoices = () => page.evaluate(() => window.__soundthingTest!.inspectEngine().noteVoices);
@@ -152,7 +152,7 @@ test("instrument entries play the root note and rack entries play pads in order"
   await expect.poll(noteVoices, { timeout: 6000 }).toBe(0);
 });
 
-test("entries beside each other in a row play at the same time", async ({ page }) => {
+test("columns loop over their own lengths, flow seamlessly, and Pause silences", async ({ page }) => {
   await dropAudio(page, [
     { name: "low.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })) },
     { name: "high.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 880, seconds: 3 }] })) },
@@ -160,24 +160,85 @@ test("entries beside each other in a row play at the same time", async ({ page }
   await expect(page.locator(".sample-card")).toHaveCount(2);
   await page.getByRole("button", { name: "Pattern", exact: true }).click();
   const pattern = page.locator(".pattern-card");
-  await pattern.getByLabel("Add row").selectOption({ label: "Sound · low.wav" });
-  await pattern.getByLabel("Add beside in row 1").selectOption({ label: "Sound · high.wav" });
-  const rows = pattern.locator(".pattern-row");
-  await expect(rows).toHaveCount(1);
-  await expect(rows.nth(0).locator(".pattern-entry")).toHaveCount(2);
-  const beats = pattern.getByLabel("Beats for row 1");
-  await beats.fill("2");
-  await beats.press("Enter");
+
+  // Column 1: low (2 beats) then Pause (2 beats), length 4.
+  await pattern.getByLabel("Add column").selectOption({ label: "Sound · low.wav" });
+  const lowBeats = pattern.getByLabel("Beats for low.wav in column 1");
+  await lowBeats.fill("2");
+  await lowBeats.press("Enter");
+  await pattern.getByRole("button", { name: "Add pause to column 1" }).click();
+  const pauseBeats = pattern.getByLabel("Beats for Pause in column 1");
+  await pauseBeats.fill("2");
+  await pauseBeats.press("Enter");
+  await expect(pattern.getByLabel("Length for column 1")).toHaveValue("4");
+
+  // Column 2: high over a 3-beat length — keeps going against column 1.
+  await pattern.getByLabel("Add column").selectOption({ label: "Sound · high.wav" });
+  const length2 = pattern.getByLabel("Length for column 2");
+  await length2.fill("3");
+  await length2.press("Enter");
+  await expect(pattern.locator(".pattern-column")).toHaveCount(2);
+  await expect(pattern.locator(".pattern-cell")).toHaveCount(3);
 
   await pattern.getByRole("button", { name: "Play", exact: true }).click();
-  await expect(rows.nth(0)).toHaveAttribute("aria-current", "true");
-  // Both cards are playing at once, not one after the other.
+  // Both columns sound at once.
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().playing.length))
     .toBeGreaterThanOrEqual(2);
-  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeGreaterThan(0.01);
+  const columns = pattern.locator(".pattern-column");
+  await expect(columns.nth(0).locator(".pattern-cell").nth(0)).toHaveAttribute("aria-current", "true");
+  await expect(columns.nth(1).locator(".pattern-cell").nth(0)).toHaveAttribute("aria-current", "true");
+
+  // At 120 BPM the Pause starts after 1s: low stops, high (3-beat loop)
+  // keeps going — exactly one card playing, no awkward full stop.
+  await expect(columns.nth(0).locator(".pattern-cell").nth(1))
+    .toHaveAttribute("aria-current", "true", { timeout: 4000 });
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().playing.length))
+    .toBe(1);
+  await expectTone(page, 880);
+
+  // Column 1 loops back to low after its 4 beats while column 2 is
+  // mid-loop: both sound again without restarting playback.
+  await expect(columns.nth(0).locator(".pattern-cell").nth(0))
+    .toHaveAttribute("aria-current", "true", { timeout: 4000 });
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().playing.length))
+    .toBeGreaterThanOrEqual(2);
 
   await pattern.getByRole("button", { name: "Stop", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().playing.length)).toBe(0);
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeLessThan(0.001);
+});
+
+test("seamless advance: same card in consecutive cells never stops between them", async ({ page }) => {
+  await dropAudio(page, {
+    name: "tone.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })),
+  });
+  await page.getByRole("button", { name: "Pattern", exact: true }).click();
+  const pattern = page.locator(".pattern-card");
+  await pattern.getByLabel("Add column").selectOption({ label: "Sound · tone.wav" });
+  await pattern.getByLabel("Add cell to column 1").selectOption({ label: "Sound · tone.wav" });
+  for (const input of await pattern.locator(".pattern-cell .pattern-entry-field input").all()) {
+    await input.fill("1");
+    await input.press("Enter");
+  }
+  const length = pattern.getByLabel("Length for column 1");
+  await length.fill("2");
+  await length.press("Enter");
+  await pattern.getByRole("button", { name: "Play", exact: true }).click();
+  await expectTone(page, 440);
+  // Sample the master across several cell boundaries (0.5s each at
+  // 120 BPM): the tone must never drop out between cells.
+  const minRms = await page.evaluate(async () => {
+    let min = Infinity;
+    const end = performance.now() + 2200;
+    while (performance.now() < end) {
+      min = Math.min(min, window.__soundthingTest!.rms());
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    return min;
+  });
+  expect(minRms).toBeGreaterThan(0.005);
+  await pattern.getByRole("button", { name: "Stop", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeLessThan(0.001);
 });
 
@@ -188,13 +249,12 @@ test("pattern BPM is editable on the card and Sync follows the master", async ({
   });
   await page.getByRole("button", { name: "Pattern", exact: true }).click();
   const pattern = page.locator(".pattern-card");
-  await pattern.getByLabel("Add row").selectOption({ label: "Sound · tone.wav" });
+  await pattern.getByLabel("Add column").selectOption({ label: "Sound · tone.wav" });
   const bpm = pattern.getByLabel("Pattern BPM");
   const sync = pattern.getByLabel("Sync to master BPM");
   await expect(bpm).toHaveValue("120");
   await expect(sync).toBeChecked();
 
-  // Editing the BPM turns Sync off and sticks (undoable like other edits).
   await bpm.fill("60");
   await bpm.press("Enter");
   await expect(bpm).toHaveValue("60");
@@ -205,15 +265,13 @@ test("pattern BPM is editable on the card and Sync follows the master", async ({
   await page.keyboard.press("Control+Shift+z");
   await expect(bpm).toHaveValue("60");
 
-  // At 60 BPM a 1-beat row lasts a second; playback still triggers.
-  const beats = pattern.getByLabel("Beats for row 1");
+  const beats = pattern.getByLabel("Beats for tone.wav in column 1");
   await beats.fill("1");
   await beats.press("Enter");
   await pattern.getByRole("button", { name: "Play", exact: true }).click();
   await expectTone(page, 440);
   await pattern.getByRole("button", { name: "Stop", exact: true }).click();
 
-  // Re-syncing follows the master again.
   await sync.check();
   await expect(bpm).toHaveValue("120");
 });

@@ -83,7 +83,7 @@ import { defaultBpm, isBeatOrigin, playbackBpmsMatch, resolveBeatOrigin, type Sa
 import InstrumentControls from "./components/InstrumentControls";
 import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
-import { addPatternRow, expandPattern, normalizePatternSettings, patternBpm, patternStepSeconds, type PatternSettings } from "./audio/patternCard";
+import { addPatternColumn, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, type PatternSettings } from "./audio/patternCard";
 import EmptySound from "./components/EmptySound";
 import CardKnob from "./components/CardKnob";
 import FadeControls from "./components/FadeControls";
@@ -151,7 +151,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   midiBindings?: LoopMidiBindings;
   loopRecording?: BlankLoopSettings;
   pattern?: PatternSettings;
-  patternRow?: number;
+  patternCells?: (number | undefined)[];
   effect?: EffectSettings;
   modulator?: ModulatorSettings;
   modulationTargets?: ModulationTarget[];
@@ -596,7 +596,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     setOutput, setControlSource, mapParameter, unmapParameter, updateMapping, updateModulator, cancelMapping } = useContext(routingControls);
   if (data.pattern) {
     return <PatternCard id={id} name={data.sourceName} settings={data.pattern} playing={data.playing}
-      currentRow={data.patternRow} bpm={bpm}
+      currentCells={data.patternCells} bpm={bpm}
       onChange={(settings) => data.onPatternChange(id, settings)}
       onPlay={() => data.onPatternPlay(id)} onStop={() => data.onPatternStop(id)}
       onDuplicate={() => data.onDuplicate(id)} />;
@@ -731,7 +731,7 @@ function standaloneSound(card: StoredSoundThing): StoredSoundThing {
     midiBindings: undefined,
     tempo: card.tempo && { ...card.tempo, linkReferenceId: undefined },
     overdubSource: card.overdubSource?.startsWith("card:") ? undefined : card.overdubSource,
-    pattern: card.pattern && { rows: [] },
+    pattern: card.pattern && { columns: [] },
   };
 }
 
@@ -945,6 +945,12 @@ function Canvas() {
   const [hiddenWires, setHiddenWires] = useState<Set<string>>(() => new Set());
   const [performanceMode, setPerformanceMode] = useState(false);
   const [lockedCards, setLockedCards] = useState<Set<string>>(() => new Set());
+  // Canvas interactivity (Controls lock button): off freezes card
+  // dragging, selecting and wire connecting so the canvas can be
+  // panned/inspected without moving anything. Per-node `draggable`
+  // below must include this, or it overrides the toggle (the old bug:
+  // the button appeared to do nothing).
+  const [canvasInteractive, setCanvasInteractive] = useState(true);
   const lockedCardsRef = useRef(lockedCards);
   const toggleCardLock = useCallback((id: string) => {
     const next = new Set(lockedCardsRef.current);
@@ -1366,25 +1372,42 @@ function Canvas() {
     ));
   }, [cancelOverdub, setNodes]);
 
-  // Pattern Card playback. A run walks the expanded steps on a timer chain
-  // (not sample-accurate; each step is timed from the master BPM when it
-  // starts). Ownership: a sample card the pattern started is stopped when
-  // the sequence advances or stops; a sample card that was already playing
-  // on its own (or for another pattern) is left alone and not restarted.
-  // Instruments get a fresh root-note voice and racks play their pads in
-  // order; releasing only ends voices this pattern started.
-  type PatternRun = { timer?: number; releases: Array<() => void>; stepIndex: number; nextAt: number };
+  // Pattern Card playback. Each column loops independently over its own
+  // beat length on its own timer chain (not sample-accurate; segment
+  // timing reads the card BPM when the segment starts), so columns of
+  // different lengths keep going against each other. Advance is seamless:
+  // the next segment triggers before the previous release runs, and a
+  // card continuing into the next segment (merged in expandPatternColumn,
+  // including across the loop boundary) is neither stopped nor
+  // retriggered. Only a Pause cell, the silent remainder, or Stop
+  // silences a column. Ownership: a sample card a pattern started is
+  // stopped when its last holding segment ends; a card already playing
+  // on its own (or for another pattern) is left alone. The same sample
+  // in several columns is held by count and keeps ringing until the
+  // last column lets go. Instruments get a fresh root-note voice and
+  // racks play their pads in order; releasing only ends voices this
+  // pattern started.
+  type PatternColumnRun = {
+    timer?: number;
+    release?: () => void;
+    cardId: string | null;
+    segmentIndex: number;
+    nextAt: number;
+  };
+  type PatternRun = { columns: PatternColumnRun[] };
   const patternRuns = useRef(new Map<string, PatternRun>());
-  const patternOwned = useRef(new Map<string, string>());
+  const patternOwned = useRef(new Map<string, { patternId: string; count: number }>());
 
   const stopPattern = useCallback((id: string) => {
     const run = patternRuns.current.get(id);
     if (!run) return;
     patternRuns.current.delete(id);
-    window.clearTimeout(run.timer);
-    for (const release of run.releases) release();
-    setNodes((current) => current.map((node) => node.id === id && (node.data.playing || node.data.patternRow !== undefined)
-      ? { ...node, data: { ...node.data, playing: false, patternRow: undefined } } : node));
+    for (const column of run.columns) {
+      window.clearTimeout(column.timer);
+      column.release?.();
+    }
+    setNodes((current) => current.map((node) => node.id === id && (node.data.playing || node.data.patternCells !== undefined)
+      ? { ...node, data: { ...node.data, playing: false, patternCells: undefined } } : node));
   }, [setNodes]);
 
   const triggerPatternEntry = useCallback((patternId: string, cardId: string): (() => void) | undefined => {
@@ -1434,11 +1457,24 @@ function Canvas() {
         return undefined;
       }
     }
-    if (data.playing && patternOwned.current.get(cardId) !== patternId) return undefined;
-    patternOwned.current.set(cardId, patternId);
-    void play(cardId, data.sourceId, data, data.tempo);
+    const owned = patternOwned.current.get(cardId);
+    if (data.playing && owned?.patternId !== patternId) return undefined;
+    if (owned?.patternId === patternId) {
+      // Another column (or a seamless continuation) already holds this
+      // card: count the hold, do not restart it.
+      owned.count += 1;
+    } else {
+      patternOwned.current.set(cardId, { patternId, count: 1 });
+      void play(cardId, data.sourceId, data, data.tempo);
+    }
+    let released = false;
     return () => {
-      if (patternOwned.current.get(cardId) === patternId) {
+      if (released) return;
+      released = true;
+      const held = patternOwned.current.get(cardId);
+      if (held?.patternId !== patternId) return;
+      held.count -= 1;
+      if (held.count <= 0) {
         patternOwned.current.delete(cardId);
         stop(cardId);
       }
@@ -1448,8 +1484,12 @@ function Canvas() {
   const playPattern = useCallback(async (id: string) => {
     if (operationInProgress.current || patternRuns.current.has(id)) return;
     const node = nodesRef.current.find((entry) => entry.id === id);
-    if (!node?.data.pattern?.rows.length) return;
-    const run: PatternRun = { releases: [], stepIndex: 0, nextAt: performance.now() };
+    if (!node?.data.pattern?.columns.length) return;
+    const run: PatternRun = {
+      columns: node.data.pattern.columns.map(() => ({
+        cardId: null, segmentIndex: 0, nextAt: performance.now(),
+      })),
+    };
     patternRuns.current.set(id, run);
     try {
       await resumeAudioEngine();
@@ -1459,26 +1499,46 @@ function Canvas() {
       return;
     }
     if (patternRuns.current.get(id) !== run) return;
-    run.nextAt = performance.now();
-    const step = () => {
-      if (patternRuns.current.get(id) !== run) return;
-      const current = nodesRef.current.find((entry) => entry.id === id);
-      const steps = current?.data.pattern ? expandPattern(current.data.pattern) : [];
-      if (!steps.length) { stopPattern(id); return; }
-      const currentStep = steps[run.stepIndex % steps.length];
-      for (const release of run.releases) release();
-      // Entries beside each other in the row trigger together.
-      run.releases = currentStep.cardIds
-        .map((cardId) => triggerPatternEntry(id, cardId))
-        .filter((release): release is () => void => release !== undefined);
-      setNodes((nodes) => nodes.map((entry) => entry.id === id
-        && (entry.data.patternRow !== currentStep.rowIndex || !entry.data.playing)
-        ? { ...entry, data: { ...entry.data, playing: true, patternRow: currentStep.rowIndex } } : entry));
-      run.nextAt += patternStepSeconds(currentStep.beats, patternBpm(current!.data.pattern!, masterBpmRef.current)) * 1000;
-      run.stepIndex = (run.stepIndex + 1) % steps.length;
-      run.timer = window.setTimeout(step, Math.max(0, run.nextAt - performance.now()));
-    };
-    step();
+    const startedAt = performance.now();
+    run.columns.forEach((columnRun, columnIndex) => {
+      columnRun.nextAt = startedAt;
+      const step = () => {
+        if (patternRuns.current.get(id) !== run) return;
+        const current = nodesRef.current.find((entry) => entry.id === id);
+        const column = current?.data.pattern?.columns[columnIndex];
+        if (!column) { stopPattern(id); return; }
+        const segments = expandPatternColumn(column);
+        if (!segments.length) { stopPattern(id); return; }
+        const segment = segments[columnRun.segmentIndex % segments.length];
+        const previousRelease = columnRun.release;
+        const previousCardId = columnRun.cardId;
+        // Seamless: trigger the next segment before releasing the
+        // previous one. A Pause (or silent remainder) triggers nothing,
+        // so its release is what silences the column.
+        if (segment.cardId !== null && segment.cardId === previousCardId && previousRelease) {
+          // Same card across the boundary (e.g. loop wrap): keep the
+          // sounding voice, no stop and no retrigger.
+          columnRun.release = previousRelease;
+        } else {
+          columnRun.release = segment.cardId ? triggerPatternEntry(id, segment.cardId) : undefined;
+          previousRelease?.();
+        }
+        columnRun.cardId = segment.cardId;
+        setNodes((nodes) => nodes.map((entry) => {
+          if (entry.id !== id) return entry;
+          const cells = entry.data.patternCells?.slice()
+            ?? entry.data.pattern!.columns.map(() => undefined);
+          if (entry.data.playing && cells[columnIndex] === segment.cellIndex) return entry;
+          cells[columnIndex] = segment.cellIndex;
+          return { ...entry, data: { ...entry.data, playing: true, patternCells: cells } };
+        }));
+        columnRun.nextAt += patternStepSeconds(segment.beats,
+          patternBpm(current!.data.pattern!, masterBpmRef.current)) * 1000;
+        columnRun.segmentIndex = (columnRun.segmentIndex + 1) % segments.length;
+        columnRun.timer = window.setTimeout(step, Math.max(0, columnRun.nextAt - performance.now()));
+      };
+      step();
+    });
   }, [setNodes, stopPattern, triggerPatternEntry]);
 
   const updatePattern = useCallback((id: string, settings: PatternSettings) => {
@@ -1489,26 +1549,30 @@ function Canvas() {
       .filter((entry) => entry.data.sourceId && !entry.data.pattern && !entry.data.effect && !entry.data.modulator)
       .map((entry) => entry.id));
     const known = new Set(nodesRef.current.map((entry) => entry.id));
-    // Keep entries whose card was deleted (shown as missing); drop entries
+    // Keep cells whose card was deleted (shown as missing); drop cells
     // pointing at cards that may not be referenced (including this card).
-    const rows = normalizePatternSettings(settings).rows
-      .map((row) => ({
-        ...row,
-        entries: row.entries.filter((entry) => eligible.has(entry.cardId) || !known.has(entry.cardId)),
+    const normalized = normalizePatternSettings(settings);
+    const columns = normalized.columns
+      .map((column) => ({
+        ...column,
+        cells: column.cells.filter((cell) => cell.cardId === null
+          || eligible.has(cell.cardId) || !known.has(cell.cardId)),
       }))
-      .filter((row) => row.entries.length);
-    const next = { ...normalizePatternSettings(settings), rows };
+      .filter((column) => column.cells.length);
+    const next = { ...normalized, columns };
     if (JSON.stringify(next) === JSON.stringify(node.data.pattern)) return;
-    // BPM/sync edits apply to the next step without stopping playback.
-    if (JSON.stringify(rows) !== JSON.stringify(node.data.pattern.rows)) stopPattern(id);
+    // BPM/sync edits apply to the next segment without stopping playback.
+    if (JSON.stringify(columns) !== JSON.stringify(node.data.pattern.columns)) stopPattern(id);
     editNodes((current) => current.map((entry) => entry.id === id
       ? { ...entry, data: { ...entry.data, pattern: next } } : entry));
   }, [editNodes, stopPattern]);
 
   useEffect(() => () => {
     for (const run of patternRuns.current.values()) {
-      window.clearTimeout(run.timer);
-      for (const release of run.releases) release();
+      for (const column of run.columns) {
+        window.clearTimeout(column.timer);
+        column.release?.();
+      }
     }
     patternRuns.current.clear();
     patternOwned.current.clear();
@@ -1832,7 +1896,7 @@ function Canvas() {
         data: { ...node.data,
           playing: node.data.pattern ? patternRuns.current.has(node.id)
             : (sameAudio || Boolean(swapped)) && Boolean(live?.playing),
-          patternRow: node.data.pattern && patternRuns.current.has(node.id) ? live?.patternRow : undefined,
+          patternCells: node.data.pattern && patternRuns.current.has(node.id) ? live?.patternCells : undefined,
           paused: (sameAudio || Boolean(sameLoop)) && Boolean(live?.paused) } };
     });
     setArmedId((id) => id && retained.has(id) ? id : null);
@@ -1892,7 +1956,7 @@ function Canvas() {
         tempo: original.data.tempo ? { ...original.data.tempo, linkReferenceId: undefined } : undefined,
         solo: undefined,
         midiBindings: undefined,
-        patternRow: undefined,
+        patternCells: undefined,
         playing: false,
         paused: false,
       },
@@ -2017,7 +2081,7 @@ function Canvas() {
     const into = nodesRef.current.find((node) => node.id === id)?.data;
     if (!into || captureActive.current?.cardId === id) return;
     if (into.pattern) {
-      if (fromId) updatePattern(id, addPatternRow(into.pattern, fromId));
+      if (fromId) updatePattern(id, addPatternColumn(into.pattern, fromId));
       return;
     }
     if (into.effect) {
@@ -2457,7 +2521,7 @@ function Canvas() {
     let index = 1;
     while (names.has(`Pattern ${index}`)) index += 1;
     const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: `Pattern ${index}`, duration: 0,
-      waveform: [], ...normalizePlaybackSettings({}, 0), mode: "pattern", pattern: { rows: [] }, position: placeCard() });
+      waveform: [], ...normalizePlaybackSettings({}, 0), mode: "pattern", pattern: { columns: [] }, position: placeCard() });
     editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
   }, [makeNode, placeCard, editNodes]);
 
@@ -2930,7 +2994,9 @@ function Canvas() {
               inert={busy !== null}
               deleteKeyCode={busy === null ? ["Backspace", "Delete"] : null}
               nodes={nodes.map(node => ({ ...node,
-                draggable: !lockedCards.has(node.id),
+                draggable: canvasInteractive && !lockedCards.has(node.id),
+                selectable: canvasInteractive,
+                connectable: canvasInteractive,
                 className: [node.className, hoveredWire && (hoveredWire.source === node.id || hoveredWire.target === node.id) ? "wire-endpoint-highlight" : ""].filter(Boolean).join(" ") }))}
               edges={edges.map(edge => ({ ...edge,
                 className: [edge.className, edge.id === hoveredWire?.id ? "wire-hovered" : ""].filter(Boolean).join(" "),
@@ -2968,7 +3034,10 @@ function Canvas() {
                 if (removed.some((node) => node.id === receiverId)) setTarget(null);
                 setArmedId((id) => removed.some((node) => node.id === id) ? null : id);
               }}
-              selectionOnDrag
+              selectionOnDrag={canvasInteractive}
+              nodesDraggable={canvasInteractive}
+              nodesConnectable={canvasInteractive}
+              elementsSelectable={canvasInteractive}
               selectionMode={SelectionMode.Partial}
               panOnDrag={[1]}
               minZoom={0.15}
@@ -2982,7 +3051,7 @@ function Canvas() {
               <div className="canvas-watermark" aria-hidden="true">
                 <strong>SoundThing</strong><small>{__APP_VERSION__}</small>
               </div>
-              <Controls position="bottom-right" fitViewOptions={{ maxZoom: 1.6 }} />
+              <Controls position="bottom-right" fitViewOptions={{ maxZoom: 1.6 }} onInteractiveChange={setCanvasInteractive} />
               <MiniMap position="bottom-left" pannable zoomable nodeColor="#a78368" maskColor="rgba(12, 11, 10, 0.7)" />
             </ReactFlow>
             </patternSourcesContext.Provider>
