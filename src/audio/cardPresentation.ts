@@ -1,5 +1,11 @@
 export const cardColors = ["amber", "red", "green", "blue", "purple", "pink", "gray"] as const;
 export type CardColor = typeof cardColors[number];
+/** One tint per card color, shared by the card border, minimap block,
+ * wires from the card, and Pattern Card cells referencing it. */
+export const cardColorHex: Record<CardColor, string> = {
+  amber: "#c69b56", red: "#d77471", green: "#78b995", blue: "#7caecf",
+  purple: "#a697d5", pink: "#d99ab8", gray: "#a6a6a6",
+};
 export const maxSamplePitch = 12;
 export const defaultStereoWidth = 100;
 export const maxStereoWidth = 200;

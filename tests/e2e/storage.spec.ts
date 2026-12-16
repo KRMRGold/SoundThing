@@ -237,8 +237,8 @@ for (const granted of [true, false]) {
       Object.defineProperty(navigator.storage, "persist", { value: async () => result });
     }, granted);
     await page.reload();
-    await page.getByRole("button", { name: "Protect browser storage" }).click();
-    await expect(page.locator(".storage-status").getByRole("status")).toHaveText(granted ? "Browser storage protected" : "Browser may clear local storage");
+    await page.getByRole("button", { name: "Protect local storage" }).click();
+    await expect(page.locator(".storage-status").getByRole("status")).toHaveText(granted ? "Local storage protected from auto-clear" : "Browser declined storage protection");
   });
 }
 

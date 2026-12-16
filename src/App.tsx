@@ -63,7 +63,7 @@ import { maxOverdubs, renderOverdub, type OverdubSource, type OverdubVersion } f
 import { allLoopMidiActions, loopMidiActions, midiTriggerKey, recordMidiActions, type LoopMidiAction, type LoopMidiBindings, type MidiTrigger } from "./audio/loopMidi";
 import { defaultBlankLoop, type BlankLoopSettings } from "./audio/loopRecordingSettings";
 import { configureCardMixer } from "./audio/cardMixer";
-import { defaultStereoWidth, maxSamplePitch, maxStereoWidth, type CardColor, type CardMix, type KnobBookmarks } from "./audio/cardPresentation";
+import { cardColorHex, defaultStereoWidth, maxSamplePitch, maxStereoWidth, type CardColor, type CardMix, type KnobBookmarks } from "./audio/cardPresentation";
 import CardHeading, { CardIdentity } from "./components/CardHeading";
 import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, effectParameterTarget, isCreativeFilter, filterUsesResonance, routingEffects, signalOutputs,
   type EffectSettings, type RoutingGraph, type StoredEffect } from "./audio/routing";
@@ -83,7 +83,7 @@ import { defaultBpm, isBeatOrigin, playbackBpmsMatch, resolveBeatOrigin, type Sa
 import InstrumentControls from "./components/InstrumentControls";
 import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
-import { addPatternColumn, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, type PatternSettings } from "./audio/patternCard";
+import { addPatternColumn, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, patternStructure, type PatternSettings } from "./audio/patternCard";
 import EmptySound from "./components/EmptySound";
 import CardKnob from "./components/CardKnob";
 import FadeControls from "./components/FadeControls";
@@ -399,10 +399,10 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         {instrument || rack ? (
           <>
             {receiverId === id && <span className="instrument-receiver" title={rack ? "Receives MIDI notes from 36 and keys in the visible bank" : "Receives MIDI and computer keys A–K"}>{midiInput ? "MIDI" : "Keys"}</span>}
-            <button className="card-action nodrag nopan nowheel" aria-pressed={armedId === id} onClick={() => data.onArm(id)}>Arm</button>
+            <button className="card-action header-action nodrag nopan nowheel" aria-pressed={armedId === id} title="Arm MIDI / keys for this card" onClick={() => data.onArm(id)}>Arm</button>
           </>
         ) : !empty && (
-          <button className="card-action nodrag nopan nowheel" aria-label="Create instrument" onClick={() => data.onCreateInstrument(id)}>Instrument</button>
+          <button className="card-action header-action nodrag nopan nowheel" aria-label="Create instrument" onClick={() => data.onCreateInstrument(id)}>Instrument</button>
         )}
         <button className="icon-button nodrag nopan nowheel" title="Create another sound thing" aria-label="Create another sound thing" onClick={(event) => data.onDuplicate(id, event.shiftKey)}>
           +
@@ -1157,11 +1157,16 @@ function Canvas() {
   const edges = useMemo<Edge[]>(() => {
     const wires: Edge[] = [];
     const names = new Map(cardContents.map(({ id, data }) => [id, data.sourceName]));
+    const colors = new Map(cardContents.map(({ id, data }) => [id, data.color]));
     const signalLabels = { audio: "Audio", sync: "Beat sync", control: "Sidechain", modulation: "Modulation" };
     const addWire = (kind: keyof typeof signalLabels, source: string, target: string, id: string, parameters?: Set<string>) => {
       const caption = `${signalLabels[kind]} · ${names.get(source) ?? "Card"} → ${names.get(target) ?? "Card"}`;
+      const color = colors.get(source);
       wires.push({ id: `${kind}:${id}`, source, target, sourceHandle: `${kind}-out`, targetHandle: `${kind}-in`,
         className: `${kind}-wire`, ariaLabel: parameters ? `${caption} · ${[...parameters].join(", ")}` : caption,
+        // A colored card's wires carry its color (dash pattern still
+        // says what kind of wire it is).
+        ...(color && { style: { stroke: cardColorHex[color] } }),
         selectable: false, deletable: false, reconnectable: "target" });
     };
     for (const { soundId, filterId } of routing?.routes ?? []) addWire("audio", soundId, filterId, soundId);
@@ -1350,7 +1355,7 @@ function Canvas() {
   }, [cardContents]);
   const patternSources = useMemo<PatternSource[]>(() => cardContents.flatMap(({ id, data }) =>
     data.sourceId && !data.pattern && !data.effect && !data.modulator
-      ? [{ id, name: data.sourceName, kind: data.instrument ? "Instrument" : data.rack ? "Drum rack" : "Sound" }]
+      ? [{ id, name: data.sourceName, kind: data.instrument ? "Instrument" : data.rack ? "Drum rack" : "Sound", color: data.color }]
       : []), [cardContents]);
   const captureValue = useMemo(() => ({
     status: loopCapture.status,
@@ -1391,6 +1396,7 @@ function Canvas() {
     timer?: number;
     release?: () => void;
     cardId: string | null;
+    cellIndex: number;
     segmentIndex: number;
     nextAt: number;
   };
@@ -1487,7 +1493,7 @@ function Canvas() {
     if (!node?.data.pattern?.columns.length) return;
     const run: PatternRun = {
       columns: node.data.pattern.columns.map(() => ({
-        cardId: null, segmentIndex: 0, nextAt: performance.now(),
+        cardId: null, cellIndex: -1, segmentIndex: 0, nextAt: performance.now(),
       })),
     };
     patternRuns.current.set(id, run);
@@ -1524,6 +1530,7 @@ function Canvas() {
           previousRelease?.();
         }
         columnRun.cardId = segment.cardId;
+        columnRun.cellIndex = segment.cellIndex;
         setNodes((nodes) => nodes.map((entry) => {
           if (entry.id !== id) return entry;
           const cells = entry.data.patternCells?.slice()
@@ -1561,8 +1568,23 @@ function Canvas() {
       .filter((column) => column.cells.length);
     const next = { ...normalized, columns };
     if (JSON.stringify(next) === JSON.stringify(node.data.pattern)) return;
-    // BPM/sync edits apply to the next segment without stopping playback.
-    if (JSON.stringify(columns) !== JSON.stringify(node.data.pattern.columns)) stopPattern(id);
+    // BPM/sync and mute/stop edits apply live; structural edits stop.
+    if (JSON.stringify(patternStructure(next)) !== JSON.stringify(patternStructure(node.data.pattern))) {
+      stopPattern(id);
+    } else {
+      // Silence a column/cell that was just stopped or muted, now —
+      // its timer keeps running and picks up again at the next segment.
+      const run = patternRuns.current.get(id);
+      run?.columns.forEach((columnRun, columnIndex) => {
+        const column = columns[columnIndex];
+        if (!column || !columnRun.release) return;
+        if (column.stopped || column.cells[columnRun.cellIndex]?.muted) {
+          columnRun.release();
+          columnRun.release = undefined;
+          columnRun.cardId = null;
+        }
+      });
+    }
     editNodes((current) => current.map((entry) => entry.id === id
       ? { ...entry, data: { ...entry.data, pattern: next } } : entry));
   }, [editNodes, stopPattern]);
@@ -3052,7 +3074,8 @@ function Canvas() {
                 <strong>SoundThing</strong><small>{__APP_VERSION__}</small>
               </div>
               <Controls position="bottom-right" fitViewOptions={{ maxZoom: 1.6 }} onInteractiveChange={setCanvasInteractive} />
-              <MiniMap position="bottom-left" pannable zoomable nodeColor="#a78368" maskColor="rgba(12, 11, 10, 0.7)" />
+              <MiniMap position="bottom-left" pannable zoomable maskColor="rgba(12, 11, 10, 0.7)"
+                nodeColor={(node) => { const color = (node.data as SoundThingData)?.color; return color ? cardColorHex[color] : "#a78368"; }} />
             </ReactFlow>
             </patternSourcesContext.Provider>
             {wireHover && hoveredWire && <div className="wire-tooltip" role="tooltip"

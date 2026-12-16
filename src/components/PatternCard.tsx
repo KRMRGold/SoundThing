@@ -1,16 +1,18 @@
 import { useReactFlow } from "@xyflow/react";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, type CSSProperties } from "react";
 import {
-  addPatternCell, addPatternColumn, maxPatternBeats, maxPatternColumns, maxPatternEntries,
+  addPatternCell, addPatternColumn, maxPatternBeats, maxPatternEntries,
   minPatternBeats, movePatternCell, movePatternColumn, patternBpm, patternEntryCount,
-  removePatternCell, removePatternColumn, updatePatternCellBeats, updatePatternColumnLength,
+  removePatternCell, removePatternColumn, softMaxPatternColumns, togglePatternCellMuted,
+  togglePatternColumnStopped, updatePatternCellBeats, updatePatternColumnLength,
   type PatternSettings,
 } from "../audio/patternCard";
+import { cardColorHex, type CardColor } from "../audio/cardPresentation";
 import { cardAudioType, carriesAudio } from "./audioDrop";
 import CardHeading, { CardIdentity } from "./CardHeading";
 import { BpmInput } from "./TempoControls";
 
-export type PatternSource = { id: string; name: string; kind: string };
+export type PatternSource = { id: string; name: string; kind: string; color?: CardColor };
 
 /** Cards a Pattern Card may reference (sound, instrument and drum rack cards). */
 export const patternSourcesContext = createContext<readonly PatternSource[]>([]);
@@ -52,6 +54,7 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
   const names = new Map(sources.map((source) => [source.id, source]));
   const entryCount = patternEntryCount(settings);
   const full = entryCount >= maxPatternEntries;
+  const atColumnLimit = settings.columns.length >= softMaxPatternColumns;
 
   // Only listed sources may be referenced: no Pattern Cards, effects,
   // modulators, blank cards, or this card itself. Null adds a Pause.
@@ -108,10 +111,13 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
         </label>
       </div>
 
-      {settings.columns.length > 0 && (
-        <div className="pattern-columns nodrag nopan nowheel">
-          {settings.columns.map((column, columnIndex) => (
-            <section key={columnIndex} className="pattern-column"
+      <div className="pattern-columns nodrag nopan nowheel">
+        {settings.columns.map((column, columnIndex) => {
+          const cellsBeats = column.cells.reduce((sum, cell) => sum + cell.beats, 0);
+          let cellStart = 0;
+          return (
+            <section key={columnIndex}
+              className={`pattern-column${column.stopped ? " pattern-column-stopped" : ""}`}
               aria-label={`Column ${columnIndex + 1}`}
               onDragOver={(event) => {
                 if (!carriesAudio(event.dataTransfer)) return;
@@ -123,41 +129,71 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                 addCell(columnIndex, event.dataTransfer.getData(cardAudioType));
               }}>
               <header className="pattern-column-head">
-                <span className="pattern-column-title">{columnIndex + 1}</span>
-                <label className="pattern-entry-field" title="Column loop length in beats">Length
-                  <PatternNumberInput label={`Length for column ${columnIndex + 1}`} min={minPatternBeats}
-                    max={maxPatternBeats} step={minPatternBeats} value={column.lengthBeats}
-                    onCommit={(length) => onChange(updatePatternColumnLength(settings, columnIndex, length))} />
-                </label>
-                <button type="button" className="card-action" aria-label={`Move column ${columnIndex + 1} left`}
-                  disabled={columnIndex === 0}
-                  onClick={() => onChange(movePatternColumn(settings, columnIndex, columnIndex - 1))}>←</button>
-                <button type="button" className="card-action" aria-label={`Move column ${columnIndex + 1} right`}
-                  disabled={columnIndex === settings.columns.length - 1}
-                  onClick={() => onChange(movePatternColumn(settings, columnIndex, columnIndex + 1))}>→</button>
+                <span className="pattern-column-title" draggable
+                  title="Drag to reorder column"
+                  onDragStart={(event) => {
+                    event.stopPropagation();
+                    event.dataTransfer.setData("application/x-soundthing-pattern-column", String(columnIndex));
+                    event.dataTransfer.effectAllowed = "move";
+                  }}
+                  onDragOver={(event) => {
+                    if (!event.dataTransfer.types.includes("application/x-soundthing-pattern-column")) return;
+                    event.preventDefault(); event.stopPropagation();
+                  }}
+                  onDrop={(event) => {
+                    const from = Number(event.dataTransfer.getData("application/x-soundthing-pattern-column"));
+                    if (!Number.isInteger(from)) return;
+                    event.preventDefault(); event.stopPropagation();
+                    onChange(movePatternColumn(settings, from, columnIndex));
+                  }}>{columnIndex + 1}</span>
+                <button type="button" className="card-action pattern-column-stop"
+                  aria-label={column.stopped ? `Play column ${columnIndex + 1}` : `Stop column ${columnIndex + 1}`}
+                  aria-pressed={Boolean(column.stopped)}
+                  title={column.stopped ? "Column stopped — click to play it again" : "Stop just this column"}
+                  onClick={() => onChange(togglePatternColumnStopped(settings, columnIndex))}>
+                  {column.stopped ? "▶" : "■"}
+                </button>
                 <button type="button" className="card-action" aria-label={`Remove column ${columnIndex + 1}`}
                   onClick={() => onChange(removePatternColumn(settings, columnIndex))}>×</button>
               </header>
+              <label className="pattern-entry-field pattern-length" title="Column loop length in beats">
+                <span>Length</span>
+                <PatternNumberInput label={`Length for column ${columnIndex + 1}`} min={minPatternBeats}
+                  max={maxPatternBeats} step={minPatternBeats} value={column.lengthBeats}
+                  onCommit={(length) => onChange(updatePatternColumnLength(settings, columnIndex, length))} />
+              </label>
               <ol className="pattern-cells">
                 {column.cells.map((cell, cellIndex) => {
                   const source = cell.cardId ? names.get(cell.cardId) : undefined;
                   const label = cell.cardId === null ? "Pause" : source ? source.name : "Missing card";
-                  const active = playing && currentCells?.[columnIndex] === cellIndex;
+                  const active = playing && !column.stopped && currentCells?.[columnIndex] === cellIndex;
+                  const clipped = cellStart >= column.lengthBeats;
+                  cellStart += cell.beats;
+                  const tint = source?.color ? cardColorHex[source.color] : undefined;
                   return (
                     <li key={cellIndex}
-                      className={`pattern-cell${active ? " pattern-cell-active" : ""}${cell.cardId === null ? " pattern-cell-pause" : ""}`}
+                      className={`pattern-cell${active ? " pattern-cell-active" : ""}${cell.cardId === null ? " pattern-cell-pause" : ""}${cell.muted ? " pattern-cell-muted" : ""}${clipped ? " pattern-cell-clipped" : ""}`}
+                      style={tint ? { "--cell-tint": tint } as CSSProperties : undefined}
                       aria-current={active ? "true" : undefined}>
                       <span className="pattern-cell-name"
-                        title={cell.cardId === null ? "Silence for this cell"
+                        title={clipped ? `Past the column Length (${column.lengthBeats} beats) — this cell never plays until Length grows`
+                          : cell.cardId === null ? "Silence for this cell"
                           : source ? `${source.kind} · ${source.name}` : "This card was deleted"}>
+                        {tint && <span className="pattern-cell-dot" aria-hidden="true" />}
                         {label}
                       </span>
                       <span className="pattern-cell-controls">
-                        <label className="pattern-entry-field">Beats
+                        <label className="pattern-entry-field">
                           <PatternNumberInput label={`Beats for ${label} in column ${columnIndex + 1}`}
                             min={minPatternBeats} max={maxPatternBeats} step={minPatternBeats} value={cell.beats}
                             onCommit={(beats) => onChange(updatePatternCellBeats(settings, columnIndex, cellIndex, beats))} />
+                          <span aria-hidden="true">bt</span>
                         </label>
+                        <button type="button" className="card-action pattern-cell-mute"
+                          aria-label={`Mute ${label} in column ${columnIndex + 1}`}
+                          aria-pressed={Boolean(cell.muted)}
+                          title={cell.muted ? "Muted — click to unmute" : "Mute just this cell"}
+                          onClick={() => onChange(togglePatternCellMuted(settings, columnIndex, cellIndex))}>M</button>
                         <button type="button" className="card-action"
                           aria-label={`Move ${label} up in column ${columnIndex + 1}`} disabled={cellIndex === 0}
                           onClick={() => onChange(movePatternCell(settings, columnIndex, cellIndex, cellIndex - 1))}>↑</button>
@@ -173,12 +209,17 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                   );
                 })}
               </ol>
+              {cellsBeats < column.lengthBeats && (
+                <p className="pattern-remainder" title="Silence until the column loops">
+                  silence {Number((column.lengthBeats - cellsBeats).toFixed(2))} bt
+                </p>
+              )}
               <div className="pattern-column-add">
                 <select aria-label={`Add cell to column ${columnIndex + 1}`} value=""
                   disabled={full || sources.length === 0}
                   title="Add a card below in this column"
                   onChange={(event) => addCell(columnIndex, event.currentTarget.value)}>
-                  <option value="" disabled hidden>+ cell</option>
+                  <option value="" disabled hidden>+ Cell</option>
                   {sourceOptions}
                 </select>
                 <button type="button" className="card-action" disabled={full}
@@ -187,21 +228,26 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                   onClick={() => addCell(columnIndex, null)}>+ Pause</button>
               </div>
             </section>
-          ))}
-        </div>
-      )}
-
-      <div className="pattern-add nodrag nopan nowheel">
-        <label>Add column
-          <select aria-label="Add column" value=""
-            disabled={full || settings.columns.length >= maxPatternColumns || sources.length === 0}
-            onChange={(event) => addColumn(event.currentTarget.value)}>
-            <option value="" disabled hidden>{sources.length ? "Choose a card" : "No sound cards yet"}</option>
-            {sourceOptions}
-          </select>
-        </label>
-        <p className="pattern-hint">Each column loops over its own Length in beats, so columns keep going against each other. Cells flow into each other without stopping — put a Pause where you want silence. Drag a card's audio onto the card for a new column, or onto a column to add a cell.</p>
+          );
+        })}
+        {!atColumnLimit && (
+          <div className="pattern-ghost-column">
+            <select aria-label="Add column" value=""
+              disabled={full || sources.length === 0}
+              title={sources.length ? "Add a column beside the last one" : "No sound cards yet"}
+              onChange={(event) => addColumn(event.currentTarget.value)}>
+              <option value="" disabled hidden>+ Column</option>
+              {sourceOptions}
+            </select>
+          </div>
+        )}
       </div>
+
+      <p className="pattern-hint nodrag nopan nowheel">
+        Each column loops over its own Length, so columns keep going against each other.
+        Cells flow into each other without stopping — Pause or M for silence, ■ stops one column.
+        Drag a card's audio onto a column to add a cell.
+      </p>
     </article>
   );
 }

@@ -174,6 +174,9 @@ test("columns loop over their own lengths, flow seamlessly, and Pause silences",
 
   // Column 2: high over a 3-beat length — keeps going against column 1.
   await pattern.getByLabel("Add column").selectOption({ label: "Sound · high.wav" });
+  const highBeats = pattern.getByLabel("Beats for high.wav in column 2");
+  await highBeats.fill("3");
+  await highBeats.press("Enter");
   const length2 = pattern.getByLabel("Length for column 2");
   await length2.fill("3");
   await length2.press("Enter");
@@ -274,4 +277,51 @@ test("pattern BPM is editable on the card and Sync follows the master", async ({
 
   await sync.check();
   await expect(bpm).toHaveValue("120");
+});
+
+test("column stop and cell mute silence only themselves, live", async ({ page }) => {
+  await dropAudio(page, [
+    { name: "low.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })) },
+    { name: "high.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 880, seconds: 3 }] })) },
+  ]);
+  await page.getByRole("button", { name: "Pattern", exact: true }).click();
+  const pattern = page.locator(".pattern-card");
+  await pattern.getByLabel("Add column").selectOption({ label: "Sound · low.wav" });
+  await pattern.getByLabel("Add column").selectOption({ label: "Sound · high.wav" });
+  // Default cells are one beat: columns advance/loop every beat at 120 BPM.
+  await expect(pattern.getByLabel("Length for column 1")).toHaveValue("1");
+  await pattern.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().playing.length))
+    .toBeGreaterThanOrEqual(2);
+  // Stop column 1: only high keeps going, playback itself never stops.
+  await pattern.getByRole("button", { name: "Stop column 1" }).click();
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().playing.length)).toBe(1);
+  await expectTone(page, 880);
+  await expect(pattern.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  // Play it again, then mute its only cell instead.
+  await pattern.getByRole("button", { name: "Play column 1" }).click();
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().playing.length))
+    .toBeGreaterThanOrEqual(2);
+  await pattern.getByRole("button", { name: "Mute low.wav in column 1" }).click();
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().playing.length)).toBe(1);
+  await pattern.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().playing.length)).toBe(0);
+});
+
+test("six columns fit the card with no horizontal scroll and no seventh", async ({ page }) => {
+  await dropAudio(page, {
+    name: "tone.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })),
+  });
+  await page.getByRole("button", { name: "Pattern", exact: true }).click();
+  const pattern = page.locator(".pattern-card");
+  for (let index = 0; index < 6; index += 1) {
+    await pattern.getByLabel("Add column").selectOption({ label: "Sound · tone.wav" });
+  }
+  await expect(pattern.locator(".pattern-column")).toHaveCount(6);
+  await expect(pattern.getByLabel("Add column")).toHaveCount(0);
+  const fits = await pattern.locator(".pattern-columns").evaluate((el) => ({
+    scrollWidth: el.scrollWidth, clientWidth: el.clientWidth,
+  }));
+  expect(fits.scrollWidth).toBeLessThanOrEqual(fits.clientWidth + 1);
 });

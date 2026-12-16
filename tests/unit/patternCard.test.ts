@@ -5,6 +5,7 @@ import {
   maxPatternEntries, movePatternCell, movePatternColumn, normalizePatternSettings,
   patternBpm, patternCellAtBeat, patternEntryCount, patternSettingsForProject,
   patternStepSeconds, patternTotalBeats, removePatternCell, removePatternColumn,
+  softMaxPatternColumns, togglePatternCellMuted, togglePatternColumnStopped,
   updatePatternCellBeats, updatePatternColumnLength, type PatternSettings,
 } from "../../src/audio/patternCard";
 import { createProjectFile, readProjectFile } from "../../src/storage/projectFile";
@@ -135,7 +136,7 @@ test("strict validation accepts columns and legacy shapes, rejects bad values", 
 test("adds columns and cells, updates, moves and removes without mutating", () => {
   const added = addPatternColumn(settings, "c");
   expect(added.columns).toHaveLength(3);
-  expect(added.columns[2]).toEqual({ cells: [{ cardId: "c", beats: 4 }], lengthBeats: 4 });
+  expect(added.columns[2]).toEqual({ cells: [{ cardId: "c", beats: 1 }], lengthBeats: 1 });
   expect(settings.columns).toHaveLength(2);
   expect(addPatternColumn(settings, "")).toBe(settings);
 
@@ -245,4 +246,27 @@ test("normalize keeps pattern settings only on pattern cards", () => {
   expect(normalizeStoredSoundThing({ ...sound, pattern: pattern.pattern }).pattern).toBeUndefined();
   expect(normalizeStoredSoundThing({ ...pattern, pattern: undefined }).pattern).toEqual({ columns: [] });
   expect(normalizeStoredSoundThing(sound).mode).toBeUndefined();
+});
+
+test("cell mute and column stop silence only themselves; soft column limit is six", () => {
+  const muted = togglePatternCellMuted(settings, 0, 0);
+  expect(expandPatternColumn(muted.columns[0])).toEqual([
+    { cellIndex: 0, cardId: null, beats: 2, startBeats: 0 },
+    { cellIndex: 1, cardId: "b", beats: 2, startBeats: 2 },
+  ]);
+  expect(togglePatternCellMuted(muted, 0, 0)).toEqual(settings);
+  const stopped = togglePatternColumnStopped(settings, 1);
+  expect(expandPatternColumn(stopped.columns[1])).toEqual([
+    { cellIndex: -1, cardId: null, beats: 3, startBeats: 0 },
+  ]);
+  expect(expandPatternColumn(stopped.columns[0])).toEqual(expandPatternColumn(settings.columns[0]));
+  expect(normalizePatternSettings(stopped)).toEqual(stopped);
+  expect(isPatternSettings(stopped)).toBe(true);
+  let many: PatternSettings = { columns: [] };
+  for (let index = 0; index < softMaxPatternColumns + 2; index += 1) many = addPatternColumn(many, "a");
+  expect(many.columns).toHaveLength(softMaxPatternColumns);
+  // Editing a cell's beats grows Length to fit so the cell cannot clip silently.
+  const grown = updatePatternCellBeats(
+    { columns: [{ cells: [{ cardId: "a", beats: 1 }, { cardId: "b", beats: 1 }], lengthBeats: 2 }] }, 0, 0, 4);
+  expect(grown.columns[0].lengthBeats).toBe(4);
 });

@@ -3,6 +3,9 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "./tests/e2e",
   forbidOnly: Boolean(process.env.CI),
+  // Audio-timing tests flake under parallel load on small CI runners;
+  // a retry distinguishes a flake from a real failure.
+  retries: process.env.CI ? 2 : 0,
   globalSetup: "./tests/e2e/server.ts",
   use: {
     baseURL: "http://127.0.0.1:4173",

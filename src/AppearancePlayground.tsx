@@ -205,6 +205,29 @@ function Playground() {
           </select></label>{resetButton("background","Canvas background")}</div>
           <small>Grid / dots color is in Theme above. Spacing previews here; the workspace snap pitch stays 56px.</small>
         </section>
+        <section><h2>Components</h2>
+          <div className="playground-components">
+            <div className="component-row"><span>Header</span>
+              <span className="sound-thing-top">
+                <button type="button" className="card-view-toggle" aria-label="Collapse card example">−</button>
+                <button type="button" className="card-action header-action" aria-pressed="true">Arm</button>
+                <button type="button" className="icon-button" aria-label="Duplicate example">⧉</button>
+                <button type="button" className="icon-button delete-card" aria-label="Delete example">×</button>
+              </span>
+            </div>
+            <div className="component-row"><span>Slider</span><RangeSlider aria-label="Example slider" min={0} max={100} value={40} onChange={()=>{}}/></div>
+            <div className="component-row"><span>Field</span>
+              <select aria-label="Example selector"><option>Selector</option></select>
+              <input type="number" aria-label="Example number" defaultValue={4} style={{width:52}}/>
+            </div>
+            <div className="component-row"><span>Actions</span>
+              <button type="button" className="card-action">Plain</button>
+              <button type="button" className="card-action" aria-pressed="true">On</button>
+              <button type="button" className="transport-button">Play</button>
+            </div>
+            <small>One shared style each: header buttons, knobs, sliders, fields, actions. Fix it here, it fixes everywhere.</small>
+          </div>
+        </section>
         <section><h2>Cards &amp; layout</h2>
           {ranges.map(([key,label,min,max,step,,unit])=><div className="playground-range" key={key}><span>{label}</span><output>{appearance[key]}{unit}</output>{resetButton(key,label)}<RangeSlider aria-label={label} min={min} max={max} step={step} value={appearance[key]} onChange={e=>update(key,e.currentTarget.valueAsNumber)}/></div>)}
           {checks.slice(2).map(checkRow)}
@@ -220,7 +243,7 @@ function Playground() {
         </div>
         <div className="playground-canvas" aria-label="Preview canvas">
           <routingControls.Provider value={context}>
-          <patternSourcesContext.Provider value={[{id:"preview-sample",name:"Sample",kind:"Sound"},{id:"preview-rack",name:"Drum rack",kind:"Drum rack"}]}>
+          <patternSourcesContext.Provider value={[{id:"preview-sample",name:"Sample",kind:"Sound",color:"red"},{id:"preview-rack",name:"Drum rack",kind:"Drum rack",color:"blue"}]}>
             <cardViewContext.Provider value={{locked,toggleLock:id=>setLocked(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;})}}>
               <ReactFlow<SoundThingNode> nodes={nodes.map(n=>({...n,draggable:!locked.has(n.id)}))} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onConnect={connect} fitView minZoom={0.1} maxZoom={2} panOnDrag={[1,2]} selectionOnDrag>
                 {appearance.background!=="none"&&<Background gap={appearance.gridPitch} color={appearance.grid} size={canvasDotSize} lineWidth={1.5}

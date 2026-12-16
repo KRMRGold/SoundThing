@@ -650,3 +650,32 @@ test("pad and rack levels stay in place across pad sound and slices views", asyn
   // No giant letter badge on the card header.
   await expect(rack.locator(".object-mark")).toHaveCount(0);
 });
+
+test("first selector drags from the waveform body, not only its top marker", async ({ page }) => {
+  const rack = await addRack(page);
+  const wave = rack.getByRole("group", { name: "Drum slices" });
+  const bounds = (await wave.boundingBox())!;
+  const startHandle = wave.getByRole("button", { name: "Drag slice start" });
+  await expect(startHandle).toBeVisible();
+  // Grab the start line at mid-height, like the end handle.
+  await page.mouse.move(bounds.x + 3, bounds.y + bounds.height * 0.6);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * 0.2, bounds.y + bounds.height * 0.6, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await rack.getByRole("spinbutton", { name: "Pad start" }).inputValue()))
+    .toBeCloseTo(0.8, 1);
+  // And the end selector still drags.
+  const end = rack.getByRole("spinbutton", { name: "Pad end" });
+  const endHandle = (await wave.getByRole("button", { name: "Drag slice end" }).boundingBox())!;
+  await page.mouse.move(endHandle.x + endHandle.width / 2, endHandle.y + endHandle.height * 0.6);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * 0.4, endHandle.y + endHandle.height * 0.6, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await end.inputValue())).toBeCloseTo(1.6, 1);
+  // Header controls are the shared 20px size, drum rack top included.
+  await expect(rack.locator(".sound-thing-top")).toBeVisible();
+  const sizes = await rack.locator(".sound-thing-top").evaluate((top) =>
+    [...top.querySelectorAll("button, select")].map((el) => (el as HTMLElement).offsetHeight));
+  expect(sizes.length).toBeGreaterThan(3);
+  expect(new Set(sizes)).toEqual(new Set([20]));
+});

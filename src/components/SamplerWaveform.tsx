@@ -300,6 +300,14 @@ export default function SamplerWaveform({
     if (event.button !== 0 || duration <= 0) return;
     if ((event.target as Element).closest(".waveform-region-grip") || readOnly) return;
     const target = (event.target as HTMLElement).closest<HTMLElement>("[data-edge]");
+    if (slices && target?.dataset.edge === "start" && slices.active >= 0) {
+      const range = slices.ranges.find((entry) => entry.index === slices.active);
+      if (!range) return;
+      sliceDrag.current = { index: slices.active, pointer: event.pointerId, time: range.sampleStart, moved: false };
+      waveformRef.current?.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
     if (slices && !target) {
       const time = positionAt(event.clientX);
       const contains = ({ sampleStart, sampleEnd }: Region) => sampleStart <= time && time < sampleEnd;
@@ -658,8 +666,8 @@ export default function SamplerWaveform({
               slices.onMove(index, slices.clamp(index, start + (event.key === "ArrowLeft" ? -step : step)));
             }}>{index + 1}</button></div>;
         })}
-        {!slices && !readOnly && region.sampleStart >= viewStart - halfFrame && region.sampleStart <= viewEnd + halfFrame
-          && boundary("start", startPercent, "Drag sample start")}
+        {hasSelection && !readOnly && region.sampleStart >= viewStart - halfFrame && region.sampleStart <= viewEnd + halfFrame
+          && boundary("start", startPercent, slices ? "Drag slice start" : "Drag sample start", Boolean(slices))}
         {hasSelection && !readOnly && region.sampleEnd >= viewStart - halfFrame && region.sampleEnd <= viewEnd + halfFrame
           && boundary("end", endPercent, slices ? "Drag slice end" : "Drag sample end", Boolean(slices))}
         {fadeLine("fadeIn")}{fadeLine("fadeOut")}
