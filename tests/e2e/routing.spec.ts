@@ -881,15 +881,17 @@ test("standard filter modes expose only their applicable gain and resonance cont
     await type.selectOption(mode);
     await expect(type).toHaveValue(mode);
     if (["lowshelf", "highshelf", "peaking"].includes(mode)) {
-      await filter.getByRole("slider", { name: "Gain", exact: true }).fill("-6");
-      await expect(filter.getByRole("slider", { name: "Gain", exact: true })).toHaveValue("-6");
+      const band = mode === "peaking" ? "Peak gain" : "Shelf gain";
+      await filter.getByRole("slider", { name: band, exact: true }).fill("-6");
+      await expect(filter.getByRole("slider", { name: band, exact: true })).toHaveValue("-6");
     }
   }
   await expect(filter.getByRole("slider", { name: "Resonance" })).toBeVisible();
   await type.selectOption("lowshelf");
   await expect(filter.getByRole("slider", { name: "Resonance" })).toHaveCount(0);
   await type.selectOption("notch");
-  await expect(filter.getByRole("slider", { name: "Gain", exact: true })).toHaveCount(0);
+  await expect(filter.getByRole("slider", { name: "Shelf gain", exact: true })).toHaveCount(0);
+  await expect(filter.getByRole("slider", { name: "Gain", exact: true })).toBeVisible();
 });
 
 
@@ -954,4 +956,20 @@ test("comb worklet rings at fractional-sample periods and decays without instabi
   for(const result of [results.positive,results.negative,results.feedforward]){
     expect(result.finite).toBe(true); expect(result.peak).toBeLessThanOrEqual(1); expect(result.late).toBeLessThan(0.001);
   }
+});
+
+test("every effect card has a Gain knob that changes value", async ({ page }) => {
+  await page.goto("/");
+  await importTone(page);
+  const add = page.getByRole("combobox", { name: "Add effects or modulation" });
+  for (const kind of ["Filter", "Delay", "Reverb", "Ducker", "Distortion", "Compressor"]) {
+    await add.selectOption(kind);
+    const card = page.getByRole("article", { name: `${kind} 1`, exact: true });
+    const gain = card.getByRole("slider", { name: "Gain", exact: true });
+    await expect(gain).toBeVisible();
+    await expect(gain).toHaveValue("0");
+    await gain.fill("6");
+    await expect(gain).toHaveValue("6");
+  }
+  await page.screenshot({ path: "test-results/effect-gain-knobs.png" });
 });

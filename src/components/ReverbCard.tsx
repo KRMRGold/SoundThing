@@ -44,7 +44,7 @@ export default function ReverbCard({ settings, onChange, onLoad, onImpulseDrop, 
     const stopAppearance = observeWaveformAppearance(canvas, paint);
     return () => { stopAppearance(); observer.disconnect(); };
   }, [impulse, decay]);
-  return <EffectCard {...ports} kind="reverb" bypass={bypass} onBypass={() => onChange({ bypass: !bypass })}
+  return <EffectCard {...ports} kind="reverb" bypass={bypass} gainDb={settings.outputGainDb} onGainChange={outputGainDb => onChange({ outputGainDb })} onBypass={() => onChange({ bypass: !bypass })}
     onDragOver={acceptImpulseDrop} onDrop={(event) => { if (acceptImpulseDrop(event)) onImpulseDrop(event.dataTransfer); }}>
     <div className="reverb-impulse nodrag nopan nowheel">
       <label className="effect-option">Impulse

@@ -60,6 +60,7 @@ const CREATIVE_FILTER_VERSION = 37;
 const PATTERN_CARD_VERSION = 38;
 const PATTERN_ROWS_VERSION = 39;
 const PATTERN_COLUMNS_VERSION = 40;
+const EFFECT_GAIN_VERSION = 41;
 function usesCreativeFilters(graph?: RoutingGraph) {
   return Boolean(graph?.filters.some(({settings}) => settings.type === "comb" || settings.type === "formant" || settings.comb !== undefined || settings.formant !== undefined));
 }
@@ -81,7 +82,7 @@ type ProjectManifest = {
     | typeof LINK_SYNC_VERSION | typeof BEAT_ORIGIN_VERSION | typeof SYNC_GROUP_VERSION | typeof FILTER_CHAIN_VERSION
     | typeof INDEPENDENT_SLICES_VERSION | typeof DELAY_VERSION | typeof REVERB_VERSION | typeof CONTROL_VERSION | typeof MODULATION_VERSION
     | typeof PAD_LOOP_VERSION | typeof VARIABLE_PATTERN_VERSION | typeof CARD_MIX_VERSION | typeof INDEPENDENT_REVERB_VERSION | typeof BOOKMARK_VERSION | typeof MODULATION_AMOUNT_VERSION | typeof FADE_CURVE_VERSION | typeof SAMPLE_PITCH_VERSION
-    | typeof STEREO_WIDTH_VERSION | typeof DYNAMICS_VERSION | typeof LOOP_CROSSFADE_VERSION | typeof STEREO_MODULATION_VERSION | typeof PAD_MIX_VERSION | typeof EXTENDED_FILTER_LFO_VERSION | typeof CREATIVE_FILTER_VERSION | typeof PATTERN_CARD_VERSION | typeof PATTERN_ROWS_VERSION | typeof PATTERN_COLUMNS_VERSION;
+    | typeof STEREO_WIDTH_VERSION | typeof DYNAMICS_VERSION | typeof LOOP_CROSSFADE_VERSION | typeof STEREO_MODULATION_VERSION | typeof PAD_MIX_VERSION | typeof EXTENDED_FILTER_LFO_VERSION | typeof CREATIVE_FILTER_VERSION | typeof PATTERN_CARD_VERSION | typeof PATTERN_ROWS_VERSION | typeof PATTERN_COLUMNS_VERSION | typeof EFFECT_GAIN_VERSION;
   createdAt: string;
   soundThings: StoredSoundThing[];
   audioSources: ProjectAudioSource[];
@@ -362,7 +363,8 @@ export async function createProjectFile(
   const hasPadMix = normalized.some(({ rack }) => rack && [
     ...rack.pads, ...Object.values(rack.slices ?? {}), ...Object.values(rack.samples ?? {})
   ].some(pad => pad.muted || pad.solo));
-  const version = normalized.some((thing) => thing.pattern && patternNeedsColumnsFormat(thing.pattern)) ? PATTERN_COLUMNS_VERSION
+  const version = routingEffects(graph).some(card => card.settings.outputGainDb !== undefined) ? EFFECT_GAIN_VERSION
+    : normalized.some((thing) => thing.pattern && patternNeedsColumnsFormat(thing.pattern)) ? PATTERN_COLUMNS_VERSION
     : normalized.some((thing) => thing.mode === "pattern") ? PATTERN_CARD_VERSION
     : usesCreativeFilters(graph) ? CREATIVE_FILTER_VERSION
     : usesExtendedFilterLfo(graph) ? EXTENDED_FILTER_LFO_VERSION
@@ -442,7 +444,7 @@ export async function readProjectFile(file: File): Promise<ImportedProject> {
     && parsed.version !== FILTER_CHAIN_VERSION && parsed.version !== INDEPENDENT_SLICES_VERSION && parsed.version !== DELAY_VERSION
     && parsed.version !== REVERB_VERSION && parsed.version !== CONTROL_VERSION && parsed.version !== MODULATION_VERSION
     && parsed.version !== PAD_LOOP_VERSION && parsed.version !== VARIABLE_PATTERN_VERSION && parsed.version !== CARD_MIX_VERSION && parsed.version !== INDEPENDENT_REVERB_VERSION && parsed.version !== BOOKMARK_VERSION && parsed.version !== MODULATION_AMOUNT_VERSION && parsed.version !== FADE_CURVE_VERSION && parsed.version !== SAMPLE_PITCH_VERSION
-    && parsed.version !== STEREO_WIDTH_VERSION && parsed.version !== DYNAMICS_VERSION && parsed.version !== LOOP_CROSSFADE_VERSION && parsed.version !== STEREO_MODULATION_VERSION && parsed.version !== PAD_MIX_VERSION && parsed.version !== EXTENDED_FILTER_LFO_VERSION && parsed.version !== CREATIVE_FILTER_VERSION && parsed.version !== PATTERN_CARD_VERSION && parsed.version !== PATTERN_ROWS_VERSION && parsed.version !== PATTERN_COLUMNS_VERSION) {
+    && parsed.version !== STEREO_WIDTH_VERSION && parsed.version !== DYNAMICS_VERSION && parsed.version !== LOOP_CROSSFADE_VERSION && parsed.version !== STEREO_MODULATION_VERSION && parsed.version !== PAD_MIX_VERSION && parsed.version !== EXTENDED_FILTER_LFO_VERSION && parsed.version !== CREATIVE_FILTER_VERSION && parsed.version !== PATTERN_CARD_VERSION && parsed.version !== PATTERN_ROWS_VERSION && parsed.version !== PATTERN_COLUMNS_VERSION && parsed.version !== EFFECT_GAIN_VERSION) {
     throw new Error(`This project uses an unsupported format version (${String(parsed.version)}).`);
   }
   if (parsed.version >= TEMPO_VERSION && !isBpm(parsed.masterBpm)) throw new Error("This project has an invalid master tempo.");
@@ -458,6 +460,9 @@ export async function readProjectFile(file: File): Promise<ImportedProject> {
   const routing = parsed.version === ROUTING_VERSION || (parsed.version > ROUTING_VERSION && parsed.routing !== undefined)
     ? validateRoutingForCards(parsed.routing, soundThings, parsed.version >= FILTER_CHAIN_VERSION, parsed.version >= DELAY_VERSION,
       parsed.version >= REVERB_VERSION, parsed.version >= CONTROL_VERSION, parsed.version >= MODULATION_VERSION, parsed.version >= DYNAMICS_VERSION) : undefined;
+  if (parsed.version < EFFECT_GAIN_VERSION && routingEffects(routing).some(card => card.settings.outputGainDb !== undefined)) {
+    throw new Error("Effect gain requires project format 41.");
+  }
   if (parsed.version < CREATIVE_FILTER_VERSION && usesCreativeFilters(routing)) throw new Error("Creative filters require project format 37.");
   if (parsed.version < EXTENDED_FILTER_LFO_VERSION && usesExtendedFilterLfo(routing)) {
     throw new Error("Extended filters and random LFO shapes require project format 36.");

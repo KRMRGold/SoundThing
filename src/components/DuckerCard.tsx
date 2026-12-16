@@ -12,7 +12,7 @@ export default function DuckerCard({ settings, keyId, keys, onKey, onChange, ...
   onChange: (changes: Partial<DuckerSettings>) => void;
 }) {
   const available = useSyncExternalStore(subscribeSidechainAvailability, isSidechainAvailable);
-  return <EffectCard {...ports} kind="ducker" bypass={settings.bypass} onBypass={() => onChange({ bypass: !settings.bypass })}>
+  return <EffectCard {...ports} kind="ducker" bypass={settings.bypass} gainDb={settings.outputGainDb} onGainChange={outputGainDb => onChange({ outputGainDb })} onBypass={() => onChange({ bypass: !settings.bypass })}>
     <label className="effect-option nodrag nopan nowheel">Sidechain
       <select aria-label="Sidechain source" value={keyId ?? ""} onChange={(event) => onKey(event.currentTarget.value || undefined)}>
         <option value="">None</option>

@@ -1,5 +1,7 @@
-export type DistortionSettings = { type: "distortion"; drive: number; tone: number; output: number; mix: number; bypass: boolean };
-export type CompressorSettings = { type: "compressor"; threshold: number; ratio: number; attack: number; release: number; makeup: number; bypass: boolean };
+import { validEffectGainDb } from "./effectGain";
+
+export type DistortionSettings = { type: "distortion"; drive: number; tone: number; output: number; mix: number; outputGainDb?: number; bypass: boolean };
+export type CompressorSettings = { type: "compressor"; threshold: number; ratio: number; attack: number; release: number; makeup: number; outputGainDb?: number; bypass: boolean };
 export type DynamicsSettings = DistortionSettings | CompressorSettings;
 
 export const defaultDistortion: DistortionSettings = { type: "distortion", drive: 12, tone: 8_000, output: -6, mix: 100, bypass: false };
@@ -24,7 +26,7 @@ export function isDynamicsSettings(value: unknown): value is DynamicsSettings {
   if (!value || typeof value !== "object") return false;
   const settings = value as Record<string, unknown>;
   const controls = settings.type === "distortion" ? distortionControls : settings.type === "compressor" ? compressorControls : undefined;
-  return !!controls && typeof settings.bypass === "boolean" && controls.every(key => {
+  return !!controls && typeof settings.bypass === "boolean" && validEffectGainDb(settings.outputGainDb) && controls.every(key => {
     const { min, max } = dynamicsControls[key];
     const field = settings[key];
     return typeof field === "number" && field >= min && field <= max;

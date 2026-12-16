@@ -3,6 +3,7 @@ import { minBpm } from "./tempo";
 import { isCardColor, validBookmarks, type CardPresentation } from "./cardPresentation";
 import { isReverbSettings, type ReverbSettings } from "./reverb";
 import { isDynamicsSettings, type DynamicsSettings } from "./dynamics";
+import { validEffectGainDb } from "./effectGain";
 import { acceptsModulation, isStoredModulator, modulationTargetKey, parameterRegistry, validModulationAmount,
   type ModulationRoute, type ParameterTarget, type StoredModulator } from "./modulation";
 
@@ -22,6 +23,7 @@ export type FilterSettings = {
   cutoff: number;
   resonance: number;
   gainDb?: number;
+  outputGainDb?: number;
   comb?: CombSettings;
   formant?: FormantSettings;
   bypass: boolean;
@@ -39,12 +41,13 @@ export type DelaySettings = {
   beats: typeof delayDivisions[number]["beats"];
   feedback: number;
   mix: number;
+  outputGainDb?: number;
   bypass: boolean;
 };
 export const defaultDelay: DelaySettings = { type: "delay", beats: 0.5, feedback: 35, mix: 30, bypass: false };
 export const minDuckerRelease = parameterRegistry.release.min;
 export const maxDuckerRelease = parameterRegistry.release.max;
-export type DuckerSettings = { type: "ducker"; amount: number; releaseMs: number; bypass: boolean };
+export type DuckerSettings = { type: "ducker"; amount: number; releaseMs: number; outputGainDb?: number; bypass: boolean };
 export const defaultDucker: DuckerSettings = { type: "ducker", amount: 70, releaseMs: 180, bypass: false };
 export type EffectSettings = FilterSettings | DelaySettings | ReverbSettings | DuckerSettings | DynamicsSettings;
 
@@ -137,28 +140,29 @@ function hasSignalCycle(outputs: SignalOutputs) {
 
 function isFilterSettings(value: unknown): value is FilterSettings {
   if (!value || typeof value !== "object") return false;
-  const { type, cutoff, resonance, bypass, gainDb, comb, formant } = value as Partial<FilterSettings>;
+  const { type, cutoff, resonance, bypass, gainDb, outputGainDb, comb, formant } = value as Partial<FilterSettings>;
   return type !== undefined && filterTypes.includes(type)
     && typeof cutoff === "number" && cutoff >= minCutoff && cutoff <= maxCutoff
     && typeof resonance === "number" && resonance >= 0.1 && resonance <= maxResonance
     && (gainDb === undefined || (typeof gainDb === "number" && Number.isFinite(gainDb) && Math.abs(gainDb) <= maxFilterGain))
+    && validEffectGainDb(outputGainDb)
     && (comb === undefined || validComb(comb)) && (formant === undefined || validFormant(formant))
     && typeof bypass === "boolean";
 }
 
 function isDelaySettings(value: unknown): value is DelaySettings {
   if (!value || typeof value !== "object") return false;
-  const { type, beats, feedback, mix, bypass } = value as Partial<DelaySettings>;
+  const { type, beats, feedback, mix, outputGainDb, bypass } = value as Partial<DelaySettings>;
   return type === "delay" && delayDivisions.some((division) => division.beats === beats)
     && typeof feedback === "number" && feedback >= 0 && feedback <= maxDelayFeedback
-    && typeof mix === "number" && mix >= 0 && mix <= 100 && typeof bypass === "boolean";
+    && typeof mix === "number" && mix >= 0 && mix <= 100 && validEffectGainDb(outputGainDb) && typeof bypass === "boolean";
 }
 
 function isDuckerSettings(value: unknown): value is DuckerSettings {
   if (!value || typeof value !== "object") return false;
-  const { type, amount, releaseMs, bypass } = value as Partial<DuckerSettings>;
+  const { type, amount, releaseMs, outputGainDb, bypass } = value as Partial<DuckerSettings>;
   return type === "ducker" && typeof amount === "number" && amount >= 0 && amount <= 100
-    && typeof releaseMs === "number" && releaseMs >= minDuckerRelease && releaseMs <= maxDuckerRelease && typeof bypass === "boolean";
+    && typeof releaseMs === "number" && releaseMs >= minDuckerRelease && releaseMs <= maxDuckerRelease && validEffectGainDb(outputGainDb) && typeof bypass === "boolean";
 }
 
 function isStoredEffect<T extends EffectSettings>(value: unknown, validate: (settings: unknown) => settings is T): value is StoredEffect<T> {

@@ -3,6 +3,7 @@ import { delaySeconds, filterUsesGain, filterUsesResonance, isCreativeFilter, ma
 import { createCreativeFilter } from "./creativeFilters";
 import { createDucker } from "./ducker";
 import { createCompressor, createDistortion } from "./dynamics";
+import { effectGainLinear } from "./effectGain";
 import type { ModulationClock, ModulationRoute, ParameterId, StoredModulator } from "./modulation";
 import { ModulationEngine, type ParameterBinding } from "./modulationEngine";
 import { createReverbBuffer, maxReverbPreDelay } from "./reverb";
@@ -150,7 +151,6 @@ class EffectChannel implements MixerOutput {
       this.ducker.update(settings);
     } else if (settings.type === "distortion" && this.distortion) {
       this.distortion.update(settings, apply);
-      apply(this.send.gain, settings.bypass ? 1 : Tone.dbToGain(settings.output), 0.01);
     } else if (settings.type === "compressor" && this.compressor) {
       this.compressor.update(settings, apply);
     } else if ("cutoff" in settings && "frequency" in this.processor) {
@@ -187,6 +187,13 @@ class EffectChannel implements MixerOutput {
     if (settings.bypass !== previous?.bypass || mix !== previousMix || ready !== wasReady || previousDry !== nextDry) {
       apply(this.dry.gain, dry, 0.005);
       apply(this.wet.gain, wet, 0.005);
+    }
+    // Shared output Gain on every effect card. Bypass is unity, gain
+    // included. Distortion's own Output level stacks with it.
+    const outputDb = settings.type === "distortion" ? settings.output : 0;
+    const previousOutputDb = previous?.type === "distortion" ? previous.output : 0;
+    if (settings.bypass !== previous?.bypass || settings.outputGainDb !== previous?.outputGainDb || outputDb !== previousOutputDb) {
+      apply(this.send.gain, effectGainLinear((settings.outputGainDb ?? 0) + outputDb, settings.bypass), 0.01);
     }
   }
 

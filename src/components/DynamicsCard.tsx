@@ -12,7 +12,7 @@ export default function DynamicsCard({ settings, onChange, ...ports }: EffectCar
       display={number => `${number}${unit === "%" || unit === ":1" ? "" : " "}${unit}`}
       onChange={next => onChange({ ...settings, [key]: next })} />;
   }
-  return <EffectCard {...ports} kind={settings.type} modulationInput={false} bypass={settings.bypass}
+  return <EffectCard {...ports} kind={settings.type} modulationInput={false} bypass={settings.bypass} gainDb={settings.outputGainDb} onGainChange={outputGainDb => onChange({ ...settings, outputGainDb })}
     onBypass={() => onChange({ ...settings, bypass: !settings.bypass })}>
     <div className="effect-knobs">
       {settings.type === "distortion"

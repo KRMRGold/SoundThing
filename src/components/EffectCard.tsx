@@ -3,6 +3,7 @@ import { useContext, useLayoutEffect, type DragEvent, type ReactNode } from "rea
 import { defaultDelay, delayDivisions, delaySeconds, maxDelayFeedback, type DelaySettings, type StoredEffect } from "../audio/routing";
 import CardKnob from "./CardKnob";
 import CardHeading, { CardIdentity } from "./CardHeading";
+import { maxEffectGainDb } from "../audio/effectGain";
 
 export type EffectCardPorts = {
   id: string;
@@ -14,7 +15,9 @@ export type EffectCardPorts = {
   onOutput: (effectId: string | undefined) => void;
 };
 
-export default function EffectCard({ id, name, outputId, destinations, onOutput, controlOutput, modulationInput, kind, bypass, onBypass, children, onDragOver, onDrop }: EffectCardPorts & {
+export default function EffectCard({ id, name, outputId, destinations, onOutput, controlOutput, modulationInput, kind, bypass, onBypass, gainDb, onGainChange, children, onDragOver, onDrop }: EffectCardPorts & {
+  gainDb?: number;
+  onGainChange: (outputGainDb: number) => void;
   kind: "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor";
   bypass: boolean;
   onBypass: () => void;
@@ -44,6 +47,11 @@ export default function EffectCard({ id, name, outputId, destinations, onOutput,
           onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>} />
     </div>
     {children}
+    <div className="effect-knobs effect-gain">
+      <CardKnob label="Gain" min={-maxEffectGainDb} max={maxEffectGainDb} step={0.5} resetValue={0}
+        value={gainDb ?? 0} display={value => `${value > 0 ? "+" : ""}${value} dB`}
+        onChange={onGainChange} />
+    </div>
     <label className="card-output nodrag nopan nowheel">Output
       <select aria-label="Audio output" value={outputId ?? ""} onChange={(event) => onOutput(event.target.value || undefined)}
         disabled={!destinations.length}>
@@ -59,7 +67,7 @@ export function DelayCard({ settings, bpm, onChange, ...ports }: EffectCardPorts
   bpm: number;
   onChange: (changes: Partial<DelaySettings>) => void;
 }) {
-  return <EffectCard {...ports} kind="delay" bypass={settings.bypass} onBypass={() => onChange({ bypass: !settings.bypass })}>
+  return <EffectCard {...ports} kind="delay" bypass={settings.bypass} gainDb={settings.outputGainDb} onGainChange={outputGainDb => onChange({ outputGainDb })} onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="delay-time">
       <label className="effect-option nodrag nopan nowheel">Time
         <select aria-label="Delay time" value={settings.beats} onChange={(event) => {

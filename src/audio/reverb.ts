@@ -1,5 +1,6 @@
 import { fadeGain, fitSampleFades, validSampleFades, type SampleFades } from "./playback";
 import type { AudioRegion } from "./sampleEditing";
+import { validEffectGainDb } from "./effectGain";
 
 // Original, synthesized responses. Each preset has its own reflection pattern and tail.
 export const reverbPresets = {
@@ -21,6 +22,7 @@ export type ReverbSettings = {
   preDelayMs: number;
   mix: number;
   dry?: number;
+  outputGainDb?: number;
   bypass: boolean;
 };
 
@@ -35,11 +37,12 @@ export function isReverbPreset(value: unknown): value is ReverbPreset {
 
 export function isReverbSettings(value: unknown): value is ReverbSettings {
   if (!value || typeof value !== "object") return false;
-  const { type, impulse, decay, preDelayMs, mix, dry, bypass } = value as Partial<ReverbSettings>;
+  const { type, impulse, decay, preDelayMs, mix, dry, outputGainDb, bypass } = value as Partial<ReverbSettings>;
   return type === "reverb" && isReverbImpulse(impulse)
     && typeof decay === "number" && decay >= minReverbDecay && decay <= 100
     && typeof preDelayMs === "number" && preDelayMs >= 0 && preDelayMs <= maxReverbPreDelay
     && typeof mix === "number" && mix >= 0 && mix <= 100 && typeof bypass === "boolean"
+    && validEffectGainDb(outputGainDb)
     && (dry === undefined || (typeof dry === "number" && dry >= 0 && dry <= 100));
 }
 

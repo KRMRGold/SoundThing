@@ -110,7 +110,7 @@ export default function FilterCard({ settings, onChange, ...ports }: EffectCardP
   onChange: (changes: Partial<FilterSettings>) => void;
 }) {
   const frequency = `${settings.cutoff.toLocaleString()} Hz`;
-  return <EffectCard {...ports} kind="filter" bypass={settings.bypass} onBypass={() => onChange({ bypass: !settings.bypass })}>
+  return <EffectCard {...ports} kind="filter" bypass={settings.bypass} gainDb={settings.outputGainDb} onGainChange={outputGainDb => onChange({ outputGainDb })} onBypass={() => onChange({ bypass: !settings.bypass })}>
     <label className="effect-option nodrag nopan nowheel">Type
       <select aria-label="Filter type" title={hints[settings.type]} value={settings.type} onChange={(event) =>
         onChange({ type: event.target.value as FilterSettings["type"] })}>
@@ -122,7 +122,7 @@ export default function FilterCard({ settings, onChange, ...ports }: EffectCardP
         display={frequency} onChange={(value) => onChange({ cutoff: Math.min(maxCutoff, Math.round(minCutoff * 10 ** value)) })} />
       {filterUsesResonance(settings.type) && <CardKnob label="Resonance" modulationParameter="resonance" resetValue={defaultFilter.resonance} min={0.1} max={maxResonance} step={0.1}
         value={settings.resonance} display={settings.resonance.toFixed(1)} onChange={(resonance) => onChange({ resonance })} />}
-      {filterUsesGain(settings.type) && <CardKnob label="Gain" min={-maxFilterGain} max={maxFilterGain} step={0.5} resetValue={0}
+      {filterUsesGain(settings.type) && <CardKnob label={settings.type === "peaking" ? "Peak gain" : "Shelf gain"} min={-maxFilterGain} max={maxFilterGain} step={0.5} resetValue={0}
         value={settings.gainDb ?? 0} display={value => `${value > 0 ? "+" : ""}${value} dB`} onChange={gainDb => onChange({ gainDb })} />}
     </div>}
     {(settings.type === "comb" || settings.type === "formant") && ports.modulationInput && <small className="effect-option">Custom controls use manual settings; existing cutoff/resonance mappings are inactive.</small>}
