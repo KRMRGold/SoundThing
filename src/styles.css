@@ -423,6 +423,7 @@ button { cursor: pointer; }
   border: 1px dashed var(--pg-border, var(--design-border, #685341)); border-radius: 4px;
   background: transparent; color: var(--pg-muted, var(--design-muted, #d6bda6)); font: inherit; font-size: 10px; cursor: pointer;
 }
+.pattern-ghost-column select, .pattern-column-add select { appearance: none; -webkit-appearance: none; }
 .pattern-ghost-column select:hover:not(:disabled) { border-color: var(--pg-accent, var(--design-accent, #c99a75)); }
 .pattern-remainder { margin: 0; color: var(--pg-muted, var(--design-muted, #9d9185)); font-size: 9px; font-style: italic; }
 .pattern-column-title {
