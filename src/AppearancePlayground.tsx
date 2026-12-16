@@ -7,6 +7,7 @@ import { defaultDistortion, defaultCompressor } from "./audio/dynamics";
 import { defaultLfo, defaultPattern, modulationTargetKey, type ModulationTarget } from "./audio/modulation";
 import { appendCard } from "./cardLayout";
 import RangeSlider from "./components/RangeSlider";
+import { patternSourcesContext } from "./components/PatternCard";
 import { defaultAppearance } from "./appearanceDefaults";
 import { themeColors, readThemes, normalizeTheme, saveTheme, themeEvent, themeStorageKey } from "./themes";
 import { defaultInstrument } from "./audio/instrumentSettings";
@@ -73,7 +74,8 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-compressor",name:"Compressor",data:{effect:defaultCompressor}},
   {id:"preview-ducker",name:"Ducker",data:{effect:defaultDucker,controlSourceId:"preview-rack"}},
   {id:"preview-sync",name:"Synced sample",data:{loop:true,tempo:{originalBpm:120,sync:"off",quantize:"none",linkReferenceId:"preview-sample"}}},
-  {id:"preview-blank",name:"Blank sound",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[]}}
+  {id:"preview-blank",name:"Blank sound",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[]}},
+  {id:"preview-pattern",name:"Pattern 1",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],pattern:{entries:[{cardId:"preview-sample",beats:4,repeats:2},{cardId:"preview-rack",beats:2,repeats:1}]}}}
 ];
 const noop = () => {};
 // Preserve existing preview node coordinates and place only the incoming card.
@@ -109,7 +111,7 @@ function Playground() {
   },[setNodes]);
   const makeNode = useCallback((id:string,name:string,extra:Partial<SoundThingData>={},position={x:0,y:0}):SoundThingNode => ({
     id,type:"soundThing",position,data:{
-      previewOnly:true,sourceId:extra.effect||extra.modulator?"":"appearance-fixture",sourceName:name,duration:4,waveform,playing:false,paused:false,
+      previewOnly:true,sourceId:extra.effect||extra.modulator||extra.pattern?"":"appearance-fixture",sourceName:name,duration:4,waveform,playing:false,paused:false,
       sampleStart:0,sampleEnd:4,loopStart:0,loopEnd:4,playbackRate:1,volumeDb:-6,loop:false,
       onCardChange:(id,changes)=>patch(id,changes),onSettingsChange:(id,changes)=>patch(id,changes),
       onEffectChange:(id,update)=>patch(id,d=>d.effect?{effect:update(d.effect)}:{}),
@@ -118,6 +120,7 @@ function Playground() {
       onCreateRack:id=>patch(id,{rack:rack(),instrument:undefined}),
       onRackChange:(id,rack)=>patch(id,{rack}),onPadPage:(id,padPage)=>patch(id,{padPage}),
       onPadPlay:async()=>undefined,onArm:noop,onAudioDrop:noop,onLoadFile:noop,onLoadImpulse:noop,
+      onPatternChange:(id,pattern)=>patch(id,{pattern}),onPatternPlay:id=>patch(id,{playing:true,patternEntry:0}),onPatternStop:id=>patch(id,{playing:false,patternEntry:undefined}),
       onGenerate:id=>patch(id,{sourceId:"appearance-fixture",duration:4,sampleStart:0,sampleEnd:4,loopStart:0,loopEnd:4,waveform}),
       onAudioEdit:(id,edit)=>{if(edit==="reverse")patch(id,d=>({waveform:[...d.waveform].reverse()}));},
       onPartsChange:(id,parts)=>patch(id,{parts}),onPianoError:noop,
@@ -207,11 +210,13 @@ function Playground() {
         </div>
         <div className="playground-canvas" aria-label="Preview canvas">
           <routingControls.Provider value={context}>
+          <patternSourcesContext.Provider value={[{id:"preview-sample",name:"Sample",kind:"Sound"},{id:"preview-rack",name:"Drum rack",kind:"Drum rack"}]}>
             <cardViewContext.Provider value={{locked,toggleLock:id=>setLocked(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;})}}>
               <ReactFlow<SoundThingNode> nodes={nodes.map(n=>({...n,draggable:!locked.has(n.id)}))} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onConnect={connect} fitView minZoom={0.1} maxZoom={2} panOnDrag={[1,2]} selectionOnDrag>
                 {appearance.grid&&<Background gap={24} color={appearance.border}/>}<Controls showInteractive={false}/>
               </ReactFlow>
             </cardViewContext.Provider>
+          </patternSourcesContext.Provider>
           </routingControls.Provider>
         </div>
       </div>
