@@ -6,8 +6,17 @@ type Bounds = { left: number; top: number; right: number; bottom: number };
 
 export const cardGap = 12;
 // Canvas background pitch; card top-left corners snap to these intersections
-// (like Go pieces) when the background shows grid lines or dots.
-export const canvasGridPitch = 28;
+// (like Go pieces) when the background shows grid lines or dots. 56px is
+// rack-module scale against ~530px cards: coarse enough to read as a grid,
+// fine enough to place cards deliberately.
+export const canvasGridPitch = 56;
+export const canvasDotSize = 4;
+// React Flow's dot pattern centers each dot half a tile from the tile origin,
+// so without this offset dots sit between intersections instead of on them.
+// Shifting by -(pitch - dotSize) / 2 puts dot centers exactly on the snap
+// intersections (multiples of canvasGridPitch). Grid lines need no offset:
+// their pattern already crosses at the tile origin.
+export const canvasDotOffset = -(canvasGridPitch - canvasDotSize) / 2;
 export function snapToGrid(position: Point, pitch = canvasGridPitch): Point {
   return { x: Math.round(position.x / pitch) * pitch, y: Math.round(position.y / pitch) * pitch };
 }

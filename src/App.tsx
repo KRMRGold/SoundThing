@@ -70,7 +70,7 @@ import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, effectPar
 import { acceptsModulation, defaultLfo, defaultPattern, modulationTargetKey, parameterRegistry, targetParameters,
   type ModulationRoute, type ModulationTarget, type ModulatorSettings, type StoredModulator } from "./audio/modulation";
 import { defaultReverb, type ReverbImpulse } from "./audio/reverb";
-import { appendCard, canvasGridPitch, constrainCardMoves, defaultCardWidth, separateMeasuredCards, snapCardsToGrid } from "./cardLayout";
+import { appendCard, canvasDotOffset, canvasDotSize, canvasGridPitch, constrainCardMoves, defaultCardWidth, separateMeasuredCards, snapCardsToGrid } from "./cardLayout";
 import { EditHistory, type HistoryDirection } from "./editHistory";
 import { defaultInstrument, normalizeInstrumentSettings, type InstrumentSettings } from "./audio/instrumentSettings";
 import { normalizeDrumRack, padsPerPage, padVoiceSettings, rackPadCount, rackPadSequence, rackSlice, sameRackVoiceSettings, sliceRack, type DrumRackSettings } from "./audio/drumRack";
@@ -2967,7 +2967,9 @@ function Canvas() {
               maxZoom={2}
               proOptions={{ hideAttribution: true }}
             >
-              {canvasBackground !== "none" && <Background color="#34302c" gap={canvasGridPitch} size={1}
+              {canvasBackground !== "none" && <Background color="var(--design-border)" gap={canvasGridPitch}
+                size={canvasDotSize} lineWidth={1.5}
+                offset={canvasBackground === "dots" ? canvasDotOffset : 0}
                 variant={canvasBackground === "grid" ? BackgroundVariant.Lines : BackgroundVariant.Dots} />}
               <div className="canvas-watermark" aria-hidden="true">
                 <strong>SoundThing</strong><small>{__APP_VERSION__}</small>

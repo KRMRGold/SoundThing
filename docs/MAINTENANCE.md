@@ -3,7 +3,7 @@ name: Soundthing Maintenance
 type: maintenance
 version: 0.8.36
 status: current
-project_version: 0.76.0
+project_version: 0.77.0
 design_document: ../Design-v0.1.0.md
 build_specification: ../build-spec.md
 workflow: https://github.com/KRMRGold/Meta-Modules/blob/main/workflows/Development-State-Machine-Workflow.md
@@ -27,7 +27,7 @@ The code and user-confirmed decisions establish what currently exists and what t
 | Repository branch | `main` |
 | Development base commit | `d08490f` |
 | Maintenance audit commit | `d09837d8c8077cb12c1ce4a6a7bf6956f546553b` |
-| App/package candidate | `0.76.0` — Pattern Card prototype (ordered looping sequence of card references, format 38); verification pending. `0.75.0` — drum-rack play-all-pads sequence, pads-to-waveform render (button + drag to canvas), trim-silence edit; verification pending. `0.74.0` — app themes registry (Original/Midnight/Forest/Paper) vs user-saved my themes, copy-as-app-theme-code; verification pending. 0.73.0 canvas background/grid snap/watermark also pending. |
+| App/package candidate | `0.77.0` — canvas grid pitch 56px, visible 4px dots centered on snap intersections, theme border color; verification pending. `0.76.0` — Pattern Card prototype (ordered looping sequence of card references, format 38); verification pending. `0.75.0` — drum-rack play-all-pads sequence, pads-to-waveform render (button + drag to canvas), trim-silence edit; verification pending. `0.74.0` — app themes registry (Original/Midnight/Forest/Paper) vs user-saved my themes, copy-as-app-theme-code; verification pending. 0.73.0 canvas background/grid snap/watermark also pending. |
 | Last accepted baseline | `0.3.0` |
 | Sampler candidate | `0.5.2` — automated M2 checks passed locally. Listening, normal use and exact hosted CI remain open. |
 | Canvas candidate | `0.6.1` — automated checks passed locally. Physical-mouse feel and exact hosted CI remain open. |
@@ -582,6 +582,10 @@ See the test record for local verification.
 - Added browser tests for individual reset, gradient/background, theme creation, selection, reload persistence, and trim/fade bookmarks. Code/test commit `2a5dc82` [CI 49475775629](https://github.com/KRMRGold/SoundThing/actions/runs/49475775629) passed typecheck/unit/build; browser tests in progress at inspection. Final candidate includes zero-range knob guard and package version bump after that commit; exact CI and visual acceptance pending. Local runtime and working tree inaccessible.
 - Browser-test repair (2026-12-15): the canvas fixture still spaced restored cards for the pre-0.71 card width, so adopted 530px cards overlapped and the canvas undo/delete and interaction cases failed deterministically; fixture respaced (also clear of edge-snapping distance), canvas spec 12/12. Load-sensitive timeouts in playground separation, silent overdub and Link Sync given suite-precedent timeouts; MIDI Learn test waits for the waiting prompt; stereo Width RMS measured over an 8192-sample window. Local full suite went 168/173 → 171/173 with the last two flakes then passing 3/3 repeats each; exact CI Build #204 for repair commit `92e5af1` passed. See test record. Listening/visual acceptance still pending.
 - Header version is injected from `package.json` at build time (`__APP_VERSION__` in `vite.config.ts`), so version bumps no longer leave the header behind; the branding browser test asserts the header matches `package.json`.
+
+### 0.77.0 canvas grid scale and dot alignment candidate
+
+Alex feedback (2026-12-16): the grid was imagined bigger, the dots were not visible, and dots should sit where the grid intersects. Pitch doubled 28px → **56px** (rack-module scale against ~530px cards; snap pitch and visual pitch are the same `canvasGridPitch`), dots enlarged 1px → **4px** and colored with the theme border color (`var(--design-border)`, was hardcoded near-invisible `#34302c`), grid lines 1.5px in the same color. Alignment: React Flow's dot pattern centers dots half a tile from the tile origin, so dots previously sat between intersections; `canvasDotOffset = -(pitch - dotSize) / 2` shifts them so dot centers land exactly on snap intersections (card top-left corners). Grid lines already crossed at intersections and take no offset. Screenshot-verified at 100% and zoomed with a card corner on a dot.
 
 ### 0.76.0 Pattern Card prototype candidate
 
