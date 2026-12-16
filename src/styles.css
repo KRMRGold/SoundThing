@@ -229,8 +229,15 @@ button { cursor: pointer; }
 .instrument-keys > button[data-held], .drum-pads button[data-held] kbd { background: #f0af65; color: #241b12; }
 .instrument-controls .card-performance .note-readout { margin-inline-end: auto; }
 .note-readout { color: #d6bda6; font-size: 10px; font-variant-numeric: tabular-nums; }
-.envelope-control { display: grid; grid-template-columns: 62px minmax(0, 1fr) 40px; align-items: center; gap: 7px; margin-top: 6px; color: #bcb0a4; font-size: 9px; }
+.envelope-controls { margin-top: 6px; }
+.envelope-graph { display: block; width: 100%; height: 52px; border-radius: 4px; background: #171310; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pg-sliderTrack, var(--design-sliderTrack, #3c5156)) 55%, transparent); }
+.envelope-graph-fill { fill: color-mix(in srgb, var(--pg-sliderFill, var(--design-sliderFill, #9fc8d3)) 20%, transparent); }
+.envelope-graph-line { fill: none; stroke: var(--pg-sliderFill, var(--design-sliderFill, #9fc8d3)); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.envelope-control { display: grid; grid-template-columns: 62px minmax(0, 1fr) 40px; align-items: center; gap: 7px; margin-top: 4px; color: #bcb0a4; font-size: 9px; }
 .envelope-control input { min-width: 0; width: 100%; }
+.envelope-control .range-slider { height: 13px; }
+.envelope-control .range-slider::-webkit-slider-thumb { height: 13px; }
+.envelope-control .range-slider::-moz-range-thumb { height: 13px; }
 .envelope-control output { text-align: right; font-variant-numeric: tabular-nums; }
 .midi-controls label { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; gap: 6px; margin-block: 6px; }
 .project-filename { overflow-wrap: anywhere; }

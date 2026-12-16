@@ -516,8 +516,10 @@ test("restores instrument settings across reload and portable reopen", async ({ 
   await card.getByRole("slider", { name: "Pitch", exact: true }).press("ArrowLeft");
   await card.getByRole("slider", { name: "Fade Out", exact: true }).press("ArrowRight");
   await card.getByText("Envelope & velocity").click();
+  await expect(card.getByRole("img", { name: /Envelope graph: attack 5 milliseconds/ })).toBeVisible();
   await card.getByRole("slider", { name: "Decay" }).press("End");
   await card.getByRole("slider", { name: "Sustain" }).press("Home");
+  await expect(card.getByRole("img", { name: /Envelope graph:.*decay 2000 milliseconds, sustain 0 percent/ })).toBeVisible();
   await card.getByRole("slider", { name: "Velocity sensitivity" }).press("Home");
   const pendingDownload = page.waitForEvent("download");
   await projectAction(page, "Save project");
