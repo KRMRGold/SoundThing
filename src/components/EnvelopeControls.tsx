@@ -1,3 +1,4 @@
+import RangeSlider from "./RangeSlider";
 import { envelopeKeys, instrumentRanges, type AmpEnvelope } from "../audio/instrumentSettings";
 
 export function EnvelopeSlider({ label, value, max, percent = false, onChange }: {
@@ -11,7 +12,7 @@ export function EnvelopeSlider({ label, value, max, percent = false, onChange }:
   const display = Math.round(value * scale);
   return <label className="envelope-control">
     <span>{label}</span>
-    <input type="range" min={0} max={max * scale} step={1} value={display} aria-label={label}
+    <RangeSlider min={0} max={max * scale} step={1} value={display} aria-label={label}
       aria-valuetext={`${display} ${percent ? "percent" : "milliseconds"}`}
       onChange={(event) => onChange(event.currentTarget.valueAsNumber / scale)} />
     <output>{display}{percent ? "%" : "ms"}</output>
