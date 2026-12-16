@@ -527,7 +527,7 @@ button { cursor: pointer; }
 .waveform-editor {
   position: relative;
   height: var(--design-waveform, 80px);
-  border-radius: 6px;
+  border-radius: 3px;
   background: var(--design-waveformBackground,#171513);
   overflow: hidden;
   cursor: crosshair;
