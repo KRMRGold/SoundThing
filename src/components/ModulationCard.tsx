@@ -202,11 +202,11 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
     <Handle type="source" position={Position.Right} id="modulation-out" className="modulation-port"
       aria-label={`Modulation output for ${name}`} title="Drag to a card's modulation input" />
     <div className="sound-thing-top">
-      <CardHeading name={name} />
-      <button type="button" className="card-action nodrag nopan nowheel" aria-pressed={settings.bypass}
-        onClick={() => onChange({ ...settings, bypass: !settings.bypass })}>Bypass</button>
-      <button type="button" className="icon-button delete-card nodrag nopan nowheel" title="Delete card" aria-label="Delete card"
-        onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>
+      <CardHeading name={name}
+        mode={<button type="button" className="header-glyph header-mode nodrag nopan nowheel" aria-pressed={settings.bypass}
+          onClick={() => onChange({ ...settings, bypass: !settings.bypass })}>Bypass</button>}
+        actions={<button type="button" className="header-glyph delete-card nodrag nopan nowheel" title="Delete card" aria-label="Delete card"
+          onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>} />
     </div>
     <ModulationGraph settings={settings} bpm={bpm} active={available && !settings.bypass && mappings.length > 0} onChange={onChange} />
     {settings.type === "lfo" ? <>

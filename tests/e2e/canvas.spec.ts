@@ -171,7 +171,8 @@ test("undo and redo group a card drag and restore deleted cards", async ({ page 
   await page.keyboard.press("Control+Shift+Z");
   await expect.poll(() => translations(nodes)).toEqual(moved);
 
-  await page.locator(".react-flow__pane").click({ position: { x: 20, y: 80 } });
+  const other = await center(nodes.nth(2).locator(".waveform-editor"));
+  await page.mouse.click(other.x, other.y);
   await expect(page.locator(".react-flow__node.selected")).toHaveCount(0);
   await nodes.first().getByRole("button", { name: "Delete card" }).click();
   await expect(nodes).toHaveCount(2);
@@ -357,6 +358,46 @@ test("zoom controls and MiniMap pan and zoom the canvas", async ({ page }) => {
   const moved = await viewport(page);
   await controls.getByRole("button", { name: /fit view/i }).click();
   await expect.poll(() => viewport(page)).not.toEqual(moved);
+});
+
+
+test("header is identical selected or unselected and the color dot opens swatches", async ({ page }) => {
+  const nodes = cards(page);
+  await nodes.first().getByRole("button", { name: "Create instrument" }).click();
+  const first = nodes.filter({ has: page.getByRole("button", { name: "Arm", exact: true }) });
+  await expect(first.getByRole("button", { name: "Arm", exact: true })).toBeVisible();
+  const header = () => first.locator(".sound-thing-top").evaluate((top) => {
+    const card = top.closest(".sound-thing")!.getBoundingClientRect();
+    return [...top.querySelectorAll("button, .instrument-receiver")].map((el) => {
+      const box = el.getBoundingClientRect();
+      return { label: el.getAttribute("aria-label") ?? el.textContent,
+        x: Math.round(box.x - card.x), y: Math.round(box.y - card.y),
+        width: Math.round(box.width), height: Math.round(box.height) };
+    });
+  });
+  // Created selected; select another card: MIDI/Arm and every header
+  // control stay exactly where they were.
+  await expect(first).toHaveClass(/\bselected\b/);
+  const selected = await header();
+  const other = await center(nodes.nth(2).locator(".waveform-editor"));
+  await page.mouse.click(other.x, other.y);
+  await expect(first).not.toHaveClass(/\bselected\b/);
+  const unselected = await header();
+  expect(unselected).toEqual(selected);
+  expect(unselected.map(({ label }) => label)).toContain("Arm");
+  expect(unselected.some(({ label }) => label === "MIDI" || label === "Keys")).toBe(true);
+  // Color dot opens a swatch popover; picking applies and closes it.
+  await page.getByRole("button", { name: /fit view/i }).click();
+  await first.getByRole("button", { name: "Card color", exact: true }).click({ force: true });
+  await expect(first.getByRole("group", { name: "Card color choices" })).toBeVisible();
+  await first.getByRole("button", { name: "Card color red" }).click({ force: true });
+  await expect(first.locator("[data-card-color=red]")).toHaveCount(1);
+  await expect(first.getByRole("group", { name: "Card color choices" })).toHaveCount(0);
+  // Escape closes without changing the color.
+  await first.getByRole("button", { name: "Card color", exact: true }).click({ force: true });
+  await page.keyboard.press("Escape");
+  await expect(first.getByRole("group", { name: "Card color choices" })).toHaveCount(0);
+  await expect(first.locator("[data-card-color=red]")).toHaveCount(1);
 });
 
 

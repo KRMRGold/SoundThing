@@ -1,19 +1,63 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
-import { cardColors, type CardColor, type KnobBookmarks } from "../audio/cardPresentation";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { cardColorHex, cardColors, type CardColor, type KnobBookmarks } from "../audio/cardPresentation";
 
 export const CardIdentity = createContext<{ color?: CardColor; bookmarks?: KnobBookmarks; setBookmarks?: (bookmarks: KnobBookmarks) => void; compact?: boolean; toggleCompact?: () => void; locked?: boolean; toggleLock?: () => void; rename: (name: string) => void; recolor: (color?: CardColor) => void }>({
   rename: () => {}, recolor: () => {},
 });
 
-export default function CardHeading({ name, children }: { name: string; children?: ReactNode }) {
+/**
+ * Card header, option 3 (split row): identity left (filled color dot + title),
+ * an optional mode (Arm / Bypass) separated by a divider, then bare-glyph
+ * actions right. The header is identical selected or unselected — selection
+ * only changes the card border, nothing appears, disappears or shifts.
+ */
+export default function CardHeading({ name, mode, actions, children }:
+  { name: string; mode?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   const { color, rename, recolor, compact, toggleCompact, locked, toggleLock } = useContext(CardIdentity);
   const [draft, setDraft] = useState<string>();
+  const [colorsOpen, setColorsOpen] = useState(false);
+  const colorWrap = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!colorsOpen) return;
+    const close = (event: PointerEvent) => {
+      if (!colorWrap.current?.contains(event.target as Node)) setColorsOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setColorsOpen(false); };
+    document.addEventListener("pointerdown", close, true);
+    document.addEventListener("keydown", escape, true);
+    return () => {
+      document.removeEventListener("pointerdown", close, true);
+      document.removeEventListener("keydown", escape, true);
+    };
+  }, [colorsOpen]);
   function commit() {
     if (draft?.trim() && draft.trim() !== name) rename(draft.trim());
     setDraft(undefined);
   }
+  function pick(next?: CardColor) {
+    recolor(next);
+    setColorsOpen(false);
+  }
   return <div className="sound-thing-heading" data-card-color={color}>
     <div className="card-heading-row">
+      <span className="card-color-wrap" ref={colorWrap}>
+        <button type="button" className="card-color-dot nodrag nopan nowheel" aria-label="Card color" title="Card color"
+          aria-haspopup="true" aria-expanded={colorsOpen}
+          onClick={() => setColorsOpen(open => !open)}>
+          <span aria-hidden="true" style={color ? { background: cardColorHex[color], borderColor: cardColorHex[color] } : undefined} />
+        </button>
+        {colorsOpen && <span className="card-color-popover nodrag nopan nowheel" role="group" aria-label="Card color choices">
+          <strong>Card color</strong>
+          <span className="card-color-swatches">
+            <button type="button" className="card-color-swatch none" aria-label="No color" title="No color"
+              aria-pressed={!color} onClick={() => pick(undefined)}>∅</button>
+            {cardColors.map(value => <button key={value} type="button" className="card-color-swatch"
+              aria-label={`Card color ${value}`} title={value[0].toUpperCase() + value.slice(1)}
+              aria-pressed={color === value} style={{ background: cardColorHex[value] }}
+              onClick={() => pick(value)} />)}
+          </span>
+        </span>}
+      </span>
       {draft !== undefined ? <input className="card-name-input nodrag nopan nowheel" aria-label="Card name" autoFocus
         value={draft} maxLength={120} onFocus={event => event.currentTarget.select()}
         onChange={event => setDraft(event.currentTarget.value)} onBlur={commit}
@@ -24,15 +68,12 @@ export default function CardHeading({ name, children }: { name: string; children
         }} /> : <strong title="Double-click to rename" tabIndex={0}
           onDoubleClick={event => { event.stopPropagation(); setDraft(name); }}
           onKeyDown={event => { if (event.key === "Enter") { event.stopPropagation(); setDraft(name); } }}>{name}</strong>}
-      <select className="card-color-picker nodrag nopan nowheel" aria-label="Card color" title="Card color" value={color ?? ""}
-        onChange={event => recolor(cardColors.find(value => value === event.currentTarget.value))}>
-        <option value="">Default</option>
-        {cardColors.map(value => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}
-      </select>
-      {toggleCompact && <button type="button" className="card-view-toggle nodrag nopan nowheel"
+      {mode}
+      {mode && <span className="card-header-divider" aria-hidden="true" />}
+      {toggleCompact && <button type="button" className="header-glyph nodrag nopan nowheel"
         title={compact ? "Expand card" : "Collapse card"} aria-label={compact ? "Expand card" : "Collapse card"}
         aria-expanded={!compact} onClick={toggleCompact}>{compact ? "+" : "−"}</button>}
-      {toggleLock && <button type="button" className="card-view-toggle nodrag nopan nowheel"
+      {toggleLock && <button type="button" className="header-glyph nodrag nopan nowheel"
         title={locked ? "Unlock card dragging" : "Lock card dragging"} aria-label="Lock card dragging"
         aria-pressed={Boolean(locked)} onClick={toggleLock}>
         <svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -40,6 +81,7 @@ export default function CardHeading({ name, children }: { name: string; children
           {locked ? <path d="M5 7V5a3 3 0 0 1 6 0v2" /> : <path d="M5 7V5a3 3 0 0 1 6 0" />}
         </svg>
       </button>}
+      {actions}
     </div>
     {children}
   </div>;

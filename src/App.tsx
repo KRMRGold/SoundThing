@@ -393,26 +393,24 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
       {hasModulationInput && <Handle type="target" position={Position.Left} id="modulation-in" className="modulation-port"
         aria-label={`Modulation input for ${data.sourceName}`} title="Connect an LFO or automation pattern to Level" />}
       <div className="sound-thing-top">
-        <CardHeading name={data.sourceName}>
+        <CardHeading name={data.sourceName}
+          mode={instrument || rack ? (
+            <>
+              <span className={`instrument-receiver${receiverId === id ? " active" : ""}`} title={rack ? "Receives MIDI notes from 36 and keys in the visible bank" : "Receives MIDI and computer keys A–K"}>{midiInput ? "MIDI" : "Keys"}</span>
+              <button className="header-glyph header-mode nodrag nopan nowheel" aria-pressed={armedId === id} title="Arm MIDI / keys for this card" onClick={() => data.onArm(id)}>Arm</button>
+            </>
+          ) : !empty ? (
+            <button className="header-glyph header-mode nodrag nopan nowheel" aria-label="Create instrument" onClick={() => data.onCreateInstrument(id)}>Instrument</button>
+          ) : undefined}
+          actions={<>
+            <button className="header-glyph nodrag nopan nowheel" title="Create another sound thing" aria-label="Create another sound thing" onClick={(event) => data.onDuplicate(id, event.shiftKey)}>+</button>
+            <button type="button" className="header-glyph nodrag nopan nowheel" title="Duplicate with settings" aria-label="Duplicate with settings"
+              onClick={() => data.onDuplicate(id, true)}>⧉</button>
+            <button type="button" className="header-glyph delete-card nodrag nopan nowheel" title="Delete card" aria-label="Delete card"
+              onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>
+          </>}>
           {!empty && <small>{formatSampleTime(data.sampleEnd - data.sampleStart)} selected · {formatTime(data.duration)} source</small>}
         </CardHeading>
-        {instrument || rack ? (
-          <>
-            {receiverId === id && <span className="instrument-receiver" title={rack ? "Receives MIDI notes from 36 and keys in the visible bank" : "Receives MIDI and computer keys A–K"}>{midiInput ? "MIDI" : "Keys"}</span>}
-            <button className="card-action header-action nodrag nopan nowheel" aria-pressed={armedId === id} title="Arm MIDI / keys for this card" onClick={() => data.onArm(id)}>Arm</button>
-          </>
-        ) : !empty && (
-          <button className="card-action header-action nodrag nopan nowheel" aria-label="Create instrument" onClick={() => data.onCreateInstrument(id)}>Instrument</button>
-        )}
-        <button className="icon-button nodrag nopan nowheel" title="Create another sound thing" aria-label="Create another sound thing" onClick={(event) => data.onDuplicate(id, event.shiftKey)}>
-          +
-        </button>
-        <button type="button" className="icon-button nodrag nopan nowheel" title="Duplicate with settings" aria-label="Duplicate with settings"
-          onClick={() => data.onDuplicate(id, true)}>⧉</button>
-        <button type="button" className="icon-button delete-card nodrag nopan nowheel" title="Delete card" aria-label="Delete card"
-          onClick={() => void deleteElements({ nodes: [{ id }] })}>
-          ×
-        </button>
       </div>
 
       {empty ? <EmptySound previewOnly={data.previewOnly} id={id} settings={data.loopRecording} bindings={data.midiBindings}

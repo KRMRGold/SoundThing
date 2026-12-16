@@ -38,10 +38,10 @@ export default function EffectCard({ id, name, outputId, destinations, onOutput,
     {modulationInput && <Handle type="target" position={Position.Left} id="modulation-in" className="modulation-port"
       aria-label={`Modulation input for ${name}`} title="Connect an LFO or automation pattern" />}
     <div className="sound-thing-top">
-      <CardHeading name={name} />
-      <button type="button" className="card-action nodrag nopan nowheel" aria-pressed={bypass} onClick={onBypass}>Bypass</button>
-      <button type="button" className="icon-button delete-card nodrag nopan nowheel" title="Delete card" aria-label="Delete card"
-        onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>
+      <CardHeading name={name}
+        mode={<button type="button" className="header-glyph header-mode nodrag nopan nowheel" aria-pressed={bypass} onClick={onBypass}>Bypass</button>}
+        actions={<button type="button" className="header-glyph delete-card nodrag nopan nowheel" title="Delete card" aria-label="Delete card"
+          onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>} />
     </div>
     {children}
     <label className="card-output nodrag nopan nowheel">Output

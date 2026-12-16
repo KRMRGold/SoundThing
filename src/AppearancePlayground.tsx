@@ -208,11 +208,14 @@ function Playground() {
         <section><h2>Components</h2>
           <div className="playground-components">
             <div className="component-row"><span>Header</span>
-              <span className="sound-thing-top">
-                <button type="button" className="card-view-toggle" aria-label="Collapse card example">−</button>
-                <button type="button" className="card-action header-action" aria-pressed="true">Arm</button>
-                <button type="button" className="icon-button" aria-label="Duplicate example">⧉</button>
-                <button type="button" className="icon-button delete-card" aria-label="Delete example">×</button>
+              <span className="card-heading-row">
+                <button type="button" className="card-color-dot" aria-label="Card color example"><span style={{background:"#c69b56",borderColor:"#c69b56"}} /></button>
+                <strong style={{flex:"0 1 auto"}}>low-loop.wav</strong>
+                <button type="button" className="header-glyph header-mode" aria-pressed="true">Arm</button>
+                <span className="card-header-divider" aria-hidden="true" />
+                <button type="button" className="header-glyph" aria-label="Collapse card example">−</button>
+                <button type="button" className="header-glyph" aria-label="Duplicate example">⧉</button>
+                <button type="button" className="header-glyph delete-card" aria-label="Delete example">×</button>
               </span>
             </div>
             <div className="component-row"><span>Slider</span><RangeSlider aria-label="Example slider" min={0} max={100} value={40} onChange={()=>{}}/></div>

@@ -84,13 +84,14 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
       }}
     >
       <div className="sound-thing-top">
-        <CardHeading name={name}>
+        <CardHeading name={name} actions={<>
+          <button type="button" className="header-glyph nodrag nopan nowheel" title="Create another pattern card"
+            aria-label="Create another pattern card" onClick={onDuplicate}>+</button>
+          <button type="button" className="header-glyph delete-card nodrag nopan nowheel" title="Delete card" aria-label="Delete card"
+            onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>
+        </>}>
           <small>{settings.columns.length} {settings.columns.length === 1 ? "column" : "columns"} · {entryCount} {entryCount === 1 ? "cell" : "cells"}</small>
         </CardHeading>
-        <button type="button" className="icon-button nodrag nopan nowheel" title="Create another pattern card"
-          aria-label="Create another pattern card" onClick={onDuplicate}>+</button>
-        <button type="button" className="icon-button delete-card nodrag nopan nowheel" title="Delete card" aria-label="Delete card"
-          onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>
       </div>
 
       <div className="transport nodrag nopan nowheel pattern-transport">

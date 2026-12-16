@@ -848,7 +848,8 @@ test("sound card name, color, mute, solo and pan are independent of playback", a
   await a.getByRole("textbox", { name: "Card name" }).fill("Lead");
   await a.getByRole("textbox", { name: "Card name" }).press("Enter");
   const lead = page.getByRole("article", { name: "Lead", exact: true });
-  await lead.getByRole("combobox", { name: "Card color" }).selectOption("blue");
+  await lead.getByRole("button", { name: "Card color", exact: true }).click();
+  await lead.getByRole("button", { name: "Card color blue" }).click();
   await expect(lead.locator("[data-card-color=blue]")).toHaveCount(1);
   for (const card of [lead, b]) {
     await card.getByRole("combobox", { name: "Mode", exact: true }).selectOption("loop");
