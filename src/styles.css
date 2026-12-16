@@ -376,12 +376,13 @@ button { cursor: pointer; }
 .drum-level { display: grid; grid-template-columns: auto 1fr 42px; align-items: center; gap: 5px; margin-top: 6px; }
 .drum-level input { min-width: 0; accent-color: var(--accent); }
 .slice-marker {
-  position: absolute; z-index: 2; top: 0; min-width: 14px; height: 14px; border: 0; border-radius: 2px;
-  transform: translateX(-50%); display: grid; place-items: center; padding: 0 2px;
+  position: absolute; z-index: 2; top: 0; width: 16px; height: 8px; border: 0; border-radius: 0;
+  transform: translateX(-50%); padding: 0;
   background: color-mix(in srgb, var(--design-accent, #c99a75) 55%, #211a15);
-  color: #f3e4d2; font-size: 8px; font-weight: 700; line-height: 1; cursor: ew-resize; touch-action: none; outline: none;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  cursor: ew-resize; touch-action: none; outline: none;
 }
-.slice-marker-line { position: absolute; z-index: 2; top: 14px; bottom: 0; border-left: 1px solid #c99a75a1; pointer-events: none; }
+.slice-marker-line { position: absolute; z-index: 2; top: 8px; bottom: 0; border-left: 1px solid #c99a75a1; pointer-events: none; }
 .slice-marker-line.active { border-left-color: #fff0dc; }
 .slice-marker.active, .slice-marker:hover, .slice-marker:focus-visible { background: var(--design-accent, #c99a75); color: #211710; }
 .slice-editor { cursor: pointer; }

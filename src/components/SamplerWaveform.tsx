@@ -664,7 +664,7 @@ export default function SamplerWaveform({
               slices.onSelect(index);
               const step = event.shiftKey ? 0.01 : 0.001;
               slices.onMove(index, slices.clamp(index, start + (event.key === "ArrowLeft" ? -step : step)));
-            }}>{index + 1}</button></div>;
+            }}></button></div>;
         })}
         {hasSelection && !readOnly && region.sampleStart >= viewStart - halfFrame && region.sampleStart <= viewEnd + halfFrame
           && boundary("start", startPercent, slices ? "Drag slice start" : "Drag sample start", Boolean(slices))}
