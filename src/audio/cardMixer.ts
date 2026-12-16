@@ -74,6 +74,7 @@ class EffectChannel implements MixerOutput {
   private creative?: ReturnType<typeof createCreativeFilter>;
   private readonly dry: GainNode;
   private readonly wet: GainNode;
+  get limiterReduction() { return this.limiter?.reduction ?? 0; }
   private settings?: EffectSettings;
   private bpm?: number;
 
@@ -330,6 +331,10 @@ class CardMixer {
     return this.effects.get(id)?.send ?? (this.soundIds.has(id) ? this.channel(id).send : undefined);
   }
 
+  limiterReduction(id: string) {
+    return this.effects.get(id)?.limiterReduction ?? 0;
+  }
+
   private refreshModulation() {
     const plan = this.modulationPlan;
     if (!plan) {
@@ -472,6 +477,11 @@ export function getCardInput(id: string | undefined) {
 export function getCardOutput(id: string) {
   const context = Tone.getContext().rawContext as BaseAudioContext;
   return mixers.get(context)?.output(id);
+}
+
+export function limiterReduction(id: string) {
+  const context = Tone.getContext().rawContext as BaseAudioContext;
+  return mixers.get(context)?.limiterReduction(id) ?? 0;
 }
 
 export function captureCards(excludedId: string, sourceId?: string) {

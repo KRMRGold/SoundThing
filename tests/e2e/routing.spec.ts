@@ -983,6 +983,9 @@ test("limiter card and master limiter controls work", async ({ page }) => {
   await limiter.getByRole("slider", { name: "Ceiling", exact: true }).fill("-6");
   await expect(limiter.getByRole("slider", { name: "Ceiling", exact: true })).toHaveValue("-6");
   await expect(limiter.getByRole("slider", { name: "Gain", exact: true })).toBeVisible();
+  await expect(limiter.getByRole("img", { name: /Live waveform through limiter/ })).toBeVisible();
+  await expect(limiter.getByRole("meter", { name: "Limiter gain reduction" })).toBeVisible();
+  await expect(limiter.locator(".limiter-ceiling-label")).toHaveText("-6 dB");
   const toggle = page.getByRole("button", { name: "Limiter", exact: true });
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   const ceiling = page.getByRole("slider", { name: "Master limiter ceiling" });

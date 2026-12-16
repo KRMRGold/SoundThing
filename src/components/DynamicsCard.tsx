@@ -1,6 +1,7 @@
 import { compressorControls, defaultCompressor, defaultDistortion, defaultLimiter, distortionControls, dynamicsControls, limiterControls, type DynamicsSettings } from "../audio/dynamics";
 import CardKnob from "./CardKnob";
 import EffectCard, { type EffectCardPorts } from "./EffectCard";
+import LimiterVisual from "./LimiterVisual";
 
 export default function DynamicsCard({ settings, onChange, ...ports }: EffectCardPorts & {
   settings: DynamicsSettings;
@@ -14,6 +15,7 @@ export default function DynamicsCard({ settings, onChange, ...ports }: EffectCar
   }
   return <EffectCard {...ports} kind={settings.type} modulationInput={false} bypass={settings.bypass} gainDb={settings.outputGainDb} onGainChange={outputGainDb => onChange({ ...settings, outputGainDb })}
     onBypass={() => onChange({ ...settings, bypass: !settings.bypass })}>
+    {settings.type === "limiter" && <LimiterVisual cardId={ports.id} ceiling={settings.ceiling} bypass={settings.bypass} />}
     <div className="effect-knobs">
       {settings.type === "distortion"
         ? distortionControls.map(key => knob(key, settings[key], defaultDistortion[key]))
