@@ -1,8 +1,8 @@
 import { useReactFlow } from "@xyflow/react";
-import { createContext, useContext, useEffect, useState, type CSSProperties } from "react";
+import { createContext, useContext, useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import {
   addPatternCell, addPatternColumn, maxPatternBeats, maxPatternEntries,
-  minPatternBeats, movePatternColumn, patternBpm, patternEntryCount,
+  minPatternBeats, movePatternCellTo, movePatternColumn, patternBpm, patternEntryCount,
   removePatternCell, removePatternColumn, softMaxPatternColumns, togglePatternCellMuted,
   togglePatternColumnStopped, updatePatternCellBeats, updatePatternColumnLength,
   type PatternSettings,
@@ -53,6 +53,48 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
   const sources = useContext(patternSourcesContext);
   const names = new Map(sources.map((source) => [source.id, source]));
   const entryCount = patternEntryCount(settings);
+  const [cellDrag, setCellDrag] = useState<{ column: number; cell: number } | null>(null);
+  const [dropAt, setDropAt] = useState<{ column: number; index: number } | null>(null);
+  // Pointer drag (native HTML5 drag from inside the canvas node is flaky):
+  // press a cell name, move, release over a cell/column to insert there.
+  function cellPointerDown(event: ReactPointerEvent, column: number, cell: number) {
+    if (event.button !== 0) return;
+    const startX = event.clientX; const startY = event.clientY;
+    const target = event.currentTarget as HTMLElement;
+    let active = false;
+    const locate = (x: number, y: number) => {
+      const el = document.elementFromPoint(x, y) as HTMLElement | null;
+      const li = el?.closest<HTMLElement>("[data-pattern-cell]");
+      if (li) {
+        const rect = li.getBoundingClientRect();
+        return { column: Number(li.dataset.column), index: Number(li.dataset.cell) + (y > rect.top + rect.height / 2 ? 1 : 0) };
+      }
+      const section = el?.closest<HTMLElement>("[data-pattern-column]");
+      if (section) {
+        const col = Number(section.dataset.patternColumn);
+        return { column: col, index: settings.columns[col]?.cells.length ?? 0 };
+      }
+      return null;
+    };
+    const move = (e: PointerEvent) => {
+      if (!active && Math.hypot(e.clientX - startX, e.clientY - startY) < 4) return;
+      if (!active) { active = true; setCellDrag({ column, cell }); }
+      setDropAt(locate(e.clientX, e.clientY));
+    };
+    const up = (e: PointerEvent) => {
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      const at = active ? locate(e.clientX, e.clientY) : null;
+      setCellDrag(null); setDropAt(null);
+      if (at) onChange(movePatternCellTo(settings, column, cell, at.column, at.index));
+    };
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    event.preventDefault(); event.stopPropagation();
+    target.focus({ preventScroll: true });
+  }
   const full = entryCount >= maxPatternEntries;
   const atColumnLimit = settings.columns.length >= softMaxPatternColumns;
 
@@ -119,7 +161,7 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
           return (
             <section key={columnIndex}
               className={`pattern-column${column.stopped ? " pattern-column-stopped" : ""}`}
-              aria-label={`Column ${columnIndex + 1}`}
+              aria-label={`Column ${columnIndex + 1}`} data-pattern-column={columnIndex}
               onDragOver={(event) => {
                 if (!carriesAudio(event.dataTransfer)) return;
                 event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = "copy";
@@ -173,13 +215,29 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                   const tint = source?.color ? cardColorHex[source.color] : undefined;
                   return (
                     <li key={cellIndex}
-                      className={`pattern-cell${active ? " pattern-cell-active" : ""}${cell.cardId === null ? " pattern-cell-pause" : ""}${cell.muted ? " pattern-cell-muted" : ""}${clipped ? " pattern-cell-clipped" : ""}`}
+                      className={`pattern-cell${active ? " pattern-cell-active" : ""}${cell.cardId === null ? " pattern-cell-pause" : ""}${cell.muted ? " pattern-cell-muted" : ""}${clipped ? " pattern-cell-clipped" : ""}${cellDrag?.column === columnIndex && cellDrag.cell === cellIndex ? " pattern-cell-dragging" : ""}${dropAt?.column === columnIndex && dropAt.index === cellIndex ? " pattern-cell-drop-before" : ""}${dropAt?.column === columnIndex && dropAt.index === cellIndex + 1 && cellIndex === column.cells.length - 1 ? " pattern-cell-drop-after" : ""}`}
                       style={tint ? { "--cell-tint": tint } as CSSProperties : undefined}
-                      aria-current={active ? "true" : undefined}>
-                      <span className="pattern-cell-name"
+                      aria-current={active ? "true" : undefined} data-pattern-cell="" data-column={columnIndex} data-cell={cellIndex}
+>
+                      <span className="pattern-cell-name" tabIndex={0}
+                        role="button"
+                        aria-label={`Drag ${label} to reorder, or Alt and arrow keys`}
+                        onPointerDown={(event) => cellPointerDown(event, columnIndex, cellIndex)}
+                        onKeyDown={(event) => {
+                          if (!event.altKey) return;
+                          const moves: Record<string, [number, number]> = {
+                            ArrowUp: [columnIndex, cellIndex - 1],
+                            ArrowDown: [columnIndex, cellIndex + 2],
+                            ArrowLeft: [columnIndex - 1, settings.columns[columnIndex - 1]?.cells.length ?? 0],
+                            ArrowRight: [columnIndex + 1, settings.columns[columnIndex + 1]?.cells.length ?? 0],
+                          };
+                          const target = moves[event.key];
+                          if (!target || target[0] < 0 || target[0] >= settings.columns.length) return;
+                          event.preventDefault(); event.stopPropagation();
+                          onChange(movePatternCellTo(settings, columnIndex, cellIndex, target[0], target[1]));
+                        }}
                         title={clipped ? `Past the column Length (${column.lengthBeats} beats) — this cell never plays until Length grows`
-                          : cell.cardId === null ? "Silence for this cell"
-                          : source ? `${source.kind} · ${source.name}` : "This card was deleted"}>
+                          : "Drag to move this cell up, down, or to another column"}>
                         {tint && <span className="pattern-cell-dot" aria-hidden="true" />}
                         {label}
                       </span>
@@ -240,7 +298,7 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
       <p className="pattern-hint nodrag nopan nowheel">
         Each column loops over its own Length, so columns keep going against each other.
         Cells flow into each other without stopping — Pause or M for silence, ■ stops one column.
-        Drag a card's audio onto a column to add a cell.
+        Drag a card's audio onto a column to add a cell; drag a cell by its name to move it.
       </p>
     </article>
   );

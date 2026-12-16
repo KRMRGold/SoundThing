@@ -414,3 +414,40 @@ export function movePatternCell(
     columns: settings.columns.map((entry, index) => index === columnIndex ? { ...entry, cells } : entry),
   };
 }
+
+/**
+ * Move a cell to an insert position in any column (0..cells.length).
+ * Cross-column moves keep beats/mute; an emptied source column is
+ * removed, like removePatternCell. Target Length grows to fit unless
+ * it was already clipping on purpose.
+ */
+export function movePatternCellTo(
+  settings: PatternSettings,
+  fromColumn: number, fromCell: number,
+  toColumn: number, toIndex: number,
+): PatternSettings {
+  const source = settings.columns[fromColumn];
+  const target = settings.columns[toColumn];
+  const cell = source?.cells[fromCell];
+  if (!cell || !target || toIndex < 0 || toIndex > target.cells.length) return settings;
+  if (fromColumn === toColumn && (toIndex === fromCell || toIndex === fromCell + 1)) return settings;
+  if (fromColumn !== toColumn && target.cells.length >= maxPatternColumnCells) return settings;
+  const columns = settings.columns.map((column) => ({ ...column, cells: column.cells.slice() }));
+  columns[fromColumn].cells.splice(fromCell, 1);
+  let insertColumn = toColumn;
+  let insertIndex = toIndex;
+  if (fromColumn === toColumn && toIndex > fromCell) insertIndex -= 1;
+  if (fromColumn !== toColumn && columns[fromColumn].cells.length === 0) {
+    columns.splice(fromColumn, 1);
+    if (toColumn > fromColumn) insertColumn -= 1;
+  }
+  const dest = columns[insertColumn];
+  const wasClipping = dest.lengthBeats
+    < dest.cells.reduce((sum, entry) => sum + entry.beats, 0);
+  dest.cells.splice(insertIndex, 0, cell);
+  if (!wasClipping) {
+    dest.lengthBeats = Math.max(dest.lengthBeats, Math.min(maxPatternBeats,
+      dest.cells.reduce((sum, entry) => sum + entry.beats, 0)));
+  }
+  return { ...settings, columns };
+}

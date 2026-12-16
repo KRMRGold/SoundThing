@@ -325,3 +325,44 @@ test("six columns fit the card with no horizontal scroll and no seventh", async 
   }));
   expect(fits.scrollWidth).toBeLessThanOrEqual(fits.clientWidth + 1);
 });
+
+test("dragging a cell reorders it and moves it to another column", async ({ page }) => {
+  await dropAudio(page, [
+    { name: "low.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 2 }] })) },
+    { name: "high.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 880, seconds: 2 }] })) },
+  ]);
+  await page.getByRole("button", { name: "Pattern", exact: true }).click();
+  const pattern = page.locator(".pattern-card");
+  await pattern.getByLabel("Add column").selectOption({ label: "Sound · low.wav" });
+  await pattern.getByLabel("Add cell to column 1").selectOption({ label: "Sound · high.wav" });
+  await pattern.getByLabel("Add column").selectOption({ label: "Sound · high.wav" });
+  const columns = pattern.locator(".pattern-column");
+  await expect(columns).toHaveCount(2);
+  const names = async (column: number) =>
+    columns.nth(column).locator(".pattern-cell-name").allTextContents();
+  expect(await names(0)).toEqual(["low.wav", "high.wav"]);
+
+  // Real mouse drag: low.wav below high.wav in column 1.
+  const low = columns.nth(0).locator(".pattern-cell-name", { hasText: "low.wav" });
+  const high = columns.nth(0).locator(".pattern-cell", { hasText: "high.wav" });
+  const lowBox = await low.boundingBox();
+  const highBox = await high.boundingBox();
+  await page.mouse.move(lowBox!.x + lowBox!.width / 2, lowBox!.y + lowBox!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(highBox!.x + highBox!.width / 2, highBox!.y + highBox!.height - 2, { steps: 12 });
+  await page.screenshot({ path: "../../your_files/soundthing-pattern-cell-drag.png" });
+  await page.mouse.up();
+  await expect.poll(() => names(0)).toEqual(["high.wav", "low.wav"]);
+
+  // Drag low.wav into column 2, below its cell.
+  const lowAgain = columns.nth(0).locator(".pattern-cell-name", { hasText: "low.wav" });
+  const target = columns.nth(1).locator(".pattern-cell", { hasText: "high.wav" });
+  const lowAgainBox = await lowAgain.boundingBox();
+  const targetBox = await target.boundingBox();
+  await page.mouse.move(lowAgainBox!.x + lowAgainBox!.width / 2, lowAgainBox!.y + lowAgainBox!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height - 2, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(() => names(0)).toEqual(["high.wav"]);
+  await expect.poll(() => names(1)).toEqual(["high.wav", "low.wav"]);
+});

@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { strFromU8, unzipSync } from "fflate";
 import {
   addPatternCell, addPatternColumn, expandPatternColumn, isPatternSettings,
-  maxPatternEntries, movePatternCell, movePatternColumn, normalizePatternSettings,
+  maxPatternEntries, movePatternCell, movePatternCellTo, movePatternColumn, normalizePatternSettings,
   patternBpm, patternCellAtBeat, patternEntryCount, patternSettingsForProject,
   patternStepSeconds, patternTotalBeats, removePatternCell, removePatternColumn,
   softMaxPatternColumns, togglePatternCellMuted, togglePatternColumnStopped,
@@ -269,4 +269,23 @@ test("cell mute and column stop silence only themselves; soft column limit is si
   const grown = updatePatternCellBeats(
     { columns: [{ cells: [{ cardId: "a", beats: 1 }, { cardId: "b", beats: 1 }], lengthBeats: 2 }] }, 0, 0, 4);
   expect(grown.columns[0].lengthBeats).toBe(4);
+});
+
+test("drag move reorders within and across columns, keeping beats and mute", () => {
+  const ids = (value: PatternSettings) => value.columns.map((c) => c.cells.map((cell) => cell.cardId));
+  expect(ids(movePatternCellTo(settings, 0, 0, 0, 2))).toEqual([["b", "a"], ["b", null, "a"]]);
+  expect(movePatternCellTo(settings, 0, 0, 0, 1)).toBe(settings); // no-op drop
+  const muted: PatternSettings = { columns: [
+    { cells: [{ cardId: "a", beats: 2, muted: true }, { cardId: "b", beats: 1 }], lengthBeats: 3 },
+    { cells: [{ cardId: "c", beats: 1 }], lengthBeats: 1 },
+  ] };
+  const across = movePatternCellTo(muted, 0, 0, 1, 1);
+  expect(ids(across)).toEqual([["b"], ["c", "a"]]);
+  expect(across.columns[1].cells[1]).toEqual({ cardId: "a", beats: 2, muted: true });
+  expect(across.columns[1].lengthBeats).toBe(3); // target loop grows to fit
+  // Moving a column's only cell into a later column removes the empty column.
+  const emptied = movePatternCellTo(muted, 1, 0, 0, 0);
+  expect(ids(emptied)).toEqual([["c", "a", "b"]]);
+  expect(movePatternCellTo(settings, 0, 0, 9, 0)).toBe(settings);
+  expect(movePatternCellTo(settings, 0, 0, 1, 99)).toBe(settings);
 });

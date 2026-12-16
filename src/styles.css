@@ -447,7 +447,10 @@ button { cursor: pointer; }
 .pattern-cell-active { border-color: var(--pg-accent, var(--design-accent, #e8c87e)); background: color-mix(in srgb, var(--pg-accent, var(--design-accent, #e8c87e)) 18%, var(--pg-panel, var(--design-panel, #3a2f1c))); }
 .pattern-cell-pause { border-style: dashed; background: transparent; }
 .pattern-cell-pause .pattern-cell-name { color: var(--pg-muted, var(--design-muted, #9d9185)); font-style: italic; }
-.pattern-cell-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; font-weight: 600; }
+.pattern-cell-dragging { opacity: .45; }
+.pattern-cell-drop-before { box-shadow: inset 0 2px 0 var(--pg-accent, var(--design-accent, #e8c87e)); }
+.pattern-cell-drop-after { box-shadow: inset 0 -2px 0 var(--pg-accent, var(--design-accent, #e8c87e)); }
+.pattern-cell-name { cursor: grab; user-select: none; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; font-weight: 600; }
 .pattern-cell-controls { display: flex; align-items: center; gap: 1px; flex-wrap: wrap; min-width: 0; }
 .pattern-cell-controls .card-action { min-width: 0; }
 .pattern-cell-controls .pattern-entry-field input { width: 30px; padding: 2px 2px; }
