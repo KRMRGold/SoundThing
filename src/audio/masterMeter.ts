@@ -17,6 +17,7 @@ function sampleWithAnalysers(read: (peak: number) => void) {
     return { analyser, samples: new Float32Array(analyser.fftSize) };
   });
   const interval = window.setInterval(() => {
+    if (document.hidden) return;
     let peak = 0;
     for (const { analyser, samples } of channels) {
       analyser.getFloatTimeDomainData(samples);

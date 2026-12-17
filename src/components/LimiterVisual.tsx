@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { createLiveScope } from "../audio/liveScope";
 import { limiterReduction } from "../audio/cardMixer";
+import { observeVisibility } from "./visibility";
 
 const framesToShow = 1024;
 const refreshInterval = 1000 / 30;
@@ -22,14 +23,17 @@ export default function LimiterVisual({ cardId, ceiling, bypass }: {
   bypassRef.current = bypass;
 
   useEffect(() => {
-    const context = canvas.current?.getContext("2d");
-    if (!context) return;
-    const tap = createLiveScope(cardId);
+    const element = canvas.current;
+    const context = element?.getContext("2d");
+    if (!element || !context) return;
+    // The analyser tap and paint loop exist only while the card is on
+    // screen in a visible tab; off-screen limiters cost nothing.
+    let tap: ReturnType<typeof createLiveScope> | undefined;
     let request = 0;
     let lastPaint = -Infinity;
     const tick = (now: number) => {
       request = requestAnimationFrame(tick);
-      if (document.hidden || now - lastPaint < refreshInterval - 1) return;
+      if (!tap || now - lastPaint < refreshInterval - 1) return;
       lastPaint = now;
       const { width, height } = context.canvas;
       const center = height / 2;
@@ -71,8 +75,18 @@ export default function LimiterVisual({ cardId, ceiling, bypass }: {
         grText.current.textContent = reduction < -0.05 ? `${reduction.toFixed(1)} dB` : "0 dB";
       }
     };
-    tick(performance.now());
-    return () => { cancelAnimationFrame(request); tap.dispose(); };
+    const stopObserving = observeVisibility(element, (visible) => {
+      if (visible && !tap) {
+        tap = createLiveScope(cardId);
+        lastPaint = -Infinity;
+        request = requestAnimationFrame(tick);
+      } else if (!visible && tap) {
+        cancelAnimationFrame(request);
+        tap.dispose();
+        tap = undefined;
+      }
+    });
+    return () => { stopObserving(); cancelAnimationFrame(request); tap?.dispose(); };
   }, [cardId]);
 
   return <div className="limiter-visual nodrag nopan nowheel">

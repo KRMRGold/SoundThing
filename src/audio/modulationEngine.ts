@@ -173,10 +173,14 @@ export class ModulationEngine {
     const time = this.context.currentTime;
     const links = this.desired.map(({ route }) => route);
     const effective = effectiveModulators(this.sources, links, clock, time);
-    const signature = JSON.stringify([...effective].map(([id, settings]) => [id, settings]));
-    if (signature !== this.lastEffective) {
-      this.lastEffective = signature;
-      this.reconcile(effective);
+    // Effective settings only move when a modulator modulates another
+    // (or itself); plain JS targets need no per-tick signature/reconcile.
+    if (links.some(({ parameter }) => parameter === "lfoRate" || parameter === "lfoDepth")) {
+      const signature = JSON.stringify([...effective].map(([id, settings]) => [id, settings]));
+      if (signature !== this.lastEffective) {
+        this.lastEffective = signature;
+        this.reconcile(effective);
+      }
     }
     // Aggregate JS targets per parameter so several modulators sum.
     const jsTargets = new Map<string, { base: number; offset: number; min: number; max: number; apply?: (value: number) => void }>();

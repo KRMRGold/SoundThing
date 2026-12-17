@@ -438,3 +438,37 @@ test("toggle interactivity freezes card dragging until turned back on", async ({
   await drag(page, start, { x: start.x + 90, y: start.y + 50 });
   await expect.poll(() => translations(nodes)).not.toEqual(before);
 });
+
+test("off-screen cards are virtualized while the minimap keeps every card", async ({ page }) => {
+  const many = createProjectFile(Array.from({ length: 40 }, (_, index) => ({
+    id: `many-${index}`,
+    sourceId: source.id,
+    sourceName: source.name,
+    duration: source.duration,
+    waveform: source.waveform,
+    position: { x: (index % 8) * 600, y: Math.floor(index / 8) * 560 },
+    playbackRate: 1,
+    volumeDb: -6,
+    loop: false,
+    sampleStart: 0,
+    sampleEnd: 3,
+    loopStart: 0,
+    loopEnd: 3,
+  })), [source]);
+  const chooser = page.waitForEvent("filechooser");
+  await projectAction(page, "Open project");
+  await (await chooser).setFiles({
+    name: "many.soundthing",
+    mimeType: "application/zip",
+    buffer: Buffer.from(await (await many).arrayBuffer()),
+  });
+  await expect(page.locator(".react-flow__minimap-node")).toHaveCount(40);
+  await expect(page.locator(".canvas-wrap")).toHaveAttribute("data-fitting-workspace", "false");
+  for (let i = 0; i < 8; i += 1) {
+    await page.getByRole("button", { name: "Zoom In", exact: true }).click();
+  }
+  await expect.poll(() => cards(page).count()).toBeLessThan(40);
+  await expect(page.locator(".react-flow__minimap-node")).toHaveCount(40);
+  await page.getByRole("button", { name: "Fit View", exact: true }).click();
+  await expect(cards(page)).toHaveCount(40);
+});

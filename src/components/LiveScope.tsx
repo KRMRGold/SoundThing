@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createLiveScope } from "../audio/liveScope";
+import { observeVisibility } from "./visibility";
 
 export type ScopeCard = { id: string; name: string };
 
@@ -41,22 +42,34 @@ function ScopeTrace({ cardId }: { cardId: string | null | undefined }) {
   const canvas = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
-    const context = canvas.current?.getContext("2d");
-    if (!context) return;
-    const tap = createLiveScope(cardId);
+    const element = canvas.current;
+    const context = element?.getContext("2d");
+    if (!element || !context) return;
+    let tap: ReturnType<typeof createLiveScope> | undefined;
     let request = 0;
     let lastPaint = -Infinity;
     const tick = (now: number) => {
-      if (now - lastPaint >= refreshInterval - 1) {
+      if (tap && now - lastPaint >= refreshInterval - 1) {
         drawScope(context, tap.read());
         lastPaint = now;
       }
       request = requestAnimationFrame(tick);
     };
-    tick(performance.now());
+    const stopObserving = observeVisibility(element, (visible) => {
+      if (visible && !tap) {
+        tap = createLiveScope(cardId);
+        lastPaint = -Infinity;
+        request = requestAnimationFrame(tick);
+      } else if (!visible && tap) {
+        cancelAnimationFrame(request);
+        tap.dispose();
+        tap = undefined;
+      }
+    });
     return () => {
+      stopObserving();
       cancelAnimationFrame(request);
-      tap.dispose();
+      tap?.dispose();
     };
   }, [cardId]);
 

@@ -1,5 +1,6 @@
 class MasterPeak extends AudioWorkletProcessor {
   peak = 0;
+  reported = 0;
   frames = 0;
 
   process(inputs, outputs) {
@@ -12,7 +13,10 @@ class MasterPeak extends AudioWorkletProcessor {
     // The output buffer is left silent. The audible mix has its own connection.
     this.frames += outputs[0][0].length;
     if (this.frames >= sampleRate / 20) {
-      this.port.postMessage(this.peak);
+      // Stay silent while the mix is silent: one zero report after the
+      // last audible peak, then no main-thread messages at all.
+      if (this.peak > 0 || this.reported > 0) this.port.postMessage(this.peak);
+      this.reported = this.peak;
       this.peak = 0;
       this.frames = 0;
     }

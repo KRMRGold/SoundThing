@@ -778,7 +778,25 @@ function standaloneSound(card: StoredSoundThing): StoredSoundThing {
 async function prepareWorkspaceAudio(snapshot: WorkspaceSnapshot) {
   const sources = await loadAudioSources([...referencedSourceIds(snapshot.soundThings, snapshot.routing)]);
   const audio = new Map<string, PreparedAudioSource>();
-  for (const source of sources) audio.set(source.id, await prepareAudioSource(await source.blob.arrayBuffer()));
+  // Decode a few sources at a time: restoring a many-source project was
+  // serialized on decodeAudioData, but unbounded parallelism would spike
+  // memory with encoded + decoded copies of every file at once. Decoded
+  // buffers are shared per source id (imports dedupe by content hash), so
+  // memory scales with distinct audio, not card count.
+  let next = 0;
+  const failures: { index: number; error: unknown }[] = [];
+  await Promise.all(Array.from({ length: Math.min(4, sources.length) }, async () => {
+    while (next < sources.length) {
+      const index = next++;
+      const source = sources[index];
+      try {
+        audio.set(source.id, await prepareAudioSource(await source.blob.arrayBuffer()));
+      } catch (error) {
+        failures.push({ index, error });
+      }
+    }
+  }));
+  if (failures.length) throw failures.sort((a, b) => a.index - b.index)[0].error;
   return audio;
 }
 
@@ -1085,7 +1103,7 @@ function Canvas() {
   const autosaveWarned = useRef(false);
   const currentProject = useRef<Pick<WorkspaceSnapshot, "projectHandle" | "downloadName">>({});
   const projectInput = useRef<HTMLInputElement>(null);
-  const { screenToFlowPosition, flowToScreenPosition, getZoom, fitView } = useReactFlow();
+  const { screenToFlowPosition, flowToScreenPosition, getZoom, fitView, setCenter } = useReactFlow();
   const nodesMeasured = useNodesInitialized();
   useEffect(() => {
     if (!workspaceNeedsFit || !nodesMeasured) return;
@@ -1638,14 +1656,19 @@ function Canvas() {
         }
         columnRun.cardId = segment.cardId;
         columnRun.cellIndex = segment.cellIndex;
-        setNodes((nodes) => nodes.map((entry) => {
-          if (entry.id !== id) return entry;
+        setNodes((nodes) => {
+          const entry = nodes.find((candidate) => candidate.id === id);
+          if (!entry) return nodes;
           const cells = entry.data.patternCells?.slice()
             ?? entry.data.pattern!.columns.map(() => undefined);
-          if (entry.data.playing && cells[columnIndex] === segment.cellIndex) return entry;
+          // Same active cell: return the identical array so a pattern
+          // step does not re-render the whole canvas.
+          if (entry.data.playing && cells[columnIndex] === segment.cellIndex) return nodes;
           cells[columnIndex] = segment.cellIndex;
-          return { ...entry, data: { ...entry.data, playing: true, patternCells: cells } };
-        }));
+          return nodes.map((candidate) => candidate.id === id
+            ? { ...candidate, data: { ...candidate.data, playing: true, patternCells: cells } }
+            : candidate);
+        });
         columnRun.nextAt += patternStepSeconds(segment.beats,
           patternBpm(current!.data.pattern!, masterBpmRef.current)) * 1000;
         columnRun.segmentIndex = (columnRun.segmentIndex + 1) % segments.length;
@@ -2729,12 +2752,29 @@ function Canvas() {
     }) ?? { x: origin.x + 24, y: origin.y + 24 };
   }, [flowToScreenPosition, screenToFlowPosition]);
 
+  // Virtualized rendering means a card placed off-screen does not exist
+  // in the DOM; bring a just-added card into view when placement (or
+  // overlap avoidance) landed it outside the viewport.
+  const revealCard = useCallback((id: string) => {
+    const node = nodesRef.current.find((candidate) => candidate.id === id);
+    if (!node) return;
+    const top = flowToScreenPosition(node.position);
+    const bottom = flowToScreenPosition({
+      x: node.position.x + (node.measured?.width ?? defaultCardWidth),
+      y: node.position.y + (node.measured?.height ?? 460),
+    });
+    if (top.x >= 0 && top.y >= 0 && bottom.x <= window.innerWidth && bottom.y <= window.innerHeight) return;
+    void setCenter(node.position.x + defaultCardWidth / 2, node.position.y + 230,
+      { zoom: getZoom(), duration: 0 });
+  }, [flowToScreenPosition, getZoom, setCenter]);
+
   const newCard = useCallback(() => {
     if (operationInProgress.current) return;
     const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: "Blank sound", duration: 0,
       waveform: [], ...normalizePlaybackSettings({}, 0), mode: "empty", position: placeCard() });
     editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
-  }, [makeNode, placeCard, editNodes]);
+    revealCard(node.id);
+  }, [makeNode, placeCard, editNodes, revealCard]);
 
   const addPattern = useCallback(() => {
     if (operationInProgress.current) return;
@@ -2744,7 +2784,8 @@ function Canvas() {
     const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: `Pattern ${index}`, duration: 0,
       waveform: [], ...normalizePlaybackSettings({}, 0), mode: "pattern", pattern: { columns: [] }, position: placeCard() });
     editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
-  }, [makeNode, placeCard, editNodes]);
+    revealCard(node.id);
+  }, [makeNode, placeCard, editNodes, revealCard]);
 
   const addEffect = useCallback((kind: "Filter" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter") => {
     if (operationInProgress.current) return;
@@ -2755,7 +2796,8 @@ function Canvas() {
       Distortion: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter };
     const card = makeEffect({ id: crypto.randomUUID(), name: `${kind} ${index}`, position: placeCard(), settings: settings[kind] });
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), { ...card, selected: true }));
-  }, [editNodes, makeEffect, placeCard]);
+    revealCard(card.id);
+  }, [editNodes, makeEffect, placeCard, revealCard]);
 
   const addModulator = useCallback((type: ModulatorSettings["type"], target?: ModulationTarget) => {
     if (operationInProgress.current) return;
@@ -2773,7 +2815,8 @@ function Canvas() {
     editNodes((current) => target
       ? appendCard(current, { ...node, data: { ...node.data, modulationTargets: [target] } })
       : appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
-  }, [editNodes, makeModulator, placeCard]);
+    revealCard(node.id);
+  }, [editNodes, makeModulator, placeCard, revealCard]);
 
   const addRecording = useCallback(async (file: File) => {
     if (!beginOperation("Preparing recording…")) { setMessage("The recording is ready. Choose Add recorded take when the current operation finishes."); return false; }
@@ -2782,12 +2825,13 @@ function Canvas() {
       if (!audio) return false;
       const node = makeNode({ id: crypto.randomUUID(), ...wholeAudio(audio), position: placeCard() });
       editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
+      revealCard(node.id);
       return true;
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "The recording could not be added.");
       return false;
     } finally { finishOperation(); }
-  }, [beginOperation, finishOperation, makeNode, placeCard, editNodes]);
+  }, [beginOperation, finishOperation, makeNode, placeCard, editNodes, revealCard]);
 
   useEffect(() => {
     let cancelled = false;
@@ -3214,9 +3258,15 @@ function Canvas() {
             <cardViewContext.Provider value={cardView}>
             <patternSourcesContext.Provider value={patternSources}>
             <ReactFlow
+              onlyRenderVisibleElements
               inert={busy !== null}
               deleteKeyCode={busy === null ? ["Backspace", "Delete"] : null}
               nodes={nodes.map(node => ({ ...node,
+                // Estimates let visible-only rendering cull (and the minimap
+                // place) cards before they have ever been measured on screen.
+                initialWidth: node.data.sourceId || node.data.effect || node.data.modulator || node.data.pattern
+                  ? defaultCardWidth : defaultCardWidth * 1.2,
+                initialHeight: node.data.effect?.type === "limiter" ? 620 : 460,
                 draggable: canvasInteractive && !lockedCards.has(node.id),
                 selectable: canvasInteractive,
                 connectable: canvasInteractive,
