@@ -45,7 +45,7 @@ Candidate 0.120.0, alpha. Built with React, TypeScript, Vite, and Tone.js. Most 
 
 ## License
 
-SoundThing is source-available under [Apache 2.0 with Commons Clause 1.0 and additional permissions](LICENSE). Free forks, commercial music production, voluntary sponsorships and portfolio use are welcome. Selling SoundThing itself or substantially equivalent versions requires separate permission under the license terms.
+SoundThing is free and open-source software under the [GNU General Public License, version 3 or later](LICENSE) (GPL-3.0-or-later), to the extent the relevant rights are held. You may use, study, modify, share and sell the software under its terms. Distributed covered derivatives must preserve the applicable GPL freedoms.
 
 Your original music and creative work are yours. SoundThing claims no ownership or royalties over them. Third-party components and bundled assets retain their separate terms; see [Third-party notices](THIRD_PARTY_NOTICES.md).
 
