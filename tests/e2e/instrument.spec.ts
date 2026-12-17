@@ -102,7 +102,7 @@ test("one MIDI button records and overdubs a loop without relearning", async ({ 
   await page.getByRole("button", { name: "New card", exact: true }).click();
   await page.getByRole("button", { name: "Fit View", exact: true }).click();
   const blank = page.getByRole("article", { name: "Blank sound", exact: true });
-  await blank.getByText("Record loop", { exact: true }).click();
+  await blank.getByRole("button", { name: "Record", exact: true }).click();
   await blank.getByText("MIDI Learn", { exact: true }).click();
   await enableMidiInSettings(page, blank);
   const learn = blank.getByRole("button", { name: "Learn Record", exact: true });
@@ -150,7 +150,7 @@ test("one MIDI button records and overdubs a loop without relearning", async ({ 
   await expect.poll(layerLevel).toBeLessThan(-55);
   await expect(take.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
-  await blank.getByText("Record loop", { exact: true }).press("Enter");
+  await blank.getByRole("button", { name: "Record", exact: true }).press("Enter");
   await blank.getByText("MIDI Learn", { exact: true }).press("Enter");
   await expect(learn).toHaveText("Ch 2 · CC 44");
 });
@@ -164,7 +164,7 @@ test("a saved blank-card MIDI binding arms a full fixed-bar microphone take afte
   await bpm.fill("240");
   await bpm.press("Enter");
   const blank = page.getByRole("article", { name: "Blank sound", exact: true });
-  await blank.getByText("Record loop", { exact: true }).click();
+  await blank.getByRole("button", { name: "Record", exact: true }).click();
   await blank.getByRole("combobox", { name: "Loop input" }).selectOption("mic");
   await blank.getByRole("combobox", { name: "Loop length" }).selectOption("1");
   await blank.getByText("MIDI Learn", { exact: true }).click();
@@ -203,7 +203,7 @@ test("a saved blank-card MIDI binding arms a full fixed-bar microphone take afte
     await projectAction(fresh, "Open project");
     await (await chooser).setFiles(path);
     const reopened = fresh.getByRole("article", { name: "Blank sound", exact: true });
-    await reopened.getByText("Record loop", { exact: true }).click();
+    await reopened.getByRole("button", { name: "Record", exact: true }).click();
     await expect(reopened.getByRole("combobox", { name: "Loop input" })).toHaveValue("mic");
     await expect(reopened.getByRole("combobox", { name: "Loop length" })).toHaveValue("1");
     await reopened.getByText("MIDI Learn", { exact: true }).click();

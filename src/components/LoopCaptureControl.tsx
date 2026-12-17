@@ -33,16 +33,17 @@ export type LoopCaptureControlProps = {
   id: string;
   settings?: BlankLoopSettings;
   bindings?: LoopMidiBindings;
+  defaultOpen?: boolean;
   onSettingsChange: (settings: BlankLoopSettings) => void;
 };
 
-export default function LoopCaptureControl({ id, settings = defaultBlankLoop, bindings, onSettingsChange }: LoopCaptureControlProps) {
+export default function LoopCaptureControl({ id, settings = defaultBlankLoop, bindings, defaultOpen, onSettingsChange }: LoopCaptureControlProps) {
   const { status, start } = useContext(loopCaptureContext);
   const { cancel } = useContext(loopMidiContext);
   if (status?.cardId === id) return <ActiveLoopCapture capture={status} />;
 
   const { source, bars } = settings;
-  return <details className="loop-capture" onToggle={(event) => {
+  return <details className="loop-capture" open={defaultOpen} onToggle={(event) => {
     if (!event.currentTarget.open) cancel(id);
   }}>
     <summary>Record loop</summary>

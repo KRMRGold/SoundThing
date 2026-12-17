@@ -14,7 +14,7 @@ async function setUp(page: Page) {
   await page.getByRole("button", { name: "New card", exact: true }).click();
   await page.getByRole("button", { name: "Fit View" }).click();
   const blank = page.getByRole("article", { name: "Blank sound", exact: true });
-  await blank.getByText("Record loop", { exact: true }).click();
+  await blank.getByRole("button", { name: "Record", exact: true }).click();
   return { backing, blank };
 }
 

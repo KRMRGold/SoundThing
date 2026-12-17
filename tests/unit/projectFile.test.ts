@@ -318,6 +318,23 @@ test("format 9 restores blank-card recording settings and MIDI Record bindings",
     .rejects.toThrow("invalid loop controls");
 });
 
+test("format 45 round-trips New Sound creation knobs on a blank card and rejects them in older formats", async () => {
+  const blank = {
+    ...thing, id: "blank", sourceId: "", sourceName: "Blank sound", mode: "empty" as const, loop: false,
+    samplePitch: 5, width: 140, pan: -0.5, volumeDb: -12,
+  };
+  const archive = await createProjectFile([blank, thing], [source]);
+  const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
+  expect(manifest.version).toBe(45);
+  expect(await readProjectFile(new File([archive], "creation.soundthing"))).toMatchObject({ soundThings: [blank, thing] });
+
+  manifest.version = 44;
+  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
+  await expect(readProjectFile(new File([zipSync(contents)], "legacy-creation.soundthing")))
+    .rejects.toThrow("Invalid sample pitch settings.");
+});
+
 test("format 6 round-trips filter routing and rejects duplicate or missing destinations", async () => {
   const blank = { ...thing, id: "blank", sourceId: "", sourceName: "Blank sound", mode: "empty" as const };
   const combined = { ...thing, parts: [{ sourceId: source.id, name: source.name, start: 0, end: 1 }] };

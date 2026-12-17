@@ -182,9 +182,9 @@ test("draw audio on a blank card and combine selected regions on a single card",
   await page.goto("/");
   const newCard = page.getByRole("button", { name: "New card", exact: true });
   await newCard.click();
-  const blank = page.locator(".sound-thing").filter({ hasText: "Drop audio or browse" });
-  await blank.getByText("Generate sound", { exact: true }).click();
-  await blank.getByRole("combobox", { name: "Shape" }).selectOption("Draw");
+  const blank = page.getByRole("article", { name: "Blank sound", exact: true });
+  await expect(blank.getByRole("button", { name: "Draw", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(blank.getByRole("button", { name: "Make sample card →", exact: true })).toBeDisabled();
   await fit(page);
   const drawing = (await blank.getByRole("img", { name: "Draw waveform" }).boundingBox())!;
   const x = (fraction: number) => drawing.x + drawing.width * fraction;
@@ -195,7 +195,7 @@ test("draw audio on a blank card and combine selected regions on a single card",
   await page.mouse.move(x(0.74), y(0.85), { steps: 9 });
   await page.mouse.move(x(0.95), y(0.5), { steps: 5 });
   await page.mouse.up();
-  await blank.getByRole("button", { name: "Create sample" }).click();
+  await blank.getByRole("button", { name: "Make sample card →", exact: true }).click();
   const drawn = sample(page, "Drawn waveform.wav");
   await drawn.getByRole("button", { name: "Play", exact: true }).click();
   await hear(page);
@@ -452,4 +452,36 @@ test("record audio already playing and play the take back", async ({ page }) => 
   await expect(source.getByRole("button", { name: "Stop", exact: true })).toBeDisabled({ timeout: 8000 });
   await take.getByRole("button", { name: "Play", exact: true }).click();
   await hear(page, 440);
+});
+
+test("New Sound card shows all tools, tone carries knobs, file stages until Make", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New card", exact: true }).click();
+  const blank = page.getByRole("article", { name: "Blank sound", exact: true });
+  for (const tool of ["Draw", "Record", "Tone", "Noise", "File"]) {
+    await expect(blank.getByRole("button", { name: tool, exact: true })).toBeVisible();
+  }
+  await expect(blank.getByText(/drag audio/i)).toHaveCount(0);
+  // Tone tool + creation knobs carry into the sample card.
+  await blank.getByRole("button", { name: "Tone", exact: true }).click();
+  await blank.getByRole("slider", { name: "Pitch", exact: true }).fill("5");
+  await blank.getByRole("slider", { name: "Level", exact: true }).fill("-12");
+  await blank.getByRole("button", { name: "Make sample card →", exact: true }).click();
+  const tone = sample(page, "Sine.wav");
+  await expect(tone).toBeVisible();
+  await expect(tone.getByRole("slider", { name: "Pitch", exact: true })).toHaveValue("5");
+  await expect(tone.getByRole("slider", { name: "Level", exact: true })).toHaveValue("-12");
+
+  // File tool stages the chosen file; nothing converts until Make.
+  await page.getByRole("button", { name: "New card", exact: true }).click();
+  const second = page.getByRole("article", { name: "Blank sound", exact: true });
+  await second.getByRole("button", { name: "File", exact: true }).click();
+  const wav = makeToneWav({ segments: [{ freq: 330, seconds: 1 }] });
+  const chooser = page.waitForEvent("filechooser");
+  await second.getByRole("button", { name: "Open file", exact: true }).click();
+  await (await chooser).setFiles({ name: "staged.wav", mimeType: "audio/wav", buffer: Buffer.from(wav) });
+  await expect(second.getByText("staged.wav", { exact: true })).toBeVisible();
+  await expect(sample(page, "staged.wav")).toHaveCount(1); // still the blank card showing the name
+  await second.getByRole("button", { name: "Make sample card →", exact: true }).click();
+  await expect(sample(page, "staged.wav").getByRole("button", { name: "Play", exact: true })).toBeVisible();
 });

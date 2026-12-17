@@ -135,6 +135,9 @@ import { referencedSourceIds, remapRoutingSources, remapSources } from "./storag
 
 export type SoundThingData = PlaybackSettings & CardMix & {
   previewOnly?: boolean;
+  // Audio file staged on a New Sound card (dropped, not yet made into a
+  // sample card). In-memory only; never stored in projects/workspaces.
+  pendingFile?: File;
   color?: CardColor;
   bookmarks?: KnobBookmarks;
   onCardChange: (id: string, changes: Partial<CardMix & { color?: CardColor; sourceName: string; bookmarks?: KnobBookmarks }>) => void;
@@ -436,6 +439,16 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
       </div>
 
       {empty ? <EmptySound previewOnly={data.previewOnly} id={id} settings={data.loopRecording} bindings={data.midiBindings}
+        knobs={{ pitch: data.samplePitch ?? 0, level: data.volumeDb, pan: data.pan ?? 0, width: data.width ?? defaultStereoWidth }}
+        onKnobs={(changes) => {
+          if (changes.level !== undefined) data.onSettingsChange(id, { volumeDb: changes.level });
+          const mix: Partial<CardMix> = {};
+          if (changes.pitch !== undefined) mix.samplePitch = changes.pitch || undefined;
+          if (changes.pan !== undefined) mix.pan = changes.pan;
+          if (changes.width !== undefined) mix.width = changes.width === defaultStereoWidth ? undefined : changes.width;
+          if (Object.keys(mix).length) data.onCardChange(id, mix);
+        }}
+        pendingFile={data.pendingFile}
         onSettingsChange={(settings) => data.onLoopRecordingChange(id, settings)} onFile={(file) => data.onLoadFile(id, file)}
         onGenerate={(shape, drawing, seconds, frequency) => data.onGenerate(id, shape, drawing, seconds, frequency)} /> : rack ? (
         <DrumRack key={data.sourceId} id={id} rack={rack} audio={getDecodedAudio(data.sourceId)} waveform={data.waveform}
@@ -715,7 +728,7 @@ function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.bookmarks && { bookmarks: node.data.bookmarks }),
     ...(node.data.pan && { pan: node.data.pan }),
     ...(node.data.width !== undefined && { width: node.data.width }),
-    ...(node.data.samplePitch && !node.data.instrument && !node.data.rack && node.data.sourceId && { samplePitch: node.data.samplePitch }),
+    ...(node.data.samplePitch && !node.data.instrument && !node.data.rack && !node.data.pattern && { samplePitch: node.data.samplePitch }),
     ...(node.data.muted && { muted: true }),
     ...(node.data.solo && { solo: true }),
     duration: node.data.duration,
@@ -2140,7 +2153,10 @@ function Canvas() {
       const audio = await load();
       if (!audio) return;
       editNodes((current) => current.map((node) => node.id === id && !node.data.sourceId && !node.data.pattern ? {
-        ...node, data: { ...node.data, ...wholeAudio(audio), midiBindings: undefined, loopRecording: undefined },
+        // Creation-card knobs carry into the sample card: Level overrides the
+        // whole-audio default; Pitch/Pan/Width already live on the node data.
+        ...node, data: { ...node.data, ...wholeAudio(audio), volumeDb: node.data.volumeDb,
+          pendingFile: undefined, midiBindings: undefined, loopRecording: undefined },
       } : node));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not load the sound.");
@@ -2216,7 +2232,11 @@ function Canvas() {
             ...normalizePlaybackSettings({ sampleStart: region.part.start, sampleEnd: region.part.end, ...region.fades, ...region.playback }, region.duration) },
         } : node));
       }
-    } else if (file && !into.sourceId) loadCardFile(id, file);
+    } else if (file && !into.sourceId) {
+      // Stage the dropped file on the New Sound card; Make sample card converts.
+      setNodes((current) => current.map((node) => node.id === id
+        ? { ...node, data: { ...node.data, pendingFile: file } } : node));
+    }
     else if (file) setMessage("Drop files on a blank card, drum pad, or the canvas.");
   }, [appendOrEditParts, beginOperation, cancelMidiLearning, captureActive, finishOperation, loadCardFile, loadImpulse, editNodes, updatePattern, updateRack]);
 
