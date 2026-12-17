@@ -17,7 +17,7 @@ function source(id: string, name: string, frequency: number | null): AudioSource
 function card(source: AudioSourceRecord, index = 0): StoredSoundThing {
   return {
     id: `card-${source.id}`, sourceId: source.id, sourceName: source.name,
-    duration: source.duration, waveform: source.waveform, position: { x: 130 + 470 * index, y: 160 },
+    duration: source.duration, waveform: source.waveform, position: { x: 130 + 560 * index, y: 160 },
     playbackRate: 1, volumeDb: -6, loop: false,
     sampleStart: 0, sampleEnd: 3, loopStart: 0, loopEnd: 3,
   };
@@ -238,7 +238,7 @@ for (const granted of [true, false]) {
     }, granted);
     await page.reload();
     await page.getByRole("button", { name: "Protect local storage" }).click();
-    await expect(page.locator(".storage-status").getByRole("status")).toHaveText(granted ? "Local storage protected from auto-clear" : "Browser declined storage protection");
+    await expect(page.locator(".storage-status").getByRole("status")).toContainText(granted ? "Local storage protected from auto-clear" : "Browser declined storage protection");
   });
 }
 
@@ -356,6 +356,13 @@ test("two simultaneous cleanup requests preserve the other tab’s sources", asy
     await expect(tab.getByText(/Close the other SoundThing tabs to clean unused audio/)).toBeVisible();
   }
   expect((await inventory(page)).sources).toHaveLength(2);
+  // Autosave makes the other tab's canvas the shared current workspace, so
+  // its source stays protected until that card is deleted there.
+  await other.locator(".sound-thing").filter({ hasText: "other.wav" })
+    .getByRole("button", { name: "Delete card" }).click();
+  await expect(other.locator(".sound-thing")).toHaveCount(1);
+  await expect.poll(async () => (await inventory(page)).current!.soundThings
+    .map((thing) => thing.sourceName)).toEqual(["main.wav"]);
   await other.close();
   await expect.poll(async () => page.evaluate(async () => {
     const snapshot = await navigator.locks.query();

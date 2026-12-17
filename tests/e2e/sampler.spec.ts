@@ -651,10 +651,9 @@ test("an offscreen playhead catches up when its card comes back into view", asyn
   await expect(marker).not.toBeInViewport();
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
-  const offscreenPosition = await marker.evaluate((element) => element.style.transform);
+  await expect(marker).toHaveCount(0); // virtualized while off-screen
   await expect.poll(() => page.evaluate(() =>
     window.__soundthingTest!.inspectEngine().playing[0]?.position ?? -1)).toBeGreaterThan(0.4);
-  expect(await marker.evaluate((element) => element.style.transform)).toBe(offscreenPosition);
 
   await page.getByRole("button", { name: "Fit View" }).click();
   await expect(marker).toBeInViewport();
@@ -841,17 +840,31 @@ test("stereo Width adjusts the side signal, preserves mono and reopens with the 
     }, id);
   }
 
+  // Single RMS reads dip when audio rendering is starved under load, so
+  // poll each reading until it reaches the expected level (still fails if
+  // the gain is genuinely wrong).
+  async function measureWhen(sound: Locator, ok: (levels: number[]) => boolean) {
+    let levels: number[] = [];
+    await expect.poll(async () => { levels = await measure(sound); return ok(levels); },
+      { timeout: 15_000 }).toBe(true);
+    return levels;
+  }
+  const close = (value: number, expected: number) => Math.abs(value - expected) < 0.005;
+
   await card.getByRole("button", { name: "Play", exact: true }).press("Enter");
-  await expect.poll(async () => (await measure(card))[0]).toBeGreaterThan(0.06);
-  const [originalLeft, originalRight] = await measure(card);
-  expect(originalLeft).toBeCloseTo(0.2 * 10 ** (-6 / 20) / Math.SQRT2, 2);
+  const expectedLeft = 0.2 * 10 ** (-6 / 20) / Math.SQRT2;
+  const [originalLeft, originalRight] = await measureWhen(card,
+    ([left, right]) => close(left, expectedLeft) && right < 0.002);
+  expect(originalLeft).toBeCloseTo(expectedLeft, 2);
   expect(originalRight).toBeLessThan(0.002);
   await width.fill("0");
-  const [centerLeft, centerRight] = await measure(card);
+  const [centerLeft, centerRight] = await measureWhen(card,
+    ([left, right]) => close(left, originalLeft / 2) && Math.abs(right - left) < 0.0005);
   expect(centerLeft).toBeCloseTo(originalLeft / 2, 2);
   expect(centerRight).toBeCloseTo(centerLeft, 3);
   await width.fill("200");
-  const [wideLeft, wideRight] = await measure(card);
+  const [wideLeft, wideRight] = await measureWhen(card,
+    ([left, right]) => close(left, originalLeft * 1.5) && close(right, originalLeft / 2));
   expect(wideLeft).toBeCloseTo(originalLeft * 1.5, 2);
   expect(wideRight).toBeCloseTo(originalLeft / 2, 2);
 
@@ -870,11 +883,11 @@ test("stereo Width adjusts the side signal, preserves mono and reopens with the 
   const mono = page.getByRole("article", { name: "mono.wav", exact: true });
   await mono.getByRole("combobox", { name: "Mode" }).selectOption("loop");
   await mono.getByRole("button", { name: "Play", exact: true }).press("Enter");
-  await expect.poll(async () => (await measure(mono))[0]).toBeGreaterThan(0.07);
-  const [monoOriginal] = await measure(mono);
+  const [monoOriginal] = await measureWhen(mono, ([left]) => left > 0.07);
   expect(monoOriginal).toBeGreaterThan(0.05);
   await mono.getByRole("slider", { name: "Width" }).fill("200");
-  const [monoLeft, monoRight] = await measure(mono);
+  const [monoLeft, monoRight] = await measureWhen(mono,
+    ([left, right]) => close(left, monoOriginal) && Math.abs(right - left) < 0.0005);
   expect(monoLeft).toBeCloseTo(monoOriginal, 2);
   expect(monoRight).toBeCloseTo(monoLeft, 3);
 });

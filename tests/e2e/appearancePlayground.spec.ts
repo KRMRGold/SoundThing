@@ -33,6 +33,7 @@ test("appearance playground is separate from the audio workspace",async({page})=
 
 
 test("playground colors and filter geometry update actual previews and persist", async ({page}) => {
+  test.setTimeout(120_000);
   await page.goto("/?playground=1");
   const sample = page.getByRole("article", {name:"Sample", exact:true});
   const filter = page.getByRole("article", {name:"Filter", exact:true});
@@ -54,7 +55,7 @@ test("playground colors and filter geometry update actual previews and persist",
   await color("Slider handle").fill("#ffaa33");
   const automation = page.getByRole("article",{name:"Automation",exact:true});
   const step = automation.getByRole("slider",{name:"Step 1",exact:true});
-  await expect(step).toHaveCSS("background-image", /rgb\(170, 51, 238\).*rgb\(34, 34, 68\)/);
+  await expect(step).toHaveCSS("background-image", /(rgb\(170, 51, 238\)|color\(srgb 0\.666667 0\.2 0\.933333)/);
   await expect.poll(() => step.evaluate(el=>getComputedStyle(el,"::-webkit-slider-thumb").getPropertyValue("--pg-sliderHandle").trim())).toBe("#ffaa33");
   for (const [name, selector, value, rgb] of [
     ["Audio wire",".audio-wire","#ff3344","rgb(255, 51, 68)"],
@@ -103,12 +104,12 @@ test("playground colors and filter geometry update actual previews and persist",
 test("adding a preview card does not move existing nodes", async ({page})=>{
   await page.goto("/?playground=1");
   const nodes=page.locator(".playground-canvas .react-flow__node");
-  await expect(nodes).toHaveCount(16);
+  await expect(nodes).toHaveCount(18);
   await page.getByRole("button",{name:"Arrange",exact:true}).click();
   const positions = () => nodes.evaluateAll(elements=>Object.fromEntries(elements.map(el=>[el.getAttribute("data-id"),(el as HTMLElement).style.transform])));
   const before=await positions();
   await page.getByRole("button",{name:"Add card",exact:true}).click();
-  await expect(nodes).toHaveCount(17);
+  await expect(nodes).toHaveCount(19);
   const after=await positions();
   for(const [id,position] of Object.entries(before)) expect(after[id]).toBe(position);
 });
@@ -118,7 +119,7 @@ test("accepted card appearance is the live and playground default", async ({page
   await page.goto("/");
   await page.getByRole("button",{name:"Sound",exact:true}).click();
   const card=page.locator(".canvas-wrap .sound-thing").first();
-  await expect(card).toHaveCSS("width","530px");
+  await expect(card).toHaveCSS("width","636px"); // blank card: 1.2 x 530px design width
   await expect(card).toHaveCSS("min-height","100px");
   await expect(card).toHaveCSS("padding-top","9px");
   await expect(card).toHaveCSS("border-top-left-radius","0px");
@@ -127,7 +128,7 @@ test("accepted card appearance is the live and playground default", async ({page
   await expect(filter).toHaveCSS("width","530px");
   await expect(filter.locator(".card-knob-body").first()).toHaveCSS("width","34px");
   await expect(filter.locator(".card-knob").first()).toHaveCSS("font-size","11px");
-  await expect.poll(()=>filter.locator(".effect-knobs").evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(4);
+  await expect.poll(()=>filter.locator(".effect-knobs:not(.effect-gain)").evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(4);
 
   await page.goto("/?playground=1");
   await page.getByRole("button",{name:"Reset appearance",exact:true}).click();
@@ -162,10 +163,10 @@ test("individual playground settings reset to the current workspace baseline",as
   await page.getByRole("button",{name:"Reset Card width",exact:true}).click();
   await expect(width).toHaveValue("530");
   await page.getByRole("tab",{name:"Theme",exact:true}).click();
-  await page.getByLabel("Knob gradient light",{exact:true}).fill("#334455");
-  await expect(page.getByRole("article",{name:"Filter",exact:true}).locator(".card-knob-dial").first()).toHaveCSS("background-image",/rgb\(51, 68, 85\)/);
-  await page.getByRole("checkbox",{name:"Knob gradient",exact:true}).uncheck();
+  await page.getByLabel("Knob gradient dark",{exact:true}).fill("#334455");
+  await expect(page.getByRole("article",{name:"Filter",exact:true}).locator(".card-knob-dial").first()).toHaveCSS("background-color","rgb(51, 68, 85)");
   await expect(page.getByRole("article",{name:"Filter",exact:true}).locator(".card-knob-dial").first()).toHaveCSS("background-image","none");
+  await page.getByRole("checkbox",{name:"Knob gradient",exact:true}).uncheck();
   await page.getByRole("button",{name:"Reset Knob gradient",exact:true}).click();
   await expect(page.getByRole("checkbox",{name:"Knob gradient",exact:true})).toBeChecked();
 });

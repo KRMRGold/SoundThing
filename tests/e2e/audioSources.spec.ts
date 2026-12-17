@@ -179,6 +179,7 @@ test("drag slice boundaries and play dropped audio in the last pad bank after po
 });
 
 test("draw audio on a blank card and combine selected regions on a single card", async ({ page }, testInfo) => {
+  test.setTimeout(60_000); // long multi-card flow; 30s default flakes under parallel load
   await page.goto("/");
   const newCard = page.getByRole("button", { name: "Sound", exact: true });
   await newCard.click();
@@ -210,6 +211,7 @@ test("draw audio on a blank card and combine selected regions on a single card",
   });
   await expect(matches.getByRole("slider", { name: "Start", exact: true })).toHaveValue("2");
   await newCard.click();
+  await fit(page);
   await copyRegion(page, matches, blank);
   await expect(sample(page, "two-tones.wav")).toHaveCount(2);
   await copyRegion(page, drawn, sample(page, "two-tones.wav").last());

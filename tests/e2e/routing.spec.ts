@@ -15,7 +15,7 @@ async function importTone(page: Page, name = "route-tone.wav", audio = wav) {
 
 
 async function chooseOutput(card: Locator, label: string) {
-  const summary = card.locator("details.card-output summary");
+  const summary = card.locator("details.card-output summary[aria-label='Audio output']");
   await summary.click();
   await card.getByRole("checkbox", { name: label, exact: true }).check();
   await summary.click();
@@ -169,7 +169,7 @@ test("distortion adds harmonics, compressor controls level and their chain reope
   const distortion = page.getByRole("article", { name: "Distortion 1", exact: true });
   const compressor = page.getByRole("article", { name: "Compressor 1", exact: true });
   const knob = (card: Locator, name: string) => card.getByRole("slider", { name, exact: true });
-  const output = (card: Locator) => card.locator("details.card-output summary");
+  const output = (card: Locator) => card.locator("details.card-output summary[aria-label='Audio output']");
   await chooseOutput(source, "Distortion 1");
   await knob(distortion, "Drive").fill("30");
   await knob(distortion, "Tone").fill("16000");
@@ -231,7 +231,7 @@ test("wires a playing sampler to an audible filter and restores saved routing", 
 
   await wireCards(page, sound, effect);
   await expect(page.locator(".react-flow__edge.audio-wire")).toHaveCount(1);
-  await expect(sound.locator("details.card-output summary")).toContainText("Filter 1");
+  await expect(sound.locator("details.card-output summary[aria-label='Audio output']")).toContainText("Filter 1");
   await expect.poll(() => masterRms(page)).toBeLessThan(dry / 20);
   await expect(sound.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
 
@@ -285,7 +285,7 @@ test("deleting two selected filters reroutes a live loop to Master and Undo rest
   await fit(page);
   const first = page.getByRole("article", { name: "Filter 1", exact: true });
   const second = page.getByRole("article", { name: "Filter 2", exact: true });
-  const output = sound.locator("details.card-output summary");
+  const output = sound.locator("details.card-output summary[aria-label='Audio output']");
   const wires = page.locator(".react-flow__edge.audio-wire");
   await first.getByRole("slider", { name: "Cutoff" }).press("Home");
   await chooseOutput(sound, "Filter 1");
@@ -319,7 +319,7 @@ test("chains filters live, allows protected feedback, and restores the chain on 
   await fit(page);
   const first = page.getByRole("article", { name: "Filter 1", exact: true });
   const second = page.getByRole("article", { name: "Filter 2", exact: true });
-  const output = (card: Locator) => card.locator("details.card-output summary");
+  const output = (card: Locator) => card.locator("details.card-output summary[aria-label='Audio output']");
   const bypass = (card: Locator) => card.getByRole("button", { name: "Bypass", exact: true });
   const wires = page.locator(".react-flow__edge.audio-wire");
   await first.getByRole("slider", { name: "Cutoff" }).press("Home");
@@ -386,7 +386,7 @@ test("a Delay in an effects chain repeats on the master beat and restores its se
   await chooseOutput(sound, "Filter 1");
   await wireCards(page, filter, delay);
   await expect(page.locator(".react-flow__edge.audio-wire")).toHaveCount(2);
-  await expect(delay.locator("details.card-output summary")).toContainText("Master");
+  await expect(delay.locator("details.card-output summary[aria-label='Audio output']")).toContainText("Master");
   await feedback.fill("50");
   await mix.fill("50");
 
@@ -430,7 +430,7 @@ test("a Delay in an effects chain repeats on the master beat and restores its se
   await expect(page.locator(".react-flow__edge.audio-wire")).toHaveCount(2);
   await expectEchoes(0.45);
   await delay.getByRole("button", { name: "Delete card", exact: true }).press("Enter");
-  await expect(filter.locator("details.card-output summary")).toContainText("Master");
+  await expect(filter.locator("details.card-output summary[aria-label='Audio output']")).toContainText("Master");
   await expect(page.locator(".react-flow__edge.audio-wire")).toHaveCount(1);
   await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
   await expect(readout).toHaveText("450 ms");
@@ -640,7 +640,7 @@ test("a Ducker uses a separate control wire, preserves the trigger audio, and re
   await expect(page.locator(".react-flow__edge.control-wire")).toHaveCount(1);
   await expect.poll(() => levelAt(page, 220)).toBeLessThan(bassLevel - 8);
   await expect.poll(() => levelAt(page, 880)).toBeCloseTo(keyLevel, 0);
-  await expect(key.locator("details.card-output summary")).toContainText("Master");
+  await expect(key.locator("details.card-output summary[aria-label='Audio output']")).toContainText("Master");
   await sidechain.selectOption("");
   await expect(page.locator(".react-flow__edge.control-wire")).toHaveCount(0);
   await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
@@ -1061,11 +1061,11 @@ test("fan-out to two effects and protected self-feedback delay decays", async ({
   await chooseOutput(sound, "Filter 1");
   await chooseOutput(sound, "Delay 1");
   await expect(wires).toHaveCount(2);
-  await expect(sound.locator("details.card-output summary")).toContainText("Filter 1 + Delay 1");
+  await expect(sound.locator("details.card-output summary[aria-label='Audio output']")).toContainText("Filter 1 + Delay 1");
   // Self-feedback on the delay via its output picker; Master stays on.
   await chooseOutput(delay, "Delay 1 (itself)");
   await expect(wires).toHaveCount(3);
-  await expect(delay.locator("details.card-output summary")).toContainText("Master + Delay 1 (itself)");
+  await expect(delay.locator("details.card-output summary[aria-label='Audio output']")).toContainText("Master + Delay 1 (itself)");
   await delay.getByRole("slider", { name: "Mix", exact: true }).fill("60");
   await delay.getByRole("slider", { name: "Feedback", exact: true }).fill("0");
   await sound.getByRole("button", { name: "Play", exact: true }).press("Enter");
