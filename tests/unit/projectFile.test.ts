@@ -498,8 +498,15 @@ test("format 22 round-trips modulators and validates matching ports and editable
   await expect(createProjectFile([thing], [source], 85, {
     ...routing, modulations: [{ sourceId: "lfo", targetId: "filter", parameter: "level" }],
   })).rejects.toThrow("incompatible modulation connection");
+  // A second modulator on the same knob is expanded modulation (format 44);
+  // an exact duplicate route is still rejected.
+  const shared = await createProjectFile([thing], [source], 85, {
+    ...routing, modulations: [...routing.modulations, { sourceId: "lfo", targetId: "filter", parameter: "cutoff" as const }],
+  });
+  const sharedManifest = JSON.parse(strFromU8(unzipSync(new Uint8Array(await shared.arrayBuffer()))["manifest.json"]));
+  expect(sharedManifest.version).toBe(44);
   await expect(createProjectFile([thing], [source], 85, {
-    ...routing, modulations: [...routing.modulations, { sourceId: "lfo", targetId: "filter", parameter: "cutoff" }],
+    ...routing, modulations: [...routing.modulations, routing.modulations[0]],
   })).rejects.toThrow("maps a parameter more than once");
   await expect(createProjectFile([thing], [source], 85, {
     ...routing, modulators: [{ ...routing.modulators[1], settings: { ...defaultPattern, steps: [101] } }],

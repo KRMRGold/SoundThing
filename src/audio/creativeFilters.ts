@@ -13,7 +13,7 @@ export function isCombAvailable() {
 }
 function reportUnavailable(context: BaseAudioContext) { unavailable.add(context); listeners.forEach(listener => listener()); }
 
-export function createCreativeFilter(context: BaseAudioContext, initial: FilterSettings) {
+export function createCreativeFilter(context: BaseAudioContext, initial: FilterSettings, onReady?: () => void) {
   const kind = initial.type;
   const input = context.createGain(), output = context.createGain(), dry = context.createGain(), wet = context.createGain();
   input.connect(dry).connect(output); wet.connect(output);
@@ -74,12 +74,33 @@ export function createCreativeFilter(context: BaseAudioContext, initial: FilterS
       processor.onprocessorerror = fail;
       combUpdate(settings.comb ?? defaultComb, true);
       input.connect(processor); inputConnected = true; processor.connect(wet);
-      ready = true; update(settings);
+      ready = true; update(settings); onReady?.();
     } catch { if (!disposed) fail(); }
   }
   if (kind === "comb") { update(initial, true); void startComb(); }
   else { ready = true; update(initial, true); }
-  return { kind, input, output, update, dispose() {
+  return { kind, input, output, update,
+    // AudioParams a modulator can drive directly. Formant vowel/shift are
+    // applied from JS instead (see cardMixer) because band frequencies
+    // move nonlinearly with them.
+    parameter(id: string) {
+      if (kind === "comb") {
+        if (id === "mix") return { outputs: [{ param: dry.gain, factor: -0.01 }, { param: wet.gain, factor: 0.01 }] };
+        const name = id === "combFrequency" ? "frequency" : id === "combFeedback" ? "feedback" : id === "combDamping" ? "damping" : undefined;
+        const param = name ? processor?.parameters.get(name) : undefined;
+        if (!param) return undefined;
+        return { outputs: [{ param, factor: id === "combFrequency" ? 1 : id === "combFeedback" ? 0.01 : 0.0095 }] };
+      }
+      if (id === "mix") return { outputs: [{ param: dry.gain, factor: -0.01 }, { param: wet.gain, factor: 0.01 }] };
+      if (id === "formantFocus") return { outputs: bands.map(({ filter }) => ({ param: filter.Q, factor: 1 })) };
+      return undefined;
+    },
+    applyFormant(vowel: number, shift: number) {
+      if (kind !== "formant") return;
+      const base = settings.formant ?? defaultFormant;
+      formantUpdate({ ...base, vowel, shift }, false);
+    },
+    dispose() {
     disposed = true; disconnectProcessor(); input.disconnect(); dry.disconnect(); wet.disconnect(); output.disconnect();
     for (const { filter, level } of bands) { filter.disconnect(); level.disconnect(); }
   } };

@@ -82,7 +82,7 @@ export default function ReverbCard({ settings, onChange, onLoad, onImpulseDrop, 
         onChange={(value) => onChange({ decay: value })} />
       <CardKnob label="Pre-delay" modulationParameter="preDelay" resetValue={defaultReverb.preDelayMs} min={0} max={maxReverbPreDelay} step={1} value={preDelayMs} display={`${preDelayMs} ms`}
         onChange={(value) => onChange({ preDelayMs: value })} />
-      <CardKnob label="Dry" resetValue={100 - defaultReverb.mix} min={0} max={100} step={1} value={dry} display={`${dry}%`}
+      <CardKnob label="Dry" modulationParameter="dry" resetValue={100 - defaultReverb.mix} min={0} max={100} step={1} value={dry} display={`${dry}%`}
         onChange={(value) => onChange({ dry: value })} />
       <CardKnob label="Wet" modulationParameter="mix" resetValue={defaultReverb.mix} min={0} max={100} step={1} value={mix} display={`${mix}%`}
         onChange={(value) => onChange({ mix: value, dry })} />

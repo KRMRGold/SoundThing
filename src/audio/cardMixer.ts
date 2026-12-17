@@ -4,7 +4,7 @@ import { createCreativeFilter } from "./creativeFilters";
 import { createDucker } from "./ducker";
 import { createCompressor, createDistortion, createLimiter } from "./dynamics";
 import { effectGainLinear } from "./effectGain";
-import type { ModulationClock, ModulationRoute, ParameterId, StoredModulator } from "./modulation";
+import { lfoBaseRate, type ModulationClock, type ModulationRoute, type ParameterId, type StoredModulator } from "./modulation";
 import { ModulationEngine, type ParameterBinding } from "./modulationEngine";
 import { createReverbBuffer, maxReverbPreDelay } from "./reverb";
 import { defaultBpm } from "./tempo";
@@ -20,6 +20,9 @@ type ModulationPlan = {
   sources: readonly StoredModulator[];
   links: readonly ModulationRoute[];
   levels: ReadonlyMap<string, number>;
+  // Base values for JS-computed sound targets (ADSR in ms/%, Start/End in
+  // seconds against the card duration).
+  values?: ReadonlyMap<string, ReadonlyMap<ParameterId, { base: number; min?: number; max?: number }>>;
   clock: ModulationClock;
 };
 
@@ -77,10 +80,11 @@ class EffectChannel implements MixerOutput {
   private readonly wet: GainNode;
   get limiterReduction() { return this.limiter?.reduction ?? 0; }
   private settings?: EffectSettings;
+  private formantLive = { vowel: 0, shift: 0 };
   private bpm?: number;
 
   constructor(private readonly context: BaseAudioContext, settings: EffectSettings, bpm: number, readSource?: ReadSource,
-    onParametersChanged?: () => void) {
+    private readonly onParametersChanged?: () => void) {
     this.input = context.createGain();
     this.send = context.createGain();
     this.dry = context.createGain();
@@ -133,6 +137,9 @@ class EffectChannel implements MixerOutput {
     const wasReady = !("buffer" in this.processor) || this.processor.buffer !== null;
     this.settings = settings;
     this.bpm = bpm;
+    if ("cutoff" in settings && settings.formant) {
+      this.formantLive = { vowel: settings.formant.vowel, shift: settings.formant.shift };
+    }
     const time = this.context.currentTime;
     const apply = (param: AudioParam, value: number, glide: number) => {
       if (previous) param.setTargetAtTime(value, time, glide);
@@ -165,7 +172,7 @@ class EffectChannel implements MixerOutput {
       if (isCreativeFilter(settings.type)) {
         if (this.creative?.kind !== settings.type) {
           this.disposeCreative();
-          this.creative = createCreativeFilter(this.context, settings);
+          this.creative = createCreativeFilter(this.context, settings, () => this.onParametersChanged?.());
           this.input.connect(this.creative.input);
           this.creative.output.connect(this.wet);
         } else this.creative.update(settings);
@@ -212,6 +219,15 @@ class EffectChannel implements MixerOutput {
   modulationParameter(id: ParameterId): ParameterBinding | undefined {
     const { settings, processor } = this;
     if (!settings) return;
+    if (id === "outputGain") {
+      const total = (settings.outputGainDb ?? 0) + (settings.type === "distortion" ? settings.output : 0);
+      return { base: settings.outputGainDb ?? 0, gain: true, enabled: !settings.bypass,
+        outputs: [{ param: this.send.gain, factor: effectGainLinear(total, settings.bypass) }] };
+    }
+    if (id === "mix" && "cutoff" in settings) {
+      const creative = this.creative?.parameter("mix");
+      return creative ? { base: settings.comb?.mix ?? settings.formant?.mix ?? 100, enabled: !settings.bypass, outputs: creative.outputs } : undefined;
+    }
     if (id === "mix" && "mix" in settings) {
       return { base: settings.mix, enabled: !settings.bypass && (!("buffer" in processor) || processor.buffer !== null),
         outputs: settings.type === "reverb" && settings.dry !== undefined
@@ -221,16 +237,68 @@ class EffectChannel implements MixerOutput {
     if (settings.type === "delay" && id === "feedback" && this.feedback) {
       return bindParameter(settings.feedback, this.feedback.gain, 0.01);
     }
+    if (settings.type === "delay" && id === "delayTime" && "delayTime" in processor) {
+      return bindParameter(delaySeconds(settings.beats, this.bpm ?? defaultBpm), processor.delayTime);
+    }
     if (settings.type === "reverb" && id === "preDelay" && this.preDelay) {
       return bindParameter(settings.preDelayMs, this.preDelay.delayTime, 0.001);
+    }
+    if (settings.type === "reverb" && id === "dry") {
+      return { base: settings.dry ?? 100 - settings.mix, enabled: !settings.bypass && settings.dry !== undefined,
+        outputs: [{ param: this.dry.gain, factor: 0.01 }] };
     }
     if (settings.type === "ducker" && (id === "amount" || id === "release")) {
       const param = this.ducker?.parameter(id);
       if (param) return id === "amount" ? bindParameter(settings.amount, param, 0.01) : bindParameter(settings.releaseMs, param, 0.001);
     }
+    if (settings.type === "distortion" && this.distortion) {
+      if (id === "drive") return { base: settings.drive, gain: true, enabled: !settings.bypass,
+        outputs: [{ param: this.distortion.input.gain, factor: 10 ** (settings.drive / 20) }] };
+      if (id === "tone") return { ...bindParameter(settings.tone, this.distortion.tone.frequency),
+        ceiling: this.context.sampleRate / 2, enabled: !settings.bypass };
+    }
+    if (settings.type === "compressor" && this.compressor) {
+      const node = this.compressor.input;
+      if (id === "threshold") return { ...bindParameter(settings.threshold, node.threshold), enabled: !settings.bypass };
+      if (id === "ratio") return { ...bindParameter(settings.ratio, node.ratio), enabled: !settings.bypass };
+      if (id === "dynamicsAttack") return { ...bindParameter(settings.attack, node.attack, 0.001), enabled: !settings.bypass };
+      if (id === "dynamicsRelease") return { ...bindParameter(settings.release, node.release, 0.001), enabled: !settings.bypass };
+      if (id === "makeup") {
+        const nativeMakeup = -settings.threshold * (1 - 1 / settings.ratio) * 0.6;
+        return { base: settings.makeup, gain: true, enabled: !settings.bypass,
+          outputs: [{ param: this.compressor.output.gain, factor: 10 ** ((settings.makeup - nativeMakeup) / 20) }] };
+      }
+    }
+    if (settings.type === "limiter" && this.limiter) {
+      if (id === "ceiling") return { ...bindParameter(settings.ceiling, this.limiter.input.threshold), enabled: !settings.bypass };
+      if (id === "dynamicsRelease") return { ...bindParameter(settings.release, this.limiter.input.release, 0.001), enabled: !settings.bypass };
+    }
+    if ("cutoff" in settings && isCreativeFilter(settings.type)) {
+      if (id === "vowel" || id === "formantShift") {
+        const formant = settings.formant;
+        if (!formant || settings.type !== "formant") return undefined;
+        // JS-applied: both values are read together from live feedback
+        // in the engine tick via this binding's apply sink.
+        return { base: id === "vowel" ? formant.vowel : formant.shift, outputs: [], enabled: !settings.bypass,
+          apply: (value) => {
+            if (id === "vowel") this.formantLive.vowel = value;
+            else this.formantLive.shift = value;
+            this.creative?.applyFormant(this.formantLive.vowel, this.formantLive.shift);
+          } };
+      }
+      const creative = this.creative?.parameter(id);
+      if (!creative) return undefined;
+      const base = settings.type === "comb"
+        ? id === "combFrequency" ? settings.comb?.frequency ?? 220
+          : id === "combFeedback" ? settings.comb?.feedback ?? 85
+          : id === "combDamping" ? settings.comb?.damping ?? 20 : undefined
+        : id === "formantFocus" ? settings.formant?.focus ?? 8 : undefined;
+      return base === undefined ? undefined : { base, enabled: !settings.bypass, outputs: creative.outputs };
+    }
     if ("frequency" in processor && "cutoff" in settings && !isCreativeFilter(settings.type)) {
       if (id === "cutoff") return { ...bindParameter(settings.cutoff, processor.frequency), ceiling: this.context.sampleRate / 2 };
       if (id === "resonance") return { ...bindParameter(settings.resonance, processor.Q), enabled: filterUsesResonance(settings.type) };
+      if (id === "filterGain") return { ...bindParameter(settings.gainDb ?? 0, processor.gain), enabled: filterUsesGain(settings.type) };
     }
   }
 
@@ -421,9 +489,17 @@ class CardMixer {
         const base = this.mix.get(targetId)?.width ?? defaultStereoWidth;
         channel.width ??= connectStereoWidth(this.context, channel.level, channel.pan, base);
         binding = { base, outputs: channel.width.outputs };
+      } else if (parameter === "lfoRate" || parameter === "lfoDepth") {
+        const target = sources.get(targetId);
+        if (target?.type === "lfo") {
+          binding = { base: parameter === "lfoRate" ? lfoBaseRate(target, plan.clock.bpm) : target.depth, outputs: [] };
+        }
+      } else if (plan.values?.get(targetId)?.has(parameter)) {
+        const value = plan.values.get(targetId)!.get(parameter)!;
+        binding = { base: value.base, min: value.min, max: value.max, outputs: [] };
       } else binding = this.effects.get(targetId)?.modulationParameter(parameter);
       return binding ? [{ route, settings, binding, clock: plan.clock }] : [];
-    }));
+    }), sources);
   }
 
   captureCards(excludedId: string, sourceId?: string) {

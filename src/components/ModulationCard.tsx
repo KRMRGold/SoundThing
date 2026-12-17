@@ -148,7 +148,8 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
   useEffect(() => {
     if (pending) picker.current?.focus({ preventScroll: true });
   }, [pending]);
-  const names = new Map(destinations.map(({ id: targetId, name: label }) => [targetId, label]));
+  const names = new Map(destinations.map(({ id: targetId, name: label }) =>
+    [targetId, targetId === id ? `${label} (itself)` : label]));
   const choices = new Map<string, ModulationTarget>();
   for (const target of destinations) {
     if (pending && target.id !== pending) continue;
@@ -163,7 +164,7 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
   useEffect(() => () => { dragMapping.current?.hover?.classList.remove("modulation-drop-hover"); }, []);
   function mappingAt(x: number, y: number) {
     const element = document.elementFromPoint(x, y);
-    const knob = element?.closest<HTMLElement>(".card-knob");
+    const knob = element?.closest<HTMLElement>(".card-knob, .envelope-control");
     const control = knob?.querySelector<HTMLInputElement>("input[data-modulation-parameter]");
     const targetId = element?.closest(".react-flow__node")?.getAttribute("data-id");
     if (!targetId) return;
@@ -201,6 +202,8 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
   return <article className={`sound-thing modulation-card${compact ? " card-compact" : ""}`} aria-label={name}>
     <Handle type="source" position={Position.Right} id="modulation-out" className="modulation-port"
       aria-label={`Modulation output for ${name}`} title="Drag to a card's modulation input" />
+    {settings.type === "lfo" && <Handle type="target" position={Position.Left} id="modulation-in" className="modulation-port"
+      aria-label={`Modulation input for ${name}`} title="Connect an LFO or automation pattern (including this one) to Rate/Depth" />}
     <div className="sound-thing-top">
       <CardHeading name={name}
         mode={<button type="button" className="header-glyph header-mode nodrag nopan nowheel" aria-pressed={settings.bypass}
@@ -229,7 +232,7 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
       </div>
       <div className="modulation-knobs">
         {settings.rateMode === "hz"
-          ? <CardKnob label="Rate" resetValue={defaultLfo.hz} min={minLfoHz} max={maxLfoHz} step={0.05} value={settings.hz} display={`${settings.hz.toFixed(2)} Hz`}
+          ? <CardKnob label="Rate" modulationParameter="lfoRate" resetValue={defaultLfo.hz} min={minLfoHz} max={maxLfoHz} step={0.05} value={settings.hz} display={`${settings.hz.toFixed(2)} Hz`}
             onChange={(hz) => onChange({ ...settings, hz })} />
           : <label className="effect-option nodrag nopan nowheel">Rate
             <select aria-label="LFO sync rate" value={settings.beats} onChange={(event) => {
@@ -239,7 +242,7 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
               {lfoDivisions.map(({ beats, name: label }) => <option value={beats} key={beats}>{label}</option>)}
             </select>
           </label>}
-        <CardKnob label="Depth" resetValue={defaultLfo.depth} min={0} max={100} step={1} value={settings.depth} display={`${settings.depth}%`}
+        <CardKnob label="Depth" modulationParameter="lfoDepth" resetValue={defaultLfo.depth} min={0} max={100} step={1} value={settings.depth} display={`${settings.depth}%`}
           onChange={(depth) => onChange({ ...settings, depth })} />
       </div>
     </> : <>
@@ -313,9 +316,9 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
         {destinations.filter((target) => !pending || target.id === pending).map((target) => {
           const choicesForCard = target.parameters.map((parameter) => ({ targetId: target.id, parameter }));
           if (!choicesForCard.length) return null;
-          return <optgroup key={target.id} label={target.name}>
+          return <optgroup key={target.id} label={target.id === id ? `${target.name} (itself)` : target.name}>
             {choicesForCard.map((option) => <option key={option.parameter} value={modulationTargetKey(option)}>
-              {pending ? "" : `${target.name} · `}{parameterRegistry[option.parameter].label}
+              {pending ? "" : `${target.id === id ? `${target.name} (itself)` : target.name} · `}{parameterRegistry[option.parameter].label}
             </option>)}
           </optgroup>;
         })}

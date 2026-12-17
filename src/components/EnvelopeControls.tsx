@@ -1,21 +1,36 @@
+import { useCallback, useSyncExternalStore } from "react";
+import { useNodeId } from "@xyflow/react";
 import RangeSlider from "./RangeSlider";
 import { envelopeKeys, instrumentRanges, type AmpEnvelope } from "../audio/instrumentSettings";
+import { modulationTargetKey, type ParameterId } from "../audio/modulation";
+import { readModulationFeedback, subscribeModulationFeedback } from "../audio/modulationEngine";
 
-export function EnvelopeSlider({ label, value, max, percent = false, onChange }: {
+export function EnvelopeSlider({ label, value, max, percent = false, modulationParameter, onChange }: {
   label: string;
   value: number;
   max: number;
   percent?: boolean;
+  modulationParameter?: ParameterId;
   onChange: (value: number) => void;
 }) {
   const scale = percent ? 100 : 1000;
   const display = Math.round(value * scale);
+  const nodeId = useNodeId();
+  const feedbackKey = nodeId && modulationParameter
+    ? modulationTargetKey({ targetId: nodeId, parameter: modulationParameter }) : undefined;
+  const subscribe = useCallback((listener: () => void) =>
+    feedbackKey ? subscribeModulationFeedback(feedbackKey, listener) : () => {}, [feedbackKey]);
+  const read = useCallback(() => feedbackKey ? readModulationFeedback(feedbackKey) : undefined, [feedbackKey]);
+  const live = useSyncExternalStore(subscribe, read);
   return <label className="envelope-control">
     <span>{label}</span>
     <RangeSlider min={0} max={max * scale} step={1} value={display} aria-label={label}
       aria-valuetext={`${display} ${percent ? "percent" : "milliseconds"}`}
+      data-modulation-parameter={modulationParameter}
       onChange={(event) => onChange(event.currentTarget.valueAsNumber / scale)} />
-    <output>{display}{percent ? "%" : "ms"}</output>
+    <output data-modulation-value={live !== undefined ? Math.round(live) : undefined}
+      title={live !== undefined ? `Live: ${Math.round(live)}${percent ? "%" : "ms"} · Saved: ${display}${percent ? "%" : "ms"}` : undefined}>
+      {live !== undefined ? Math.round(live) : display}{percent ? "%" : "ms"}</output>
   </label>;
 }
 
@@ -45,6 +60,8 @@ function EnvelopeGraph({ settings, prefix }: { settings: AmpEnvelope; prefix: st
   </svg>;
 }
 
+const envelopeParameters = { attack: "attack", decay: "decay", sustain: "sustain", release: "envRelease" } as const;
+
 export default function EnvelopeControls({ settings, prefix = "", onChange }: {
   settings: AmpEnvelope;
   prefix?: string;
@@ -54,6 +71,7 @@ export default function EnvelopeControls({ settings, prefix = "", onChange }: {
     <EnvelopeGraph settings={settings} prefix={prefix} />
     {envelopeKeys.map((key) => <EnvelopeSlider key={key} label={prefix ? `${prefix} ${key}` : key[0].toUpperCase() + key.slice(1)}
       value={settings[key]} max={instrumentRanges[key][1]} percent={key === "sustain"}
+      modulationParameter={prefix ? undefined : envelopeParameters[key]}
       onChange={(value) => onChange({ [key]: value })} />)}
   </div>;
 }

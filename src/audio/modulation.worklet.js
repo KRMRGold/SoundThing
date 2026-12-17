@@ -22,12 +22,14 @@ function wave(shape, cycles, seed) {
   return Math.sin(2 * Math.PI * phase);
 }
 
-function normalizedValue(config, time) {
+function normalizedValue(config, time, hzCycles) {
   const { clock, settings, basePosition, strength = 100, inverted = false } = config;
   const amount = strength / 100;
   const beat = Math.max(0, clock.beat + (time - clock.time) * clock.bpm / 60);
   if (settings.type === "lfo") {
-    const cycles = settings.rateMode === "sync" ? beat / settings.beats : time * settings.hz;
+    // Free-rate phase is integrated by the processor so a modulated or
+    // edited rate bends the LFO instead of jumping its phase.
+    const cycles = settings.rateMode === "sync" ? beat / settings.beats : hzCycles;
     return clamp(basePosition + wave(settings.shape, cycles, config.seed ?? 0) * settings.depth / 200 * amount * (inverted ? -1 : 1));
   }
   const position = (beat % (settings.bars * 4)) / (settings.bars * 4) * settings.steps.length;
@@ -40,10 +42,10 @@ function normalizedValue(config, time) {
 }
 
 // The output is an offset. The target AudioParam keeps its ordinary static value.
-function offsetAt(config, time) {
+function offsetAt(config, time, hzCycles) {
   if (!config || !config.enabled || config.settings.bypass) return 0;
   const { min, max, scale, base, gain, ceiling } = config;
-  const position = normalizedValue(config, time);
+  const position = normalizedValue(config, time, hzCycles);
   const value = scale === "log" ? min * (max / min) ** position : min + (max - min) * position;
   if (gain) return 10 ** ((value - base) / 20) - 1;
   return Math.min(value, ceiling) - Math.min(base, ceiling);
@@ -57,14 +59,27 @@ class SoundThingModulation extends AudioWorkletProcessor {
     this.smooth = 1 - Math.exp(-1 / (sampleRate * 0.004));
     this.current = 0;
     this.nextReport = 0;
+    this.hzCycles = 0;
+    this.lastTime = null;
     this.port.onmessage = ({ data }) => { this.config = data; };
   }
 
   process(_inputs, outputs) {
     const frames = outputs.find(output => output.length)?.[0]?.length ?? 0;
     let desired = 0;
+    const settings = this.config && this.config.settings;
+    if (settings && settings.type === "lfo" && settings.rateMode === "hz" && !settings.bypass) {
+      const dt = this.lastTime === null ? 0 : Math.max(0, Math.min(0.1, currentTime - this.lastTime));
+      this.hzCycles += dt * Math.max(0.05, Math.min(20, settings.hz || 0));
+    }
+    this.lastTime = currentTime;
     for (let frame = 0; frame < frames; frame++) {
-      if (frame % 16 === 0) desired = offsetAt(this.config, currentTime + frame / sampleRate);
+      if (frame % 16 === 0) {
+        const frameCycles = settings && settings.type === "lfo" && settings.rateMode === "hz"
+          ? this.hzCycles + frame / sampleRate * Math.max(0.05, Math.min(20, settings.hz || 0))
+          : this.hzCycles;
+        desired = offsetAt(this.config, currentTime + frame / sampleRate, frameCycles);
+      }
       this.current += (desired - this.current) * this.smooth;
       for (let index = 0; index < outputs.length; index++) {
         if (outputs[index][0]) outputs[index][0][frame] = this.current * this.factors[index];

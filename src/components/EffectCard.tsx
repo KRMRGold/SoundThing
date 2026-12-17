@@ -90,7 +90,7 @@ export default function EffectCard({ id, name, outputIds, masterOutput, destinat
     </div>
     {children}
     <div className="effect-knobs effect-gain">
-      <CardKnob label="Gain" min={-maxEffectGainDb} max={maxEffectGainDb} step={0.5} resetValue={0}
+      <CardKnob label="Gain" modulationParameter="outputGain" min={-maxEffectGainDb} max={maxEffectGainDb} step={0.5} resetValue={0}
         value={gainDb ?? 0} display={value => `${value > 0 ? "+" : ""}${value} dB`}
         onChange={onGainChange} />
     </div>

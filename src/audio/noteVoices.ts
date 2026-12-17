@@ -19,6 +19,9 @@ type Voice = {
   source: AudioBufferSourceNode;
   baseRate: number;
   envelope: GainNode;
+  attack: number;
+  decay: number;
+  sustain: number;
   startedAt: number;
   velocity: number;
   releaseAt: number;
@@ -33,16 +36,16 @@ function isMidiNote(note: number) {
 export class NoteVoiceBank {
   readonly output: GainNode;
   private readonly playable: AudioBuffer;
-  private readonly start: number;
+  private start: number;
   private readonly sourceOffset: number;
-  private readonly end: number;
+  private end: number;
   private readonly rootNote: number;
   private readonly loop: boolean;
   private readonly polyphony: number;
-  private readonly attack: number;
-  private readonly decay: number;
-  private readonly sustain: number;
-  private readonly release: number;
+  private attack: number;
+  private decay: number;
+  private sustain: number;
+  private release: number;
   private tune: number;
   private bend = 0;
   private readonly allocated = new Set<Voice>();
@@ -109,6 +112,24 @@ export class NoteVoiceBank {
     return this.disposed;
   }
 
+  // Live-modulated envelope/region for the next notes. Held voices keep
+  // the envelope they started with (snapshotted per voice).
+  updateVoice(changes: { attack?: number; decay?: number; sustain?: number; release?: number;
+    sampleStart?: number; sampleEnd?: number }) {
+    const clamp = (value: number | undefined, min: number, max: number, fallback: number) =>
+      value !== undefined && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
+    this.attack = clamp(changes.attack, 0, 2, this.attack);
+    this.decay = clamp(changes.decay, 0, 2, this.decay);
+    this.sustain = clamp(changes.sustain, 0, 1, this.sustain);
+    this.release = clamp(changes.release, 0, 2, this.release);
+    const start = clamp(changes.sampleStart, this.sourceOffset, this.sourceOffset + this.playable.duration, this.start + this.sourceOffset);
+    const end = clamp(changes.sampleEnd, this.sourceOffset, this.sourceOffset + this.playable.duration, this.end + this.sourceOffset);
+    if (end - start >= 0.001) {
+      this.start = start - this.sourceOffset;
+      this.end = end - this.sourceOffset;
+    }
+  }
+
   setPitchBend(semitones: number) {
     if (!Number.isFinite(semitones)) return;
     this.bend = semitones;
@@ -161,7 +182,8 @@ export class NoteVoiceBank {
     source.connect(envelope);
     envelope.connect(this.output);
 
-    const voice = { source, baseRate, envelope, startedAt, velocity, releaseAt: Infinity, releaseDuration: this.release, stolenAt: Infinity };
+    const voice = { source, baseRate, envelope, attack: this.attack, decay: this.decay, sustain: this.sustain,
+      startedAt, velocity, releaseAt: Infinity, releaseDuration: this.release, stolenAt: Infinity };
     source.onended = () => this.disconnect(voice);
     try {
       source.start(startedAt, this.start, this.loop ? undefined : this.end - this.start);
@@ -194,14 +216,14 @@ export class NoteVoiceBank {
       const gain = voice.envelope.gain;
       gain.cancelScheduledValues(when);
       const elapsed = when - voice.startedAt;
-      if (elapsed < this.attack) {
-        gain.linearRampToValueAtTime(voice.velocity * elapsed / this.attack, when);
-      } else if (this.decay > 0 && elapsed <= this.attack + this.decay) {
-        const progress = (elapsed - this.attack) / this.decay;
-        gain.linearRampToValueAtTime(voice.velocity * (1 - progress * (1 - this.sustain)), when);
+      if (elapsed < voice.attack) {
+        gain.linearRampToValueAtTime(voice.velocity * elapsed / voice.attack, when);
+      } else if (voice.decay > 0 && elapsed <= voice.attack + voice.decay) {
+        const progress = (elapsed - voice.attack) / voice.decay;
+        gain.linearRampToValueAtTime(voice.velocity * (1 - progress * (1 - voice.sustain)), when);
       } else {
-        if (elapsed === this.attack && this.attack > 0) gain.linearRampToValueAtTime(voice.velocity, when);
-        gain.setValueAtTime(voice.velocity * this.sustain, when);
+        if (elapsed === voice.attack && voice.attack > 0) gain.linearRampToValueAtTime(voice.velocity, when);
+        gain.setValueAtTime(voice.velocity * voice.sustain, when);
       }
       if (duration > 0) gain.linearRampToValueAtTime(0, this.releaseEnd(voice));
     }

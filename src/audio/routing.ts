@@ -4,7 +4,7 @@ import { isCardColor, validBookmarks, type CardPresentation } from "./cardPresen
 import { isReverbSettings, type ReverbSettings } from "./reverb";
 import { isDynamicsSettings, type DynamicsSettings } from "./dynamics";
 import { validEffectGainDb } from "./effectGain";
-import { acceptsModulation, isStoredModulator, modulationTargetKey, parameterRegistry, validModulationAmount,
+import { acceptsModulation, expandedParameters, isStoredModulator, modulationRouteKey, modulationTargetKey, parameterRegistry, validModulationAmount,
   type ModulationRoute, type ParameterTarget, type StoredModulator } from "./modulation";
 
 export const legacyFilterTypes = ["lowpass", "highpass", "bandpass"] as const;
@@ -51,9 +51,27 @@ export type DuckerSettings = { type: "ducker"; amount: number; releaseMs: number
 export const defaultDucker: DuckerSettings = { type: "ducker", amount: 70, releaseMs: 180, bypass: false };
 export type EffectSettings = FilterSettings | DelaySettings | ReverbSettings | DuckerSettings | DynamicsSettings;
 
-export function effectParameterTarget({ type }: EffectSettings): ParameterTarget | undefined {
-  if (type === "distortion" || type === "compressor" || type === "limiter") return;
-  return type === "delay" || type === "reverb" || type === "ducker" ? type : "filter";
+export function effectParameterTarget({ type }: EffectSettings): ParameterTarget {
+  return type === "delay" || type === "reverb" || type === "ducker"
+    || type === "distortion" || type === "compressor" || type === "limiter" ? type : "filter";
+}
+
+// Expanded modulation (format 44): new parameters, dynamics/modulator
+// targets, mix on filter/distortion, or several modulators on one knob.
+export function usesExpandedModulation(routing: RoutingGraph | undefined) {
+  if (!routing?.modulations?.length) return false;
+  const modulatorIds = new Set(routing.modulators?.map(({ id }) => id));
+  const dynamicsIds = new Set(routing.dynamics?.map(({ id }) => id));
+  const filterIds = new Set(routing.filters.map(({ id }) => id));
+  const seenTargets = new Set<string>();
+  for (const link of routing.modulations) {
+    if (expandedParameters.has(link.parameter) || modulatorIds.has(link.targetId) || dynamicsIds.has(link.targetId)
+      || (link.parameter === "mix" && filterIds.has(link.targetId))) return true;
+    const key = modulationTargetKey(link);
+    if (seenTargets.has(key)) return true;
+    seenTargets.add(key);
+  }
+  return false;
 }
 
 export function delaySeconds(beats: DelaySettings["beats"], bpm: number) {
@@ -216,7 +234,7 @@ function isStoredEffect<T extends EffectSettings>(value: unknown, validate: (set
 // the mixer. allowMultiRouting=false restores the legacy single-output,
 // acyclic rules for older project formats.
 export function validateRouting(value: unknown, soundIds: Set<string>, cardIds = soundIds, allowEffectRoutes = true, allowDelays = true,
-  allowReverbs = true, allowControls = true, allowModulation = true, allowDynamics = true, allowMultiRouting = true): RoutingGraph {
+  allowReverbs = true, allowControls = true, allowModulation = true, allowDynamics = true, allowMultiRouting = true, allowExpandedModulation = true): RoutingGraph {
   if (!value || typeof value !== "object") throw new Error("This project has no valid audio routing.");
   const { filters, delays, reverbs, duckers, dynamics, routes, masterSends, controls, modulators, modulations } = value as Partial<RoutingGraph>;
   if (!Array.isArray(filters) || !filters.every((filter) => isStoredEffect(filter, isFilterSettings)) || !Array.isArray(routes)
@@ -240,8 +258,7 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
   for (const effect of routingEffects(routing)) {
     if (effectIds.has(effect.id) || cardIds.has(effect.id)) throw new Error("This project contains duplicate card IDs.");
     effectIds.add(effect.id);
-    const kind = effectParameterTarget(effect.settings);
-    if (kind) parameterTargets.set(effect.id, kind);
+    parameterTargets.set(effect.id, effectParameterTarget(effect.settings));
   }
 
   const seenRoutes = new Set<string>();
@@ -277,15 +294,29 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
     if (cardIds.has(id) || effectIds.has(id) || modulatorIds.has(id)) throw new Error("This project contains duplicate card IDs.");
     modulatorIds.add(id);
   }
+  for (const modulator of modulators ?? []) {
+    if (modulator.settings.type === "lfo") parameterTargets.set(modulator.id, "modulator");
+  }
   const mapped = new Set<string>();
+  const mappedTargets = new Set<string>();
   for (const link of modulations ?? []) {
     if (!link || typeof link !== "object" || !modulatorIds.has(link.sourceId)
-      || !acceptsModulation(parameterTargets.get(link.targetId), link.parameter) || !validModulationAmount(link)) {
+      || !acceptsModulation(parameterTargets.get(link.targetId), link.parameter) || !validModulationAmount(link)
+      || (!allowExpandedModulation && (expandedParameters.has(link.parameter)
+        || parameterTargets.get(link.targetId) === "modulator"
+        || ["distortion", "compressor", "limiter"].includes(parameterTargets.get(link.targetId) ?? "")
+        || (link.parameter === "mix" && parameterTargets.get(link.targetId) !== "delay"
+          && parameterTargets.get(link.targetId) !== "reverb")))) {
       throw new Error("This project has an incompatible modulation connection.");
     }
-    const key = modulationTargetKey(link);
+    const key = modulationRouteKey(link);
     if (mapped.has(key)) throw new Error("This project maps a parameter more than once.");
     mapped.add(key);
+    const targetKey = modulationTargetKey(link);
+    if (!allowExpandedModulation && mappedTargets.has(targetKey)) {
+      throw new Error("This project maps a parameter more than once.");
+    }
+    mappedTargets.add(targetKey);
   }
   return routing;
 }

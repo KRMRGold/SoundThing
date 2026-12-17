@@ -5,6 +5,8 @@ import { instrumentRanges, type InstrumentSettings } from "./instrumentSettings"
 import type { MidiNote } from "./midiMessages";
 import { instrumentKeys, pitchBendRange, updateNoteInput } from "./noteInputFeedback";
 import type { SampleFades } from "./playback";
+import { modulationTargetKey } from "./modulation";
+import { readModulationFeedback } from "./modulationEngine";
 
 type Bank = ReturnType<typeof createInstrumentVoiceBank>;
 type Press = { note: number; gated: boolean; released: boolean; release?: () => void };
@@ -33,6 +35,24 @@ export function canRetuneInstrument(previous: InstrumentTarget | DrumTarget | nu
     && previous.fadeIn === next.fadeIn && previous.fadeOut === next.fadeOut
     && previous.fadeInCurve === next.fadeInCurve && previous.fadeOutCurve === next.fadeOutCurve
     && instrumentVoiceFields.every((key) => previous.instrument[key] === next.instrument[key]));
+}
+
+// Read live-modulated ADSR / Start / End (published by the modulation
+// engine at UI rate) and apply them to the bank for the next note.
+export function applyModulatedVoice(bank: Bank, target: InstrumentTarget) {
+  const live = (parameter: "attack" | "decay" | "sustain" | "envRelease" | "sampleStart" | "sampleEnd") =>
+    readModulationFeedback(modulationTargetKey({ targetId: target.id, parameter }));
+  const attack = live("attack"), decay = live("decay"), sustain = live("sustain");
+  const release = live("envRelease"), start = live("sampleStart"), end = live("sampleEnd");
+  if ([attack, decay, sustain, release, start, end].every((value) => value === undefined)) return;
+  bank.updateVoice({
+    attack: attack === undefined ? target.instrument.attack : attack / 1000,
+    decay: decay === undefined ? target.instrument.decay : decay / 1000,
+    sustain: sustain === undefined ? target.instrument.sustain : sustain / 100,
+    release: release === undefined ? target.instrument.release : release / 1000,
+    sampleStart: start ?? target.sampleStart,
+    sampleEnd: end ?? target.sampleEnd,
+  });
 }
 
 export function openInstrumentBank({ id, sourceId, instrument, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb }: InstrumentTarget) {
@@ -128,6 +148,7 @@ export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message:
           bank.current = openInstrumentBank(active);
           bank.current.setPitchBend(bend.current);
         }
+        applyModulatedVoice(bank.current, active);
         const voice = bank.current.noteOn(note, 1 - instrument.velocitySensitivity * (1 - velocity));
         if (press.gated) press.release = voice.release;
       } catch (error) {

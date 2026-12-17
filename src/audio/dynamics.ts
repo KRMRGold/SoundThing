@@ -60,7 +60,7 @@ export function createDistortion(context: BaseAudioContext) {
   tone.Q.value = Math.SQRT1_2;
   input.connect(shape).connect(tone);
   return {
-    input, output: tone,
+    input, output: tone, tone,
     update(settings: DistortionSettings, apply: ApplyParameter) {
       apply(input.gain, dBToGain(settings.drive), 0.01);
       apply(tone.frequency, Math.min(settings.tone, context.sampleRate / 2), 0.01);

@@ -65,10 +65,10 @@ import { defaultBlankLoop, type BlankLoopSettings } from "./audio/loopRecordingS
 import { configureCardMixer } from "./audio/cardMixer";
 import { cardColorHex, defaultStereoWidth, maxSamplePitch, maxStereoWidth, type CardColor, type CardMix, type KnobBookmarks } from "./audio/cardPresentation";
 import CardHeading, { CardIdentity } from "./components/CardHeading";
-import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, effectParameterTarget, isCreativeFilter, filterUsesResonance, routingEffects, signalOutputs,
+import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, effectParameterTarget, filterUsesGain, filterUsesResonance, routingEffects, signalOutputs,
   type EffectSettings, type RoutingGraph, type StoredEffect } from "./audio/routing";
-import { acceptsModulation, defaultLfo, defaultPattern, modulationTargetKey, parameterRegistry, targetParameters,
-  type ModulationRoute, type ModulationTarget, type ModulatorSettings, type StoredModulator } from "./audio/modulation";
+import { acceptsModulation, defaultLfo, defaultPattern, modulationRouteKey, modulationTargetKey, parameterRegistry, targetParameters,
+  type ModulationRoute, type ModulationTarget, type ModulatorSettings, type ParameterId, type StoredModulator } from "./audio/modulation";
 import { defaultReverb, type ReverbImpulse } from "./audio/reverb";
 import { appendCard, canvasDotOffset, canvasDotSize, canvasGridPitch, constrainCardMoves, defaultCardWidth, separateMeasuredCards, snapCardsToGrid } from "./cardLayout";
 import { EditHistory, type HistoryDirection } from "./editHistory";
@@ -77,7 +77,8 @@ import { normalizeDrumRack, padsPerPage, padVoiceSettings, rackPadCount, rackPad
 import { createSilence, encodeWave, generateWave, joinWithSilence, maxParts, rebaseAudioParts, renderAudioRange, renderParts,
   renderNormalizedAudio, renderSequence, renderSilencedAudio, rangeAfterGap, splitSequenceForSilence, trimSilenceRange,
   type AudioEdit, type AudioRegion, type WaveShape } from "./audio/sampleEditing";
-import { openInstrumentBank, useInstrumentPlayer } from "./audio/useInstrumentPlayer";
+import { applyModulatedVoice, openInstrumentBank, useInstrumentPlayer } from "./audio/useInstrumentPlayer";
+import { readModulationFeedback } from "./audio/modulationEngine";
 import { useMidiInput } from "./audio/useMidiInput";
 import { defaultBpm, isBeatOrigin, playbackBpmsMatch, resolveBeatOrigin, type SampleTempo } from "./audio/tempo";
 import InstrumentControls from "./components/InstrumentControls";
@@ -196,6 +197,7 @@ type CanvasEdit = { nodes: SoundThingNode[]; bpm: number };
 
 function parameterTarget(data?: SoundThingData) {
   if (data?.effect) return effectParameterTarget(data.effect);
+  if (data?.modulator?.type === "lfo") return "modulator" as const;
   if (data?.sourceId) return "sound" as const;
 }
 
@@ -204,8 +206,22 @@ export function availableTargetParameters(data?: SoundThingData) {
   if (!kind) return [];
   const effect = data?.effect;
   if (effect && "cutoff" in effect) {
-    if (isCreativeFilter(effect.type)) return [];
-    if (!filterUsesResonance(effect.type)) return targetParameters(kind).filter(p => p !== "resonance");
+    if (effect.type === "comb") return ["combFrequency", "combFeedback", "combDamping", "mix", "outputGain"] as ParameterId[];
+    if (effect.type === "formant") return ["vowel", "formantShift", "formantFocus", "mix", "outputGain"] as ParameterId[];
+    return targetParameters(kind).filter(p =>
+      (p !== "resonance" || filterUsesResonance(effect.type))
+      && (p !== "filterGain" || filterUsesGain(effect.type))
+      && !["combFrequency", "combFeedback", "combDamping", "vowel", "formantShift", "formantFocus", "mix"].includes(p));
+  }
+  if (kind === "sound") {
+    // ADSR belongs to instruments (drum pads keep per-pad envelopes);
+    // Start/End apply to sample and instrument cards, not rack slices.
+    return targetParameters(kind).filter(p =>
+      (data?.instrument || !["attack", "decay", "sustain", "envRelease"].includes(p))
+      && (!data?.rack || !["sampleStart", "sampleEnd"].includes(p)));
+  }
+  if (effect?.type === "reverb" && effect.dry === undefined) {
+    return targetParameters(kind).filter(p => p !== "dry");
   }
   return targetParameters(kind);
 }
@@ -457,12 +473,12 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         </div>
 
         <div className="sample-trim has-fades" role="group" aria-label="Selection boundaries">
-          <CardKnob id={`start-${id}`} label="Start" resetValue={0} min={0} max={data.duration} step={0.01} value={data.sampleStart} exactValue
+          <CardKnob id={`start-${id}`} label="Start" modulationParameter="sampleStart" resetValue={0} min={0} max={data.duration} step={0.01} value={data.sampleStart} exactValue
             display={formatSampleTime} valueText={`${data.sampleStart.toFixed(2)} seconds`}
             onChange={(start) => updateRegion({
               sampleStart: Math.min(start, data.sampleEnd - Math.min(0.01, data.duration)), sampleEnd: data.sampleEnd,
             })} />
-          <CardKnob id={`end-${id}`} label="End" resetValue={data.duration} min={0} max={data.duration} step={0.01} value={data.sampleEnd} exactValue
+          <CardKnob id={`end-${id}`} label="End" modulationParameter="sampleEnd" resetValue={data.duration} min={0} max={data.duration} step={0.01} value={data.sampleEnd} exactValue
             display={formatSampleTime} valueText={`${data.sampleEnd.toFixed(2)} seconds`}
             onChange={(end) => updateRegion({
               sampleStart: data.sampleStart, sampleEnd: Math.max(end, data.sampleStart + Math.min(0.01, data.duration)),
@@ -603,7 +619,8 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   }
   if (data.modulator) {
     const available = destinations.map((target) => ({ ...target,
-      parameters: target.parameters.filter((parameter) => !mapped.has(modulationTargetKey({ targetId: target.id, parameter }))),
+      parameters: target.parameters.filter((parameter) =>
+        !mapped.has(modulationRouteKey({ sourceId: id, targetId: target.id, parameter }))),
     }));
     const pendingTarget = pending?.sourceId === id && available.some((target) => target.id === pending.targetId && target.parameters.length)
       ? pending.targetId : undefined;
@@ -1077,14 +1094,24 @@ function Canvas() {
     const kind = parameterTarget(data);
     return kind ? [{ id, name: data.sourceName, parameters: availableTargetParameters(data) }] : [];
   }), [cardContents]);
-  const mapped = useMemo(() => new Set((routing?.modulations ?? []).map(modulationTargetKey)), [routing]);
+  const mapped = useMemo(() => new Set((routing?.modulations ?? []).map(modulationRouteKey)), [routing]);
   useLayoutEffect(() => {
     const levels = new Map(cardContents.flatMap(({ id, data }) => data.sourceId ? [[id, data.volumeDb] as const] : []));
     const links = routing?.modulations ?? [];
     const sources = routing?.modulators ?? [];
     const clocked = sources.some(({ id, settings }) => (settings.type === "pattern" || settings.rateMode === "sync")
       && links.some(({ sourceId }) => sourceId === id));
-    const modulation = links.length ? { links, sources, levels, clock: clocked ? getModulationClock() : { time: 0, beat: 0, bpm: masterBpm } } : undefined;
+    const values = new Map(cardContents.flatMap(({ id, data }) => data.sourceId ? [[id, new Map([
+      ["sampleStart", { base: data.sampleStart, min: 0, max: data.duration }],
+      ["sampleEnd", { base: data.sampleEnd, min: 0, max: data.duration }],
+      ...(data.instrument ? [
+        ["attack", { base: data.instrument.attack * 1000 }],
+        ["decay", { base: data.instrument.decay * 1000 }],
+        ["sustain", { base: data.instrument.sustain * 100 }],
+        ["envRelease", { base: data.instrument.release * 1000 }],
+      ] as const : []),
+    ] as const)] as const] : []));
+    const modulation = links.length ? { links, sources, levels, values, clock: clocked ? getModulationClock() : { time: 0, beat: 0, bpm: masterBpm } } : undefined;
     configureCardMixer(new Set(levels.keys()), effectCards,
       routing?.routes ?? [], masterBpm, getDecodedAudio, routing?.controls, modulation,
       new Map(cardContents.filter(({ data }) => data.sourceId).map(({ id, data }) => [id, {
@@ -1144,7 +1171,7 @@ function Canvas() {
     if (!cards.some(({ id, data }) => id === sourceId && data.modulator)) return [];
     const parameters = availableTargetParameters(cards.find(({ id }) => id === targetId)?.data);
     if (!parameters.length) return [];
-    const used = new Set(cards.flatMap(({ data }) => (data.modulationTargets ?? [])
+    const used = new Set(cards.filter(({ id }) => id === sourceId).flatMap(({ data }) => (data.modulationTargets ?? [])
       .filter((mapping) => mapping.targetId === targetId).map(({ parameter }) => parameter)));
     return parameters.filter((parameter) => !used.has(parameter));
   }, []);
@@ -1248,7 +1275,14 @@ function Canvas() {
   const play = useCallback(async (id: string, sourceId: string, settings: PlaybackSettings, tempo?: SampleTempo) => {
     if (operationInProgress.current) return;
     try {
-      const started = await playSoundThing(id, sourceId, settings, () => {
+      const liveStart = readModulationFeedback(modulationTargetKey({ targetId: id, parameter: "sampleStart" }));
+      const liveEnd = readModulationFeedback(modulationTargetKey({ targetId: id, parameter: "sampleEnd" }));
+      const effective = liveStart === undefined && liveEnd === undefined ? settings : {
+        ...settings,
+        sampleStart: Math.max(0, Math.min(liveStart ?? settings.sampleStart, (liveEnd ?? settings.sampleEnd) - 0.01)),
+        sampleEnd: Math.max((liveStart ?? settings.sampleStart) + 0.01, liveEnd ?? settings.sampleEnd),
+      };
+      const started = await playSoundThing(id, sourceId, effective, () => {
         setNodes((current) => current.map((node) =>
           node.id === id ? { ...node, data: { ...node.data, playing: false, paused: false } } : node,
         ));
@@ -1480,6 +1514,9 @@ function Canvas() {
     if (data.instrument) {
       try {
         const bank = openInstrumentBank({ id: cardId, sourceId: data.sourceId, instrument: data.instrument,
+          volumeDb: data.volumeDb, sampleStart: data.sampleStart, sampleEnd: data.sampleEnd,
+          fadeIn: data.fadeIn, fadeOut: data.fadeOut, fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve });
+        applyModulatedVoice(bank, { id: cardId, sourceId: data.sourceId, instrument: data.instrument,
           volumeDb: data.volumeDb, sampleStart: data.sampleStart, sampleEnd: data.sampleEnd,
           fadeIn: data.fadeIn, fadeOut: data.fadeOut, fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve });
         const voice = bank.noteOn(data.instrument.rootNote, 1);

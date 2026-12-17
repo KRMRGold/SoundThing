@@ -99,7 +99,9 @@ test("automation follows the master BPM and restores editable patterns and param
   const filter = page.getByRole("article", { name: "Filter 1", exact: true });
   for (let step = 1; step <= 8; step++) await pattern.getByRole("slider", { name: `Step ${step}`, exact: true }).fill(step % 2 ? "100" : "25");
   await pattern.getByRole("combobox", { name: "Modulation target" }).selectOption({ label: "mod-tone.wav · Level" });
-  await expect(lfo.getByRole("combobox", { name: "Modulation target" }).getByRole("option", { name: "mod-tone.wav · Level" })).toHaveCount(0);
+  // Several modulators may now share one parameter; only exact duplicate
+  // routes from the same source are prevented.
+  await expect(lfo.getByRole("combobox", { name: "Modulation target" }).getByRole("option", { name: "mod-tone.wav · Level" })).toHaveCount(1);
   const output = lfo.getByLabel("Modulation output for LFO 1");
   await connect(page, output, filter.getByLabel("Audio input for Filter 1"));
   await expect(page.locator(".modulation-wire")).toHaveCount(1);
@@ -291,4 +293,33 @@ test("random LFO shapes map to a live parameter", async ({ page }) => {
     const readings = await measure(page, 1600);
     expect(readings.max - readings.min).toBeGreaterThan(0.005);
   }
+});
+
+test("one LFO maps to Start, effect Gain and its own Depth", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  const sound = await addLoop(page);
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Filter");
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("lfo");
+  await page.getByRole("button", { name: "Fit View" }).click();
+  const lfo = page.getByRole("article", { name: "LFO 1", exact: true });
+  await lfo.getByRole("combobox", { name: "LFO rate mode" }).selectOption("hz");
+  await lfo.getByRole("slider", { name: "Rate", exact: true }).fill("2");
+  await lfo.getByRole("slider", { name: "Depth", exact: true }).fill("80");
+  const picker = lfo.getByRole("combobox", { name: "Modulation target" });
+  await picker.selectOption({ label: "mod-tone.wav · Start" });
+  await picker.selectOption({ label: "Filter 1 · Gain" });
+  await picker.selectOption({ label: "LFO 1 (itself) · Depth" });
+  await expect(lfo.getByRole("list", { name: "Mapped parameters" }).getByRole("listitem")).toHaveCount(3);
+  await expect(lfo.getByRole("list", { name: "Mapped parameters" })).toContainText("LFO 1 (itself) · Depth");
+  await expect(page.locator(".modulation-wire")).toHaveCount(3);
+  // Exact duplicate from the same source is no longer offered.
+  await expect(picker.getByRole("option", { name: "mod-tone.wav · Start" })).toHaveCount(0);
+  const startOutput = sound.locator(".card-knob").filter({
+    has: page.getByRole("slider", { name: "Start", exact: true }),
+  }).locator("output");
+  await expect.poll(async () => startOutput.getAttribute("data-modulation-value")).not.toBeNull();
+  const first = await startOutput.getAttribute("data-modulation-value");
+  await expect.poll(async () => startOutput.getAttribute("data-modulation-value")).not.toBe(first);
+  await page.screenshot({ path: "test-results/modulation-multi-target.png" });
 });

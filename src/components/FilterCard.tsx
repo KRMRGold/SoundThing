@@ -78,13 +78,13 @@ function CombControls({ settings, onChange }: { settings: CombSettings; onChange
       </select></label>
     </div>
     <div className="effect-knobs">
-      <CardKnob label="Frequency" min={0} max={Math.log10(200)} step={0.001} resetValue={Math.log10(defaultComb.frequency/20)}
+      <CardKnob label="Frequency" modulationParameter="combFrequency" min={0} max={Math.log10(200)} step={0.001} resetValue={Math.log10(defaultComb.frequency/20)}
         value={Math.log10(settings.frequency/20)} display={Math.round(settings.frequency)+" Hz"} onChange={value=>onChange({...settings,frequency:Math.max(20,Math.min(4000,Math.round(20*10**value)))})}/>
-      <CardKnob label="Feedback" min={0} max={maxCombFeedback} step={1} resetValue={defaultComb.feedback}
+      <CardKnob label="Feedback" modulationParameter="combFeedback" min={0} max={maxCombFeedback} step={1} resetValue={defaultComb.feedback}
         value={settings.feedback} display={settings.feedback+"%"} onChange={feedback=>onChange({...settings,feedback})}/>
-      <CardKnob label="Damping" min={0} max={100} step={1} resetValue={defaultComb.damping}
+      <CardKnob label="Damping" modulationParameter="combDamping" min={0} max={100} step={1} resetValue={defaultComb.damping}
         value={settings.damping} display={settings.damping+"%"} onChange={damping=>onChange({...settings,damping})}/>
-      <CardKnob label="Mix" min={0} max={100} step={1} resetValue={defaultComb.mix}
+      <CardKnob label="Mix" modulationParameter="mix" min={0} max={100} step={1} resetValue={defaultComb.mix}
         value={settings.mix} display={settings.mix+"%"} onChange={mix=>onChange({...settings,mix})}/>
     </div>
   </>;
@@ -97,10 +97,10 @@ function FormantControls({ settings, onChange }: { settings: FormantSettings; on
       {vowelNames.map((name,i)=><option key={name} value={i}>{name}</option>)}
     </select></label>
     <div className="effect-knobs">
-      <CardKnob label="Vowel morph" min={0} max={4} step={0.01} resetValue={0} value={settings.vowel} display={label} onChange={vowel=>onChange({...settings,vowel})}/>
-      <CardKnob label="Shift" min={-12} max={12} step={0.1} resetValue={0} value={settings.shift} display={v=>v.toFixed(1)+" st"} onChange={shift=>onChange({...settings,shift})}/>
-      <CardKnob label="Focus" min={2} max={20} step={0.1} resetValue={8} value={settings.focus} display={v=>v.toFixed(1)} onChange={focus=>onChange({...settings,focus})}/>
-      <CardKnob label="Mix" min={0} max={100} step={1} resetValue={100} value={settings.mix} display={settings.mix+"%"} onChange={mix=>onChange({...settings,mix})}/>
+      <CardKnob label="Vowel morph" modulationParameter="vowel" min={0} max={4} step={0.01} resetValue={0} value={settings.vowel} display={label} onChange={vowel=>onChange({...settings,vowel})}/>
+      <CardKnob label="Shift" modulationParameter="formantShift" min={-12} max={12} step={0.1} resetValue={0} value={settings.shift} display={v=>v.toFixed(1)+" st"} onChange={shift=>onChange({...settings,shift})}/>
+      <CardKnob label="Focus" modulationParameter="formantFocus" min={2} max={20} step={0.1} resetValue={8} value={settings.focus} display={v=>v.toFixed(1)} onChange={focus=>onChange({...settings,focus})}/>
+      <CardKnob label="Mix" modulationParameter="mix" min={0} max={100} step={1} resetValue={100} value={settings.mix} display={settings.mix+"%"} onChange={mix=>onChange({...settings,mix})}/>
     </div>
   </>;
 }
@@ -122,10 +122,10 @@ export default function FilterCard({ settings, onChange, ...ports }: EffectCardP
         display={frequency} onChange={(value) => onChange({ cutoff: Math.min(maxCutoff, Math.round(minCutoff * 10 ** value)) })} />
       {filterUsesResonance(settings.type) && <CardKnob label="Resonance" modulationParameter="resonance" resetValue={defaultFilter.resonance} min={0.1} max={maxResonance} step={0.1}
         value={settings.resonance} display={settings.resonance.toFixed(1)} onChange={(resonance) => onChange({ resonance })} />}
-      {filterUsesGain(settings.type) && <CardKnob label={settings.type === "peaking" ? "Peak gain" : "Shelf gain"} min={-maxFilterGain} max={maxFilterGain} step={0.5} resetValue={0}
+      {filterUsesGain(settings.type) && <CardKnob label={settings.type === "peaking" ? "Peak gain" : "Shelf gain"} modulationParameter="filterGain" min={-maxFilterGain} max={maxFilterGain} step={0.5} resetValue={0}
         value={settings.gainDb ?? 0} display={value => `${value > 0 ? "+" : ""}${value} dB`} onChange={gainDb => onChange({ gainDb })} />}
     </div>}
-    {(settings.type === "comb" || settings.type === "formant") && ports.modulationInput && <small className="effect-option">Custom controls use manual settings; existing cutoff/resonance mappings are inactive.</small>}
+    {(settings.type === "comb" || settings.type === "formant") && ports.modulationInput && <small className="effect-option">Cutoff/resonance mappings are inactive in this mode; comb/formant controls can be modulated.</small>}
     <FilterResponse settings={settings} />
   </EffectCard>;
 }

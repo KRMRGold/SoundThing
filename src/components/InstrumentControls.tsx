@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { isAudioEngineRunning, resumeAudioEngine } from "../audio/engine";
 import { instrumentRanges, maxTransposeSemitones, type InstrumentSettings } from "../audio/instrumentSettings";
 import { instrumentKeys, midiNoteName, useNoteInputFeedback } from "../audio/noteInputFeedback";
-import { canRetuneInstrument, openInstrumentBank, type InstrumentTarget } from "../audio/useInstrumentPlayer";
+import { applyModulatedVoice, canRetuneInstrument, openInstrumentBank, type InstrumentTarget } from "../audio/useInstrumentPlayer";
 import CardKnob from "./CardKnob";
 import EnvelopeControls, { EnvelopeSlider } from "./EnvelopeControls";
 
@@ -81,6 +81,7 @@ export default function InstrumentControls({ target, onError, onChange, level, p
       try {
         if (!bank.current || bank.current.isDisposed) bank.current = openInstrumentBank(current.current);
         const { instrument } = current.current;
+        applyModulatedVoice(bank.current, current.current);
         const voice = bank.current.noteOn(note, 1 - instrument.velocitySensitivity * 0.2);
         if (instrument.hold === "play-through") return;
         if (key !== undefined && presses.current.get(key) === press) press.release = () => voice.release();

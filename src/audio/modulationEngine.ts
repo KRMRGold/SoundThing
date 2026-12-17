@@ -1,5 +1,6 @@
 import * as Tone from "tone";
-import { lfoSeed, modulationTargetKey, parameterRegistry, type ModulationClock, type ModulationRoute, type ModulatorSettings } from "./modulation";
+import { effectiveModulators, lfoSeed, modulationRouteKey, modulationTargetKey, modulationValueAt, parameterRegistry,
+  type ModulationClock, type ModulationRoute, type ModulatorSettings } from "./modulation";
 
 const workletURL = new URL("./modulation.worklet.js?no-inline", import.meta.url);
 const unavailable = new WeakSet<BaseAudioContext>();
@@ -54,6 +55,11 @@ export type ParameterBinding = {
   gain?: boolean;
   ceiling?: number;
   enabled?: boolean;
+  // Range override for JS-computed targets (e.g. Start/End in seconds
+  // against the card's own duration) and a sink for their live value.
+  min?: number;
+  max?: number;
+  apply?: (value: number) => void;
 };
 
 export type ModulationBinding = {
@@ -67,22 +73,49 @@ type Connection = {
   node: AudioWorkletNode;
   params: AudioParam[];
   configuration: string;
+  targetKey: string;
   retiring?: number;
 };
+
+type Contribution = { base: number; offset: number; gain: boolean; min: number; max: number };
 
 export class ModulationEngine {
   private loading = false;
   private ready = false;
   private desired: ModulationBinding[] = [];
+  private sources = new Map<string, ModulatorSettings>();
   private readonly connections = new Map<string, Connection>();
+  private readonly contributions = new Map<string, Map<string, Contribution>>();
+  private timer: number | undefined;
+  private lastEffective = "";
 
   constructor(private readonly context: BaseAudioContext) {}
+
+  private publishAggregate(targetKey: string) {
+    const parts = this.contributions.get(targetKey);
+    if (!parts?.size) { publishFeedback(this.context, targetKey, undefined); return; }
+    const [first] = parts.values();
+    const offset = [...parts.values()].reduce((sum, part) => sum + part.offset, 0);
+    const value = first.gain
+      ? first.base + 20 * Math.log10(Math.max(1e-9, 1 + offset))
+      : first.base + offset;
+    publishFeedback(this.context, targetKey,
+      Number.isFinite(value) ? Math.max(first.min, Math.min(first.max, value)) : undefined);
+  }
+
+  private setContribution(routeKey: string, targetKey: string, contribution: Contribution | undefined) {
+    let parts = this.contributions.get(targetKey);
+    if (!parts) { parts = new Map(); this.contributions.set(targetKey, parts); }
+    if (contribution) parts.set(routeKey, contribution);
+    else parts.delete(routeKey);
+    this.publishAggregate(targetKey);
+  }
 
   private dispose(key: string, connection: Connection) {
     window.clearTimeout(connection.retiring);
     connection.node.onprocessorerror = null;
     connection.node.port.onmessage = null;
-    publishFeedback(this.context, key, undefined);
+    this.setContribution(key, connection.targetKey, undefined);
     connection.node.disconnect();
     connection.node.port.close();
     this.connections.delete(key);
@@ -92,6 +125,7 @@ export class ModulationEngine {
     if (!unavailable.has(this.context)) console.warn("SoundThing modulation unavailable", error);
     reportUnavailable(this.context);
     for (const [key, connection] of this.connections) this.dispose(key, connection);
+    this.stopTimer();
   }
 
   private async load() {
@@ -100,30 +134,95 @@ export class ModulationEngine {
     try {
       await this.context.audioWorklet.addModule(workletURL.href);
       this.ready = true;
-      this.update(this.desired);
+      this.reconcile();
     } catch (error) {
       this.fail(error);
     }
   }
 
-  update(bindings: ModulationBinding[]) {
+  update(bindings: ModulationBinding[], sources: ReadonlyMap<string, ModulatorSettings> = new Map()) {
     this.desired = bindings;
+    this.sources = new Map(sources);
+    for (const { route, settings } of bindings) {
+      if (!this.sources.has(route.sourceId)) this.sources.set(route.sourceId, settings);
+    }
     if (unavailable.has(this.context)) return;
     if (!this.ready) {
       if (bindings.length) void this.load();
       return;
     }
+    this.reconcile();
+  }
 
+  private stopTimer() {
+    if (this.timer !== undefined) window.clearInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  // JS-computed targets (ADSR, Start/End, LFO rate/depth, formant
+  // vowel/shift) and self-modulation need a UI-rate tick; pure AudioParam
+  // routes keep running entirely in the worklet.
+  private needsTick() {
+    return this.desired.some(({ route, binding }) => binding.apply || !binding.outputs.length
+      || route.parameter === "lfoRate" || route.parameter === "lfoDepth");
+  }
+
+  private tick() {
+    const clock = this.desired[0]?.clock;
+    if (!clock) return;
+    const time = this.context.currentTime;
+    const links = this.desired.map(({ route }) => route);
+    const effective = effectiveModulators(this.sources, links, clock, time);
+    const signature = JSON.stringify([...effective].map(([id, settings]) => [id, settings]));
+    if (signature !== this.lastEffective) {
+      this.lastEffective = signature;
+      this.reconcile(effective);
+    }
+    // Aggregate JS targets per parameter so several modulators sum.
+    const jsTargets = new Map<string, { base: number; offset: number; min: number; max: number; apply?: (value: number) => void }>();
+    for (const { route, binding } of this.desired) {
+      if (binding.outputs.length && !binding.apply) continue;
+      const settings = effective.get(route.sourceId);
+      if (!settings) continue;
+      const spec = parameterRegistry[route.parameter];
+      const min = binding.min ?? spec.min;
+      const max = binding.max ?? spec.max;
+      const value = binding.enabled === false ? binding.base
+        : modulationValueAt(route, settings, binding.base, clock, time, { min, max });
+      const key = modulationTargetKey(route);
+      const entry = jsTargets.get(key) ?? { base: binding.base, offset: 0, min, max, apply: binding.apply };
+      entry.offset += value - binding.base;
+      entry.apply ??= binding.apply;
+      jsTargets.set(key, entry);
+      this.setContribution(modulationRouteKey(route), key,
+        { base: binding.base, offset: value - binding.base, gain: false, min, max });
+    }
+    for (const entry of jsTargets.values()) {
+      entry.apply?.(Math.max(entry.min, Math.min(entry.max, entry.base + entry.offset)));
+    }
+  }
+
+  private reconcile(effective?: Map<string, ModulatorSettings>) {
+    if (unavailable.has(this.context) || !this.ready) return;
+    const clock = this.desired[0]?.clock;
+    const links = this.desired.map(({ route }) => route);
+    const settingsBySource = effective ?? (clock
+      ? effectiveModulators(this.sources, links, clock, this.context.currentTime)
+      : this.sources);
     const active = new Set<string>();
     try {
-      for (const { route, clock, settings, binding } of bindings) {
-        const key = modulationTargetKey(route);
+      for (const { route, clock: routeClock, binding } of this.desired) {
+        if (!binding.outputs.length) continue;
+        const key = modulationRouteKey(route);
+        const targetKey = modulationTargetKey(route);
         active.add(key);
+        const settings = settingsBySource.get(route.sourceId);
+        if (!settings) continue;
         const { min, max, scale } = parameterRegistry[route.parameter];
         const { base, outputs, ceiling = max, gain = false, enabled = true } = binding;
         const basePosition = scale === "log" ? Math.log(base / min) / Math.log(max / min) : (base - min) / (max - min);
         const factors = [...new Set(outputs.map(({ factor }) => factor))];
-        const config = { base, basePosition, min, max, ceiling, scale, gain, enabled, clock, settings, seed: lfoSeed(route.sourceId), strength: route.strength ?? 100, inverted: route.inverted ?? false, factors };
+        const config = { base, basePosition, min, max, ceiling, scale, gain, enabled, clock: routeClock, settings, seed: lfoSeed(route.sourceId), strength: route.strength ?? 100, inverted: route.inverted ?? false, factors };
         const configuration = JSON.stringify(config);
         const existing = this.connections.get(key);
         if (existing && outputs.length === existing.params.length && outputs.every(({ param }, index) => param === existing.params[index])) {
@@ -143,23 +242,45 @@ export class ModulationEngine {
           outputChannelCount: factors.map(() => 1),
           processorOptions: config,
         });
-        this.connections.set(key, { node, params: outputs.map(({ param }) => param), configuration });
+        this.connections.set(key, { node, params: outputs.map(({ param }) => param), configuration, targetKey });
         node.onprocessorerror = (event) => this.fail(event);
         node.port.onmessage = ({ data }) => {
           const connection = this.connections.get(key);
           if (connection?.node !== node || connection.retiring !== undefined) return;
-          publishFeedback(this.context, key, typeof data === "number" && Number.isFinite(data) ? data : undefined);
+          if (typeof data !== "number" || !Number.isFinite(data)) {
+            this.setContribution(key, targetKey, undefined);
+            return;
+          }
+          const offset = gain ? 10 ** ((data - base) / 20) - 1 : data - Math.min(base, ceiling);
+          this.setContribution(key, targetKey, { base, offset, gain, min, max });
         };
         outputs.forEach(({ param, factor }) => node.connect(param, factors.indexOf(factor)));
       }
       for (const [key, connection] of this.connections) {
         if (active.has(key) || connection.retiring !== undefined) continue;
-        publishFeedback(this.context, key, undefined);
+        this.setContribution(key, connection.targetKey, undefined);
         connection.node.port.postMessage(null);
         connection.retiring = window.setTimeout(() => this.dispose(key, connection), 50);
       }
+      // Drop JS contributions for routes that no longer exist.
+      const liveRoutes = new Set(this.desired.map(({ route }) => modulationRouteKey(route)));
+      for (const [targetKey, parts] of this.contributions) {
+        for (const routeKey of [...parts.keys()]) {
+          if (!liveRoutes.has(routeKey) && !this.connections.has(routeKey)) {
+            parts.delete(routeKey);
+            this.publishAggregate(targetKey);
+          }
+        }
+      }
     } catch (error) {
       this.fail(error);
+      return;
     }
+    if (this.needsTick() && this.desired.length) {
+      if (this.timer === undefined) {
+        this.tick();
+        this.timer = window.setInterval(() => this.tick(), 33);
+      }
+    } else this.stopTimer();
   }
 }

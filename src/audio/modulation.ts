@@ -1,7 +1,7 @@
 import { maxReverbPreDelay } from "./reverb";
 import { isCardColor, validBookmarks, type CardPresentation } from "./cardPresentation";
 
-export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker";
+export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "modulator";
 
 type ParameterSpec = {
   label: string;
@@ -12,18 +12,55 @@ type ParameterSpec = {
   targets: readonly ParameterTarget[];
 };
 
+const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter"] as const;
 export const parameterRegistry = {
   level: { label: "Level", min: -60, max: 6, scale: "linear", unit: "dB", targets: ["sound"] },
   pan: { label: "Pan", min: -1, max: 1, scale: "linear", unit: "", targets: ["sound"] },
   width: { label: "Width", min: 0, max: 200, scale: "linear", unit: "%", targets: ["sound"] },
+  // Start/End are computed against each card's own duration (0..duration
+  // seconds); the registry range is the percent-of-sample fallback label.
+  sampleStart: { label: "Start", min: 0, max: 100, scale: "linear", unit: "%", targets: ["sound"] },
+  sampleEnd: { label: "End", min: 0, max: 100, scale: "linear", unit: "%", targets: ["sound"] },
+  attack: { label: "Attack", min: 0, max: 2_000, scale: "linear", unit: "ms", targets: ["sound"] },
+  decay: { label: "Decay", min: 0, max: 2_000, scale: "linear", unit: "ms", targets: ["sound"] },
+  sustain: { label: "Sustain", min: 0, max: 100, scale: "linear", unit: "%", targets: ["sound"] },
+  envRelease: { label: "Release", min: 0, max: 2_000, scale: "linear", unit: "ms", targets: ["sound"] },
   cutoff: { label: "Cutoff", min: 20, max: 20_000, scale: "log", unit: "Hz", targets: ["filter"] },
   resonance: { label: "Resonance", min: 0.1, max: 20, scale: "linear", unit: "Q", targets: ["filter"] },
+  filterGain: { label: "Shelf/Peak gain", min: -18, max: 18, scale: "linear", unit: "dB", targets: ["filter"] },
+  combFrequency: { label: "Comb frequency", min: 20, max: 4_000, scale: "log", unit: "Hz", targets: ["filter"] },
+  combFeedback: { label: "Comb feedback", min: 0, max: 96, scale: "linear", unit: "%", targets: ["filter"] },
+  combDamping: { label: "Comb damping", min: 0, max: 100, scale: "linear", unit: "%", targets: ["filter"] },
+  vowel: { label: "Vowel morph", min: 0, max: 4, scale: "linear", unit: "", targets: ["filter"] },
+  formantShift: { label: "Formant shift", min: -12, max: 12, scale: "linear", unit: "st", targets: ["filter"] },
+  formantFocus: { label: "Formant focus", min: 2, max: 20, scale: "linear", unit: "Q", targets: ["filter"] },
   feedback: { label: "Feedback", min: 0, max: 85, scale: "linear", unit: "%", targets: ["delay"] },
-  mix: { label: "Mix", min: 0, max: 100, scale: "linear", unit: "%", targets: ["delay", "reverb"] },
+  delayTime: { label: "Delay time", min: 0.01, max: 2, scale: "log", unit: "s", targets: ["delay"] },
+  mix: { label: "Mix", min: 0, max: 100, scale: "linear", unit: "%", targets: ["delay", "reverb", "filter", "distortion"] },
+  dry: { label: "Dry", min: 0, max: 100, scale: "linear", unit: "%", targets: ["reverb"] },
   preDelay: { label: "Pre-delay", min: 0, max: maxReverbPreDelay, scale: "linear", unit: "ms", targets: ["reverb"] },
   amount: { label: "Amount", min: 0, max: 100, scale: "linear", unit: "%", targets: ["ducker"] },
   release: { label: "Release", min: 30, max: 1_000, scale: "linear", unit: "ms", targets: ["ducker"] },
+  drive: { label: "Drive", min: 0, max: 36, scale: "linear", unit: "dB", targets: ["distortion"] },
+  tone: { label: "Tone", min: 300, max: 20_000, scale: "log", unit: "Hz", targets: ["distortion"] },
+  threshold: { label: "Threshold", min: -60, max: 0, scale: "linear", unit: "dB", targets: ["compressor"] },
+  ratio: { label: "Ratio", min: 1, max: 20, scale: "linear", unit: ":1", targets: ["compressor"] },
+  dynamicsAttack: { label: "Attack", min: 0, max: 200, scale: "linear", unit: "ms", targets: ["compressor"] },
+  dynamicsRelease: { label: "Release", min: 10, max: 1_000, scale: "linear", unit: "ms", targets: ["compressor", "limiter"] },
+  makeup: { label: "Makeup gain", min: 0, max: 24, scale: "linear", unit: "dB", targets: ["compressor"] },
+  ceiling: { label: "Ceiling", min: -12, max: 0, scale: "linear", unit: "dB", targets: ["limiter"] },
+  outputGain: { label: "Gain", min: -24, max: 24, scale: "linear", unit: "dB", targets: effectTargets },
+  lfoRate: { label: "Rate", min: 0.05, max: 20, scale: "log", unit: "Hz", targets: ["modulator"] },
+  lfoDepth: { label: "Depth", min: 0, max: 100, scale: "linear", unit: "%", targets: ["modulator"] },
 } satisfies Record<string, ParameterSpec>;
+
+// Parameters/targets that need project format 44 (expanded modulation).
+export const expandedParameters = new Set<ParameterId>([
+  "sampleStart", "sampleEnd", "attack", "decay", "sustain", "envRelease",
+  "filterGain", "combFrequency", "combFeedback", "combDamping", "vowel", "formantShift", "formantFocus",
+  "delayTime", "dry", "drive", "tone", "threshold", "ratio", "dynamicsAttack", "dynamicsRelease",
+  "makeup", "ceiling", "outputGain", "lfoRate", "lfoDepth",
+]);
 
 export type ParameterId = keyof typeof parameterRegistry;
 
@@ -141,4 +178,82 @@ export function isStoredModulator(value: unknown): value is StoredModulator {
   return settings.type === "pattern" && patternBars.includes(settings.bars) && (settings.curve === "step" || settings.curve === "ramp")
     && Array.isArray(settings.steps) && patternResolutions.some((count) => count === settings.steps.length)
     && Array.from(settings.steps).every((value) => isBounded(value, 0, 100));
+}
+
+export function modulationRouteKey(route: ModulationRoute) {
+  return JSON.stringify([route.sourceId, route.targetId, route.parameter]);
+}
+
+export function lfoBaseRate(settings: ModulatorSettings, bpm: number) {
+  return settings.type === "lfo" ? settings.rateMode === "hz" ? settings.hz : bpm / (60 * settings.beats) : 0;
+}
+
+const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
+
+// JS mirror of the worklet's normalizedValue, for targets that are not
+// AudioParams (ADSR, sample start/end, an LFO's own rate/depth, formant
+// vowel/shift). Returns the modulated value in the parameter's units,
+// clamped to [min, max] (registry range unless overridden, e.g. a card's
+// own duration for Start/End). Bypassed sources return the base value.
+export function modulationValueAt(route: ModulationRoute, settings: ModulatorSettings, base: number,
+  clock: ModulationClock, time: number, range?: { min: number; max: number }): number {
+  const spec = parameterRegistry[route.parameter];
+  const min = range?.min ?? spec.min;
+  const max = range?.max ?? spec.max;
+  if (settings.bypass || !Number.isFinite(base) || !(max > min)) return base;
+  const basePosition = spec.scale === "log" && min > 0
+    ? clamp01(Math.log(Math.max(min, base) / min) / Math.log(max / min))
+    : clamp01((base - min) / (max - min));
+  const amount = (route.strength ?? 100) / 100;
+  const beat = Math.max(0, clock.beat + (time - clock.time) * clock.bpm / 60);
+  let position: number;
+  if (settings.type === "lfo") {
+    const cycles = settings.rateMode === "sync" ? beat / settings.beats : time * settings.hz;
+    position = clamp01(basePosition
+      + lfoWave(settings.shape, cycles, lfoSeed(route.sourceId)) * settings.depth / 200 * amount * (route.inverted ? -1 : 1));
+  } else {
+    const slot = (beat % (settings.bars * 4)) / (settings.bars * 4) * settings.steps.length;
+    const index = Math.min(settings.steps.length - 1, Math.floor(slot));
+    const from = settings.steps[index];
+    const to = settings.steps[(index + 1) % settings.steps.length];
+    const value = (settings.curve === "step" ? from : from + (to - from) * (slot - index)) / 100;
+    const target = route.inverted ? 1 - value : value;
+    position = clamp01(basePosition + (target - basePosition) * amount);
+  }
+  const value = spec.scale === "log" && min > 0 ? min * (max / min) ** position : min + (max - min) * position;
+  return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : base;
+}
+
+// Effective LFO settings after routes that target modulators themselves
+// (self-modulation included). Bounded fixed-point iteration: rate is
+// clamped to minLfoHz..maxLfoHz and depth to 0..100 on every pass, so a
+// feedback loop between modulators cannot run away or produce NaN.
+export function effectiveModulators(sources: ReadonlyMap<string, ModulatorSettings>,
+  links: readonly ModulationRoute[], clock: ModulationClock, time: number): Map<string, ModulatorSettings> {
+  const effective = new Map(sources);
+  const modulatorLinks = links.filter(({ parameter }) => parameter === "lfoRate" || parameter === "lfoDepth");
+  if (!modulatorLinks.length) return effective;
+  for (let pass = 0; pass < 4; pass++) {
+    for (const [id, base] of sources) {
+      if (base.type !== "lfo") continue;
+      let rate = lfoBaseRate(base, clock.bpm);
+      let depth = base.depth;
+      let rateTouched = false;
+      for (const route of modulatorLinks) {
+        if (route.targetId !== id) continue;
+        const source = effective.get(route.sourceId);
+        if (!source) continue;
+        if (route.parameter === "lfoRate") {
+          rateTouched = true;
+          rate += modulationValueAt(route, source, lfoBaseRate(base, clock.bpm), clock, time) - lfoBaseRate(base, clock.bpm);
+        } else {
+          depth += modulationValueAt(route, source, base.depth, clock, time) - base.depth;
+        }
+      }
+      const hz = Math.max(minLfoHz, Math.min(maxLfoHz, Number.isFinite(rate) ? rate : base.hz));
+      const clampedDepth = Math.max(0, Math.min(100, Number.isFinite(depth) ? depth : base.depth));
+      effective.set(id, rateTouched ? { ...base, rateMode: "hz", hz, depth: clampedDepth } : { ...base, depth: clampedDepth });
+    }
+  }
+  return effective;
 }

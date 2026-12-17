@@ -55,10 +55,11 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
     ? Math.max(0, Math.min(1, spec.scale === "log" ? Math.log(live / spec.min) / Math.log(spec.max / spec.min) : (live - min) / (max - min)))
     : position;
   const liveReadout = live !== undefined && spec
-    ? modulationParameter === "pan" || modulationParameter === "width"
-      ? (typeof display === "function" ? display(modulationParameter === "width" ? Math.round(live) : Math.round(live * 100) / 100) : `${Math.round(live)}${spec.unit}`)
-      : spec.unit === "Hz" ? `${Math.round(live).toLocaleString()} Hz`
+    ? typeof display === "function"
+      ? display(Math.round(live / step) * step)
+      : spec.unit === "Hz" ? `${live >= 100 ? Math.round(live).toLocaleString() : live.toFixed(2)} Hz`
       : spec.unit === "Q" ? live.toFixed(1)
+      : spec.unit === "s" ? `${live.toFixed(2)} s`
       : `${Math.round(live)}${spec.unit === "%" ? "" : " "}${spec.unit}`
     : undefined;
   const identity = useContext(CardIdentity);
