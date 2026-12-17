@@ -4,6 +4,7 @@ type Protection = "checking" | "available" | "protected" | "denied" | "unavailab
 
 export default function StorageStatus() {
   const [protection, setProtection] = useState<Protection>("checking");
+  const [usage, setUsage] = useState<string>("");
   const [requesting, setRequesting] = useState(false);
 
   useEffect(() => {
@@ -13,6 +14,11 @@ export default function StorageStatus() {
       return;
     }
     let mounted = true;
+    void storage.estimate?.().then(({ usage: used, quota }) => {
+      if (!mounted || used === undefined || !quota) return;
+      const mb = (bytes: number) => `${(bytes / 1_000_000).toFixed(bytes >= 100_000_000 ? 0 : 1)} MB`;
+      setUsage(`Using ${mb(used)} of about ${mb(quota)} browser storage.`);
+    }, () => {});
     void storage.persisted().then(
       (persistent) => { if (mounted) setProtection(persistent ? "protected" : "available"); },
       () => { if (mounted) setProtection("unavailable"); },
@@ -46,7 +52,7 @@ export default function StorageStatus() {
 
   return (
     <div className="storage-status">
-      <span role="status" title={explanation}>{label}</span>
+      <span role="status" title={explanation}>{label}{usage ? ` ${usage}` : ""}</span>
       {(protection === "available" || protection === "denied") && (
         <button className="storage-protection-button" disabled={requesting}
           title={explanation} onClick={() => void protectStorage()}>

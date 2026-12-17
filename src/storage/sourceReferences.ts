@@ -1,13 +1,15 @@
 import type { DrumRackSettings } from "../audio/drumRack";
 import type { OverdubVersion } from "../audio/overdub";
 import type { RoutingGraph } from "../audio/routing";
+import type { CreationState } from "../audio/creationState";
 
-type SourceReference = OverdubVersion & { rack?: DrumRackSettings; overdubs?: OverdubVersion[] };
+type SourceReference = OverdubVersion & { rack?: DrumRackSettings; overdubs?: OverdubVersion[]; creation?: CreationState };
 
 export function referencedSourceIds(soundThings: readonly SourceReference[], routing?: RoutingGraph) {
   const ids = new Set<string>();
   for (const thing of soundThings) {
     if (thing.sourceId) ids.add(thing.sourceId);
+    if (thing.creation?.staged?.sourceId) ids.add(thing.creation.staged.sourceId);
     for (const part of thing.parts ?? []) if (part?.sourceId) ids.add(part.sourceId);
     for (const version of thing.overdubs ?? []) {
       ids.add(version.sourceId);
@@ -29,6 +31,8 @@ export function remapSources<T extends SourceReference>(thing: T, ids: ReadonlyM
     sourceId: ids.get(thing.sourceId) ?? thing.sourceId,
     ...(thing.parts && { parts: thing.parts.map((part) => ({ ...part, sourceId: ids.get(part.sourceId) ?? part.sourceId })) }),
     ...(thing.overdubs && { overdubs: thing.overdubs.map((version) => remapSources(version, ids)) }),
+    ...(thing.creation?.staged && { creation: { ...thing.creation, staged: { ...thing.creation.staged,
+      sourceId: ids.get(thing.creation.staged.sourceId) ?? thing.creation.staged.sourceId } } }),
     ...(thing.rack?.samples && { rack: { ...thing.rack, samples: Object.fromEntries(
       Object.entries(thing.rack.samples).map(([index, sample]) => [index, { ...sample, sourceId: ids.get(sample.sourceId) ?? sample.sourceId }]),
     ) } }),

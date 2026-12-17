@@ -442,3 +442,28 @@ test("a browser without workspace locks can save without collecting audio", asyn
   await expect(page.getByText(/Audio cleanup is unavailable in this browser/)).toBeVisible();
   expect((await inventory(page)).sources).toHaveLength(1);
 });
+
+test("autosave restores un-made drawing and staged tool after reload, then Make works", async ({ page }) => {
+  await page.goto("/");
+  await readyCanvas(page);
+  await page.getByRole("button", { name: "New card", exact: true }).click();
+  const blank = page.getByRole("article", { name: "Blank sound", exact: true });
+  await expect(blank).toBeVisible();
+  const box = (await blank.getByRole("img", { name: "Draw waveform" }).boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.05, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.15, { steps: 6 });
+  await page.mouse.move(box.x + box.width * 0.95, box.y + box.height * 0.5, { steps: 6 });
+  await page.mouse.up();
+  await expect(blank.getByRole("button", { name: "Make sample card →", exact: true })).toBeEnabled();
+  // No explicit save: autosave alone must survive the reload.
+  await page.waitForTimeout(1200);
+  await page.reload();
+  await readyCanvas(page);
+  const restored = page.getByRole("article", { name: "Blank sound", exact: true });
+  await expect(restored).toBeVisible();
+  await expect(restored.getByRole("button", { name: "Make sample card →", exact: true })).toBeEnabled();
+  await page.screenshot({ path: "../../your_files/soundthing-autosave-restored-drawing.png" });
+  await restored.getByRole("button", { name: "Make sample card →", exact: true }).click();
+  await expect(page.getByRole("article", { name: "Drawn waveform.wav" })).toBeVisible();
+});

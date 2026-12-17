@@ -1,4 +1,4 @@
-import { useContext, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { WaveShape } from "../audio/sampleEditing";
 import { defaultStereoWidth, maxSamplePitch, maxStereoWidth } from "../audio/cardPresentation";
 import { parameterRegistry } from "../audio/modulation";
@@ -7,10 +7,8 @@ import CardKnob from "./CardKnob";
 import LoopCaptureControl, { type LoopCaptureControlProps } from "./LoopCaptureControl";
 import { loopCaptureContext } from "./loopCaptureContext";
 
-const points = 512;
-type CreationTool = "draw" | "record" | "tone" | "noise" | "file";
-const toneShapes = ["Sine", "Triangle", "Square", "Sawtooth"] as const;
-const noiseShapes = ["White noise", "Pink noise", "Brown noise"] as const;
+import { defaultCreationState, drawingPoints as points, noiseShapes, toneShapes,
+  type CreationState, type CreationTool } from "../audio/creationState";
 
 // Drawn SVG icons, one style (design F4). No emoji/folder glyphs.
 const toolIcons: Record<CreationTool, ReactNode> = {
@@ -26,30 +24,50 @@ const toolLabels: Record<CreationTool, string> = {
 
 export type CreationKnobs = { pitch: number; level: number; pan: number; width: number };
 
-export default function EmptySound({ onFile, onGenerate, previewOnly = false, knobs, onKnobs, pendingFile, ...recording }: LoopCaptureControlProps & {
+export default function EmptySound({ onStageFile, onMakeStaged, onGenerate, previewOnly = false, knobs, onKnobs, creation, onCreation, ...recording }: LoopCaptureControlProps & {
   previewOnly?: boolean;
   knobs: CreationKnobs;
   onKnobs: (changes: Partial<CreationKnobs>) => void;
-  pendingFile?: File;
-  onFile: (file: File) => void;
+  creation?: CreationState;
+  onCreation: (changes: Partial<CreationState>) => void;
+  onStageFile: (file: File) => void;
+  onMakeStaged: () => void;
   onGenerate: (shape: WaveShape, drawing: Float32Array, seconds: number, frequency: number) => void;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const { status } = useContext(loopCaptureContext);
-  const [tool, setTool] = useState<CreationTool>("draw");
-  const [toneShape, setToneShape] = useState<(typeof toneShapes)[number]>("Sine");
-  const [noiseShape, setNoiseShape] = useState<(typeof noiseShapes)[number]>("White noise");
-  const [seconds, setSeconds] = useState("1");
-  const [frequency, setFrequency] = useState("261.63");
-  const [drawing, setDrawing] = useState(() => new Float32Array(points));
-  const [stagedFile, setStagedFile] = useState<File>();
+  const state = creation ?? defaultCreationState;
+  const { tool, toneShape, noiseShape } = state;
+  const setTool = (next: CreationTool) => onCreation({ tool: next });
+  const setToneShape = (next: CreationState["toneShape"]) => onCreation({ toneShape: next });
+  const setNoiseShape = (next: CreationState["noiseShape"]) => onCreation({ noiseShape: next });
+  const [seconds, setSecondsText] = useState(String(state.seconds));
+  const [frequency, setFrequencyText] = useState(String(state.frequency));
+  useEffect(() => { setSecondsText(String(state.seconds)); }, [state.seconds]);
+  useEffect(() => { setFrequencyText(String(state.frequency)); }, [state.frequency]);
+  const setSeconds = (text: string) => {
+    setSecondsText(text);
+    const value = Number(text);
+    if (value >= 0.02 && value <= 30) onCreation({ seconds: value });
+  };
+  const setFrequency = (text: string) => {
+    setFrequencyText(text);
+    const value = Number(text);
+    if (value >= 20 && value <= 12_000) onCreation({ frequency: value });
+  };
+  const drawing = useMemo(() => {
+    const values = new Float32Array(points);
+    values.set(state.drawing.slice(0, points));
+    return values;
+  }, [state.drawing]);
+  const setDrawing = (next: Float32Array) => onCreation({ drawing: Array.from(next) });
   const stroke = useRef<{ pointer: number; index: number; value: number } | null>(null);
-  const length = Number(seconds);
-  const pitchHz = Number(frequency);
+  const length = state.seconds;
+  const pitchHz = state.frequency;
   const validLength = length >= 0.02 && length <= 30;
   const validTone = validLength && pitchHz >= 20 && pitchHz <= 12_000;
   const hasDrawing = drawing.some((point) => point !== 0);
-  const file = stagedFile ?? pendingFile;
+  const file = state.staged;
 
   // Canvas preview: the drawing itself, a tone shape, or deterministic noise.
   const preview = useMemo(() => {
@@ -81,16 +99,14 @@ export default function EmptySound({ onFile, onGenerate, previewOnly = false, kn
     const value = Math.max(-1, Math.min(1, 1 - 2 * (event.clientY - box.top) / box.height));
     const previous = stroke.current;
     stroke.current = { pointer: event.pointerId, index, value };
-    setDrawing((before) => {
-      const next = before.slice();
-      if (previous && previous.index !== index) {
-        const span = index - previous.index;
-        for (let i = Math.min(previous.index, index); i <= Math.max(previous.index, index); i += 1) {
-          next[i] = previous.value + (value - previous.value) * (i - previous.index) / span;
-        }
-      } else next[index] = value;
-      return next;
-    });
+    const next = drawing.slice();
+    if (previous && previous.index !== index) {
+      const span = index - previous.index;
+      for (let i = Math.min(previous.index, index); i <= Math.max(previous.index, index); i += 1) {
+        next[i] = previous.value + (value - previous.value) * (i - previous.index) / span;
+      }
+    } else next[index] = value;
+    setDrawing(next);
   }
 
   const canMake = !previewOnly && (
@@ -102,7 +118,7 @@ export default function EmptySound({ onFile, onGenerate, previewOnly = false, kn
 
   function make() {
     if (!canMake) return;
-    if (tool === "file" && file) onFile(file);
+    if (tool === "file" && file) onMakeStaged();
     else if (tool === "tone") onGenerate(toneShape, drawing, length, pitchHz);
     else if (tool === "noise") onGenerate(noiseShape, drawing, length, pitchHz);
     else if (tool === "draw") onGenerate("Draw", drawing, length, pitchHz);
@@ -115,7 +131,7 @@ export default function EmptySound({ onFile, onGenerate, previewOnly = false, kn
   return <div className="empty-sound creation-card nodrag nopan nowheel">
     <input type="file" hidden ref={picker} accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.aiff" onChange={(event) => {
       const chosen = event.target.files?.[0];
-      if (chosen) setStagedFile(chosen);
+      if (chosen) onStageFile(chosen);
       event.target.value = "";
     }} />
     <svg role="img" aria-label="Draw waveform" className={`wave-drawing creation-canvas${tool === "draw" ? " drawable" : ""}`}

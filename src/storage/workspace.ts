@@ -11,6 +11,7 @@ import { isBlankLoopSettings, type BlankLoopSettings } from "../audio/loopRecord
 import { normalizeSampleFades, validLoopCrossfade, type SampleFades } from "../audio/playback";
 import { normalizePatternSettings, type PatternSettings } from "../audio/patternCard";
 import { isMasterLimiterSettings, type MasterLimiterSettings } from "../audio/dynamics";
+import { normalizeCreationState, type CreationState } from "../audio/creationState";
 
 const DATABASE_NAME = "soundthing-workspace";
 const DATABASE_VERSION = 1;
@@ -53,6 +54,7 @@ export type StoredSoundThing = SampleFades & CardPresentation & CardMix & {
   midiBindings?: LoopMidiBindings;
   loopRecording?: BlankLoopSettings;
   pattern?: PatternSettings;
+  creation?: CreationState;
 };
 
 export type WorkspaceSnapshot = {
@@ -74,7 +76,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
   const sampleEnd = Math.min(Math.max(Number.isFinite(value.sampleEnd) ? value.sampleEnd : duration, sampleStart + minimumRegion), duration);
   const loopStart = Math.min(Math.max(Number.isFinite(value.loopStart) ? value.loopStart : sampleStart, sampleStart), sampleEnd - minimumRegion);
   const loopEnd = Math.min(Math.max(Number.isFinite(value.loopEnd) ? value.loopEnd : sampleEnd, loopStart + minimumRegion), sampleEnd);
-  const { rack, parts, overdubs, overdubSource, midiBindings, loopRecording, pattern, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
+  const { rack, parts, overdubs, overdubSource, midiBindings, loopRecording, pattern, creation, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
   const sample = value.mode === undefined || value.mode === "sample";
   const blank = value.mode === "empty";
   const patternCard = value.mode === "pattern";
@@ -108,6 +110,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     ...((sample || blank) && isLoopMidiBindings(midiBindings, midiActions) && Object.keys(midiBindings).length > 0 && { midiBindings }),
     ...(blank && isBlankLoopSettings(loopRecording) && { loopRecording }),
     ...(patternCard && { pattern: normalizePatternSettings(pattern) }),
+    ...(blank && normalizeCreationState(creation) && { creation: normalizeCreationState(creation) }),
   };
 }
 

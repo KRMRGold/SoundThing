@@ -335,6 +335,28 @@ test("format 45 round-trips New Sound creation knobs on a blank card and rejects
     .rejects.toThrow("Invalid sample pitch settings.");
 });
 
+test("format 46 round-trips un-made creation state incl staged file and rejects it in older formats", async () => {
+  const drawing = Array.from({ length: 512 }, (_, i) => Math.round(Math.sin(i / 40) * 0.5 * 10000) / 10000);
+  const blank = {
+    ...thing, id: "blank", sourceId: "", sourceName: "Blank sound", mode: "empty" as const, loop: false,
+    creation: { tool: "file" as const, toneShape: "Square" as const, noiseShape: "Pink noise" as const,
+      seconds: 2.5, frequency: 440, drawing,
+      staged: { sourceId: source.id, name: source.name, duration: 1, waveform: [0.25] } },
+  };
+  const archive = await createProjectFile([blank], [source]);
+  const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
+  expect(manifest.version).toBe(46);
+  const imported = await readProjectFile(new File([archive], "creation-state.soundthing"));
+  expect(imported.soundThings[0].creation).toEqual(blank.creation);
+  expect(imported.audioSources.map(({ id }) => id)).toEqual([source.id]);
+
+  manifest.version = 45;
+  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
+  await expect(readProjectFile(new File([zipSync(contents)], "legacy-creation-state.soundthing")))
+    .rejects.toThrow("invalid un-made creation state");
+});
+
 test("format 6 round-trips filter routing and rejects duplicate or missing destinations", async () => {
   const blank = { ...thing, id: "blank", sourceId: "", sourceName: "Blank sound", mode: "empty" as const };
   const combined = { ...thing, parts: [{ sourceId: source.id, name: source.name, start: 0, end: 1 }] };

@@ -86,6 +86,7 @@ import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
 import { addPatternColumn, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, patternStructure, type PatternSettings } from "./audio/patternCard";
 import EmptySound from "./components/EmptySound";
+import { defaultCreationState, normalizeCreationState, type CreationState } from "./audio/creationState";
 import CardKnob from "./components/CardKnob";
 import FadeControls from "./components/FadeControls";
 import FilesPanel, { folderAudioType } from "./components/FilesPanel";
@@ -135,9 +136,9 @@ import { referencedSourceIds, remapRoutingSources, remapSources } from "./storag
 
 export type SoundThingData = PlaybackSettings & CardMix & {
   previewOnly?: boolean;
-  // Audio file staged on a New Sound card (dropped, not yet made into a
-  // sample card). In-memory only; never stored in projects/workspaces.
-  pendingFile?: File;
+  // Un-made New Sound state (drawing/tool/settings/staged file), saved
+  // with the workspace and project until Make sample card converts it.
+  creation?: CreationState;
   color?: CardColor;
   bookmarks?: KnobBookmarks;
   onCardChange: (id: string, changes: Partial<CardMix & { color?: CardColor; sourceName: string; bookmarks?: KnobBookmarks }>) => void;
@@ -179,7 +180,9 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onPadsToCard?: (id: string) => void;
   onPadPage: (id: string, page: number) => void;
   onAudioDrop: (transfer: DataTransfer, id?: string, pad?: number) => void;
-  onLoadFile: (id: string, file: File) => void;
+  onStageFile: (id: string, file: File) => void;
+  onMakeStaged: (id: string) => void;
+  onCreationChange: (id: string, changes: Partial<CreationState>) => void;
   onGenerate: (id: string, shape: WaveShape, drawing: Float32Array, seconds: number, frequency: number) => void;
   onPartsChange: (id: string, parts: AudioRegion[]) => void;
   onAudioEdit: (id: string, edit: AudioEdit, slot?: number) => void;
@@ -448,8 +451,10 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           if (changes.width !== undefined) mix.width = changes.width === defaultStereoWidth ? undefined : changes.width;
           if (Object.keys(mix).length) data.onCardChange(id, mix);
         }}
-        pendingFile={data.pendingFile}
-        onSettingsChange={(settings) => data.onLoopRecordingChange(id, settings)} onFile={(file) => data.onLoadFile(id, file)}
+        creation={data.creation}
+        onCreation={(changes) => data.onCreationChange(id, changes)}
+        onSettingsChange={(settings) => data.onLoopRecordingChange(id, settings)}
+        onStageFile={(file) => data.onStageFile(id, file)} onMakeStaged={() => data.onMakeStaged(id)}
         onGenerate={(shape, drawing, seconds, frequency) => data.onGenerate(id, shape, drawing, seconds, frequency)} /> : rack ? (
         <DrumRack key={data.sourceId} id={id} rack={rack} audio={getDecodedAudio(data.sourceId)} waveform={data.waveform}
           duration={data.duration} start={data.sampleStart} end={data.sampleEnd}
@@ -754,6 +759,8 @@ function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.overdubSource && { overdubSource: node.data.overdubSource }),
     ...(node.data.midiBindings && { midiBindings: node.data.midiBindings }),
     ...(node.data.loopRecording && { loopRecording: node.data.loopRecording }),
+    ...(!node.data.sourceId && !node.data.pattern && normalizeCreationState(node.data.creation)
+      && { creation: normalizeCreationState(node.data.creation) }),
   }));
 }
 
@@ -976,7 +983,9 @@ function Canvas() {
     return () => { document.removeEventListener("pointerdown", dismiss, true); document.removeEventListener("keydown", escape); };
   }, []);
   const [hiddenWires, setHiddenWires] = useState<Set<string>>(() => new Set());
-  const [performanceMode, setPerformanceMode] = useState(false);
+  const [performanceMode, setPerformanceMode] = useState(() => {
+    try { return localStorage.getItem("soundthing-performance-mode") === "1"; } catch { return false; }
+  });
   const [lockedCards, setLockedCards] = useState<Set<string>>(() => new Set());
   // Canvas interactivity (Controls lock button): off freezes card
   // dragging, selecting and wire connecting so the canvas can be
@@ -1020,9 +1029,23 @@ function Canvas() {
   }, []);
   useEffect(() => { setMasterLimiter(masterLimiterRef.current); }, []);
   const [metronome, setMetronome] = useState(false);
-  const [countIn, setCountIn] = useState(false);
-  const [countInBars, setCountInBars] = useState(1);
-  const [clickVolume, setClickVolume] = useState(100);
+  const [countIn, setCountIn] = useState(() => {
+    try { return localStorage.getItem("soundthing-count-in") === "1"; } catch { return false; }
+  });
+  const [countInBars, setCountInBars] = useState(() => {
+    try { const value = Number(localStorage.getItem("soundthing-count-in-bars")); return [1, 2, 4].includes(value) ? value : 1; } catch { return 1; }
+  });
+  const [clickVolume, setClickVolume] = useState(() => {
+    try { const value = Number(localStorage.getItem("soundthing-click-volume")); return Number.isFinite(value) && value >= 0 && value <= 100 ? value : 100; } catch { return 100; }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("soundthing-performance-mode", performanceMode ? "1" : "0");
+      localStorage.setItem("soundthing-count-in", countIn ? "1" : "0");
+      localStorage.setItem("soundthing-count-in-bars", String(countInBars));
+      localStorage.setItem("soundthing-click-volume", String(clickVolume));
+    } catch { /* private mode */ }
+  }, [performanceMode, countIn, countInBars, clickVolume]);
   const countInRef = useRef(0);
   countInRef.current = countIn ? countInBars : 0;
   useEffect(() => {
@@ -1055,6 +1078,11 @@ function Canvas() {
   }, [editNodes]);
   const workspaceAccess = useRef<ReturnType<typeof openWorkspaceAccess> | null>(null);
   const lastSavedWorkspace = useRef<string | null>(snapshotKey({ soundThings: [] }));
+  const workspaceReady = useRef(false);
+  const lastAutosavedKey = useRef<string | null>(null);
+  const autosaveTimer = useRef<number | undefined>(undefined);
+  const autosaveChain = useRef<Promise<void>>(Promise.resolve());
+  const autosaveWarned = useRef(false);
   const currentProject = useRef<Pick<WorkspaceSnapshot, "projectHandle" | "downloadName">>({});
   const projectInput = useRef<HTMLInputElement>(null);
   const { screenToFlowPosition, flowToScreenPosition, getZoom, fitView } = useReactFlow();
@@ -2051,6 +2079,46 @@ function Canvas() {
     return { ...snapshot, ...currentProject.current, hasUnsavedChanges: snapshotKey(snapshot) !== lastSavedWorkspace.current };
   }, []);
 
+  // Autosave: every canvas change (cards, positions, routing, modulation,
+  // master BPM/limiter, un-made creation state) is written to the local
+  // workspace shortly after it happens, so a reload or crash restores the
+  // canvas as left. Saving a project file stays explicit; the snapshot
+  // keeps hasUnsavedChanges until then.
+  const flushAutosave = useCallback(() => {
+    if (!workspaceReady.current || operationInProgress.current) return;
+    const snapshot = readWorkspace();
+    const key = snapshotKey(snapshot);
+    if (key === lastAutosavedKey.current) return;
+    autosaveChain.current = autosaveChain.current.then(async () => {
+      try {
+        await saveWorkspace(snapshot);
+        lastAutosavedKey.current = key;
+        autosaveWarned.current = false;
+      } catch {
+        if (!autosaveWarned.current) {
+          autosaveWarned.current = true;
+          setMessage("Autosave could not write to browser storage (it may be full). Save a project file to keep this work.");
+        }
+      }
+    });
+  }, [readWorkspace]);
+  useEffect(() => {
+    if (!workspaceReady.current) return;
+    window.clearTimeout(autosaveTimer.current);
+    autosaveTimer.current = window.setTimeout(flushAutosave, 600);
+    return () => window.clearTimeout(autosaveTimer.current);
+  }, [nodes, masterBpm, masterLimiter, busy, flushAutosave]);
+  useEffect(() => {
+    const flush = () => { window.clearTimeout(autosaveTimer.current); flushAutosave(); };
+    const onVisibility = () => { if (document.visibilityState === "hidden") flush(); };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [flushAutosave]);
+
   const duplicate = useCallback((id: string, keepSettings = false) => {
     const original = nodesRef.current.find((node) => node.id === id);
     if (!original) return;
@@ -2156,14 +2224,42 @@ function Canvas() {
         // Creation-card knobs carry into the sample card: Level overrides the
         // whole-audio default; Pitch/Pan/Width already live on the node data.
         ...node, data: { ...node.data, ...wholeAudio(audio), volumeDb: node.data.volumeDb,
-          pendingFile: undefined, midiBindings: undefined, loopRecording: undefined },
+          creation: undefined, midiBindings: undefined, loopRecording: undefined },
       } : node));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not load the sound.");
     } finally { finishOperation(); }
   }, [beginOperation, cancelMidiLearning, captureActive, finishOperation, editNodes]);
 
-  const loadCardFile = useCallback((id: string, file: File) => void writeCardAudio(id, () => manageAudio(file, file.name)), [writeCardAudio]);
+  // Creation edits update nodes directly (no undo entry per brush stroke);
+  // autosave still captures them, and other edits snapshot the result.
+  const changeCreation = useCallback((id: string, changes: Partial<CreationState>) => {
+    setNodes((current) => current.map((node) => node.id === id && !node.data.sourceId && !node.data.pattern
+      ? { ...node, data: { ...node.data, creation: normalizeCreationState({ ...defaultCreationState, ...node.data.creation, ...changes }) } }
+      : node));
+  }, [setNodes]);
+  const stageCardFile = useCallback(async (id: string, file: File) => {
+    if (captureActive.current?.cardId === id || !beginOperation("Preparing audio…")) return;
+    try {
+      const audio = await manageAudio(file, file.name);
+      if (!audio) return;
+      changeCreation(id, { tool: "file", staged: { sourceId: audio.sourceId, name: audio.sourceName,
+        duration: audio.duration, waveform: audio.waveform } });
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not load the sound.");
+    } finally { finishOperation(); }
+  }, [beginOperation, captureActive, changeCreation, finishOperation]);
+  const makeStaged = useCallback((id: string) => {
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    const staged = node?.data.creation?.staged;
+    if (!node || !staged || operationInProgress.current) return;
+    cancelMidiLearning(id);
+    editNodes((current) => current.map((entry) => entry.id === id ? {
+      ...entry, data: { ...entry.data,
+        ...wholeAudio({ sourceId: staged.sourceId, sourceName: staged.name, duration: staged.duration, waveform: staged.waveform }),
+        volumeDb: entry.data.volumeDb, creation: undefined, midiBindings: undefined, loopRecording: undefined },
+    } : entry));
+  }, [cancelMidiLearning, editNodes]);
   const loadImpulse = useCallback(async (id: string, input: File | Exclude<ReverbImpulse, string>) => {
     if (!beginOperation("Loading impulse…")) return;
     try {
@@ -2228,17 +2324,16 @@ function Canvas() {
         cancelMidiLearning(id);
         editNodes((current) => current.map((node) => node.id === id ? {
           ...node, data: { ...node.data, sourceId: region.part.sourceId, sourceName: region.part.name, duration: region.duration,
-            waveform: region.waveform, midiBindings: undefined, loopRecording: undefined,
+            waveform: region.waveform, creation: undefined, midiBindings: undefined, loopRecording: undefined,
             ...normalizePlaybackSettings({ sampleStart: region.part.start, sampleEnd: region.part.end, ...region.fades, ...region.playback }, region.duration) },
         } : node));
       }
     } else if (file && !into.sourceId) {
       // Stage the dropped file on the New Sound card; Make sample card converts.
-      setNodes((current) => current.map((node) => node.id === id
-        ? { ...node, data: { ...node.data, pendingFile: file } } : node));
+      await stageCardFile(id, file);
     }
     else if (file) setMessage("Drop files on a blank card, drum pad, or the canvas.");
-  }, [appendOrEditParts, beginOperation, cancelMidiLearning, captureActive, finishOperation, loadCardFile, loadImpulse, editNodes, updatePattern, updateRack]);
+  }, [appendOrEditParts, beginOperation, cancelMidiLearning, captureActive, finishOperation, stageCardFile, loadImpulse, editNodes, updatePattern, updateRack]);
 
   const editSoundAudio = useCallback(async (id: string, edit: AudioEdit, slot?: number) => {
     const node = nodesRef.current.find((entry) => entry.id === id);
@@ -2412,6 +2507,7 @@ function Canvas() {
         midiBindings: normalized.midiBindings,
         loopRecording: normalized.loopRecording,
         pattern: normalized.pattern,
+        creation: normalized.creation,
         tempo: normalized.tempo,
         playing: false,
         paused: false,
@@ -2430,7 +2526,9 @@ function Canvas() {
         onPadsToCard: (rackId: string) => { void padsToCardRef.current(rackId); },
         onPadPage: changePadPage,
         onAudioDrop: dropOnCard,
-        onLoadFile: loadCardFile,
+        onStageFile: (id: string, file: File) => void stageCardFile(id, file),
+        onMakeStaged: makeStaged,
+        onCreationChange: changeCreation,
         onGenerate: generateCardAudio,
         onPartsChange: appendOrEditParts,
         onAudioEdit: editSoundAudio,
@@ -2446,8 +2544,8 @@ function Canvas() {
         onPatternStop: stopPattern,
       },
     };
-  }, [appendOrEditParts, changeCard, changeLoopRecording, changePadPage, createInstrument, createRack, dropOnCard, duplicate, editSoundAudio, generateCardAudio, loadCardFile,
-    loadImpulse, overdub, pause, play, playPad, playPattern, setOverdubSource, stop, stopPattern, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSettings, updateTempo]);
+  }, [appendOrEditParts, changeCard, changeLoopRecording, changePadPage, createInstrument, createRack, dropOnCard, duplicate, editSoundAudio, generateCardAudio,
+    loadImpulse, overdub, pause, play, playPad, playPattern, setOverdubSource, stageCardFile, makeStaged, changeCreation, stop, stopPattern, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSettings, updateTempo]);
 
   // Render every audible pad in order into one editable waveform card.
   const padsToCard = useCallback(async (id: string, position?: { x: number; y: number }) => {
@@ -2546,6 +2644,8 @@ function Canvas() {
     lastSavedWorkspace.current = snapshot.hasUnsavedChanges ? null
       : snapshotKey({ masterBpm: bpm, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter, soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes) });
 
+    lastAutosavedKey.current = snapshotKey({ masterBpm: bpm, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter,
+      soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes) });
     restoredUnmeasured.current = new Set(nextNodes.map(node => node.id));
     setNodes(nextNodes);
     setWorkspaceNeedsFit(nextNodes.length > 0);
@@ -2722,7 +2822,7 @@ function Canvas() {
           } catch {
             if (!cancelled) setMessage("Some older audio sources could not be indexed for reuse.");
           }
-          if (!cancelled) finishOperation();
+          if (!cancelled) { workspaceReady.current = true; finishOperation(); }
         }
       }
     }
@@ -2763,6 +2863,7 @@ function Canvas() {
       }
       try {
         await saveWorkspace({ soundThings, masterBpm, masterLimiter: limiterSettings, routing, ...location, hasUnsavedChanges: false });
+        lastAutosavedKey.current = snapshotKey(snapshot);
       } catch (error) {
         if (!handle) throw error;
         setMessage(`Saved ${handle.name}. Browser workspace recovery could not be updated.`);

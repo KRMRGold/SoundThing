@@ -123,7 +123,7 @@ function Playground() {
       onCreateInstrument:id=>patch(id,{instrument:defaultInstrument,rack:undefined}),
       onCreateRack:id=>patch(id,{rack:rack(),instrument:undefined}),
       onRackChange:(id,rack)=>patch(id,{rack}),onPadPage:(id,padPage)=>patch(id,{padPage}),
-      onPadPlay:async()=>undefined,onArm:noop,onAudioDrop:noop,onLoadFile:noop,onLoadImpulse:noop,
+      onPadPlay:async()=>undefined,onArm:noop,onAudioDrop:noop,onStageFile:noop,onMakeStaged:noop,onCreationChange:(id,changes)=>patch(id,d=>({creation:{tool:"draw",toneShape:"Sine",noiseShape:"White noise",seconds:1,frequency:261.63,drawing:[],...d.creation,...changes}})),onLoadImpulse:noop,
       onPatternChange:(id,pattern)=>patch(id,{pattern}),onPatternPlay:id=>patch(id,{playing:true,patternCells:[0,0]}),onPatternStop:id=>patch(id,{playing:false,patternCells:undefined}),
       onGenerate:id=>patch(id,{sourceId:"appearance-fixture",duration:4,sampleStart:0,sampleEnd:4,loopStart:0,loopEnd:4,waveform}),
       onAudioEdit:(id,edit)=>{if(edit==="reverse")patch(id,d=>({waveform:[...d.waveform].reverse()}));},
