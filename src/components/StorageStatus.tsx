@@ -6,6 +6,10 @@ export default function StorageStatus() {
   const [protection, setProtection] = useState<Protection>("checking");
   const [usage, setUsage] = useState<string>("");
   const [requesting, setRequesting] = useState(false);
+  // Result of the last Protect click, so pressing it always visibly
+  // answers (granted / declined / already protected) instead of
+  // silently doing whatever the browser decided.
+  const [result, setResult] = useState<string>("");
 
   useEffect(() => {
     const storage = navigator.storage;
@@ -27,11 +31,25 @@ export default function StorageStatus() {
   }, []);
 
   async function protectStorage() {
+    if (protection === "protected") {
+      setResult("Already protected — the browser is keeping local projects and samples.");
+      return;
+    }
+    if (protection === "unavailable" || protection === "checking") {
+      setResult("Storage protection is unavailable in this browser — save project files for backup.");
+      return;
+    }
     setRequesting(true);
     try {
-      setProtection(await navigator.storage.persist() ? "protected" : "denied");
+      const persistent = await navigator.storage.persisted().catch(() => false)
+        || await navigator.storage.persist();
+      setProtection(persistent ? "protected" : "denied");
+      setResult(persistent
+        ? "Local storage protected from auto-clear ✓ — the browser will keep local projects and samples."
+        : "Browser declined storage protection — local projects can still be auto-cleared; save project files for backup.");
     } catch {
       setProtection("denied");
+      setResult("Browser declined storage protection — local projects can still be auto-cleared; save project files for backup.");
     } finally {
       setRequesting(false);
     }
@@ -51,15 +69,15 @@ export default function StorageStatus() {
     + "instead of auto-clearing them when storage runs low. Nothing is uploaded.";
 
   return (
-    <div className="storage-status">
-      <span role="status" title={explanation}>{label}{usage ? ` ${usage}` : ""}</span>
-      {(protection === "available" || protection === "denied") && (
-        <button className="storage-protection-button" disabled={requesting}
-          title={explanation} onClick={() => void protectStorage()}>
-          {requesting ? "Requesting…" : protection === "denied"
+    <div className="storage-status" data-protection={protection}>
+      <span role="status" title={explanation}>{result || label}{usage ? ` ${usage}` : ""}</span>
+      <button type="button" className="storage-protection-button" disabled={requesting}
+        aria-pressed={protection === "protected"}
+        title={explanation} onClick={() => void protectStorage()}>
+        {requesting ? "Requesting…" : protection === "protected"
+          ? "Storage protected ✓" : protection === "denied"
             ? "Ask again to protect local storage" : "Protect local storage"}
-        </button>
-      )}
+      </button>
     </div>
   );
 }

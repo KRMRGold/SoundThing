@@ -1,5 +1,5 @@
 import * as Tone from "tone";
-import { getCardInput, resetCardMixer } from "./cardMixer";
+import { flushEffectTails, getCardInput, resetCardMixer } from "./cardMixer";
 import { prepareLoopBuffer, type LoopBuffer } from "./loopBuffer";
 import { NoteVoiceBank, type NoteVoiceOptions } from "./noteVoices";
 import { maxPlaybackRate, minPlaybackRate, normalizeSampleFades, planPlayback, playheadAt, validLoopCrossfade, type PlaybackSettings } from "./playback";
@@ -319,6 +319,20 @@ export function triggerDrumPad({ id, sourceId, sampleEnd, volumeDb, rack }: Drum
 export function releaseAllNoteVoices() {
   for (const bank of noteBanks.keys()) bank.releaseAll();
   for (const id of [...rackBanks.keys()]) stopDrumRack(id);
+}
+
+// Panic: silence everything now — sample players and synced loops stop
+// (not pause), pending/paused starts are dropped, note voices choke in
+// ~5 ms instead of ringing through their release, drum racks stop, and
+// delay/reverb/feedback tails inside effects are flushed. The caller
+// also stops Pattern runs and clears held-note UI state.
+export function panicAudioEngine() {
+  for (const id of [...players.keys(), ...syncedLoops.keys()]) stopSoundThing(id);
+  pendingStarts.clear();
+  pausedOffsets.clear();
+  for (const bank of noteBanks.keys()) bank.choke();
+  for (const id of [...rackBanks.keys()]) stopDrumRack(id);
+  flushEffectTails();
 }
 
 export function updateDrumRackMix({ id, rack, sampleEnd, volumeDb }: DrumTarget) {

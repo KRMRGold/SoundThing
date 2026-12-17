@@ -35,7 +35,7 @@ export default function MasterMeter({ selected, limiter, onLimiterChange }: {
     <span className="master-volume">
       <CardKnob label="Volume" title="Master volume. Drag up or down; double-click or press 0 to reset to 0 dB."
         min={minMasterVolumeDb} max={maxMasterVolumeDb} step={0.5} resetValue={0}
-        value={limiter.volumeDb ?? 0} display={(value) => `${value > 0 ? "+" : ""}${value} dB`}
+        value={limiter.volumeDb ?? 0} display={(value) => `${value > 0 ? "+" : ""}${Number(value.toFixed(1))} dB`}
         onChange={(volumeDb) => onLimiterChange({ ...limiter, volumeDb })} />
     </span>
     <button type="button" className="scope-toggle master-limiter-toggle" aria-pressed={limiter.enabled}
@@ -47,8 +47,10 @@ export default function MasterMeter({ selected, limiter, onLimiterChange }: {
         onChange={(event) => onLimiterChange({ ...limiter, ceiling: event.currentTarget.valueAsNumber })} />
       <output>{limiter.ceiling} dB</output>
     </label>
-    {limiter.enabled && <span className="master-limiter-reduction" title="Limiter gain reduction">
-      {reduction < -0.05 ? `${reduction.toFixed(1)} dB` : "0 dB"}</span>}
+    {/* Always rendered so toggling the limiter never shifts the footer. */}
+    <span className="master-limiter-reduction" title="Limiter gain reduction"
+      aria-hidden={!limiter.enabled} data-active={limiter.enabled}>
+      {limiter.enabled && reduction < -0.05 ? `${reduction.toFixed(1)} dB` : "0 dB"}</span>
     <LiveScope selected={selected} />
   </div>;
 }

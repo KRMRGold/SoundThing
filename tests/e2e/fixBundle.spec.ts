@@ -1,0 +1,180 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { makeToneWav } from "../fixtures/audio";
+import { dropAudio, readyCanvas } from "../fixtures/canvasActions";
+
+const wav = makeToneWav({ segments: [{ freq: 440, seconds: 4 }] });
+
+async function importTone(page: Page, name = "fix-tone.wav") {
+  await dropAudio(page, { name, mimeType: "audio/wav", buffer: Buffer.from(wav) });
+  const card = page.getByRole("article", { name, exact: true });
+  await expect(card).toBeVisible();
+  return card;
+}
+
+async function chooseOutput(card: Locator, label: string) {
+  const summary = card.locator("details.card-output summary[aria-label='Audio output']");
+  await summary.click();
+  await card.getByRole("checkbox", { name: label, exact: true }).check();
+  await summary.click();
+}
+
+const masterRms = (page: Page) => page.evaluate(() => window.__soundthingTest!.rms());
+
+// Screen point on an exposed stretch of the wire (not covered by a card).
+async function wireMidpoint(page: Page, wire: Locator) {
+  return wire.locator(".react-flow__edge-path").evaluate((path: SVGPathElement) => {
+    const matrix = path.getScreenCTM()!;
+    for (const t of [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9]) {
+      const point = path.getPointAtLength(path.getTotalLength() * t);
+      const x = point.x * matrix.a + matrix.e, y = point.y * matrix.d + matrix.f;
+      if (document.elementFromPoint(x, y)?.closest(".react-flow__edge")) return { x, y };
+    }
+    const point = path.getPointAtLength(path.getTotalLength() / 2);
+    return { x: point.x * matrix.a + matrix.e, y: point.y * matrix.d + matrix.f };
+  });
+}
+
+test("Panic stops playback, patterns and effect tails immediately", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  const sound = await importTone(page);
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Delay");
+  await page.getByRole("button", { name: "Fit View" }).click();
+  const delay = page.getByRole("article", { name: "Delay 1", exact: true });
+  await chooseOutput(sound, "Delay 1");
+  await delay.getByRole("slider", { name: "Feedback", exact: true }).fill("85");
+  await delay.getByRole("slider", { name: "Mix", exact: true }).fill("70");
+  await sound.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expect.poll(() => masterRms(page)).toBeGreaterThan(0.01);
+
+  await page.getByRole("button", { name: "Panic", exact: true }).click();
+  await expect(page.locator(".project-status")).toContainText("Panic — all sound stopped");
+  // Source stopped and the feedback tail flushed, not left decaying.
+  await expect.poll(() => masterRms(page), { timeout: 3000 }).toBeLessThan(0.005);
+  await expect(sound.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  const engine = await page.evaluate(() => window.__soundthingTest!.inspectEngine());
+  expect(engine.playing).toHaveLength(0);
+  expect(engine.noteVoices).toBe(0);
+});
+
+test("wires hang, and click wire / port menu / Delete each remove them", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  const sound = await importTone(page);
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Filter");
+  await page.getByRole("button", { name: "Fit View" }).click();
+  const filter = page.getByRole("article", { name: "Filter 1", exact: true });
+  const wires = page.locator(".react-flow__edge.audio-wire");
+
+  await chooseOutput(sound, "Filter 1");
+  await expect(wires).toHaveCount(1);
+  // Hanging cable: the drawn path is tall (sags), not a straight line.
+  const pathBox = await wires.locator(".react-flow__edge-path").boundingBox();
+  expect(pathBox && pathBox.height).toBeGreaterThan(30);
+  // Ports are fat ring targets.
+  const portBox = await filter.locator('[data-handleid="audio-in"]').boundingBox();
+  expect(portBox && portBox.width).toBeGreaterThanOrEqual(16);
+
+  // Click the wire, remove with its x button.
+  let mid = await wireMidpoint(page, wires.first());
+  await page.mouse.click(mid.x, mid.y);
+  await page.getByRole("button", { name: /Remove wire Audio/ }).click();
+  await expect(wires).toHaveCount(0);
+
+  // Recreate, then remove from the port menu.
+  await chooseOutput(sound, "Filter 1");
+  await expect(wires).toHaveCount(1);
+  await filter.locator('[data-handleid="audio-in"]').click();
+  const menu = page.getByRole("menu", { name: "Wires on this port" });
+  await expect(menu).toBeVisible();
+  await expect(menu).toContainText("Audio · fix-tone.wav → Filter 1");
+  await menu.getByRole("button", { name: /Remove wire/ }).click();
+  await expect(wires).toHaveCount(0);
+
+  // Recreate, select the wire, Delete removes it (cards untouched).
+  await chooseOutput(sound, "Filter 1");
+  await expect(wires).toHaveCount(1);
+  mid = await wireMidpoint(page, wires.first());
+  await page.mouse.click(mid.x, mid.y);
+  await expect(wires.first()).toHaveClass(/selected/);
+  await page.keyboard.press("Delete");
+  await expect(wires).toHaveCount(0);
+  await expect(sound).toBeVisible();
+  await expect(filter).toBeVisible();
+});
+
+test("self-modulation wire loops below the card", async ({ page }) => {
+  await page.goto("/");
+  await readyCanvas(page);
+  await page.getByRole("button", { name: "LFO", exact: true }).click();
+  const lfo = page.getByRole("article", { name: "LFO 1", exact: true });
+  await expect(lfo).toBeVisible();
+  await lfo.getByRole("combobox", { name: "Modulation target" })
+    .selectOption({ label: "LFO 1 (itself) · Depth" });
+  const wire = page.locator(".react-flow__edge.modulation-wire");
+  await expect(wire).toHaveCount(1);
+  await page.getByRole("button", { name: "Fit View" }).click();
+  const cardBox = await lfo.boundingBox();
+  const pathBox = await wire.locator(".react-flow__edge-path").boundingBox();
+  expect(cardBox && pathBox).toBeTruthy();
+  // The loop droops below the card's bottom edge.
+  expect(pathBox!.y + pathBox!.height).toBeGreaterThan(cardBox!.y + cardBox!.height + 20);
+});
+
+test("master limiter toggle does not shift the footer; volume dB readable", async ({ page }) => {
+  await page.goto("/");
+  await readyCanvas(page);
+  const footer = page.locator("footer.statusbar");
+  const limiter = footer.getByRole("button", { name: "Limiter", exact: true });
+  const ceiling = footer.locator(".master-limiter-ceiling");
+  const reduction = footer.locator(".master-limiter-reduction");
+  const volume = footer.locator(".master-volume");
+  const before = {
+    ceiling: await ceiling.boundingBox(),
+    reduction: await reduction.boundingBox(),
+    volume: await volume.boundingBox(),
+  };
+  await limiter.click(); // off
+  await expect(limiter).toHaveAttribute("aria-pressed", "false");
+  const after = {
+    ceiling: await ceiling.boundingBox(),
+    reduction: await reduction.boundingBox(),
+    volume: await volume.boundingBox(),
+  };
+  for (const key of ["ceiling", "reduction", "volume"] as const) {
+    expect(Math.abs(after[key]!.x - before[key]!.x)).toBeLessThan(1);
+    expect(Math.abs(after[key]!.width - before[key]!.width)).toBeLessThan(1);
+  }
+  await limiter.click(); // back on
+  const knob = footer.locator(".master-volume").getByRole("slider", { name: "Volume" });
+  await knob.fill("-3.5");
+  await expect(footer.locator(".master-volume output")).toHaveText("-3.5 dB");
+  const outputBox = await footer.locator(".master-volume output").boundingBox();
+  expect(outputBox && outputBox.width).toBeGreaterThan(30);
+});
+
+test("playground icon is centered in its button", async ({ page }) => {
+  await page.goto("/");
+  await readyCanvas(page);
+  const entry = page.getByRole("link", { name: "Appearance playground" });
+  const buttonBox = await entry.boundingBox();
+  const iconBox = await entry.locator("svg").boundingBox();
+  expect(buttonBox && iconBox).toBeTruthy();
+  const dx = (iconBox!.x + iconBox!.width / 2) - (buttonBox!.x + buttonBox!.width / 2);
+  const dy = (iconBox!.y + iconBox!.height / 2) - (buttonBox!.y + buttonBox!.height / 2);
+  expect(Math.abs(dx)).toBeLessThan(1.5);
+  expect(Math.abs(dy)).toBeLessThan(1.5);
+});
+
+test("protect local storage visibly answers when already protected", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.storage, "persisted", { value: async () => true });
+    Object.defineProperty(navigator.storage, "persist", { value: async () => true });
+  });
+  await page.goto("/");
+  await readyCanvas(page);
+  const status = page.locator(".storage-status");
+  await expect(status).toHaveAttribute("data-protection", "protected");
+  await status.getByRole("button", { name: /Storage protected/ }).click();
+  await expect(status.getByRole("status")).toContainText("Already protected");
+});

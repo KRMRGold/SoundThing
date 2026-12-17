@@ -29,9 +29,9 @@ import {
   getFreeLoopPlaybackRate,
   getModulationClock,
   getSoundThingPlayhead,
-  releaseAllNoteVoices,
   hasAudioInUse,
   normalizePlaybackSettings,
+  panicAudioEngine,
   pauseSoundThing,
   playSoundThing,
   prepareAudioSource,
@@ -108,6 +108,7 @@ import { defaultCompressor, defaultDistortion, defaultLimiter, defaultMasterLimi
 import { setMasterLimiter } from "./audio/masterLimiter";
 import ModulationCard, { type ModulationDestination } from "./components/ModulationCard";
 import MasterMeter from "./components/MasterMeter";
+import WireEdge, { wireActions } from "./components/WireEdge";
 import RecordingControl from "./components/RecordingControl";
 import SilenceControls from "./components/SilenceControls";
 import { cardAudioType, carriesAudio, carriesPadSequence, dragCardAudio, readDraggedPad } from "./components/audioDrop";
@@ -1073,6 +1074,9 @@ function Canvas() {
   }, []);
   const cardView = useMemo(() => ({ locked: lockedCards, toggleLock: toggleCardLock }), [lockedCards, toggleCardLock]);
   const [wireHover, setWireHover] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [selectedWireId, setSelectedWireId] = useState<string | null>(null);
+  const [portMenu, setPortMenu] = useState<{ x: number; y: number; nodeId: string; handleId: string } | null>(null);
+  const portPress = useRef<{ x: number; y: number; nodeId: string; handleId: string } | null>(null);
   const [fullscreen, setFullscreen] = useState(Boolean(document.fullscreenElement));
   useEffect(() => {
     const update = () => setFullscreen(Boolean(document.fullscreenElement));
@@ -1363,12 +1367,13 @@ function Canvas() {
     const addWire = (kind: keyof typeof signalLabels, source: string, target: string, id: string, parameters?: Set<string>) => {
       const caption = `${signalLabels[kind]} · ${names.get(source) ?? "Card"} → ${names.get(target) ?? "Card"}`;
       const color = colors.get(source);
-      wires.push({ id: `${kind}:${id}`, source, target, sourceHandle: `${kind}-out`, targetHandle: `${kind}-in`,
-        className: `${kind}-wire`, ariaLabel: parameters ? `${caption} · ${[...parameters].join(", ")}` : caption,
+      wires.push({ id: `${kind}:${id}`, type: "hanging", source, target, sourceHandle: `${kind}-out`, targetHandle: `${kind}-in`,
+        className: `${kind}-wire`, data: { caption },
+        ariaLabel: parameters ? `${caption} · ${[...parameters].join(", ")}` : caption,
         // A colored card's wires carry its color (dash pattern still
         // says what kind of wire it is).
         ...(color && { style: { stroke: cardColorHex[color] } }),
-        selectable: false, deletable: false, reconnectable: "target" });
+        selectable: true, deletable: false, reconnectable: "target" });
     };
     for (const { soundId, filterId } of routing?.routes ?? []) addWire("audio", soundId, filterId, `${soundId}->${filterId}`);
     for (const { sourceId, targetId } of routing?.controls ?? []) addWire("control", sourceId, targetId, targetId);
@@ -1931,6 +1936,72 @@ function Canvas() {
     }
     else addOutput(wire.source, wire.target);
   }, [addOutput, availableParameters, linkTempo, mapParameter, setControlSource, setNoteOutputs, validConnection]);
+
+  // One removal path for every wire kind: the x on a hovered/selected
+  // wire, the port menu, Delete key, and drag-off all land here.
+  const removeWire = useCallback((wire: Edge) => {
+    if (wire.sourceHandle === "audio-out") removeOutput(wire.source, wire.target);
+    else if (wire.sourceHandle === "control-out") setControlSource(wire.target, undefined);
+    else if (wire.sourceHandle === "sync-out") unlinkTempo(wire.target);
+    else if (wire.sourceHandle === "note-out") {
+      const source = nodesRef.current.find((node) => node.id === wire.source);
+      setNoteOutputs(wire.source, (source?.data.noteOutputIds ?? []).filter((id) => id !== wire.target));
+    } else if (wire.sourceHandle === "modulation-out") {
+      editNodes((current) => current.map((node) => node.id === wire.source
+        ? { ...node, data: { ...node.data, modulationTargets: node.data.modulationTargets?.filter((target) => target.targetId !== wire.target) } }
+        : node));
+    }
+    setSelectedWireId((current) => current === wire.id ? null : current);
+    setWireHover((current) => current?.id === wire.id ? null : current);
+    setPortMenu(null);
+  }, [editNodes, removeOutput, setControlSource, setNoteOutputs, unlinkTempo]);
+  const removeWireById = useCallback((id: string) => {
+    const wire = edges.find((edge) => edge.id === id);
+    if (wire) removeWire(wire);
+  }, [edges, removeWire]);
+
+  // Panic silences everything: Pattern runs stop, held notes clear,
+  // players/loops stop (not pause), voices choke, effect tails flush,
+  // metronome stops. Card playing flags reset so UI matches silence.
+  const panic = useCallback(() => {
+    for (const id of [...patternRuns.current.keys()]) stopPattern(id);
+    patternOwned.current.clear();
+    releaseAll();
+    panicAudioEngine();
+    stopMetronome();
+    setMetronome(false);
+    setNodes((current) => current.map((node) => node.data.playing || node.data.paused || node.data.patternCells !== undefined
+      ? { ...node, data: { ...node.data, playing: false, paused: false, patternCells: undefined } } : node));
+    setMessage("Panic — all sound stopped.");
+  }, [releaseAll, setNodes, stopPattern]);
+
+  // Delete/Backspace removes the selected wire (cards keep their own
+  // React Flow delete handling; this only fires with a wire selected
+  // and no card selected, outside text entry).
+  useEffect(() => {
+    if (!selectedWireId) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Delete" && event.key !== "Backspace") return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable]")) return;
+      if (nodesRef.current.some((node) => node.selected)) return;
+      event.preventDefault();
+      removeWireById(selectedWireId);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [removeWireById, selectedWireId]);
+
+  // Clicking a port (press + release on it without dragging a wire)
+  // lists that port's wires with remove buttons.
+  const portAt = (target: EventTarget | null) => {
+    if (!(target instanceof Element)) return undefined;
+    const handle = target.closest(".react-flow__handle");
+    const node = target.closest(".react-flow__node");
+    const handleId = handle?.getAttribute("data-handleid");
+    const nodeId = node?.getAttribute("data-id");
+    return handleId && nodeId ? { nodeId, handleId } : undefined;
+  };
 
   const tempoPanelValue = useMemo(() => {
     const playing = new Map<string, Pick<BeatReference, "bpm" | "following">>();
@@ -3356,8 +3427,8 @@ function Canvas() {
             <button type="button" className="toolbar-button click-toggle" aria-label="Recording count-in" aria-pressed={countIn}
               disabled={capturing || busy !== null} title={`${countInBars} ${countInBars === 1 ? "bar" : "bars"} before recording a new loop`} onClick={() => setCountIn(value => !value)}>Count-in</button>
             <RecordingControl disabled={busy !== null} onRecorded={addRecording} onError={setMessage} />
-            <button type="button" className="toolbar-button" title="Release held notes without stopping audio loops"
-              onClick={() => { releaseAll(); releaseAllNoteVoices(); }}>Panic</button>
+            <button type="button" className="toolbar-button panic-button" title="Stop everything now: patterns, loops, held notes and effect tails"
+              onClick={panic}>Panic</button>
           </div>
           <div className="toolbar-group" role="group" aria-label="Add">
             <span className="toolbar-group-label" aria-hidden="true">Add</span>
@@ -3450,7 +3521,22 @@ function Canvas() {
           transfer.effectAllowed = "copy";
         }}
         onDragEnd={() => { folderDrag.current = null; }} />
-      <section className="canvas-wrap" data-performance-mode={performanceMode || undefined} data-fitting-workspace={workspaceNeedsFit} onDrop={onDrop} onDragOver={onDragOver}>
+      <section className="canvas-wrap" data-performance-mode={performanceMode || undefined} data-fitting-workspace={workspaceNeedsFit} onDrop={onDrop} onDragOver={onDragOver}
+        onPointerDownCapture={(event) => {
+          const port = event.button === 0 ? portAt(event.target) : undefined;
+          portPress.current = port ? { ...port, x: event.clientX, y: event.clientY } : null;
+          if (!port && !(event.target instanceof Element && event.target.closest(".port-wire-menu"))) setPortMenu(null);
+        }}
+        onPointerUpCapture={(event) => {
+          const press = portPress.current;
+          portPress.current = null;
+          if (!press) return;
+          const port = portAt(event.target);
+          const moved = Math.hypot(event.clientX - press.x, event.clientY - press.y);
+          if (port?.nodeId === press.nodeId && port.handleId === press.handleId && moved < 6) {
+            setPortMenu({ ...press, x: event.clientX, y: event.clientY });
+          }
+        }}>
         <tempoPanel.Provider value={tempoPanelValue}>
           <instrumentRouting.Provider value={instrumentRoutingValue}>
             <routingControls.Provider value={routingValue}>
@@ -3458,10 +3544,15 @@ function Canvas() {
             <loopMidiContext.Provider value={midiControls}>
             <cardViewContext.Provider value={cardView}>
             <patternSourcesContext.Provider value={patternSources}>
+            <wireActions.Provider value={{ removeWire: removeWireById }}>
             <ReactFlow
               onlyRenderVisibleElements
               inert={busy !== null}
               deleteKeyCode={busy === null ? ["Backspace", "Delete"] : null}
+              edgeTypes={{ hanging: WireEdge }}
+              connectionRadius={38}
+              onEdgeClick={(_event, edge) => { setSelectedWireId(edge.id); setPortMenu(null); }}
+              onPaneClick={() => { setSelectedWireId(null); setPortMenu(null); }}
               nodes={nodes.map(node => ({ ...node,
                 // Estimates let visible-only rendering cull (and the minimap
                 // place) cards before they have ever been measured on screen.
@@ -3473,6 +3564,8 @@ function Canvas() {
                 connectable: canvasInteractive,
                 className: [node.className, hoveredWire && (hoveredWire.source === node.id || hoveredWire.target === node.id) ? "wire-endpoint-highlight" : ""].filter(Boolean).join(" ") }))}
               edges={edges.map(edge => ({ ...edge,
+                selected: edge.id === selectedWireId,
+                data: { ...edge.data, hovered: edge.id === hoveredWire?.id },
                 className: [edge.className, edge.id === hoveredWire?.id ? "wire-hovered" : ""].filter(Boolean).join(" "),
                 hidden: hiddenWires.has(edge.sourceHandle?.replace(/-out$/, "") ?? "") }))}
               onEdgeMouseEnter={(event, edge) => setWireHover({ id: edge.id, x: event.clientX, y: event.clientY })}
@@ -3487,15 +3580,7 @@ function Canvas() {
                 if (!point) return;
                 const hit = document.elementFromPoint(point.clientX, point.clientY);
                 if (!hit?.closest(".react-flow__pane") || hit.closest(".react-flow__node, .react-flow__edge, .react-flow__controls, .react-flow__minimap")) return;
-                if (edge.sourceHandle === "audio-out") removeOutput(edge.source, edge.target);
-                else if (edge.sourceHandle === "control-out") setControlSource(edge.target, undefined);
-                else if (edge.sourceHandle === "sync-out") unlinkTempo(edge.target);
-                else if (edge.sourceHandle === "note-out") {
-                  const source = nodesRef.current.find((node) => node.id === edge.source);
-                  setNoteOutputs(edge.source, (source?.data.noteOutputIds ?? []).filter((id) => id !== edge.target));
-                }
-                else if (edge.sourceHandle === "modulation-out") editNodes(current => current.map(node => node.id === edge.source
-                  ? { ...node, data: { ...node.data, modulationTargets: node.data.modulationTargets?.filter(target => target.targetId !== edge.target) } } : node));
+                removeWire(edge);
               }}
               nodeTypes={nodeTypes}
               onNodesChange={onNodesChange}
@@ -3533,7 +3618,24 @@ function Canvas() {
               <MiniMap position="bottom-left" pannable zoomable maskColor="rgba(12, 11, 10, 0.7)"
                 nodeColor={(node) => { const color = (node.data as SoundThingData)?.color; return color ? cardColorHex[color] : "#a78368"; }} />
             </ReactFlow>
+            </wireActions.Provider>
             </patternSourcesContext.Provider>
+            {portMenu && (() => {
+              const portWires = edges.filter((edge) =>
+                (edge.source === portMenu.nodeId && edge.sourceHandle === portMenu.handleId)
+                || (edge.target === portMenu.nodeId && edge.targetHandle === portMenu.handleId));
+              return <div className="port-wire-menu" role="menu" aria-label="Wires on this port"
+                style={{ left: Math.max(8, Math.min(portMenu.x + 14, window.innerWidth - 280)),
+                  top: Math.max(8, Math.min(portMenu.y - 10, window.innerHeight - 220)) }}>
+                <strong>{portWires.length ? "Wires here" : "No wires here"}</strong>
+                {portWires.map((edge) => <div key={edge.id} className="port-wire-row">
+                  <span>{edge.ariaLabel}</span>
+                  <button type="button" aria-label={`Remove wire ${edge.ariaLabel}`}
+                    onClick={() => removeWire(edge)}>Remove</button>
+                </div>)}
+                <button type="button" className="port-wire-close" onClick={() => setPortMenu(null)}>Close</button>
+              </div>;
+            })()}
             {wireHover && hoveredWire && <div className="wire-tooltip" role="tooltip"
               style={{ left: Math.max(8, Math.min(wireHover.x + 12, window.innerWidth - 268)),
                 bottom: Math.max(8, window.innerHeight - wireHover.y + 10) }}>
@@ -3672,7 +3774,8 @@ function Canvas() {
                 ["Ctrl/⌘ + Z", "Undo"],
                 ["Ctrl/⌘ + Shift + Z or Ctrl + Y", "Redo"],
                 ["Ctrl/⌘ + D", "Duplicate selected card(s) with settings"],
-                ["Delete / Backspace", "Delete selected card(s)"],
+                ["Delete / Backspace", "Delete selected card(s) or selected wire"],
+                ["Click wire / port", "Select wire (× removes) / list port wires to remove"],
                 ["?", "This shortcuts list"],
                 ["Esc", "Close menus and dialogs"],
                 ["Arrows / PgUp / PgDn", "Adjust focused knob or slider"],

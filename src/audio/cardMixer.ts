@@ -223,6 +223,43 @@ class EffectChannel implements MixerOutput {
     return this.ducker?.key;
   }
 
+  // Panic: kill tails still ringing inside this effect. Delay feedback
+  // is cut and restored, the reverb impulse is swapped for silence and
+  // restored, and the wet path is briefly muted so comb/formant and
+  // other resonant tails die instead of ringing on.
+  flushTail() {
+    const time = this.context.currentTime;
+    const settings = this.settings;
+    if (this.feedback && settings?.type === "delay" && "delayTime" in this.processor) {
+      const gain = this.feedback.gain;
+      gain.cancelScheduledValues(time);
+      gain.setValueAtTime(0, time);
+      gain.setTargetAtTime(settings.feedback / 100, time + 0.28, 0.02);
+      // Collapse the delay line so samples stored before the panic are
+      // flushed out (muted) instead of emerging after the wet mute ends
+      // and recirculating at the restored feedback amount.
+      const delayTime = this.processor.delayTime;
+      delayTime.cancelScheduledValues(time);
+      delayTime.setTargetAtTime(0.001, time, 0.01);
+      delayTime.setTargetAtTime(delaySeconds(settings.beats, this.bpm ?? defaultBpm), time + 0.28, 0.02);
+    }
+    const wet = this.wet.gain;
+    const mix = settings && "mix" in settings ? settings.mix : 100;
+    const ready = !("buffer" in this.processor) || this.processor.buffer !== null;
+    const level = !settings || settings.bypass || !ready ? 0 : mix / 100;
+    if ("buffer" in this.processor && settings?.type === "reverb" && this.processor.buffer) {
+      const convolver = this.processor;
+      const buffer = convolver.buffer;
+      convolver.buffer = null;
+      window.setTimeout(() => {
+        if (this.settings?.type === "reverb" && !convolver.buffer) convolver.buffer = buffer;
+      }, 150);
+    }
+    wet.cancelScheduledValues(time);
+    wet.setValueAtTime(0, time);
+    wet.setTargetAtTime(level, time + 0.28, 0.02);
+  }
+
   modulationParameter(id: ParameterId): ParameterBinding | undefined {
     const { settings, processor } = this;
     if (!settings) return;
@@ -485,6 +522,10 @@ class CardMixer {
     return this.effects.get(id)?.limiterReduction ?? 0;
   }
 
+  flushTails() {
+    for (const effect of this.effects.values()) effect.flushTail();
+  }
+
   private refreshModulation() {
     const plan = this.modulationPlan;
     if (!plan) {
@@ -643,6 +684,11 @@ export function captureCards(excludedId: string, sourceId?: string) {
   const mixer = mixers.get(context);
   if (!mixer) throw new Error("The card mixer is unavailable.");
   return mixer.captureCards(excludedId, sourceId);
+}
+
+export function flushEffectTails() {
+  const context = Tone.getContext().rawContext as BaseAudioContext;
+  mixers.get(context)?.flushTails();
 }
 
 export function resetCardMixer() {
