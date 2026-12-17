@@ -45,7 +45,9 @@ Candidate 0.120.0, alpha. Built with React, TypeScript, Vite, and Tone.js. Most 
 
 ## License
 
-All rights reserved for SoundThing's original code. No license is granted to use, copy, or distribute that code. Third-party components retain their separate terms; see [Third-party notices](THIRD_PARTY_NOTICES.md).
+SoundThing is source-available under [Apache 2.0 with Commons Clause 1.0 and additional permissions](LICENSE). Free forks, commercial music production, voluntary sponsorships and portfolio use are welcome. Selling SoundThing itself or substantially equivalent versions requires separate permission under the license terms.
+
+Your original music and creative work are yours. SoundThing claims no ownership or royalties over them. Third-party components and bundled assets retain their separate terms; see [Third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Documentation
 
