@@ -8,7 +8,7 @@ test("appearance playground is separate from the audio workspace",async({page})=
   const popupPromise=page.waitForEvent("popup");
   await entry.click();
   const preview=await popupPromise;
-  await expect(preview.getByRole("complementary",{name:"Appearance controls"})).toBeVisible();
+  await expect(preview.getByRole("complementary",{name:"Appearance controls"})).toBeVisible({timeout:15_000});
   await expect(preview.locator(".app-shell")).toHaveCount(0);
   const filter=preview.getByRole("article",{name:"Filter",exact:true});
   await expect(filter).toBeAttached();

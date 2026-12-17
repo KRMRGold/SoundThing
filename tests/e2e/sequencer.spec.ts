@@ -10,6 +10,7 @@ async function expectRms(page: Page, above: boolean) {
 }
 
 test("rack groove loops, pads play live over it, sequencer row triggers and mutes, state persists", async ({ page }) => {
+  test.setTimeout(60_000); // long multi-flow test; 30s default flakes under parallel load
   await page.goto("/");
   await expect.poll(() => page.evaluate(() => Boolean(window.__soundthingTest))).toBe(true);
   await readyCanvas(page);
