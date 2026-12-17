@@ -9,7 +9,7 @@ import { modulationTargetKey } from "./modulation";
 import { readModulationFeedback } from "./modulationEngine";
 
 type Bank = ReturnType<typeof createInstrumentVoiceBank>;
-type Press = { note: number; gated: boolean; released: boolean; release?: () => void };
+type Press = { note: number; gated: boolean; released: boolean; releases: (() => void)[] };
 
 function heldNotes(held: Map<string, Press[]>) {
   return [...held.values()].flatMap((entries) => entries.map((entry) => entry.note));
@@ -61,50 +61,60 @@ export function openInstrumentBank({ id, sourceId, instrument, fadeIn, fadeOut, 
   });
 }
 
+type PlayTarget = InstrumentTarget | DrumTarget;
+
+function sameTargetShape(previous: PlayTarget, next: PlayTarget) {
+  if (previous.id !== next.id || previous.sourceId !== next.sourceId || previous.volumeDb !== next.volumeDb
+    || previous.sampleEnd !== next.sampleEnd) return false;
+  if ("rack" in previous || "rack" in next) {
+    return "rack" in previous && "rack" in next && sameRackVoiceSettings(previous.rack, next.rack);
+  }
+  return canRetuneInstrument(previous, next);
+}
+
 export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message: string) => void) {
-  const target = useRef<InstrumentTarget | DrumTarget | null>(null);
+  // Primary receiver first, then every instrument/rack reachable through
+  // note wires. Each keeps its own voice bank and audio routing.
+  const targets = useRef<PlayTarget[]>([]);
   const padPage = useRef(0);
-  const bank = useRef<Bank | null>(null);
+  const banks = useRef(new Map<string, Bank>());
   const held = useRef(new Map<string, Press[]>());
   const generation = useRef(0);
   const bend = useRef(0);
 
   const onMidiPitchBend = useCallback((position: number) => {
-    if (!target.current || !("instrument" in target.current)) return;
+    if (!targets.current.some((entry) => "instrument" in entry)) return;
     bend.current = position * pitchBendRange;
-    bank.current?.setPitchBend(bend.current);
+    for (const bank of banks.current.values()) bank.setPitchBend(bend.current);
   }, []);
 
   const releaseAll = useCallback(() => {
     generation.current += 1;
     held.current.clear();
     bend.current = 0;
-    bank.current?.setPitchBend(0);
-    bank.current?.releaseAll();
-    if (target.current) {
-      updateNoteInput(target.current.id);
-      if ("rack" in target.current) stopDrumRack(target.current.id);
+    for (const bank of banks.current.values()) { bank.setPitchBend(0); bank.releaseAll(); }
+    for (const entry of targets.current) {
+      updateNoteInput(entry.id);
+      if ("rack" in entry) stopDrumRack(entry.id);
     }
   }, []);
 
-  const setTarget = useCallback((next: InstrumentTarget | DrumTarget | null) => {
-    const previous = target.current;
-    if (previous && next && "rack" in previous && "rack" in next && previous.id === next.id
-      && previous.sourceId === next.sourceId && previous.sampleEnd === next.sampleEnd && previous.volumeDb === next.volumeDb
-      && sameRackVoiceSettings(previous.rack, next.rack)) {
-      target.current = next;
-      return;
-    }
-    if (canRetuneInstrument(target.current, next)) {
-      target.current = next;
-      bank.current?.setTuning(next.instrument.tune ?? 0);
+  const setTargets = useCallback((next: PlayTarget[]) => {
+    const previous = targets.current;
+    if (previous.length === next.length
+      && previous.every((entry, index) => sameTargetShape(entry, next[index]))) {
+      targets.current = next;
+      for (const entry of next) {
+        if ("instrument" in entry) banks.current.get(entry.id)?.setTuning(entry.instrument.tune ?? 0);
+      }
       return;
     }
     releaseAll();
-    bank.current?.dispose();
-    bank.current = null;
-    target.current = next;
+    for (const bank of banks.current.values()) bank.dispose();
+    banks.current.clear();
+    targets.current = next;
   }, [releaseAll]);
+  const setTarget = useCallback((next: PlayTarget | null) => setTargets(next ? [next] : []), [setTargets]);
 
   const noteOff = useCallback((key: string) => {
     const presses = held.current.get(key);
@@ -112,47 +122,56 @@ export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message:
     if (!press) return;
     if (presses?.length === 0) held.current.delete(key);
     press.released = true;
-    press.release?.();
-    if (target.current) updateNoteInput(target.current.id, { held: heldNotes(held.current) });
+    for (const release of press.releases) release();
+    for (const entry of targets.current) updateNoteInput(entry.id, { held: heldNotes(held.current) });
   }, []);
 
   const noteOn = useCallback((key: string, note: number, velocity: number, keyboard: boolean) => {
-    const current = target.current;
-    if (!current || busy.current || (keyboard && document.visibilityState === "hidden")) return;
+    const current = targets.current;
+    const primary = current[0];
+    if (!primary || busy.current || (keyboard && document.visibilityState === "hidden")) return;
     const padIndex = padForMidiNote(note);
-    if ("rack" in current && (padIndex < 0 || padIndex >= rackPadCount(current.rack))) return;
+    const playable = current.filter((entry) => !("rack" in entry)
+      || (padIndex >= 0 && padIndex < rackPadCount(entry.rack)));
+    if (!playable.length) return;
     const running = isAudioEngineRunning();
     if (!running && !keyboard && !navigator.userActivation?.hasBeenActive) return;
     const previousGeneration = generation.current;
-    const gated = "rack" in current
-      ? padUsesGate(current.rack, current.rack.samples?.[padIndex] ?? rackSlice(current.rack, padIndex, current.sampleEnd))
-      : current.instrument.hold !== "play-through";
-    const press: Press = { note, gated, released: false };
+    const gated = playable.some((entry) => "rack" in entry
+      ? padUsesGate(entry.rack, entry.rack.samples?.[padIndex] ?? rackSlice(entry.rack, padIndex, entry.sampleEnd))
+      : entry.instrument.hold !== "play-through");
+    const press: Press = { note, gated, released: false, releases: [] };
     const presses = gated ? held.current.get(key) ?? [] : [];
     presses.push(press);
     held.current.set(key, presses);
-    updateNoteInput(current.id, {
-      held: heldNotes(held.current),
-      last: { note, ...(keyboard && { key: key.replace(/^(Key|Digit)/, "") }) },
-    });
+    for (const entry of playable) {
+      updateNoteInput(entry.id, {
+        held: heldNotes(held.current),
+        last: { note, ...(keyboard && { key: key.replace(/^(Key|Digit)/, "") }) },
+      });
+    }
     function start() {
-      const active = target.current;
-      if (!active || (press.gated && press.released) || busy.current || previousGeneration !== generation.current) return;
-      try {
-        if ("rack" in active) {
-          press.release = triggerDrumPad(active, padIndex, velocity);
-          return;
+      if ((press.gated && press.released) || busy.current || previousGeneration !== generation.current) return;
+      for (const active of targets.current) {
+        try {
+          if ("rack" in active) {
+            if (padIndex < 0 || padIndex >= rackPadCount(active.rack)) continue;
+            const release = triggerDrumPad(active, padIndex, velocity);
+            if (release) press.releases.push(release);
+            continue;
+          }
+          let bank = banks.current.get(active.id);
+          if (!bank) {
+            bank = openInstrumentBank(active);
+            bank.setPitchBend(bend.current);
+            banks.current.set(active.id, bank);
+          }
+          applyModulatedVoice(bank, active);
+          const voice = bank.noteOn(note, 1 - active.instrument.velocitySensitivity * (1 - velocity));
+          if (press.gated) press.releases.push(voice.release);
+        } catch (error) {
+          onError(error instanceof Error ? error.message : "The instrument could not play.");
         }
-        const { instrument } = active;
-        if (!bank.current) {
-          bank.current = openInstrumentBank(active);
-          bank.current.setPitchBend(bend.current);
-        }
-        applyModulatedVoice(bank.current, active);
-        const voice = bank.current.noteOn(note, 1 - instrument.velocitySensitivity * (1 - velocity));
-        if (press.gated) press.release = voice.release;
-      } catch (error) {
-        onError(error instanceof Error ? error.message : "The instrument could not play.");
       }
     }
     if (!running) {
@@ -174,8 +193,8 @@ export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message:
     function onKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey
         || (event.target instanceof Element && event.target.closest("input:not([type=range]), select, textarea, [contenteditable]"))
-        || !target.current || busy.current) return;
-      const isDrum = "rack" in target.current;
+        || !targets.current.length || busy.current) return;
+      const isDrum = "rack" in targets.current[0];
       const index = (isDrum ? drumKeys : keys).indexOf(event.code);
       if (index < 0) return;
       event.preventDefault();
@@ -205,5 +224,5 @@ export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message:
     };
   }, [busy, noteOff, noteOn, releaseAll, setTarget]);
 
-  return { onMidiNote, onMidiPitchBend, releaseAll, setTarget, padPage };
+  return { onMidiNote, onMidiPitchBend, releaseAll, setTarget, setTargets, padPage };
 }

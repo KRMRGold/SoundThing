@@ -101,6 +101,8 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .ducker-status { color: #d2a572; font-size: 11px; margin: 7px 0 0; }
 .react-flow__handle.modulation-port { top: 87%; background: var(--design-modulationWire,#9fc8d3); border: 1px solid #31464c; width: 10px; height: 10px; border-radius: 3px; }
 .modulation-wire .react-flow__edge-path { stroke: var(--design-modulationWire,#9fc8d3); stroke-width: 2; stroke-dasharray: 7 3 2 3; }
+.react-flow__handle.note-port { top: 62%; background: var(--design-noteWire,#e0a458); border: 1px solid #4a3820; width: 11px; height: 11px; border-radius: 50%; }
+.note-wire .react-flow__edge-path { stroke: var(--design-noteWire,#e0a458); stroke-width: 2.5; stroke-dasharray: 1 5; stroke-linecap: round; }
 .modulation-card { border-color: var(--design-modulation, #a6ccd8); --knob-accent: var(--design-modulation, #a6ccd8); }
 .modulation-options, .modulation-knobs { display: flex; align-items: center; gap: 10px; }
 .modulation-knobs {

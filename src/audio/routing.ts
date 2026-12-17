@@ -93,6 +93,9 @@ export type StoredDucker = StoredEffect<DuckerSettings>;
 // filterId is the destination field in the portable archive for every effect type.
 export type AudioRoute = { soundId: string; filterId: string };
 export type ControlRoute = { sourceId: string; targetId: string };
+// Note wires link playable cards (instruments / drum racks): playing the
+// source plays every reachable target with the same notes.
+export type NoteLink = { sourceId: string; targetId: string };
 export type RoutingGraph = {
   filters: StoredFilter[];
   delays?: StoredDelay[];
@@ -104,6 +107,7 @@ export type RoutingGraph = {
   // Absent/empty keeps the legacy rule: Master only when unrouted.
   masterSends?: string[];
   controls?: ControlRoute[];
+  noteLinks?: NoteLink[];
   modulators?: StoredModulator[];
   modulations?: ModulationRoute[];
 };
@@ -160,6 +164,27 @@ export function feedbackRoutes(routes: readonly AudioRoute[]): ReadonlySet<strin
   };
   return new Set(routes.filter(({ soundId, filterId }) => reaches(filterId, soundId))
     .map(({ soundId, filterId }) => routeKey(soundId, filterId)));
+}
+
+// Every card reachable from sourceId through note wires, in link order.
+// The visited set starts at the source, so cycles (A->B->A) and self
+// links forward each note once and never retrigger the source.
+export function noteLinkTargets(links: readonly NoteLink[] | undefined, sourceId: string): string[] {
+  const outputs = new Map<string, string[]>();
+  for (const { sourceId: from, targetId } of links ?? []) {
+    outputs.set(from, [...(outputs.get(from) ?? []), targetId]);
+  }
+  const visited = new Set([sourceId]);
+  const reached: string[] = [];
+  const pending = [...(outputs.get(sourceId) ?? [])];
+  while (pending.length) {
+    const id = pending.shift()!;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    reached.push(id);
+    pending.push(...(outputs.get(id) ?? []));
+  }
+  return reached;
 }
 
 export function usesMultiRouting(routing: RoutingGraph | undefined) {
@@ -234,15 +259,17 @@ function isStoredEffect<T extends EffectSettings>(value: unknown, validate: (set
 // the mixer. allowMultiRouting=false restores the legacy single-output,
 // acyclic rules for older project formats.
 export function validateRouting(value: unknown, soundIds: Set<string>, cardIds = soundIds, allowEffectRoutes = true, allowDelays = true,
-  allowReverbs = true, allowControls = true, allowModulation = true, allowDynamics = true, allowMultiRouting = true, allowExpandedModulation = true): RoutingGraph {
+  allowReverbs = true, allowControls = true, allowModulation = true, allowDynamics = true, allowMultiRouting = true, allowExpandedModulation = true,
+  allowNoteLinks = true, playableIds: ReadonlySet<string> = soundIds): RoutingGraph {
   if (!value || typeof value !== "object") throw new Error("This project has no valid audio routing.");
-  const { filters, delays, reverbs, duckers, dynamics, routes, masterSends, controls, modulators, modulations } = value as Partial<RoutingGraph>;
+  const { filters, delays, reverbs, duckers, dynamics, routes, masterSends, controls, noteLinks, modulators, modulations } = value as Partial<RoutingGraph>;
   if (!Array.isArray(filters) || !filters.every((filter) => isStoredEffect(filter, isFilterSettings)) || !Array.isArray(routes)
     || (delays !== undefined && (!allowDelays || !Array.isArray(delays) || !delays.every((delay) => isStoredEffect(delay, isDelaySettings))))
     || (reverbs !== undefined && (!allowReverbs || !Array.isArray(reverbs) || !reverbs.every((reverb) => isStoredEffect(reverb, isReverbSettings))))
     || (duckers !== undefined && (!allowControls || !Array.isArray(duckers) || !duckers.every((ducker) => isStoredEffect(ducker, isDuckerSettings))))
     || (dynamics !== undefined && (!allowDynamics || !Array.isArray(dynamics) || !dynamics.every(effect => isStoredEffect(effect, isDynamicsSettings))))
     || (controls !== undefined && (!allowControls || !Array.isArray(controls)))
+    || (noteLinks !== undefined && (!allowNoteLinks || !Array.isArray(noteLinks)))
     || (modulators !== undefined && (!allowModulation || !Array.isArray(modulators) || !modulators.every(isStoredModulator)))
     || (masterSends !== undefined && (!allowMultiRouting || !Array.isArray(masterSends)
       || !masterSends.every((id) => typeof id === "string" && id.length > 0)))
@@ -253,7 +280,8 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
   const effectIds = new Set<string>();
   const routing = { filters, ...(delays?.length && { delays }), ...(reverbs?.length && { reverbs }), ...(duckers?.length && { duckers }),
     ...(dynamics?.length && { dynamics }),
-    routes, ...(masterSends?.length && { masterSends }), ...(controls?.length && { controls }), ...(modulators?.length && { modulators }), ...(modulations?.length && { modulations }) };
+    routes, ...(masterSends?.length && { masterSends }), ...(controls?.length && { controls }), ...(noteLinks?.length && { noteLinks }),
+    ...(modulators?.length && { modulators }), ...(modulations?.length && { modulations }) };
   const parameterTargets = new Map<string, ParameterTarget>([...soundIds].map((id) => [id, "sound"]));
   for (const effect of routingEffects(routing)) {
     if (effectIds.has(effect.id) || cardIds.has(effect.id)) throw new Error("This project contains duplicate card IDs.");
@@ -277,6 +305,14 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
   if (masterSends && (new Set(masterSends).size !== masterSends.length
     || masterSends.some((id) => !soundIds.has(id) && !effectIds.has(id)))) {
     throw new Error("This project has an invalid audio connection.");
+  }
+  const seenNoteLinks = new Set<string>();
+  for (const entry of noteLinks ?? []) {
+    if (!entry || typeof entry !== "object" || !playableIds.has(entry.sourceId) || !playableIds.has(entry.targetId)
+      || entry.sourceId === entry.targetId || seenNoteLinks.has(routeKey(entry.sourceId, entry.targetId))) {
+      throw new Error("This project has an invalid note connection.");
+    }
+    seenNoteLinks.add(routeKey(entry.sourceId, entry.targetId));
   }
   const duckerIds = new Set(duckers?.map(({ id }) => id));
   const keyed = new Set<string>();

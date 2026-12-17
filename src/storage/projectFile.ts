@@ -69,6 +69,7 @@ const EXPANDED_MODULATION_VERSION = 44;
 const CREATION_CARD_VERSION = 45;
 const CREATION_STATE_VERSION = 46;
 const MASTER_VOLUME_VERSION = 47;
+const NOTE_WIRES_VERSION = 48;
 function usesCreativeFilters(graph?: RoutingGraph) {
   return Boolean(graph?.filters.some(({settings}) => settings.type === "comb" || settings.type === "formant" || settings.comb !== undefined || settings.formant !== undefined));
 }
@@ -90,7 +91,7 @@ type ProjectManifest = {
     | typeof LINK_SYNC_VERSION | typeof BEAT_ORIGIN_VERSION | typeof SYNC_GROUP_VERSION | typeof FILTER_CHAIN_VERSION
     | typeof INDEPENDENT_SLICES_VERSION | typeof DELAY_VERSION | typeof REVERB_VERSION | typeof CONTROL_VERSION | typeof MODULATION_VERSION
     | typeof PAD_LOOP_VERSION | typeof VARIABLE_PATTERN_VERSION | typeof CARD_MIX_VERSION | typeof INDEPENDENT_REVERB_VERSION | typeof BOOKMARK_VERSION | typeof MODULATION_AMOUNT_VERSION | typeof FADE_CURVE_VERSION | typeof SAMPLE_PITCH_VERSION
-    | typeof STEREO_WIDTH_VERSION | typeof DYNAMICS_VERSION | typeof LOOP_CROSSFADE_VERSION | typeof STEREO_MODULATION_VERSION | typeof PAD_MIX_VERSION | typeof EXTENDED_FILTER_LFO_VERSION | typeof CREATIVE_FILTER_VERSION | typeof PATTERN_CARD_VERSION | typeof PATTERN_ROWS_VERSION | typeof PATTERN_COLUMNS_VERSION | typeof EFFECT_GAIN_VERSION | typeof LIMITER_VERSION | typeof MULTI_ROUTING_VERSION | typeof EXPANDED_MODULATION_VERSION | typeof CREATION_CARD_VERSION | typeof CREATION_STATE_VERSION | typeof MASTER_VOLUME_VERSION;
+    | typeof STEREO_WIDTH_VERSION | typeof DYNAMICS_VERSION | typeof LOOP_CROSSFADE_VERSION | typeof STEREO_MODULATION_VERSION | typeof PAD_MIX_VERSION | typeof EXTENDED_FILTER_LFO_VERSION | typeof CREATIVE_FILTER_VERSION | typeof PATTERN_CARD_VERSION | typeof PATTERN_ROWS_VERSION | typeof PATTERN_COLUMNS_VERSION | typeof EFFECT_GAIN_VERSION | typeof LIMITER_VERSION | typeof MULTI_ROUTING_VERSION | typeof EXPANDED_MODULATION_VERSION | typeof CREATION_CARD_VERSION | typeof CREATION_STATE_VERSION | typeof MASTER_VOLUME_VERSION | typeof NOTE_WIRES_VERSION;
   createdAt: string;
   soundThings: StoredSoundThing[];
   audioSources: ProjectAudioSource[];
@@ -267,9 +268,11 @@ function validateSoundThings(value: unknown, version: ProjectManifest["version"]
 }
 
 function validateRoutingForCards(value: unknown, cards: StoredSoundThing[], allowEffectRoutes = true, allowDelays = true, allowReverbs = true,
-  allowControls = true, allowModulation = true, allowDynamics = true, allowMultiRouting = true, allowExpandedModulation = true) {
+  allowControls = true, allowModulation = true, allowDynamics = true, allowMultiRouting = true, allowExpandedModulation = true,
+  allowNoteLinks = true) {
   return validateRouting(value, new Set(cards.filter((card) => card.sourceId).map((card) => card.id)),
-    new Set(cards.map((card) => card.id)), allowEffectRoutes, allowDelays, allowReverbs, allowControls, allowModulation, allowDynamics, allowMultiRouting, allowExpandedModulation);
+    new Set(cards.map((card) => card.id)), allowEffectRoutes, allowDelays, allowReverbs, allowControls, allowModulation, allowDynamics, allowMultiRouting, allowExpandedModulation,
+    allowNoteLinks, new Set(cards.filter((card) => card.mode === "instrument" || card.mode === "drumRack").map((card) => card.id)));
 }
 
 function validateLoopLinks(cards: StoredSoundThing[], allowGroups = true) {
@@ -316,7 +319,7 @@ export async function createProjectFile(
   const normalized = soundThings.map(normalizeStoredSoundThing);
   validatePatternReferences(normalized);
   const graph = routing && (routing.filters.length || routing.delays?.length || routing.reverbs?.length
-    || routing.duckers?.length || routing.dynamics?.length || routing.routes.length || routing.controls?.length || routing.modulators?.length || routing.modulations?.length)
+    || routing.duckers?.length || routing.dynamics?.length || routing.routes.length || routing.controls?.length || routing.noteLinks?.length || routing.modulators?.length || routing.modulations?.length)
     ? validateRoutingForCards(routing, normalized) : undefined;
   const usedSourceIds = referencedSourceIds(soundThings, graph);
   const sources = availableSources.filter((source) => usedSourceIds.has(source.id));
@@ -383,7 +386,8 @@ export async function createProjectFile(
     || hasMasterVolume;
   const hasCreationKnobs = normalized.some(card => card.mode === "empty" && (card.samplePitch !== undefined || card.width !== undefined));
   const hasCreationState = normalized.some(card => card.creation !== undefined);
-  const version = hasMasterVolume ? MASTER_VOLUME_VERSION
+  const version = graph?.noteLinks?.length ? NOTE_WIRES_VERSION
+    : hasMasterVolume ? MASTER_VOLUME_VERSION
     : hasCreationState ? CREATION_STATE_VERSION
     : hasCreationKnobs ? CREATION_CARD_VERSION
     : usesExpandedModulation(graph) ? EXPANDED_MODULATION_VERSION
@@ -471,7 +475,7 @@ export async function readProjectFile(file: File): Promise<ImportedProject> {
     && parsed.version !== FILTER_CHAIN_VERSION && parsed.version !== INDEPENDENT_SLICES_VERSION && parsed.version !== DELAY_VERSION
     && parsed.version !== REVERB_VERSION && parsed.version !== CONTROL_VERSION && parsed.version !== MODULATION_VERSION
     && parsed.version !== PAD_LOOP_VERSION && parsed.version !== VARIABLE_PATTERN_VERSION && parsed.version !== CARD_MIX_VERSION && parsed.version !== INDEPENDENT_REVERB_VERSION && parsed.version !== BOOKMARK_VERSION && parsed.version !== MODULATION_AMOUNT_VERSION && parsed.version !== FADE_CURVE_VERSION && parsed.version !== SAMPLE_PITCH_VERSION
-    && parsed.version !== STEREO_WIDTH_VERSION && parsed.version !== DYNAMICS_VERSION && parsed.version !== LOOP_CROSSFADE_VERSION && parsed.version !== STEREO_MODULATION_VERSION && parsed.version !== PAD_MIX_VERSION && parsed.version !== EXTENDED_FILTER_LFO_VERSION && parsed.version !== CREATIVE_FILTER_VERSION && parsed.version !== PATTERN_CARD_VERSION && parsed.version !== PATTERN_ROWS_VERSION && parsed.version !== PATTERN_COLUMNS_VERSION && parsed.version !== EFFECT_GAIN_VERSION && parsed.version !== LIMITER_VERSION && parsed.version !== MULTI_ROUTING_VERSION && parsed.version !== EXPANDED_MODULATION_VERSION && parsed.version !== CREATION_CARD_VERSION && parsed.version !== CREATION_STATE_VERSION && parsed.version !== MASTER_VOLUME_VERSION) {
+    && parsed.version !== STEREO_WIDTH_VERSION && parsed.version !== DYNAMICS_VERSION && parsed.version !== LOOP_CROSSFADE_VERSION && parsed.version !== STEREO_MODULATION_VERSION && parsed.version !== PAD_MIX_VERSION && parsed.version !== EXTENDED_FILTER_LFO_VERSION && parsed.version !== CREATIVE_FILTER_VERSION && parsed.version !== PATTERN_CARD_VERSION && parsed.version !== PATTERN_ROWS_VERSION && parsed.version !== PATTERN_COLUMNS_VERSION && parsed.version !== EFFECT_GAIN_VERSION && parsed.version !== LIMITER_VERSION && parsed.version !== MULTI_ROUTING_VERSION && parsed.version !== EXPANDED_MODULATION_VERSION && parsed.version !== CREATION_CARD_VERSION && parsed.version !== CREATION_STATE_VERSION && parsed.version !== MASTER_VOLUME_VERSION && parsed.version !== NOTE_WIRES_VERSION) {
     throw new Error(`This project uses an unsupported format version (${String(parsed.version)}).`);
   }
   if (parsed.version >= TEMPO_VERSION && !isBpm(parsed.masterBpm)) throw new Error("This project has an invalid master tempo.");
@@ -487,7 +491,10 @@ export async function readProjectFile(file: File): Promise<ImportedProject> {
   const routing = parsed.version === ROUTING_VERSION || (parsed.version > ROUTING_VERSION && parsed.routing !== undefined)
     ? validateRoutingForCards(parsed.routing, soundThings, parsed.version >= FILTER_CHAIN_VERSION, parsed.version >= DELAY_VERSION,
       parsed.version >= REVERB_VERSION, parsed.version >= CONTROL_VERSION, parsed.version >= MODULATION_VERSION, parsed.version >= DYNAMICS_VERSION,
-      parsed.version >= MULTI_ROUTING_VERSION, parsed.version >= EXPANDED_MODULATION_VERSION) : undefined;
+      parsed.version >= MULTI_ROUTING_VERSION, parsed.version >= EXPANDED_MODULATION_VERSION, parsed.version >= NOTE_WIRES_VERSION) : undefined;
+  if (parsed.version < NOTE_WIRES_VERSION && routing?.noteLinks?.length) {
+    throw new Error("Note wires require project format 48.");
+  }
   if (parsed.version < EXPANDED_MODULATION_VERSION && usesExpandedModulation(routing)) {
     throw new Error("Expanded modulation requires project format 44.");
   }

@@ -131,6 +131,10 @@ Set **Original BPM** on two loops, then drag the purple **Sync** output on the r
 
 Choose **Ducker** in **Effects & modulation** and send the sound you want to turn down into its audio input. Drag the orange control output from your kick or drum rack to the Ducker's orange input, or select that card under **Sidechain**. **Amount** sets how far the volume drops. **Release** sets how quickly it recovers. The trigger keeps playing through its own audio route. Select **None** to clear the trigger.
 
+### Layer instruments with note wires
+
+Drag the orange dotted **note output** on an instrument or drum rack to the note input of another instrument or rack, or use the card's **Notes** menu. Playing the first card (computer keys, MIDI, or a Pattern trigger) plays every linked card with the same notes and velocity, each through its own audio routing and effects. Links can fan out and chain; cycles are safe and never retrigger a card. Note wires save with the project (format 48).
+
 ### Modulate knobs
 
 Right-click a supported knob (or focus it and press Shift+F10) and choose **Add LFO** or **Add Automation** to create an already-mapped card. It starts bypassed so the sound does not jump; click Bypass to enable it. Right-click the mapped knob to remove the mapping. Alternatively, choose **LFO** or **Automation** from **Effects & modulation**. Drag **Map to** directly onto a compatible knob, or use the adjacent target menu for keyboard access. The blue card ports still support wiring. A blue indicator and live readout follow the modulated value while the saved knob setting stays independent; bypass or remove the mapping to return to the saved setting. For a card with several available knobs, the wire opens the parameter choice. One modulator can drive several knobs, several modulators can share a knob (offsets sum), and LFOs can modulate their own/other LFOs' Rate and Depth.

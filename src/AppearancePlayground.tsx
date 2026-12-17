@@ -183,7 +183,9 @@ function Playground() {
     destinations:nodes.map(n=>({id:n.id,name:n.data.sourceName,parameters:availableTargetParameters(n.data)})),
     mapped:new Set((routing?.modulations??[]).map(modulationTargetKey)),cancelMapping:noop,mapParameter,unmapParameter,
     updateMapping:mapParameter,updateModulator:(id:string,modulator:NonNullable<SoundThingData["modulator"]>)=>patch(id,{modulator:{...modulator,bypass:true}}),
-    setOutputs,addOutput,removeOutput,setControlSource:(id:string,controlSourceId?:string)=>patch(id,{controlSourceId})
+    setOutputs,addOutput,removeOutput,setControlSource:(id:string,controlSourceId?:string)=>patch(id,{controlSourceId}),
+    noteDestinations:nodes.filter(n=>n.data.instrument||n.data.rack).map(n=>({id:n.id,name:n.data.sourceName})),
+    setNoteOutputs:(id:string,noteOutputIds:string[])=>patch(id,{noteOutputIds:noteOutputIds.length?noteOutputIds:undefined})
   };
   const style = Object.fromEntries([...colors.map(([key])=>["--pg-"+key,appearance[key]]),...ranges.map(([key,,,,,,unit])=>["--pg-"+key,appearance[key]+unit]),["--pg-shadow-alpha",appearance.shadow/100],["--pg-card-background",appearance.gradient?"linear-gradient(145deg,var(--pg-surface),var(--pg-panel))":"var(--pg-surface)"]]) as CSSProperties;
   function exportAppearance() {

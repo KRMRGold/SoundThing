@@ -584,3 +584,35 @@ test("MIDI velocity changes the level and sensitivity zero gives a fixed level",
   await card.getByRole("button", { name: "Recall Pitch bookmark 1" }).click();
   await expect(pitch).toHaveValue("1");
 });
+
+test("note wire layers two instruments from one keyboard", async ({ page }) => {
+  await page.goto("/");
+  await dropAudio(page, [
+    { name: "tone.wav", mimeType: "audio/wav", buffer: Buffer.from(tone) },
+    { name: "tone2.wav", mimeType: "audio/wav", buffer: Buffer.from(tone) },
+  ]);
+  await page.getByRole("article", { name: "tone.wav", exact: true })
+    .getByRole("button", { name: "Create instrument" }).click();
+  await page.getByRole("button", { name: /fit view/i }).click();
+  await page.getByRole("article", { name: "tone2.wav", exact: true })
+    .getByRole("button", { name: "Create instrument" }).click();
+  await page.getByRole("button", { name: /fit view/i }).click();
+  const first = page.getByRole("article", { name: "Instrument tone.wav" });
+  const second = page.getByRole("article", { name: "Instrument tone2.wav" });
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+  // Link first -> second through the Notes picker.
+  await first.getByText(/Notes ·/).click();
+  await first.getByLabel("tone2.wav", { exact: true }).check();
+  await expect(first.getByText("Notes · tone2.wav")).toBeVisible();
+  await expect(page.locator(".note-wire")).toHaveCount(1);
+  await first.getByText("Notes · tone2.wav").click();
+  await page.screenshot({ path: "../../your_files/soundthing-note-wires.png" });
+  await first.getByRole("combobox", { name: "Hold" }).selectOption("loop");
+  await second.getByRole("combobox", { name: "Hold" }).selectOption("loop");
+  await first.getByRole("button", { name: "Arm", exact: true }).press("Enter");
+  await page.keyboard.down("a");
+  await voices(page, 2);
+  await page.keyboard.up("a");
+  await voices(page, 0);
+});

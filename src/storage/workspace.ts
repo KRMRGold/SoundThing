@@ -319,7 +319,8 @@ export function loadWorkspaces() {
       ...(isMasterLimiterSettings(record.masterLimiter) && { masterLimiter: record.masterLimiter }),
       ...(record.routing && {
         routing: validateRouting(record.routing, new Set(record.soundThings.filter((card) => card.sourceId).map((card) => card.id)),
-          new Set(record.soundThings.map((card) => card.id))),
+          new Set(record.soundThings.map((card) => card.id)), true, true, true, true, true, true, true, true, true,
+          new Set(record.soundThings.filter((card) => card.mode === "instrument" || card.mode === "drumRack").map((card) => card.id))),
       }),
     });
     return {
