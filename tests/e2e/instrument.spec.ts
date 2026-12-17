@@ -447,8 +447,10 @@ test("MIDI follows the armed instrument first, then selection, and velocity-zero
   await second.locator(".sound-thing-heading").click();
   expect(await page.evaluate(() => window.midiTest.requested)).toEqual([]);
   await enableMidiInSettings(page);
-  await expect(first.getByText("MIDI", { exact: true })).toBeVisible();
-  await expect(second.getByText("MIDI", { exact: true })).toHaveCount(0);
+  // Since 0.82 the header is stable: every instrument shows the MIDI/Keys
+  // badge and only the receiver's badge is active.
+  await expect(first.locator(".instrument-receiver.active")).toHaveText("MIDI");
+  await expect(second.locator(".instrument-receiver.active")).toHaveCount(0);
   expect(await page.evaluate(() => window.midiTest.requested)).toEqual([{ sysex: false }]);
 
   await send(page, [0x90, 60, 127]);
@@ -456,7 +458,8 @@ test("MIDI follows the armed instrument first, then selection, and velocity-zero
   await first.getByRole("button", { name: "Arm" }).click();
   await second.locator(".sound-thing-heading").click();
   await voices(page, 0);
-  await expect(second.getByText("MIDI", { exact: true })).toBeVisible();
+  await expect(second.locator(".instrument-receiver.active")).toHaveText("MIDI");
+  await expect(first.locator(".instrument-receiver.active")).toHaveCount(0);
   await send(page, [0x90, 60, 127]);
   await frequency(page, 880);
   await send(page, [0x90, 60, 0]);

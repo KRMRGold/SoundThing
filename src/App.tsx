@@ -86,6 +86,7 @@ import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
 import { addPatternColumn, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, patternStructure, type PatternSettings } from "./audio/patternCard";
 import EmptySound from "./components/EmptySound";
+import { buildDemoWorkspace } from "./demoProject";
 import { defaultCreationState, normalizeCreationState, type CreationState } from "./audio/creationState";
 import CardKnob from "./components/CardKnob";
 import FadeControls from "./components/FadeControls";
@@ -978,6 +979,8 @@ function Canvas() {
   }, []);
   const [message, setMessage] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [demoDismissed, setDemoDismissed] = useState(false);
   const [canvasBackground, setCanvasBackground] = useState<"dots" | "grid" | "none">(() => {
     try { const saved = localStorage.getItem("soundthing-canvas-background");
       return saved === "grid" || saved === "none" ? saved : "dots"; } catch { return "dots"; }
@@ -2164,6 +2167,69 @@ function Canvas() {
     editNodes((current) => appendCard(current, copy));
   }, [editNodes]);
 
+  // Ctrl/Cmd+D: duplicate every selected card with its settings. References
+  // between duplicated cards (routes, modulation, pattern cells, control,
+  // tempo link) point at the copies; references to cards outside the
+  // selection keep pointing at the originals.
+  const duplicateSelected = useCallback(() => {
+    const selected = nodesRef.current.filter((node) => node.selected);
+    if (!selected.length || operationInProgress.current) return;
+    const ids = new Map(selected.map((node) => [node.id, crypto.randomUUID()]));
+    const remap = (id: string) => ids.get(id) ?? id;
+    const clone = <T,>(value: T): T => value === undefined ? value : structuredClone(value);
+    const copies: SoundThingNode[] = selected.map((original) => ({
+      ...original,
+      id: ids.get(original.id)!,
+      selected: true,
+      dragging: false,
+      position: { x: original.position.x + 48, y: original.position.y + 48 },
+      data: {
+        ...original.data,
+        bookmarks: clone(original.data.bookmarks),
+        instrument: clone(original.data.instrument),
+        rack: clone(original.data.rack),
+        parts: clone(original.data.parts),
+        overdubs: clone(original.data.overdubs),
+        overdubSource: clone(original.data.overdubSource),
+        creation: clone(original.data.creation),
+        effect: clone(original.data.effect),
+        modulator: clone(original.data.modulator),
+        tempo: original.data.tempo ? { ...original.data.tempo,
+          linkReferenceId: original.data.tempo.linkReferenceId ? remap(original.data.tempo.linkReferenceId) : undefined } : undefined,
+        pattern: original.data.pattern ? { ...original.data.pattern, columns: original.data.pattern.columns.map((column) => ({
+          ...column, cells: column.cells.map((cell) => ({ ...cell, cardId: cell.cardId ? remap(cell.cardId) : null })),
+        })) } : undefined,
+        patternCells: undefined,
+        modulationTargets: original.data.modulationTargets?.map((target) => ({ ...target, targetId: remap(target.targetId) })),
+        outputEffectIds: original.data.outputEffectIds?.map(remap),
+        controlSourceId: original.data.controlSourceId ? remap(original.data.controlSourceId) : undefined,
+        solo: undefined,
+        midiBindings: undefined,
+        playing: false,
+        paused: false,
+      },
+    }));
+    editNodes((current) => [...current.map((node) => node.selected ? { ...node, selected: false } : node), ...copies]);
+  }, [editNodes]);
+
+  useEffect(() => {
+    function keydown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing
+        || (event.target instanceof Element && event.target.closest("input:not([type=range]), select, textarea, [contenteditable]"))) return;
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "d") {
+        event.preventDefault();
+        if (!event.repeat) duplicateSelected();
+      } else if (event.key === "?" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        setShortcutsOpen((open) => !open);
+      } else if (event.key === "Escape") {
+        setShortcutsOpen(false);
+      }
+    }
+    window.addEventListener("keydown", keydown);
+    return () => window.removeEventListener("keydown", keydown);
+  }, [duplicateSelected]);
+
   const createInstrument = useCallback((id: string) => {
     const original = nodesRef.current.find((node) => node.id === id);
     if (!original || original.data.instrument || original.data.rack || original.data.pattern || operationInProgress.current) return;
@@ -2845,9 +2911,25 @@ function Canvas() {
       try {
         await access.ready;
         if (cancelled) return;
-        const { current, previous } = await loadWorkspaces();
+        const { current, previous, currentExists } = await loadWorkspaces();
         if (cancelled) return;
         setHasPreviousWorkspace(previous !== null);
+        // First run only: no saved workspace record at all. The demo is
+        // ephemeral until edited (autosave adopts it on first change) and
+        // never replaces real work. E2E runs opt in with ?demo=1.
+        const demoWanted = !currentExists && previous === null
+          && (import.meta.env.VITE_TEST_HOOKS !== "1"
+            || new URLSearchParams(window.location.search).get("demo") === "1");
+        if (demoWanted) {
+          try {
+            const demo = await buildDemoWorkspace(manageAudio);
+            if (cancelled) return;
+            if (demo) {
+              applyWorkspace(demo, new Map());
+              return;
+            }
+          } catch { /* fall through to the empty canvas */ }
+        }
         let audio: Map<string, PreparedAudioSource>;
         try {
           audio = await prepareWorkspaceAudio(current);
@@ -3231,6 +3313,8 @@ function Canvas() {
           {document.fullscreenEnabled && <button type="button" className="toolbar-button" aria-pressed={fullscreen}
             onClick={() => { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())
               .catch(() => setMessage("Fullscreen is unavailable in this browser.")); }}>{fullscreen ? "Exit fullscreen" : "Fullscreen"}</button>}
+          <button type="button" className="toolbar-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"
+            aria-expanded={shortcutsOpen} onClick={() => setShortcutsOpen((open) => !open)}>?</button>
           <button className="toolbar-button" aria-expanded={settingsOpen} aria-controls="settings-panel" onClick={() => setSettingsOpen((open) => !open)}>Settings</button>
         </div>
       </header>
@@ -3441,6 +3525,51 @@ function Canvas() {
         </>}
         <button type="button" onClick={() => closeParameterMenu()}>Cancel</button>
       </div>}
+      {!demoDismissed && nodes.some((node) => node.id.startsWith("demo-")) && (
+        <div className="demo-banner" role="note">
+          <span>Demo project — press Play on the Pattern card. Edit anything to make it yours.</span>
+          <button type="button" className="toolbar-button" onClick={() => {
+            editNodes((current) => current.filter((node) => !node.id.startsWith("demo-")));
+            setDemoDismissed(true);
+          }}>Clear demo</button>
+          <button type="button" className="toolbar-button" aria-label="Dismiss demo banner"
+            onClick={() => setDemoDismissed(true)}>×</button>
+        </div>
+      )}
+      {shortcutsOpen && (
+        <div className="shortcuts-backdrop" onClick={() => setShortcutsOpen(false)}>
+          <div className="shortcuts-panel" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts"
+            onClick={(event) => event.stopPropagation()}>
+            <div className="shortcuts-head">
+              <h2>Keyboard shortcuts</h2>
+              <button type="button" className="toolbar-button" aria-label="Close keyboard shortcuts"
+                onClick={() => setShortcutsOpen(false)}>×</button>
+            </div>
+            <dl className="shortcuts-list">
+              {[
+                ["Ctrl/⌘ + S", "Save project (Shift: save as)"],
+                ["Ctrl/⌘ + Z", "Undo"],
+                ["Ctrl/⌘ + Shift + Z or Ctrl + Y", "Redo"],
+                ["Ctrl/⌘ + D", "Duplicate selected card(s) with settings"],
+                ["Delete / Backspace", "Delete selected card(s)"],
+                ["?", "This shortcuts list"],
+                ["Esc", "Close menus and dialogs"],
+                ["Arrows / PgUp / PgDn", "Adjust focused knob or slider"],
+                ["Home / End", "Knob or marker to minimum / maximum"],
+                ["0 or double-click", "Reset knob or marker"],
+                ["Alt + B (knob focused)", "Save knob bookmark"],
+                ["Alt + arrows", "Move focused Pattern cell or drum pad"],
+                ["Shift + F10 / Menu key", "Parameter menu for focused knob"],
+                ["A W S E D F T G Y H U J K", "Play instrument notes (armed/selected instrument)"],
+                ["Z X C V A S D F Q W E R 1 2 3 4", "Trigger drum pads in current bank"],
+                ["Hold Space / Shift", "Pan canvas / box-select cards"],
+              ].map(([keys, what]) => (
+                <div key={keys}><dt>{keys}</dt><dd>{what}</dd></div>
+              ))}
+            </dl>
+          </div>
+        </div>
+      )}
       <footer className="statusbar">
         <span>{nodes.length} sound thing{nodes.length === 1 ? "" : "s"}</span>
         <span className="project-status" role="status">{busy ?? message}</span>

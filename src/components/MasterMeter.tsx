@@ -4,6 +4,8 @@ import { masterLimiterReduction } from "../audio/masterLimiter";
 import type { MasterLimiterSettings } from "../audio/dynamics";
 import LiveScope, { type ScopeCard } from "./LiveScope";
 import RangeSlider from "./RangeSlider";
+import CardKnob from "./CardKnob";
+import { maxMasterVolumeDb, minMasterVolumeDb } from "../audio/dynamics";
 
 export default function MasterMeter({ selected, limiter, onLimiterChange }: {
   selected?: ScopeCard;
@@ -30,6 +32,12 @@ export default function MasterMeter({ selected, limiter, onLimiterChange }: {
     </div>
     <button type="button" className="clip-indicator" aria-label="Reset clip indicator" title={clipped ? "Peak reached 0 dBFS. Click to reset." : "Clip indicator"}
       data-clipped={clipped} disabled={!clipped} onClick={() => setClipped(false)}>Clip</button>
+    <span className="master-volume">
+      <CardKnob label="Volume" title="Master volume. Drag up or down; double-click or press 0 to reset to 0 dB."
+        min={minMasterVolumeDb} max={maxMasterVolumeDb} step={0.5} resetValue={0}
+        value={limiter.volumeDb ?? 0} display={(value) => `${value > 0 ? "+" : ""}${value} dB`}
+        onChange={(volumeDb) => onLimiterChange({ ...limiter, volumeDb })} />
+    </span>
     <button type="button" className="scope-toggle master-limiter-toggle" aria-pressed={limiter.enabled}
       title="Master limiter: catches peaks above the ceiling (no lookahead, so fast transients can overshoot slightly)"
       onClick={() => onLimiterChange({ ...limiter, enabled: !limiter.enabled })}>Limiter</button>

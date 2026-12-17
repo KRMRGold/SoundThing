@@ -184,3 +184,11 @@ Each modulation destination has a strength from 0–100% and independent inversi
 Shift-click or right-click a waveform fade handle (or focus it and press C) to cycle Smooth, Linear, Slow and Fast curves. Drag the handle to change duration. Smooth is the original taper; nondefault fade curves use archive format 29.
 
 Use the small minus/plus and lock icons by a card's name to collapse its editors and prevent manual dragging. These view controls are session-only; automatic layout may still reposition a locked card to avoid overlaps. Hover a wire to highlight its endpoints, or click a mapped parameter's name to center its target card. The source BPM setup has ÷2 and ×2 correction buttons within the valid tempo range. Fullscreen is available where the browser supports it.
+
+
+## Demo, shortcuts, duplicate, master volume
+
+- **Demo project**: the first visit (no saved workspace) loads a small demo — synthesized bass/hats/arp loops sequenced by a Pattern card through a Filter (LFO on cutoff) and Delay. Press Play on the Pattern card. Editing anything adopts the canvas as yours; **Clear demo** in the banner removes the demo cards. It never replaces saved work.
+- **Keyboard shortcuts**: press **?** or the **?** toolbar button for the full list (save/undo/redo, duplicate, delete, knob keys, instrument/pad keys).
+- **Duplicate**: select one or more cards and press **Ctrl/⌘+D** to copy them with settings; wires/pattern/modulation between copied cards point at the copies.
+- **Master volume**: the **Volume** knob in the footer (next to the limiter) trims the whole mix before the master limiter, -60..+12 dB, double-click resets to 0 dB. It saves with the workspace and project (format 47 when non-zero).

@@ -1,0 +1,93 @@
+import { expect, test } from "vitest";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { buildDemoWorkspace } from "../../src/demoProject";
+import { validateRouting } from "../../src/audio/routing";
+import { isMasterLimiterSettings } from "../../src/audio/dynamics";
+import { createProjectFile, readProjectFile } from "../../src/storage/projectFile";
+import { normalizeStoredSoundThing, type AudioSourceRecord, type StoredSoundThing } from "../../src/storage/workspace";
+import { makeToneWav } from "../fixtures/audio";
+
+test("demo workspace is valid: pattern refs, routes and modulation resolve", async () => {
+  let count = 0;
+  const demo = await buildDemoWorkspace(async (_blob, name) => ({
+    sourceId: `source-${count++}`, sourceName: name, duration: 2, waveform: [0.25],
+  }));
+  expect(demo).not.toBeNull();
+  const things = demo!.soundThings.map(normalizeStoredSoundThing);
+  expect(things.map((thing) => thing.id)).toEqual(["demo-bass", "demo-hats", "demo-arp", "demo-pattern"]);
+  const pattern = things.find((thing) => thing.pattern)!;
+  const referenced = pattern.pattern!.columns.flatMap((column) => column.cells.map((cell) => cell.cardId));
+  expect(referenced).toContain("demo-bass");
+  expect(referenced).toContain(null); // Pause cell in the polymeter column
+  const soundIds = new Set(things.filter((thing) => thing.sourceId).map((thing) => thing.id));
+  const cardIds = new Set(things.map((thing) => thing.id));
+  const routing = validateRouting(demo!.routing, soundIds, cardIds, true, true, true, true, true, true, true);
+  expect(routing.routes).toHaveLength(2);
+  expect(routing.modulations).toEqual([
+    { sourceId: "demo-lfo", targetId: "demo-filter", parameter: "cutoff", strength: 60 },
+  ]);
+  expect(demo!.masterBpm).toBe(120);
+  expect(demo!.hasUnsavedChanges).toBe(false);
+});
+
+test("demo synthesis is deterministic (same bytes every build)", async () => {
+  const blobs: Blob[] = [];
+  const manage = async (blob: Blob, name: string) => {
+    blobs.push(blob);
+    return { sourceId: name, sourceName: name, duration: 2, waveform: [] };
+  };
+  await buildDemoWorkspace(manage);
+  const first = await Promise.all(blobs.splice(0).map((blob) => blob.arrayBuffer()));
+  await buildDemoWorkspace(manage);
+  const second = await Promise.all(blobs.map((blob) => blob.arrayBuffer()));
+  const fingerprint = (buffers: ArrayBuffer[]) => buffers.map((buffer) => {
+    const bytes = new Uint8Array(buffer);
+    let hash = 0;
+    for (let i = 0; i < bytes.length; i += 97) hash = (hash * 31 + bytes[i]) >>> 0;
+    return [bytes.length, hash];
+  });
+  expect(fingerprint(second)).toEqual(fingerprint(first));
+});
+
+const tone = makeToneWav({ segments: [{ freq: 440, seconds: 1 }] });
+const source: AudioSourceRecord = {
+  id: "tone", name: "tone.wav", mimeType: "audio/wav", size: tone.length,
+  duration: 1, waveform: [0.25], blob: new Blob([tone], { type: "audio/wav" }),
+};
+const thing: StoredSoundThing = {
+  id: "thing", sourceId: source.id, sourceName: source.name, duration: 1, waveform: source.waveform,
+  position: { x: 0, y: 0 }, playbackRate: 1, volumeDb: -6, loop: true,
+  sampleStart: 0, sampleEnd: 1, loopStart: 0, loopEnd: 1,
+};
+
+test("master volume round-trips at format 47 and is rejected below it", async () => {
+  const archive = await createProjectFile([thing], [source], 120, undefined,
+    { enabled: true, ceiling: -1, volumeDb: -6 });
+  const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(files["manifest.json"]));
+  expect(manifest.version).toBe(47);
+  expect(manifest.masterLimiter.volumeDb).toBe(-6);
+  const read = await readProjectFile(archive);
+  expect(read.masterLimiter?.volumeDb).toBe(-6);
+
+  manifest.version = 46;
+  files["manifest.json"] = strToU8(JSON.stringify(manifest));
+  const downgraded = new Blob([zipSync(files)], { type: "application/zip" });
+  await expect(readProjectFile(downgraded)).rejects.toThrow("Master volume requires project format 47");
+});
+
+test("default master volume writes no volume field requirement", async () => {
+  const archive = await createProjectFile([thing], [source], 120, undefined,
+    { enabled: true, ceiling: -1, volumeDb: 0 });
+  const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(files["manifest.json"]));
+  expect(manifest.version).toBeLessThan(47);
+});
+
+test("master limiter settings validate volume range", () => {
+  expect(isMasterLimiterSettings({ enabled: true, ceiling: -1 })).toBe(true);
+  expect(isMasterLimiterSettings({ enabled: true, ceiling: -1, volumeDb: -60 })).toBe(true);
+  expect(isMasterLimiterSettings({ enabled: true, ceiling: -1, volumeDb: 12 })).toBe(true);
+  expect(isMasterLimiterSettings({ enabled: true, ceiling: -1, volumeDb: 13 })).toBe(false);
+  expect(isMasterLimiterSettings({ enabled: true, ceiling: -1, volumeDb: -61 })).toBe(false);
+});

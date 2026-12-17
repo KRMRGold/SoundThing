@@ -171,8 +171,8 @@ test("undo and redo group a card drag and restore deleted cards", async ({ page 
   await page.keyboard.press("Control+Shift+Z");
   await expect.poll(() => translations(nodes)).toEqual(moved);
 
-  const other = await center(nodes.nth(2).locator(".waveform-editor"));
-  await page.mouse.click(other.x, other.y);
+  // Click empty pane to deselect all (clicking another card would select it).
+  await page.locator(".react-flow__pane").click({ position: { x: 20, y: 80 } });
   await expect(page.locator(".react-flow__node.selected")).toHaveCount(0);
   await nodes.first().getByRole("button", { name: "Delete card" }).click();
   await expect(nodes).toHaveCount(2);

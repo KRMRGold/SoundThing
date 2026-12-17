@@ -789,6 +789,9 @@ test("master meter reads the mix and latches an overload until reset", async ({ 
   await (await picker).setFiles({ name: "levels.soundthing", mimeType: project.type, buffer: Buffer.from(await project.arrayBuffer()) });
   const peak = page.getByRole("meter", { name: "Master peak" });
   const clip = page.getByRole("button", { name: "Reset clip indicator" });
+  // Master limiter is on by default and would prevent the overload this
+  // test latches; turn it off so the meter sees the raw mix.
+  await page.getByRole("button", { name: "Limiter", exact: true }).click();
   await expect(peak).toHaveAttribute("aria-valuetext", "Silence");
   await expect(clip).toBeDisabled();
 

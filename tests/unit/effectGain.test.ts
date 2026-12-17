@@ -47,7 +47,7 @@ test("limiter settings validate ceiling/release and master limiter defaults on a
   expect(isDynamicsSettings({ ...defaultLimiter, ceiling: -13 })).toBe(false);
   expect(isDynamicsSettings({ ...defaultLimiter, ceiling: 1 })).toBe(false);
   expect(isDynamicsSettings({ ...defaultLimiter, release: 5 })).toBe(false);
-  expect(defaultMasterLimiter).toEqual({ enabled: true, ceiling: -1 });
+  expect(defaultMasterLimiter).toEqual({ enabled: true, ceiling: -1, volumeDb: 0 });
   expect(isMasterLimiterSettings(defaultMasterLimiter)).toBe(true);
   expect(isMasterLimiterSettings({ enabled: false, ceiling: -6 })).toBe(true);
   expect(isMasterLimiterSettings({ enabled: true, ceiling: 2 })).toBe(false);

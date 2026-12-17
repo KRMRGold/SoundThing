@@ -7,15 +7,19 @@ import { createLimiter, defaultMasterLimiter, type MasterLimiterSettings } from 
 // Native DynamicsCompressor has no lookahead, so fast transients can
 // overshoot the ceiling slightly; the ceiling is a target, not a guarantee.
 let node: ReturnType<typeof createLimiter> | undefined;
+let volume: GainNode | undefined;
 let chainedContext: BaseAudioContext | undefined;
 
 export function setMasterLimiter(settings: MasterLimiterSettings = defaultMasterLimiter) {
   const context = Tone.getContext().rawContext as BaseAudioContext;
-  if (!node || chainedContext !== context) {
+  if (!node || !volume || chainedContext !== context) {
     node = createLimiter(context);
+    volume = context.createGain();
     chainedContext = context;
-    Tone.getDestination().chain(node.input, node.output);
+    // Master volume feeds the limiter, so turning up still hits the ceiling.
+    Tone.getDestination().chain(volume, node.input, node.output);
   }
+  volume.gain.setTargetAtTime(10 ** ((settings.volumeDb ?? 0) / 20), context.currentTime, 0.01);
   const apply = (param: AudioParam, value: number) => param.setTargetAtTime(value, context.currentTime, 0.01);
   if (settings.enabled) {
     apply(node.input.ratio, 20);

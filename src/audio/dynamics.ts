@@ -4,13 +4,17 @@ export type DistortionSettings = { type: "distortion"; drive: number; tone: numb
 export type CompressorSettings = { type: "compressor"; threshold: number; ratio: number; attack: number; release: number; makeup: number; outputGainDb?: number; bypass: boolean };
 export type LimiterSettings = { type: "limiter"; ceiling: number; release: number; outputGainDb?: number; bypass: boolean };
 export type DynamicsSettings = DistortionSettings | CompressorSettings | LimiterSettings;
-export type MasterLimiterSettings = { enabled: boolean; ceiling: number };
-export const defaultMasterLimiter: MasterLimiterSettings = { enabled: true, ceiling: -1 };
+export type MasterLimiterSettings = { enabled: boolean; ceiling: number; volumeDb?: number };
+export const defaultMasterLimiter: MasterLimiterSettings = { enabled: true, ceiling: -1, volumeDb: 0 };
+export const minMasterVolumeDb = -60;
+export const maxMasterVolumeDb = 12;
 export function isMasterLimiterSettings(value: unknown): value is MasterLimiterSettings {
   if (!value || typeof value !== "object") return false;
   const settings = value as Record<string, unknown>;
   return typeof settings.enabled === "boolean" && typeof settings.ceiling === "number"
-    && settings.ceiling >= -12 && settings.ceiling <= 0;
+    && settings.ceiling >= -12 && settings.ceiling <= 0
+    && (settings.volumeDb === undefined || (typeof settings.volumeDb === "number"
+      && settings.volumeDb >= minMasterVolumeDb && settings.volumeDb <= maxMasterVolumeDb));
 }
 
 export const defaultDistortion: DistortionSettings = { type: "distortion", drive: 12, tone: 8_000, output: -6, mix: 100, bypass: false };

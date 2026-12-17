@@ -323,6 +323,9 @@ export function loadWorkspaces() {
       }),
     });
     return {
+      // Distinguishes first run (no record at all) from a saved empty
+      // canvas, so the demo project only appears for new visitors.
+      currentExists: current !== undefined,
       current: current ? normalize(current) : { soundThings: [], hasUnsavedChanges: false },
       previous: previous ? normalize(previous) : null,
     };

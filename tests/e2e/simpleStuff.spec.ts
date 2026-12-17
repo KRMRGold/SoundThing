@@ -1,0 +1,71 @@
+import { expect, test } from "@playwright/test";
+import { makeToneWav } from "../fixtures/audio";
+import { dropAudio, readyCanvas } from "../fixtures/canvasActions";
+
+test("demo project loads on first run, clears, and does not return", async ({ page }) => {
+  await page.goto("/?demo=1");
+  await readyCanvas(page);
+  await expect(page.getByRole("article", { name: "Demo bass.wav" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Pattern 1" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Filter 1" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "LFO 1" })).toBeVisible();
+  await expect(page.getByText("Demo project — press Play on the Pattern card.")).toBeVisible();
+
+  // Untouched demo is ephemeral: reload shows it again.
+  await page.reload();
+  await readyCanvas(page);
+  await expect(page.getByRole("article", { name: "Demo bass.wav" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Clear demo" }).click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(0);
+  // Clearing autosaves the empty canvas, so the demo stays gone.
+  await page.waitForTimeout(900);
+  await page.reload();
+  await readyCanvas(page);
+  await expect(page.locator(".react-flow__node")).toHaveCount(0);
+});
+
+test("keyboard shortcuts overlay opens with ? and button, Esc closes", async ({ page }) => {
+  await page.goto("/");
+  await readyCanvas(page);
+  await page.keyboard.press("?");
+  const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("Duplicate selected card(s) with settings");
+  await expect(dialog).toContainText("Save project");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
+  await expect(dialog).toBeVisible();
+  await page.getByRole("button", { name: "Close keyboard shortcuts" }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
+test("Ctrl+D duplicates the selected card with settings", async ({ page }) => {
+  await page.goto("/");
+  await dropAudio(page, { name: "dup.wav", mimeType: "audio/wav",
+    buffer: makeToneWav({ segments: [{ freq: 440, seconds: 2 }] }) });
+  const card = page.getByRole("article", { name: "dup.wav" });
+  await expect(card).toBeVisible();
+  await card.locator(".sound-thing-heading").click();
+  await page.keyboard.press("Control+d");
+  await expect(page.getByRole("article", { name: "dup.wav" })).toHaveCount(2);
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(1);
+  // Undo removes the copy in one step.
+  await page.keyboard.press("Control+z");
+  await expect(page.getByRole("article", { name: "dup.wav" })).toHaveCount(1);
+});
+
+test("master volume knob persists across reload", async ({ page }) => {
+  await page.goto("/");
+  await readyCanvas(page);
+  const volume = page.locator(".master-volume").getByRole("slider", { name: "Volume" });
+  await expect(volume).toHaveValue("0");
+  await volume.fill("-6");
+  await expect(page.locator(".master-volume output")).toHaveText("-6 dB");
+  await page.waitForTimeout(900); // autosave
+  await page.reload();
+  await readyCanvas(page);
+  await expect(page.locator(".master-volume").getByRole("slider", { name: "Volume" })).toHaveValue("-6");
+  await expect(page.locator(".master-volume output")).toHaveText("-6 dB");
+});
