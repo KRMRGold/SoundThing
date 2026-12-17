@@ -45,7 +45,7 @@ Candidate 0.118.0, alpha. Built with React, TypeScript, Vite, and Tone.js. Most 
 
 ## License
 
-All rights reserved. No license is granted to use, copy, or distribute this code.
+All rights reserved for SoundThing's original code. No license is granted to use, copy, or distribute that code. Third-party components retain their separate terms; see [Third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Documentation
 
