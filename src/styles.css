@@ -688,6 +688,13 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .waveform-fade-handle.in::before { clip-path: polygon(0 0, 100% 0, 0 100%); margin: 0; }
 .waveform-fade-handle.out { transform: translateX(-100%); clip-path: polygon(100% 0, -20% 0, 100% 120%); }
 .waveform-fade-handle.out::before { clip-path: polygon(0 0, 100% 0, 100% 100%); margin: 0 0 0 auto; }
+.waveform-fade-strip {
+  /* D4 wide invisible top grab strip per region/slice: below curve circles
+     (5), slice flags (6) and fade triangles (7), above boundaries/grip. */
+  position: absolute; top: 0; height: 26px; z-index: 4;
+  cursor: ew-resize; touch-action: none; background: transparent;
+}
+.waveform-fade-strip:hover { background: color-mix(in srgb, var(--design-faderColor,#a6e0c7) 10%, transparent); }
 .waveform-fade-line { position: absolute; inset-block: 0; height: 100%; overflow: visible; pointer-events: none; z-index: 2; stroke: var(--design-faderColor,#a6e0c7); stroke-width: 1.5; }
 .waveform-curve-handle { position: absolute; z-index: 5; width: 9px; height: 9px; transform: translate(-50%, -50%); border: 1.5px solid var(--design-faderColor,#a6e0c7); border-radius: 50%; background: #25211e; padding: 0; cursor: ns-resize; touch-action: none; outline: none; }
 .waveform-curve-handle:is(:hover,:focus-visible,:active) { background: #a6e0c7; }

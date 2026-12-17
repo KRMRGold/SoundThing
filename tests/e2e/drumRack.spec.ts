@@ -679,3 +679,33 @@ test("first selector drags from the waveform body, not only its top marker", asy
   expect(sizes.length).toBeGreaterThan(3);
   expect(new Set(sizes)).toEqual(new Set([20]));
 });
+
+test("top strip drags the nearest fade in a non-active slice, flags still drag points", async ({ page }) => {
+  const rack = await addRack(page);
+  const wave = rack.getByRole("group", { name: "Drum slices" });
+  const bounds = (await wave.boundingBox())!;
+  // Slice 2 strip, right half: nearest fade is fade-out; drag left to grow it.
+  const strip = wave.locator('[data-fade-strip="2"]');
+  const stripBox = (await strip.boundingBox())!;
+  expect(stripBox.height).toBeGreaterThanOrEqual(20);
+  await page.mouse.move(bounds.x + bounds.width * 0.8, stripBox.y + stripBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * 0.65, stripBox.y + stripBox.height / 2, { steps: 6 });
+  await page.mouse.up();
+  // Strip drag selected slice 2 and set only its fade out (~0.6s of 4s view).
+  await expect(wave.getByRole("button", { name: "Slice 2 marker", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => Number(await rack.getByRole("slider", { name: "Fade Out", exact: true }).inputValue()))
+    .toBeGreaterThan(0.3);
+  await expect(wave.locator(".waveform-fade.out")).toHaveCount(1);
+  // Slice 1 untouched.
+  await rack.getByRole("button", { name: /^Pad 1,/ }).click();
+  await expect(rack.getByRole("slider", { name: "Fade Out", exact: true })).toHaveValue("0");
+  // RT3 flag still drags the slice point (above the strip).
+  const marker = (await wave.getByRole("button", { name: "Slice 2 marker", exact: true }).boundingBox())!;
+  await page.mouse.move(marker.x + marker.width / 2, marker.y + marker.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * 0.55, marker.y + marker.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await rack.getByRole("spinbutton", { name: "Pad start" }).inputValue()))
+    .toBeGreaterThan(2);
+});

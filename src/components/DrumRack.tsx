@@ -147,6 +147,17 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
     press?.release?.();
   }
 
+  function updateSliceFades(slot: number, fades: Partial<DrumSlice>) {
+    const entry = slices[slot];
+    if (!entry || rack.samples?.[slot]) return;
+    if (rack.slices) {
+      onChange(withRackSlices(rack, { ...slices, [slot]: { ...entry, ...fades } }));
+      return;
+    }
+    const pads = rack.pads.map((padEntry, padIndex) => padIndex === slot ? { ...padEntry, ...fades } : padEntry);
+    onChange({ ...rack, pads });
+  }
+
   function updatePad(changes: Partial<DrumSlice>, bookmarksOnly = false) {
     if (sample) {
       onChange({ ...rack, samples: { ...rack.samples, [index]: { ...sample, ...changes } } }, bookmarksOnly);
@@ -238,7 +249,9 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
         activeSlices={playingSlices}
         viewSwitch={previewAudio && showSlices ? { label: `Pad ${previewIndex + 1}`, onClick: () => setShowSlices(false) } : undefined}
         slices={{ ranges: sliceRanges, active: selectedSlice ? index : -1,
-          onInsert: freeSlot !== undefined ? insert : undefined, onSelect: select, onMove: move, clamp }} />}
+          onInsert: freeSlot !== undefined ? insert : undefined, onSelect: select, onMove: move, clamp,
+          fades: Object.fromEntries(sliceRanges.map(({ index: slot }) => [slot, slices[slot]])),
+          onFadesChange: updateSliceFades }} />}
       <div className="pad-navigation nodrag nopan nowheel">
         <button type="button" className="card-action" aria-pressed={playingAll} disabled={!sequence.length && !playingAll}
           title="Play every audible pad in order, back to back like one line"
