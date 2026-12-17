@@ -107,7 +107,7 @@ test("adding a preview card does not move existing nodes", async ({page})=>{
 
 test("accepted card appearance is the live and playground default", async ({page})=>{
   await page.goto("/");
-  await page.getByRole("button",{name:"New card",exact:true}).click();
+  await page.getByRole("button",{name:"Sound",exact:true}).click();
   const card=page.locator(".canvas-wrap .sound-thing").first();
   await expect(card).toHaveCSS("width","530px");
   await expect(card).toHaveCSS("min-height","100px");
@@ -164,7 +164,7 @@ test("save and switch a theme from the playground and workspace settings",async(
   await page.getByRole("button",{name:"Make theme",exact:true}).click();
   await expect(page.locator(".playground-top [role=status]")).toContainText("Theme saved");
   await page.goto("/");
-  await page.getByRole("button",{name:"New card",exact:true}).click();
+  await page.getByRole("button",{name:"Sound",exact:true}).click();
   await page.getByRole("button",{name:"Settings",exact:true}).click();
   const select=page.getByLabel("Active theme",{exact:true});
   await expect(select).toHaveValue("original");

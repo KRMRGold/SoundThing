@@ -181,7 +181,7 @@ test("undo and redo group a card drag and restore deleted cards", async ({ page 
   await redo.click();
   await expect(nodes).toHaveCount(2);
   await undo.click();
-  await page.getByRole("button", { name: "New card", exact: true }).click();
+  await page.getByRole("button", { name: "Sound", exact: true }).click();
   await expect(nodes).toHaveCount(4);
   await expect(redo).toBeDisabled();
 });

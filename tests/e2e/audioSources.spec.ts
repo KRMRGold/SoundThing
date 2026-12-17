@@ -72,7 +72,7 @@ test("drags a faded waveform region directly to a blank card and a drum pad", as
   const fadeIn = await original.getByRole("slider", { name: "Fade In", exact: true }).inputValue();
   const grip = original.locator(".waveform-region-grip");
   await original.getByRole("button", { name: "Create drum rack", exact: true }).press("Enter");
-  await page.getByRole("button", { name: "New card", exact: true }).click();
+  await page.getByRole("button", { name: "Sound", exact: true }).click();
   await fit(page);
 
   const rack = page.getByRole("article", { name: "Drum rack faded.wav" });
@@ -180,7 +180,7 @@ test("drag slice boundaries and play dropped audio in the last pad bank after po
 
 test("draw audio on a blank card and combine selected regions on a single card", async ({ page }, testInfo) => {
   await page.goto("/");
-  const newCard = page.getByRole("button", { name: "New card", exact: true });
+  const newCard = page.getByRole("button", { name: "Sound", exact: true });
   await newCard.click();
   const blank = page.getByRole("article", { name: "Blank sound", exact: true });
   await expect(blank.getByRole("button", { name: "Draw", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -456,7 +456,7 @@ test("record audio already playing and play the take back", async ({ page }) => 
 
 test("New Sound card shows all tools, tone carries knobs, file stages until Make", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "New card", exact: true }).click();
+  await page.getByRole("button", { name: "Sound", exact: true }).click();
   const blank = page.getByRole("article", { name: "Blank sound", exact: true });
   for (const tool of ["Draw", "Record", "Tone", "Noise", "File"]) {
     await expect(blank.getByRole("button", { name: tool, exact: true })).toBeVisible();
@@ -473,7 +473,7 @@ test("New Sound card shows all tools, tone carries knobs, file stages until Make
   await expect(tone.getByRole("slider", { name: "Level", exact: true })).toHaveValue("-12");
 
   // File tool stages the chosen file; nothing converts until Make.
-  await page.getByRole("button", { name: "New card", exact: true }).click();
+  await page.getByRole("button", { name: "Sound", exact: true }).click();
   const second = page.getByRole("article", { name: "Blank sound", exact: true });
   await second.getByRole("button", { name: "File", exact: true }).click();
   const wav = makeToneWav({ segments: [{ freq: 330, seconds: 1 }] });

@@ -116,7 +116,7 @@ export default function RecordingControl({ disabled, onRecorded, onError }: {
   if (phase !== "idle") return <button type="button" disabled className="toolbar-button">{phase === "starting" ? "Starting recording…" : "Adding recording…"}</button>;
   if (retry) return <button type="button" disabled={disabled} className="toolbar-button" onClick={() => void store(retry)}>Add recorded take</button>;
   return <details className="record-menu">
-    <summary className="toolbar-button">Record</summary>
+    <summary className="toolbar-button record-button"><span className="record-dot" aria-hidden="true" />Record</summary>
     <div className="record-options">
       <label>Source <select aria-label="Recording source" value={input} onChange={(event) => setInput(event.target.value as Input)}>
         <option value="master">SoundThing</option><option value="mic">Microphone / audio input</option><option value="share">Shared audio</option>

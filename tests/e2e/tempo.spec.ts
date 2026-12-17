@@ -569,7 +569,7 @@ test("loop controls follow master BPM and preserve the original tempo on reload 
 
 test("changing a free-running loop's speed keeps audio through the transition", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "New card", exact: true }).click();
+  await page.getByRole("button", { name: "Sound", exact: true }).click();
   const wav = makeToneWav({ segments: [{ freq: 440, seconds: 4 }] });
   const transition = await page.evaluate(async (bytes) => {
     const { disposeAudioEngine, normalizePlaybackSettings, playSoundThing, registerAudioSource, updateSoundThingSettings } =

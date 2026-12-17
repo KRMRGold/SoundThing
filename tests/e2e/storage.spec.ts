@@ -446,7 +446,7 @@ test("a browser without workspace locks can save without collecting audio", asyn
 test("autosave restores un-made drawing and staged tool after reload, then Make works", async ({ page }) => {
   await page.goto("/");
   await readyCanvas(page);
-  await page.getByRole("button", { name: "New card", exact: true }).click();
+  await page.getByRole("button", { name: "Sound", exact: true }).click();
   const blank = page.getByRole("article", { name: "Blank sound", exact: true });
   await expect(blank).toBeVisible();
   const box = (await blank.getByRole("img", { name: "Draw waveform" }).boundingBox())!;

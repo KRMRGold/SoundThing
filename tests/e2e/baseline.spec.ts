@@ -29,7 +29,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("Save project as names a downloadable copy when the browser has no file picker", async ({ page }) => {
-  await page.getByRole("button", { name: "New card", exact: true }).click();
+  await page.getByRole("button", { name: "Sound", exact: true }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const project = page.getByRole("region", { name: "Project", exact: true });
   await project.getByRole("button", { name: "Save project as…", exact: true }).click();
@@ -76,7 +76,7 @@ test("saves back to the current project, including after reload, and keeps copie
     });
   });
   await page.reload();
-  const addCard = page.getByRole("button", { name: "New card", exact: true });
+  const addCard = page.getByRole("button", { name: "Sound", exact: true });
   const status = page.locator(".project-status");
   const settings = page.getByRole("button", { name: "Settings", exact: true });
   const saveAs = page.getByRole("button", { name: "Save project as…", exact: true });

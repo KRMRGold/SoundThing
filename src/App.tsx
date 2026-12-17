@@ -3230,21 +3230,82 @@ function Canvas() {
       }
     }}>
       <header className="topbar">
-        <div className="brand">
-          <a className="playground-entry" href="?playground=1" target="_blank" rel="noopener noreferrer" aria-label="Appearance playground" title="Appearance playground (opens a separate tab)">
-            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><rect x="2" y="3" width="7" height="14" rx="1.5"/><rect x="12" y="3" width="6" height="6" rx="1.5"/><rect x="12" y="12" width="6" height="5" rx="1.5"/></svg>
-          </a>
-        </div>
         <div className="toolbar">
-          <button type="button" ref={filesButton} className="toolbar-button" aria-expanded={filesOpen}
-            aria-controls="files-panel" onClick={() => setFilesOpen((open) => !open)}>Files</button>
-          <button type="button" className="toolbar-button click-toggle" aria-label="Metronome" aria-pressed={metronome} disabled={busy !== null}
-            title="Audible master BPM click (monitor only)" onClick={() => {
-              if (metronome) { stopMetronome(); setMetronome(false); }
-              else void startMetronome().then(() => setMetronome(true), () => setMessage("Could not start metronome."));
-            }}>Metronome</button>
-          <button type="button" className="toolbar-button click-toggle" aria-label="Recording count-in" aria-pressed={countIn}
-            disabled={capturing || busy !== null} title={`${countInBars} ${countInBars === 1 ? "bar" : "bars"} before recording a new loop`} onClick={() => setCountIn(value => !value)}>Count-in</button>
+          <div className="toolbar-group" role="group" aria-label="Transport">
+            <span className="toolbar-group-label" aria-hidden="true">Transport</span>
+            <button type="button" className="toolbar-button click-toggle" aria-label="Metronome" aria-pressed={metronome} disabled={busy !== null}
+              title="Audible master BPM click (monitor only)" onClick={() => {
+                if (metronome) { stopMetronome(); setMetronome(false); }
+                else void startMetronome().then(() => setMetronome(true), () => setMessage("Could not start metronome."));
+              }}>Metronome</button>
+            <button type="button" className="toolbar-button click-toggle" aria-label="Recording count-in" aria-pressed={countIn}
+              disabled={capturing || busy !== null} title={`${countInBars} ${countInBars === 1 ? "bar" : "bars"} before recording a new loop`} onClick={() => setCountIn(value => !value)}>Count-in</button>
+            <RecordingControl disabled={busy !== null} onRecorded={addRecording} onError={setMessage} />
+            <button type="button" className="toolbar-button" title="Release held notes without stopping audio loops"
+              onClick={() => { releaseAll(); releaseAllNoteVoices(); }}>Panic</button>
+          </div>
+          <div className="toolbar-group" role="group" aria-label="Add">
+            <span className="toolbar-group-label" aria-hidden="true">Add</span>
+            <button type="button" className="toolbar-button" disabled={busy !== null} onClick={newCard}>Sound</button>
+            <select className="toolbar-button" aria-label="Add effects or modulation" value="" disabled={busy !== null}
+              onChange={(event) => {
+                const type = event.currentTarget.value;
+                if (type === "Filter" || type === "Delay" || type === "Reverb" || type === "Ducker"
+                  || type === "Distortion" || type === "Compressor" || type === "Limiter") addEffect(type);
+              }}>
+              <option value="" disabled hidden>Effect</option>
+              <option value="Filter">Filter</option>
+              <option value="Delay">Delay</option>
+              <option value="Reverb">Reverb</option>
+              <option value="Ducker">Ducker</option>
+              <option value="Distortion">Distortion</option>
+              <option value="Compressor">Compressor</option>
+              <option value="Limiter">Limiter</option>
+            </select>
+            <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addPattern}>Pattern</button>
+            <button type="button" className="toolbar-button" disabled={busy !== null} onClick={() => addModulator("lfo")}>LFO</button>
+            <button type="button" className="toolbar-button" disabled={busy !== null} onClick={() => addModulator("pattern")}>Automation</button>
+          </div>
+          <div className="toolbar-group" role="group" aria-label="Project">
+            <span className="toolbar-group-label" aria-hidden="true">Project</span>
+            <button type="button" className="toolbar-button" title="Save project (Ctrl or Command + S)"
+              disabled={busy !== null} onClick={() => void saveProject()}>Save</button>
+            <button type="button" className="toolbar-button" disabled={busy !== null || capturing}
+              onClick={() => canOpenProjectFile ? void openProject() : projectInput.current?.click()}>Open</button>
+            <button type="button" ref={filesButton} className="toolbar-button" aria-expanded={filesOpen}
+              aria-controls="files-panel" onClick={() => setFilesOpen((open) => !open)}>Files</button>
+            <div className="history-controls" role="group" aria-label="Edit history">
+              <button type="button" className="toolbar-button" title="Undo (Ctrl or Command + Z)" aria-label="Undo"
+                disabled={busy !== null || capturing || (historyControls !== "undo" && historyControls !== "both")} onClick={() => applyHistory("undo")}>↶</button>
+              <button type="button" className="toolbar-button" title="Redo (Ctrl + Y or Shift + Ctrl / Command + Z)" aria-label="Redo"
+                disabled={busy !== null || capturing || (historyControls !== "redo" && historyControls !== "both")} onClick={() => applyHistory("redo")}>↷</button>
+            </div>
+          </div>
+          <div className="toolbar-group" role="group" aria-label="View">
+            <span className="toolbar-group-label" aria-hidden="true">View</span>
+            <button type="button" className="toolbar-button" aria-pressed={performanceMode}
+              title="Hide detailed editing controls while performing" onClick={() => setPerformanceMode(value => !value)}>Perform</button>
+            <details className="wire-visibility" ref={wireMenu}>
+              <summary className="toolbar-button">Wires</summary>
+              <div className="wire-visibility-menu">
+                {["audio", "modulation", "sync", "control"].map(kind => <label key={kind}>
+                  <input type="checkbox" checked={!hiddenWires.has(kind)} onChange={event => {
+                    const visible = event.currentTarget.checked;
+                    setHiddenWires(current => { const next = new Set(current); if (visible) next.delete(kind); else next.add(kind); return next; });
+                  }} />{kind}
+                </label>)}
+              </div>
+            </details>
+            {document.fullscreenEnabled && <button type="button" className="toolbar-button" aria-label="Fullscreen" title="Fullscreen" aria-pressed={fullscreen}
+              onClick={() => { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())
+                .catch(() => setMessage("Fullscreen is unavailable in this browser.")); }}>{fullscreen ? "⤡" : "⛶"}</button>}
+            <a className="toolbar-button playground-entry" href="?playground=1" target="_blank" rel="noopener noreferrer" aria-label="Appearance playground" title="Appearance playground (opens a separate tab)">
+              <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><rect x="2" y="3" width="7" height="14" rx="1.5"/><rect x="12" y="3" width="6" height="6" rx="1.5"/><rect x="12" y="12" width="6" height="5" rx="1.5"/></svg>
+            </a>
+            <button type="button" className="toolbar-button" aria-label="Settings" title="Settings" aria-expanded={settingsOpen} aria-controls="settings-panel" onClick={() => setSettingsOpen((open) => !open)}>⚙</button>
+          </div>
+          <button type="button" className="toolbar-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"
+            aria-expanded={shortcutsOpen} onClick={() => setShortcutsOpen((open) => !open)}>?</button>
           <input
             ref={projectInput}
             className="hidden-input"
@@ -3256,58 +3317,6 @@ function Canvas() {
               event.target.value = "";
             }}
           />
-          <button className="toolbar-button" disabled={busy !== null} onClick={newCard}>New card</button>
-          <button className="toolbar-button" disabled={busy !== null} onClick={addPattern}>Pattern</button>
-          <select className="toolbar-button" aria-label="Add effects or modulation" value="" disabled={busy !== null}
-            onChange={(event) => {
-              const type = event.currentTarget.value;
-              if (type === "lfo" || type === "pattern") addModulator(type);
-              else if (type === "Filter" || type === "Delay" || type === "Reverb" || type === "Ducker"
-                || type === "Distortion" || type === "Compressor" || type === "Limiter") addEffect(type);
-            }}>
-            <option value="" disabled hidden>Effects &amp; modulation</option>
-            <optgroup label="Effects">
-              <option value="Filter">Filter</option>
-              <option value="Delay">Delay</option>
-              <option value="Reverb">Reverb</option>
-              <option value="Ducker">Ducker</option>
-              <option value="Distortion">Distortion</option>
-              <option value="Compressor">Compressor</option>
-              <option value="Limiter">Limiter</option>
-            </optgroup>
-            <optgroup label="Modulation">
-              <option value="lfo">LFO</option>
-              <option value="pattern">Automation</option>
-            </optgroup>
-          </select>
-          <div className="history-controls" role="group" aria-label="Edit history">
-            <button type="button" className="toolbar-button" title="Undo (Ctrl or Command + Z)" aria-label="Undo"
-              disabled={busy !== null || capturing || (historyControls !== "undo" && historyControls !== "both")} onClick={() => applyHistory("undo")}>↶</button>
-            <button type="button" className="toolbar-button" title="Redo (Ctrl + Y or Shift + Ctrl / Command + Z)" aria-label="Redo"
-              disabled={busy !== null || capturing || (historyControls !== "redo" && historyControls !== "both")} onClick={() => applyHistory("redo")}>↷</button>
-          </div>
-          <RecordingControl disabled={busy !== null} onRecorded={addRecording} onError={setMessage} />
-          <button type="button" className="toolbar-button" title="Release held notes without stopping audio loops"
-            onClick={() => { releaseAll(); releaseAllNoteVoices(); }}>Panic</button>
-          <button type="button" className="toolbar-button" aria-pressed={performanceMode}
-            title="Hide detailed editing controls while performing" onClick={() => setPerformanceMode(value => !value)}>Perform</button>
-          <details className="wire-visibility" ref={wireMenu}>
-            <summary className="toolbar-button">Wires</summary>
-            <div className="wire-visibility-menu">
-              {["audio", "modulation", "sync", "control"].map(kind => <label key={kind}>
-                <input type="checkbox" checked={!hiddenWires.has(kind)} onChange={event => {
-                  const visible = event.currentTarget.checked;
-                  setHiddenWires(current => { const next = new Set(current); if (visible) next.delete(kind); else next.add(kind); return next; });
-                }} />{kind}
-              </label>)}
-            </div>
-          </details>
-          {document.fullscreenEnabled && <button type="button" className="toolbar-button" aria-pressed={fullscreen}
-            onClick={() => { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())
-              .catch(() => setMessage("Fullscreen is unavailable in this browser.")); }}>{fullscreen ? "Exit fullscreen" : "Fullscreen"}</button>}
-          <button type="button" className="toolbar-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"
-            aria-expanded={shortcutsOpen} onClick={() => setShortcutsOpen((open) => !open)}>?</button>
-          <button className="toolbar-button" aria-expanded={settingsOpen} aria-controls="settings-panel" onClick={() => setSettingsOpen((open) => !open)}>Settings</button>
         </div>
       </header>
 

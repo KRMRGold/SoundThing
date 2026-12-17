@@ -84,3 +84,17 @@ test("master BPM sits in footer left of Master and still edits", async ({ page }
   await bpm.press("Enter");
   await expect(bpm).toHaveValue("90");
 });
+
+test("top bar instrument groups keep every function", async ({ page }) => {
+  await page.goto("/");
+  await readyCanvas(page);
+  const bar = page.locator("header.topbar");
+  for (const group of ["Transport", "Add", "Project", "View"])
+    await expect(bar.getByRole("group", { name: group, exact: true })).toBeVisible();
+  for (const name of ["Metronome", "Recording count-in", "Panic", "Sound", "Pattern", "LFO", "Automation", "Save", "Open", "Files", "Undo", "Redo", "Perform", "Settings", "Keyboard shortcuts"])
+    await expect(bar.getByRole("button", { name, exact: true })).toBeVisible();
+  await expect(bar.getByLabel("Add effects or modulation")).toBeVisible();
+  await expect(bar.locator(".record-dot")).toBeVisible();
+  await bar.getByRole("button", { name: "LFO", exact: true }).click();
+  await expect(page.getByRole("article", { name: /LFO/ })).toBeVisible();
+});

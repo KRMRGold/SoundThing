@@ -99,7 +99,7 @@ test("one MIDI button records and overdubs a loop without relearning", async ({ 
   await backing.getByRole("combobox", { name: "Mode" }).selectOption("loop");
   await backing.getByRole("button", { name: "Play", exact: true }).press("Enter");
   await frequency(page, 440);
-  await page.getByRole("button", { name: "New card", exact: true }).click();
+  await page.getByRole("button", { name: "Sound", exact: true }).click();
   await page.getByRole("button", { name: "Fit View", exact: true }).click();
   const blank = page.getByRole("article", { name: "Blank sound", exact: true });
   await blank.getByRole("button", { name: "Record", exact: true }).click();
@@ -159,7 +159,7 @@ test("a saved blank-card MIDI binding arms a full fixed-bar microphone take afte
   test.setTimeout(50_000);
   await installMidi(page);
   await page.goto("/");
-  await page.getByRole("button", { name: "New card", exact: true }).click();
+  await page.getByRole("button", { name: "Sound", exact: true }).click();
   const bpm = page.getByRole("spinbutton", { name: "Master BPM" });
   await bpm.fill("240");
   await bpm.press("Enter");

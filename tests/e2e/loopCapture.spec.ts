@@ -11,7 +11,7 @@ async function setUp(page: Page) {
   await backing.getByRole("combobox", { name: "Mode" }).selectOption("loop");
   await backing.getByRole("button", { name: "Play", exact: true }).click();
   await expect(backing.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "New card", exact: true }).click();
+  await page.getByRole("button", { name: "Sound", exact: true }).click();
   await page.getByRole("button", { name: "Fit View" }).click();
   const blank = page.getByRole("article", { name: "Blank sound", exact: true });
   await blank.getByRole("button", { name: "Record", exact: true }).click();
