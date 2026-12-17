@@ -397,21 +397,24 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
       <div className="rack-side">
       <div className="card-performance rack-performance">
       <div className="rack-levels">
-      {pad && <CardKnob label="Pad level" title="Volume of the selected pad" min={-60} max={6} step={1} resetValue={0} value={pad.volumeDb}
-        bookmark={padBookmark("level")} display={(value) => `${value} dB`} onChange={(volumeDb) => updatePad({ volumeDb })} />}
-      <div className="card-mix rack-mix">{panWidth}</div>
-      {level}
-      <div className="rack-mute-solo">{muteSolo}</div>
-      </div>
-      <div className="card-details rack-details">
-      {pad && <details className="pad-sound nodrag nopan nowheel" open>
-        <summary>Pad {index + 1} sound</summary>
-        <div className="pad-mix" role="group" aria-label="Selected pad mix">
+      {pad && <div className="rack-level-group">
+        <CardKnob label="Pad level" title="Volume of the selected pad" min={-60} max={6} step={1} resetValue={0} value={pad.volumeDb}
+          bookmark={padBookmark("level")} display={(value) => `${value} dB`} onChange={(volumeDb) => updatePad({ volumeDb })} />
+        <div className="pad-mute-solo" role="group" aria-label="Selected pad mute and solo">
           <button type="button" className="card-action" aria-label="Pad mute" aria-pressed={Boolean(pad.muted)}
             title="Mute this pad" onClick={() => updatePad({ muted: pad.muted ? undefined : true })}>M</button>
           <button type="button" className="card-action" aria-label="Pad solo" aria-pressed={Boolean(pad.solo)}
             title="Solo this pad across the rack" onClick={() => updatePad({ solo: pad.solo ? undefined : true })}>S</button>
         </div>
+      </div>}
+      <div className="card-mix rack-mix">{panWidth}</div>
+      <div className="rack-level-group">
+        {level}
+        <div className="rack-mute-solo" role="group" aria-label="Rack mute and solo">{muteSolo}</div>
+      </div>
+      </div>
+      <div className="card-details rack-details">
+      {pad && <section className="pad-controls nodrag nopan nowheel" aria-label={`Pad ${index + 1} controls`}>
         <div className="sample-trim pad-fades" role="group" aria-label="Pad fades and pitch">
           <FadeControls fades={pad} length={pad.end - pad.start} onChange={updatePad} bookmark={padBookmark} />
           <CardKnob label="Pad pitch" resetValue={0} min={-maxTransposeSemitones} max={maxTransposeSemitones} step={1} value={pad.tune ?? 0}
@@ -436,7 +439,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
         </select></label>
         <EnvelopeControls settings={pad.envelope ?? defaultPadEnvelope} prefix="Pad"
           onChange={(changes) => updatePad({ envelope: { ...(pad.envelope ?? defaultPadEnvelope), ...changes } })} />
-      </details>}
+      </section>}
       <section className="drum-settings nodrag nopan nowheel" aria-label="Slices and pads">
         <div className="drum-options">
           <label>Slice by <select aria-label="Slice by" value={rack.mode} onChange={(event) => onChange({ ...rack, mode: event.target.value as SliceMode })}>

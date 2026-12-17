@@ -17,22 +17,37 @@ async function addRack(page: Page, wav = makeToneWav({ segments: [440, 880].map(
   await expect(rack.getByText("Slices & pads", { exact: true })).toHaveCount(0);
   await expect(rack.getByRole("group", { name: "Drum pads", exact: true }).getByRole("button")).toHaveCount(32);
   await expect(rack.getByRole("button", { name: /^Pad 32,/ })).toBeVisible();
-  // Top row order: Pad level, Pan, Width, Rack level, Mute over Solo.
+  // No Pad sound header/box; its controls are always visible.
+  await expect(rack.getByText(/Pad \d+ sound/)).toHaveCount(0);
+  await expect(rack.locator("details.pad-sound, .pad-sound")).toHaveCount(0);
+  await expect(rack.getByRole("slider", { name: "Pad pitch", exact: true })).toBeVisible();
+  // Top row order: Pad level, Pan, Width, Rack level. MS1 placement:
+  // pad M/S stacked under Pad level, rack M/S stacked under Rack level.
   const boxOf = async (name: string, role: "slider" | "button") =>
     (await rack.getByRole(role, { name, exact: true }).boundingBox())!;
   const padLevel = await boxOf("Pad level", "slider");
   const pan = await boxOf("Pan", "slider");
   const width = await boxOf("Width", "slider");
   const rackLevel = await boxOf("Rack level", "slider");
+  const padMute = await boxOf("Pad mute", "button");
+  const padSolo = await boxOf("Pad solo", "button");
   const mute = await boxOf("Mute", "button");
   const solo = await boxOf("Solo", "button");
   expect(padLevel.x).toBeLessThan(pan.x);
   expect(pan.x).toBeLessThan(width.x);
   expect(width.x).toBeLessThan(rackLevel.x);
-  expect(rackLevel.x).toBeLessThan(mute.x);
+  for (const box of [pan, width, rackLevel]) expect(Math.abs(box.y - padLevel.y)).toBeLessThan(40);
+  // Pad M/S under Pad level (same column, stacked), rack M/S under Rack level.
+  expect(Math.abs((padMute.x + padMute.width / 2) - (padLevel.x + padLevel.width / 2))).toBeLessThan(30);
+  expect(Math.abs(padMute.x - padSolo.x)).toBeLessThan(2);
+  expect(padMute.y).toBeGreaterThan(padLevel.y + padLevel.height);
+  expect(padMute.y).toBeLessThan(padSolo.y);
+  expect(Math.abs((mute.x + mute.width / 2) - (rackLevel.x + rackLevel.width / 2))).toBeLessThan(30);
   expect(Math.abs(mute.x - solo.x)).toBeLessThan(2);
+  expect(mute.y).toBeGreaterThan(rackLevel.y + rackLevel.height);
   expect(mute.y).toBeLessThan(solo.y);
-  for (const box of [pan, width, rackLevel, mute]) expect(Math.abs(box.y - padLevel.y)).toBeLessThan(40);
+  expect(padMute.x).toBeLessThan(pan.x);
+  expect(mute.x).toBeGreaterThan(width.x);
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
   await rack.getByRole("button", { name: "Slice", exact: true }).click();
@@ -338,8 +353,7 @@ test("pads trim independently and move or swap sounds with their settings", asyn
   await expect(edit).toHaveValue("4");
   await expect(start).toHaveValue("0.15");
   await expect(end).toHaveValue(String(editedEnd));
-  const sound = rack.locator("details.pad-sound");
-  if (!(await sound.evaluate((element: HTMLDetailsElement) => element.open))) await sound.locator("summary").press("Enter");
+  // Pad controls are always visible (no Pad sound toggle).
   await expect(rack.getByRole("slider", { name: "Pad pitch", exact: true })).toHaveValue("1");
   await expect(rack.getByRole("combobox", { name: "Pad trigger mode" })).toHaveValue("gate");
 
@@ -632,7 +646,7 @@ test("play all pads runs the sequence and pads to waveform makes an editable car
   await expect(card.getByRole("button", { name: "Trim silence", exact: true })).toBeVisible();
 });
 
-test("pad and rack levels stay in place across pad sound and slices views", async ({ page }) => {
+test("pad and rack levels stay in place with pad controls always visible", async ({ page }) => {
   const rack = await addRack(page);
   const levels = rack.locator(".rack-levels");
   const padLevel = rack.getByRole("slider", { name: "Pad level", exact: true });
@@ -644,15 +658,26 @@ test("pad and rack levels stay in place across pad sound and slices views", asyn
     const card = (await rack.boundingBox())!;
     return { x: Math.round(box.x - card.x), y: Math.round(box.y - card.y) };
   };
-  // Pad sound starts open.
+  // No Pad sound header/toggle; controls visible, levels do not move on pad select.
+  await expect(rack.getByText(/Pad \d+ sound/)).toHaveCount(0);
+  await expect(rack.getByRole("slider", { name: "Pad pitch", exact: true })).toBeVisible();
   const open = await position();
-  await rack.getByText(/Pad 1 sound/).click();
+  await rack.getByRole("combobox", { name: "Edit pad" }).selectOption("1");
   expect(await position()).toEqual(open);
-  expect(await position()).toEqual(open);
-  await rack.getByText(/Pad 1 sound/).click();
+  await rack.getByRole("combobox", { name: "Edit pad" }).selectOption("0");
   expect(await position()).toEqual(open);
   await expect(padLevel).toBeVisible();
   await expect(rackLevel).toBeVisible();
+  // Rack M/S under Rack level still toggle the whole card.
+  const rackMute = rack.getByRole("button", { name: "Mute", exact: true });
+  const rackSolo = rack.getByRole("button", { name: "Solo", exact: true });
+  await rackMute.click();
+  await expect(rackMute).toHaveAttribute("aria-pressed", "true");
+  await rackMute.click();
+  await expect(rackMute).toHaveAttribute("aria-pressed", "false");
+  await rackSolo.click();
+  await expect(rackSolo).toHaveAttribute("aria-pressed", "true");
+  await rackSolo.click();
   // No giant letter badge on the card header.
   await expect(rack.locator(".object-mark")).toHaveCount(0);
 });
