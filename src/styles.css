@@ -861,7 +861,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .rack-details { gap: 4px 8px; margin: 0; min-width: 0; }
 .rack-levels { display: flex; gap: 8px; align-items: flex-start; }
 .rack-mix { margin-top: 0; }
-.rack-mix .card-action { margin-top: 20px; }
+.rack-mute-solo { display: flex; flex-direction: column; gap: 4px; margin-top: 14px; }
 .rack-details > details > summary {
   min-height: var(--card-control-height); padding: 5px 7px; border: 1px solid #51453a;
   border-radius: 6px; background: #25211e;

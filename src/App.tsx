@@ -436,11 +436,13 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const level = <CardKnob label={rack ? "Rack level" : "Level"} title={rack ? "Volume of the entire drum rack" : undefined} modulationParameter="level" resetValue={-6} min={-30} max={parameterRegistry.level.max} step={1}
     value={data.volumeDb} display={`${data.volumeDb > 0 ? "+" : ""}${data.volumeDb} dB`}
     onChange={(volumeDb) => data.onSettingsChange(id, { volumeDb })} />;
-  const mix = <>
+  const muteSolo = <>
     <button type="button" className="card-action" aria-label="Mute" aria-pressed={Boolean(data.muted)}
       onClick={() => data.onCardChange(id, { muted: !data.muted })}>M</button>
     <button type="button" className="card-action" aria-label="Solo" aria-pressed={Boolean(data.solo)}
       onClick={() => data.onCardChange(id, { solo: !data.solo })}>S</button>
+  </>;
+  const panWidth = <>
     <CardKnob label="Pan" modulationParameter="pan" min={-1} max={1} step={0.01} value={data.pan ?? 0} resetValue={0}
       display={(value) => value === 0 ? "C" : `${Math.round(Math.abs(value) * 100)}${value < 0 ? "L" : "R"}`}
       onChange={(pan) => data.onCardChange(id, { pan })} />
@@ -448,6 +450,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
       display={value => `${value}%`} title="Stereo width. 0% mono, 100% original width. Double-click to reset."
       onChange={(width) => data.onCardChange(id, { width: width === defaultStereoWidth ? undefined : width })} />
   </>;
+  const mix = <>{muteSolo}{panWidth}</>;
 
   return (
     <article
@@ -523,7 +526,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           duration={data.duration} start={data.sampleStart} end={data.sampleEnd}
           page={data.padPage ?? 0} onPage={(page) => data.onPadPage(id, page)} onDropSample={(index, transfer) => data.onAudioDrop(transfer, id, index)}
           onChange={(next, bookmarksOnly) => data.onRackChange(id, next, bookmarksOnly)} onPlay={(index) => data.onPadPlay(id, index)}
-          onAudioEdit={(slot, edit) => data.onAudioEdit(id, edit, slot)} onSequenceCard={() => data.onPadsToCard?.(id)} level={level} mix={mix}
+          onAudioEdit={(slot, edit) => data.onAudioEdit(id, edit, slot)} onSequenceCard={() => data.onPadsToCard?.(id)} level={level} panWidth={panWidth} muteSolo={muteSolo}
           sequencePlaying={data.sequencePlaying} sequenceStep={data.sequenceStep}
           onSequencePlay={() => data.onRackSequencePlay(id)} onSequenceStop={() => data.onRackSequenceStop(id)} />
       ) : (

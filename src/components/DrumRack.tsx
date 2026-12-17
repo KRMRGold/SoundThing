@@ -19,7 +19,7 @@ const noPeaks: number[] = [];
 const padMoveType = "application/x-soundthing-pad-move";
 const triggerLabels = { trigger: "Trigger", gate: "Gate", loop: "Loop while held" };
 
-export default function DrumRack({ id, rack, audio, waveform, duration, start, end, page, onPage, onChange, onPlay, onDropSample, onAudioEdit, onSequenceCard, level, mix, sequencePlaying, sequenceStep, onSequencePlay, onSequenceStop }: {
+export default function DrumRack({ id, rack, audio, waveform, duration, start, end, page, onPage, onChange, onPlay, onDropSample, onAudioEdit, onSequenceCard, level, panWidth, muteSolo, sequencePlaying, sequenceStep, onSequencePlay, onSequenceStop }: {
   id: string;
   rack: DrumRackSettings;
   audio?: AudioBuffer;
@@ -35,7 +35,8 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
   onAudioEdit: (index: number, edit: SilenceEdit | "reverse" | "normalize" | "trim-silence") => void;
   onSequenceCard: () => void;
   level: ReactNode;
-  mix: ReactNode;
+  panWidth: ReactNode;
+  muteSolo: ReactNode;
   sequencePlaying?: boolean;
   sequenceStep?: number;
   onSequencePlay?: () => void;
@@ -398,8 +399,9 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
       <div className="rack-levels">
       {pad && <CardKnob label="Pad level" title="Volume of the selected pad" min={-60} max={6} step={1} resetValue={0} value={pad.volumeDb}
         bookmark={padBookmark("level")} display={(value) => `${value} dB`} onChange={(volumeDb) => updatePad({ volumeDb })} />}
+      <div className="card-mix rack-mix">{panWidth}</div>
       {level}
-      <div className="card-mix rack-mix">{mix}</div>
+      <div className="rack-mute-solo">{muteSolo}</div>
       </div>
       <div className="card-details rack-details">
       {pad && <details className="pad-sound nodrag nopan nowheel" open>

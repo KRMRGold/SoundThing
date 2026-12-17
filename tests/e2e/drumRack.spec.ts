@@ -17,18 +17,22 @@ async function addRack(page: Page, wav = makeToneWav({ segments: [440, 880].map(
   await expect(rack.getByText("Slices & pads", { exact: true })).toHaveCount(0);
   await expect(rack.getByRole("group", { name: "Drum pads", exact: true }).getByRole("button")).toHaveCount(32);
   await expect(rack.getByRole("button", { name: /^Pad 32,/ })).toBeVisible();
-  // Pan/Width and Mute/Solo sit on the top row, right of Rack level.
-  const rackLevel = (await rack.getByRole("slider", { name: "Rack level", exact: true }).boundingBox())!;
-  for (const control of [
-    rack.getByRole("button", { name: "Mute", exact: true }),
-    rack.getByRole("button", { name: "Solo", exact: true }),
-    rack.getByRole("slider", { name: "Pan", exact: true }),
-    rack.getByRole("slider", { name: "Width", exact: true }),
-  ]) {
-    const box = (await control.boundingBox())!;
-    expect(box.x).toBeGreaterThan(rackLevel.x);
-    expect(Math.abs(box.y - rackLevel.y)).toBeLessThan(40);
-  }
+  // Top row order: Pad level, Pan, Width, Rack level, Mute over Solo.
+  const boxOf = async (name: string, role: "slider" | "button") =>
+    (await rack.getByRole(role, { name, exact: true }).boundingBox())!;
+  const padLevel = await boxOf("Pad level", "slider");
+  const pan = await boxOf("Pan", "slider");
+  const width = await boxOf("Width", "slider");
+  const rackLevel = await boxOf("Rack level", "slider");
+  const mute = await boxOf("Mute", "button");
+  const solo = await boxOf("Solo", "button");
+  expect(padLevel.x).toBeLessThan(pan.x);
+  expect(pan.x).toBeLessThan(width.x);
+  expect(width.x).toBeLessThan(rackLevel.x);
+  expect(rackLevel.x).toBeLessThan(mute.x);
+  expect(Math.abs(mute.x - solo.x)).toBeLessThan(2);
+  expect(mute.y).toBeLessThan(solo.y);
+  for (const box of [pan, width, rackLevel, mute]) expect(Math.abs(box.y - padLevel.y)).toBeLessThan(40);
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
   await rack.getByRole("button", { name: "Slice", exact: true }).click();
