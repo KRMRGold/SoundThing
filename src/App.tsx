@@ -3238,14 +3238,6 @@ function Canvas() {
         <div className="toolbar">
           <button type="button" ref={filesButton} className="toolbar-button" aria-expanded={filesOpen}
             aria-controls="files-panel" onClick={() => setFilesOpen((open) => !open)}>Files</button>
-          <label className="master-tempo">BPM <BpmInput label="Master BPM" value={masterBpm} disabled={busy !== null || Boolean(loopCapture.status?.fixed || loopCapture.status?.countIn)} onChange={(bpm) => {
-            if (bpm === undefined || bpm === masterBpmRef.current || operationInProgress.current || captureActive.current?.fixed || captureActive.current?.countIn) return;
-            recordEdit();
-            masterBpmRef.current = bpm;
-            setMasterBpm(bpm);
-            setMasterTempo(bpm);
-            setNodes(nodesRef.current);
-          }} /></label>
           <button type="button" className="toolbar-button click-toggle" aria-label="Metronome" aria-pressed={metronome} disabled={busy !== null}
             title="Audible master BPM click (monitor only)" onClick={() => {
               if (metronome) { stopMetronome(); setMetronome(false); }
@@ -3573,6 +3565,14 @@ function Canvas() {
       <footer className="statusbar">
         <span>{nodes.length} sound thing{nodes.length === 1 ? "" : "s"}</span>
         <span className="project-status" role="status">{busy ?? message}</span>
+        <label className="master-tempo">BPM <BpmInput label="Master BPM" value={masterBpm} disabled={busy !== null || Boolean(loopCapture.status?.fixed || loopCapture.status?.countIn)} onChange={(bpm) => {
+          if (bpm === undefined || bpm === masterBpmRef.current || operationInProgress.current || captureActive.current?.fixed || captureActive.current?.countIn) return;
+          recordEdit();
+          masterBpmRef.current = bpm;
+          setMasterBpm(bpm);
+          setMasterTempo(bpm);
+          setNodes(nodesRef.current);
+        }} /></label>
         <MasterMeter selected={scopeCard && { id: scopeCard.id, name: scopeCard.data.sourceName }} limiter={masterLimiter} onLimiterChange={applyMasterLimiter} />
         <StorageStatus />
       </footer>

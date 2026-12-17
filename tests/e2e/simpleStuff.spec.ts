@@ -69,3 +69,18 @@ test("master volume knob persists across reload", async ({ page }) => {
   await expect(page.locator(".master-volume").getByRole("slider", { name: "Volume" })).toHaveValue("-6");
   await expect(page.locator(".master-volume output")).toHaveText("-6 dB");
 });
+
+test("master BPM sits in footer left of Master and still edits", async ({ page }) => {
+  await page.goto("/");
+  await readyCanvas(page);
+  const footer = page.locator("footer.statusbar");
+  const bpm = footer.getByRole("spinbutton", { name: "Master BPM" });
+  await expect(bpm).toBeVisible();
+  await expect(page.locator("header.topbar").getByRole("spinbutton", { name: "Master BPM" })).toHaveCount(0);
+  const bpmBox = await bpm.boundingBox();
+  const masterBox = await footer.locator(".master-meter").boundingBox();
+  expect(bpmBox && masterBox && bpmBox.x + bpmBox.width <= masterBox.x).toBeTruthy();
+  await bpm.fill("90");
+  await bpm.press("Enter");
+  await expect(bpm).toHaveValue("90");
+});

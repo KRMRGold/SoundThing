@@ -259,7 +259,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .project-download p { margin: 8px 0 20px; color: var(--muted); }
 .project-download form > div { display: flex; justify-content: end; gap: 8px; }
 .project-download button:disabled { opacity: .5; cursor: default; }
-.master-tempo { display: flex; align-items: center; gap: 5px; color: #d6bda6; font-size: 11px; }
+.master-tempo { display: flex; align-items: center; gap: 5px; color: #d6bda6; font-size: 11px; flex-shrink: 0; }
 .master-tempo input, .tempo-options input, .tempo-options select {
   min-width: 0; padding: 4px; border: 1px solid #51453a; border-radius: 5px;
   background: #25211e; color: #eee8df; font: inherit;
