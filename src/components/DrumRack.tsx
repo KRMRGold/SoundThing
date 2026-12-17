@@ -427,8 +427,8 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
         <EnvelopeControls settings={pad.envelope ?? defaultPadEnvelope} prefix="Pad"
           onChange={(changes) => updatePad({ envelope: { ...(pad.envelope ?? defaultPadEnvelope), ...changes } })} />
       </details>}
-      <details className="drum-settings nodrag nopan nowheel">
-        <summary>Slices &amp; pads</summary>
+      <section className="drum-settings nodrag nopan nowheel" aria-label="Slices and pads">
+        <div className="rack-section-title">Slices &amp; pads</div>
         <div className="drum-options">
           <label>Slice by <select aria-label="Slice by" value={rack.mode} onChange={(event) => onChange({ ...rack, mode: event.target.value as SliceMode })}>
             <option value="transient">Transients</option><option value="beat">Beats</option>
@@ -481,7 +481,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
         </div>
         <p className="pad-group-help">Pads in the same group stop each other.</p>
 
-      </details>
+      </section>
       </div>
       </div>
       {pad && <SilenceControls key={index} pad start={pad.start} end={pad.end}

@@ -814,7 +814,7 @@ test("master meter reads the mix and latches an overload until reset", async ({ 
   const sound = await importTone(page, "pad-impulse.wav", makeToneWav({ segments: [{ freq: 440, seconds: 2 }] }));
   await sound.getByRole("button", { name: "Create drum rack", exact: true }).click();
   const rack = page.getByRole("article", { name: "Drum rack pad-impulse.wav" });
-  await rack.getByText("Slices & pads", { exact: true }).press("Enter");
+  await expect(rack.getByRole("combobox", { name: "Slice by" })).toBeVisible();
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
   await fit(page);

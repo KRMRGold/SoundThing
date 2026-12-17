@@ -12,7 +12,10 @@ async function addRack(page: Page, wav = makeToneWav({ segments: [440, 880].map(
   await page.getByRole("button", { name: "Create drum rack", exact: true }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
   const rack = page.getByRole("article", { name: "Drum rack two-hits.wav" });
+  // Slices & pads is always visible — no click needed, and clicking its title cannot hide it.
+  await expect(rack.getByRole("combobox", { name: "Slice by" })).toBeVisible();
   await rack.getByText("Slices & pads", { exact: true }).click();
+  await expect(rack.getByRole("combobox", { name: "Slice by" })).toBeVisible();
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
   await rack.getByRole("button", { name: "Slice", exact: true }).click();
@@ -81,7 +84,7 @@ test("pad knob bookmarks follow the sound when moved and survive reopening", asy
   await projectAction(page, "Open project");
   await (await open).setFiles(archive);
   await expect(page.getByText(/Opened pad-bookmarks\.soundthing/)).toBeVisible();
-  if (!(await chooser.isVisible())) await rack.getByText("Slices & pads", { exact: true }).press("Enter");
+  await expect(chooser).toBeVisible();
   await chooser.selectOption({ value: "0" });
   await expect(pitch).toHaveValue("-3");
   await chooser.selectOption({ value: "1" });

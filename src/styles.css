@@ -865,6 +865,12 @@ details.card-output .output-options label { display: flex; align-items: center; 
   border-radius: 6px; background: #25211e;
 }
 .rack-details > details > summary:hover { border-color: var(--accent); }
+.rack-details > .drum-settings { flex-basis: 100%; margin: 0; }
+.rack-section-title {
+  min-height: var(--card-control-height); padding: 5px 7px; border: 1px solid #51453a;
+  border-radius: 6px; background: #25211e; font-size: 10px; line-height: 1.4;
+  display: flex; align-items: center;
+}
 .sound-thing :is(select, .transport-button, .stop-button) { min-height: var(--card-control-height); }
 .mode-control {
   display: flex;
