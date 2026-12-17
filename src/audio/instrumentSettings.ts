@@ -11,9 +11,21 @@ export type InstrumentSettings = AmpEnvelope & {
   hold: "play-through" | "gate" | "loop";
   velocitySensitivity: number;
   tune?: number;
+  // Gate length % of the sample region (5-100); omitted = 100 (full).
+  gateLength?: number;
 };
 
 export const maxTransposeSemitones = 24;
+
+export const minGateLength = 5;
+export function validGateLength(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= minGateLength && value <= 100;
+}
+export function normalizeGateLength(value: unknown): { gateLength?: number } {
+  if (typeof value !== "number" || !Number.isFinite(value)) return {};
+  const gateLength = Math.max(minGateLength, Math.min(100, value));
+  return gateLength < 100 ? { gateLength } : {};
+}
 
 export function normalizeTuning(tune: unknown) {
   return typeof tune === "number" && Number.isFinite(tune) && tune !== 0
@@ -53,5 +65,6 @@ export function normalizeInstrumentSettings(value: Partial<InstrumentSettings> =
     attack: read("attack"), decay: read("decay"), sustain: read("sustain"),
     release: read("release"), velocitySensitivity: read("velocitySensitivity"),
     ...normalizeTuning(value?.tune),
+    ...normalizeGateLength(value?.gateLength),
   };
 }

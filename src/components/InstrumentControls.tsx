@@ -159,6 +159,9 @@ export default function InstrumentControls({ target, onError, onChange, level, p
           display={(value) => `${value > 0 ? "+" : ""}${value} st`} valueText={`${settings.tune ?? 0} semitones`}
           onChange={(tune) => onChange({ tune })} />
         {level}
+        <CardKnob label="Gate" resetValue={100} min={5} max={100} step={1} value={settings.gateLength ?? 100}
+          display={(value) => `${Math.round(value)}%`} valueText={`${settings.gateLength ?? 100}% gate length`}
+          onChange={(gateLength) => onChange({ gateLength })} />
       </div>
       <details>
         <summary>Envelope &amp; velocity</summary>

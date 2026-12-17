@@ -1,5 +1,5 @@
 import { isBpm } from "./tempo";
-import { isAmpEnvelope, maxTransposeSemitones, normalizeTuning, type AmpEnvelope } from "./instrumentSettings";
+import { isAmpEnvelope, maxTransposeSemitones, normalizeGateLength, normalizeTuning, validGateLength, type AmpEnvelope } from "./instrumentSettings";
 import { hasFadeCurves, normalizeSampleFades, validSampleFades, type SampleFades } from "./playback";
 import { validBookmarks } from "./cardPresentation";
 
@@ -17,7 +17,7 @@ export type PadTriggerMode = "trigger" | "gate" | "loop";
 // Existing archives use true for Gate, false for Trigger and omission for the rack default.
 const padBookmarkKeys = ["level", "pitch", "fadeIn", "fadeOut"] as const;
 export type PadBookmarks = Partial<Record<typeof padBookmarkKeys[number], number[]>>;
-export type PadVoiceSettings = SampleFades & { envelope?: AmpEnvelope; gate?: boolean | "loop"; tune?: number; bookmarks?: PadBookmarks; muted?: boolean; solo?: boolean };
+export type PadVoiceSettings = SampleFades & { envelope?: AmpEnvelope; gate?: boolean | "loop"; gateLength?: number; tune?: number; bookmarks?: PadBookmarks; muted?: boolean; solo?: boolean };
 export type DrumPad = PadVoiceSettings & { start: number; volumeDb: number; choke: number };
 export type DrumSlice = DrumPad & { end: number };
 export type PadSample = DrumSlice & { sourceId: string; name: string };
@@ -120,6 +120,7 @@ export function padVoiceSettings(pad: PadVoiceSettings | undefined): PadVoiceSet
     ...(isAmpEnvelope(pad?.envelope) && { envelope: pad.envelope }),
     ...((typeof pad?.gate === "boolean" || pad?.gate === "loop") && { gate: pad.gate }),
     ...normalizeTuning(pad?.tune),
+    ...normalizeGateLength(pad?.gateLength),
     ...(pad?.muted === true && { muted: true }),
     ...(pad?.solo === true && { solo: true }),
     ...(validPadBookmarks(pad?.bookmarks) && Object.keys(pad.bookmarks).length > 0 && { bookmarks: pad.bookmarks }),
@@ -134,12 +135,13 @@ function validPadBookmarks(value: unknown): value is PadBookmarks {
   return validBookmarks(value) && Object.keys(value).every(key => padBookmarkKeys.some(allowed => key === allowed));
 }
 
-export function validPadVoiceSettings(pad: Record<string, unknown>, supported: boolean, allowLoop: boolean, allowCurves = false, allowBookmarks = false, allowMix = false) {
-  const { fadeIn, fadeOut, fadeInCurve, fadeOutCurve, envelope, gate, tune, bookmarks, muted, solo } = pad;
+export function validPadVoiceSettings(pad: Record<string, unknown>, supported: boolean, allowLoop: boolean, allowCurves = false, allowBookmarks = false, allowMix = false, allowGateLength = false) {
+  const { fadeIn, fadeOut, fadeInCurve, fadeOutCurve, envelope, gate, gateLength, tune, bookmarks, muted, solo } = pad;
+  if (gateLength !== undefined && (!allowGateLength || !validGateLength(gateLength))) return false;
   if ([muted, solo].some(value => value !== undefined && (!allowMix || typeof value !== "boolean"))) return false;
   if (bookmarks !== undefined && (!allowBookmarks || !validPadBookmarks(bookmarks))) return false;
   if (!allowCurves && hasFadeCurves({ fadeInCurve, fadeOutCurve })) return false;
-  if (!supported) return [fadeIn, fadeOut, fadeInCurve, fadeOutCurve, envelope, gate, tune].every((field) => field === undefined);
+  if (!supported) return [fadeIn, fadeOut, fadeInCurve, fadeOutCurve, envelope, gate, gateLength, tune].every((field) => field === undefined);
   return validSampleFades({ fadeIn, fadeOut, fadeInCurve, fadeOutCurve }) && (envelope === undefined || isAmpEnvelope(envelope))
     && (gate === undefined || typeof gate === "boolean" || (allowLoop && gate === "loop"))
     && (tune === undefined || (typeof tune === "number" && Number.isFinite(tune) && Math.abs(tune) <= maxTransposeSemitones));

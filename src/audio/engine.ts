@@ -304,7 +304,7 @@ export function triggerDrumPad({ id, sourceId, sampleEnd, volumeDb, rack }: Drum
   if (!bank) {
     bank = createNoteVoiceBank(padSourceId, {
       rootNote: 60, polyphony: 1, loop: mode === "loop", ...(pad.envelope ?? defaultPadEnvelope),
-      ...normalizeSampleFades(pad), tune: pad.tune,
+      ...normalizeSampleFades(pad), tune: pad.tune, gateLength: pad.gateLength,
       volumeDb: padAudible(rack, index, sampleEnd) ? volumeDb + pad.volumeDb : -160, sampleStart: pad.start,
       sampleEnd: Math.min(audio.duration, pad.end),
     }, id, () => notifyNoteActivity(id));

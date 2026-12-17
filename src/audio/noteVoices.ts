@@ -13,6 +13,8 @@ export type NoteVoiceOptions = SampleFades & {
   release?: number;
   volumeDb?: number;
   tune?: number;
+  // Gate length % of the region; <100 auto-releases into the release stage.
+  gateLength?: number;
 };
 
 type Voice = {
@@ -28,6 +30,13 @@ type Voice = {
   releaseDuration: number;
   stolenAt: number;
 };
+
+// When the release stage starts for a gated voice: gate% of the region
+// at the voice's playback rate. 100% (or more) means no gate cap.
+export function gateReleaseTime(startedAt: number, regionSeconds: number, playbackRate: number, gateLength: number) {
+  return gateLength >= 100 ? Infinity
+    : startedAt + regionSeconds / playbackRate * Math.max(5, gateLength) / 100;
+}
 
 function isMidiNote(note: number) {
   return Number.isInteger(note) && note >= 0 && note <= 127;
@@ -47,6 +56,7 @@ export class NoteVoiceBank {
   private sustain: number;
   private release: number;
   private tune: number;
+  private gateLength: number;
   private bend = 0;
   private readonly allocated = new Set<Voice>();
   private readonly connected = new Set<Voice>();
@@ -60,13 +70,14 @@ export class NoteVoiceBank {
     private readonly onActivityChange?: () => void,
   ) {
     const { rootNote = 60, sampleStart = 0, sampleEnd = audio.duration, loop = false,
-      polyphony = 8, attack = 0.005, decay = 0, sustain = 1, release = 0.05, volumeDb = 0, tune = 0 } = options;
+      polyphony = 8, attack = 0.005, decay = 0, sustain = 1, release = 0.05, volumeDb = 0, tune = 0, gateLength = 100 } = options;
     if (!isMidiNote(rootNote) || !Number.isSafeInteger(polyphony) || polyphony < 1) {
       throw new RangeError("Use a MIDI root note between 0 and 127 and a positive voice limit.");
     }
     if (![sampleStart, sampleEnd, attack, decay, sustain, release, volumeDb, tune].every(Number.isFinite)
       || sampleStart < 0 || sampleEnd > audio.duration || sampleStart >= sampleEnd
-      || attack < 0 || decay < 0 || release < 0 || sustain < 0 || sustain > 1) {
+      || attack < 0 || decay < 0 || release < 0 || sustain < 0 || sustain > 1
+      || !Number.isFinite(gateLength) || gateLength < 5 || gateLength > 100) {
       throw new RangeError("Use a valid sample region, level, and envelope.");
     }
 
@@ -85,6 +96,7 @@ export class NoteVoiceBank {
     this.sustain = sustain;
     this.release = release;
     this.tune = tune;
+    this.gateLength = gateLength;
     this.output = context.createGain();
     this.output.gain.value = 10 ** (volumeDb / 20);
   }
@@ -115,13 +127,14 @@ export class NoteVoiceBank {
   // Live-modulated envelope/region for the next notes. Held voices keep
   // the envelope they started with (snapshotted per voice).
   updateVoice(changes: { attack?: number; decay?: number; sustain?: number; release?: number;
-    sampleStart?: number; sampleEnd?: number }) {
+    sampleStart?: number; sampleEnd?: number; gateLength?: number }) {
     const clamp = (value: number | undefined, min: number, max: number, fallback: number) =>
       value !== undefined && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
     this.attack = clamp(changes.attack, 0, 2, this.attack);
     this.decay = clamp(changes.decay, 0, 2, this.decay);
     this.sustain = clamp(changes.sustain, 0, 1, this.sustain);
     this.release = clamp(changes.release, 0, 2, this.release);
+    this.gateLength = clamp(changes.gateLength, 5, 100, this.gateLength);
     const start = clamp(changes.sampleStart, this.sourceOffset, this.sourceOffset + this.playable.duration, this.start + this.sourceOffset);
     const end = clamp(changes.sampleEnd, this.sourceOffset, this.sourceOffset + this.playable.duration, this.end + this.sourceOffset);
     if (end - start >= 0.001) {
@@ -200,6 +213,12 @@ export class NoteVoiceBank {
     }
     this.allocated.add(voice);
     this.connected.add(voice);
+    if (this.gateLength < 100) {
+      // Gate caps the held note: release stage starts after gate% of the
+      // region at this voice's playback rate. An earlier manual release
+      // (key up / choke / steal) still wins via releaseVoice's guard.
+      this.releaseVoice(voice, gateReleaseTime(startedAt, this.end - this.start, source.playbackRate.value, this.gateLength));
+    }
     if (this.connected.size === 1) this.onActivityChange?.();
     return { startedAt, release: (at = this.context.currentTime) => this.releaseVoice(voice, this.audioTime(at)) };
   }

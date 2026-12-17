@@ -226,7 +226,7 @@ export function availableTargetParameters(data?: SoundThingData) {
     // ADSR belongs to instruments (drum pads keep per-pad envelopes);
     // Start/End apply to sample and instrument cards, not rack slices.
     return targetParameters(kind).filter(p =>
-      (data?.instrument || !["attack", "decay", "sustain", "envRelease"].includes(p))
+      (data?.instrument || !["attack", "decay", "sustain", "envRelease", "gateLength"].includes(p))
       && (!data?.rack || !["sampleStart", "sampleEnd"].includes(p)));
   }
   if (effect?.type === "reverb" && effect.dry === undefined) {
@@ -1226,6 +1226,7 @@ function Canvas() {
         ["decay", { base: data.instrument.decay * 1000 }],
         ["sustain", { base: data.instrument.sustain * 100 }],
         ["envRelease", { base: data.instrument.release * 1000 }],
+        ["gateLength", { base: data.instrument.gateLength ?? 100 }],
       ] as const : []),
     ] as const)] as const] : []));
     const modulation = links.length ? { links, sources, levels, values, clock: clocked ? getModulationClock() : { time: 0, beat: 0, bpm: masterBpm } } : undefined;

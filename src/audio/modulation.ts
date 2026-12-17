@@ -25,6 +25,7 @@ export const parameterRegistry = {
   decay: { label: "Decay", min: 0, max: 2_000, scale: "linear", unit: "ms", targets: ["sound"] },
   sustain: { label: "Sustain", min: 0, max: 100, scale: "linear", unit: "%", targets: ["sound"] },
   envRelease: { label: "Release", min: 0, max: 2_000, scale: "linear", unit: "ms", targets: ["sound"] },
+  gateLength: { label: "Gate", min: 5, max: 100, scale: "linear", unit: "%", targets: ["sound"] },
   cutoff: { label: "Cutoff", min: 20, max: 20_000, scale: "log", unit: "Hz", targets: ["filter"] },
   resonance: { label: "Resonance", min: 0.1, max: 20, scale: "linear", unit: "Q", targets: ["filter"] },
   filterGain: { label: "Shelf/Peak gain", min: -18, max: 18, scale: "linear", unit: "dB", targets: ["filter"] },

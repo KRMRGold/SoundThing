@@ -5,7 +5,7 @@ import { readyCanvas } from "../fixtures/canvasActions";
 const sampleRate = 24_000;
 const tones = makeToneWav({ segments: [440, 880, 1320].map((freq) => ({ freq, seconds: 1 })) });
 
-async function renderNotes(page: Page, scenario: "pitch" | "hold" | "polyphony" | "early-release" | "future-steal" | "adsr" | "fades", note = 60) {
+async function renderNotes(page: Page, scenario: "pitch" | "hold" | "polyphony" | "early-release" | "future-steal" | "adsr" | "fades" | "gate", note = 60) {
   return page.evaluate(async ({ bytes, sampleRate, scenario, note }) => {
     const { createNoteVoiceBank, disposeAudioEngine, hasAudioInUse, registerAudioSource } = await import("/src/audio/engine.ts");
     const wav = new Blob([Uint8Array.from(atob(bytes), (character) => character.charCodeAt(0))], { type: "audio/wav" });
@@ -22,6 +22,7 @@ async function renderNotes(page: Page, scenario: "pitch" | "hold" | "polyphony" 
           attack: scenario === "early-release" ? 0.1 : 0.005,
           ...(scenario === "adsr" && { attack: 0.05, decay: 0.15, sustain: 0.25 }),
           ...(scenario === "fades" && { attack: 0, fadeIn: 0.06, fadeOut: 0.06 }),
+          ...(scenario === "gate" && { gateLength: 25 }),
         });
         switch (scenario) {
           case "pitch":
@@ -54,6 +55,11 @@ async function renderNotes(page: Page, scenario: "pitch" | "hold" | "polyphony" 
             bank.noteOn(60, 0.75, 0.05);
             bank.noteOn(61, 0.75, 0.7);
             bank.releaseAll(0.3);
+            break;
+          case "gate":
+            // Looping 0.2s region, never released: gate 25% releases at
+            // 0.05 + 0.05, then the 0.04 release stage ends by 0.14.
+            bank.noteOn(60, 0.75, 0.05);
             break;
           case "adsr":
             bank.noteOn(60, 1, 0.05).release(0.39);
@@ -238,4 +244,11 @@ test("live notes use the immediate clock, reach the master output, and release t
   expect(result.delay).toBeLessThanOrEqual(0.03);
   expect(result.played).toBe(true);
   expect(result.stopped).toBe(true);
+});
+
+test("gate length caps a held looping voice into its release stage", async ({ page }) => {
+  const { samples, voicesAfter } = await renderNotes(page, "gate");
+  expect(rms(samples, 0.06, 0.09)).toBeGreaterThan(0.07);
+  expect(rms(samples, 0.2, 0.84)).toBeLessThan(0.0005);
+  expect(voicesAfter).toBe(0);
 });

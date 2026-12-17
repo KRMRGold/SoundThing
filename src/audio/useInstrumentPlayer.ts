@@ -26,7 +26,7 @@ export type InstrumentTarget = SampleFades & {
 
 const keys = instrumentKeys.map((key) => `Key${key}`);
 const drumKeys = padKeys.map((key) => /[0-9]/.test(key) ? `Digit${key}` : `Key${key}`);
-const instrumentVoiceFields = [...Object.keys(instrumentRanges), "hold"] as (keyof InstrumentSettings)[];
+const instrumentVoiceFields = [...Object.keys(instrumentRanges), "hold", "gateLength"] as (keyof InstrumentSettings)[];
 
 export function canRetuneInstrument(previous: InstrumentTarget | DrumTarget | null, next: InstrumentTarget | DrumTarget | null): next is InstrumentTarget {
   return Boolean(previous && next && "instrument" in previous && "instrument" in next
@@ -40,11 +40,12 @@ export function canRetuneInstrument(previous: InstrumentTarget | DrumTarget | nu
 // Read live-modulated ADSR / Start / End (published by the modulation
 // engine at UI rate) and apply them to the bank for the next note.
 export function applyModulatedVoice(bank: Bank, target: InstrumentTarget) {
-  const live = (parameter: "attack" | "decay" | "sustain" | "envRelease" | "sampleStart" | "sampleEnd") =>
+  const live = (parameter: "attack" | "decay" | "sustain" | "envRelease" | "sampleStart" | "sampleEnd" | "gateLength") =>
     readModulationFeedback(modulationTargetKey({ targetId: target.id, parameter }));
   const attack = live("attack"), decay = live("decay"), sustain = live("sustain");
   const release = live("envRelease"), start = live("sampleStart"), end = live("sampleEnd");
-  if ([attack, decay, sustain, release, start, end].every((value) => value === undefined)) return;
+  const gateLength = live("gateLength");
+  if ([attack, decay, sustain, release, start, end, gateLength].every((value) => value === undefined)) return;
   bank.updateVoice({
     attack: attack === undefined ? target.instrument.attack : attack / 1000,
     decay: decay === undefined ? target.instrument.decay : decay / 1000,
@@ -52,6 +53,7 @@ export function applyModulatedVoice(bank: Bank, target: InstrumentTarget) {
     release: release === undefined ? target.instrument.release : release / 1000,
     sampleStart: start ?? target.sampleStart,
     sampleEnd: end ?? target.sampleEnd,
+    gateLength: gateLength ?? target.instrument.gateLength ?? 100,
   });
 }
 

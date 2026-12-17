@@ -383,6 +383,9 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
           <FadeControls fades={pad} length={pad.end - pad.start} onChange={updatePad} bookmark={padBookmark} />
           <CardKnob label="Pad pitch" resetValue={0} min={-maxTransposeSemitones} max={maxTransposeSemitones} step={1} value={pad.tune ?? 0}
             bookmark={padBookmark("pitch")} display={(value) => `${value > 0 ? "+" : ""}${value} st`} onChange={(tune) => updatePad({ tune })} />
+          <CardKnob label="Gate" resetValue={100} min={5} max={100} step={1} value={pad.gateLength ?? 100}
+            display={(value) => `${Math.round(value)}%`} valueText={`${pad.gateLength ?? 100}% gate length`}
+            onChange={(gateLength) => updatePad({ gateLength })} />
         </div>
         <button type="button" className="card-action reverse-pad" onClick={() => onAudioEdit(index, "reverse")}>Reverse pad</button>
         <button type="button" className="card-action" title="Normalize this pad's audio to −1 dBFS"
