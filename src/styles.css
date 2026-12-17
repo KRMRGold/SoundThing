@@ -1224,3 +1224,20 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .shortcuts-list dt { font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .shortcuts-list dd { margin: 0; opacity: 0.85; }
 .demo-banner { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); z-index: 55; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); border: 1px solid var(--design-border, #4a4038); border-radius: 999px; background: var(--design-panel, #211c18); color: var(--design-text, #e8ddd2); padding: 7px 8px 7px 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); font-size: 13px; }
+
+/* Drum rack A1 layout: pads left, ADSR + pad controls right, groove bottom. */
+.sound-thing.drum-rack { --card-width: calc(var(--design-width, 530px) + 190px); }
+.rack-body { display: grid; grid-template-columns: minmax(0, 1fr) 342px; gap: 12px; align-items: stretch; margin-top: 6px; min-height: 404px; }
+.rack-body .drum-pads { margin-top: 0; grid-template-rows: repeat(4, 1fr); }
+.rack-body .drum-pads button { min-height: var(--design-padHeight, 50px); }
+.rack-side { min-width: 0; display: flex; flex-direction: column; }
+.rack-side .rack-performance { display: block; margin-top: 0; padding-bottom: 0; }
+.rack-side .rack-details { display: block; }
+.rack-side .pad-sound { margin-top: 0; }
+.rack-side .rack-levels { margin-bottom: 8px; }
+.rack-side .silence-controls { margin-top: 8px; }
+.card-compact .rack-body { min-height: 0; }
+@media (max-width: 600px) {
+  .sound-thing.drum-rack { --card-width: 300px; }
+  .rack-body { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+}

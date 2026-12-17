@@ -709,3 +709,28 @@ test("top strip drags the nearest fade in a non-active slice, flags still drag p
   await expect.poll(async () => Number(await rack.getByRole("spinbutton", { name: "Pad start" }).inputValue()))
     .toBeGreaterThan(2);
 });
+
+test("A1 layout: pads left, ADSR and pad controls right, groove strip bottom full width", async ({ page }) => {
+  const rack = await addRack(page);
+  const box = async (selector: string) => (await rack.locator(selector).boundingBox())!;
+  const pads = await box(".drum-pads");
+  const side = await box(".rack-side");
+  const envelope = await box(".envelope-controls");
+  const sequence = await box(".rack-sequence");
+  const card = await box(".rack-body");
+  // Pads left of the side panel; ADSR lives in the right panel.
+  expect(pads.x + pads.width).toBeLessThanOrEqual(side.x + 1);
+  expect(envelope.x).toBeGreaterThanOrEqual(side.x - 1);
+  await expect(rack.getByRole("slider", { name: "Pad pitch", exact: true })).toBeVisible();
+  await expect(rack.getByRole("slider", { name: "Gate", exact: true })).toBeVisible();
+  await expect(rack.getByRole("slider", { name: "Pad level", exact: true })).toBeVisible();
+  // Groove strip below both columns, spanning the card body width.
+  expect(sequence.y).toBeGreaterThanOrEqual(Math.max(pads.y + pads.height, side.y + side.height) - 1);
+  expect(Math.abs(sequence.width - card.width)).toBeLessThan(2);
+  // Selecting another pad does not shift the layout.
+  const before = await box(".rack-body");
+  await rack.getByRole("button", { name: /^Pad 2,/ }).click();
+  const after = await box(".rack-body");
+  expect(Math.abs(after.width - before.width)).toBeLessThan(1);
+  expect(Math.abs(after.height - before.height)).toBeLessThan(1);
+});

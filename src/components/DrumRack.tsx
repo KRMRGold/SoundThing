@@ -306,6 +306,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
           </button>;
         })}
       </div>}
+      <div className="rack-body">
       <div className="drum-pads nodrag nopan nowheel" role="group" aria-label="Drum pads">
         {padKeys.map((key, localIndex) => {
           const padIndex = offset + localIndex;
@@ -385,33 +386,13 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
           </button>;
         })}
       </div>
-      <div className="rack-sequence nodrag nopan nowheel">
-        <div className="rack-sequence-head">
-          <button type="button" className={sequencePlaying ? "transport-button active" : "transport-button"}
-            aria-label={sequencePlaying ? "Stop rack sequence" : "Play rack sequence"}
-            title="Loop this rack's own groove at the master BPM — pads stay playable live over it"
-            onClick={() => sequencePlaying ? onSequenceStop?.() : onSequencePlay?.()}>
-            {sequencePlaying ? "Stop" : "Play"}
-          </button>
-          <span className="rack-sequence-label">Sequence · Pad {index + 1}</span>
-          <label>Steps <select aria-label="Rack sequence steps" value={rack.sequence?.length ?? 16}
-            onChange={(event) => onChange({ ...rack, sequence: resizeRackSequence(rack.sequence, Number(event.currentTarget.value)) })}>
-            {stepLengths.map((length) => <option key={length} value={length}>{length}</option>)}
-          </select></label>
-        </div>
-        <div className="step-grid" role="group" aria-label={`Sequence steps for pad ${index + 1}`}>
-          {(rack.sequence ?? emptyRackSequence()).steps.map((pads, step) => (
-            <button key={step} type="button"
-              className={`step-button${step % 4 === 0 ? " step-beat" : ""}${pads.length && !pads.includes(index) ? " step-other" : ""}${sequencePlaying && sequenceStep === step ? " step-current" : ""}`}
-              aria-label={`Pad ${index + 1} step ${step + 1}`} aria-pressed={pads.includes(index)}
-              title={pads.length ? `Step ${step + 1} · pads ${pads.map((pad) => pad + 1).join(", ")}` : `Step ${step + 1}`}
-              onClick={() => onChange({ ...rack, sequence: toggleRackStep(rack.sequence, step, index) })} />
-          ))}
-        </div>
-      </div>
-      {pad && <SilenceControls key={index} pad start={pad.start} end={pad.end}
-        onApply={(edit) => onAudioEdit(index, edit)} />}
+      <div className="rack-side">
       <div className="card-performance rack-performance">
+      <div className="rack-levels">
+      {pad && <CardKnob label="Pad level" title="Volume of the selected pad" min={-60} max={6} step={1} resetValue={0} value={pad.volumeDb}
+        bookmark={padBookmark("level")} display={(value) => `${value} dB`} onChange={(volumeDb) => updatePad({ volumeDb })} />}
+      {level}
+      </div>
       <div className="card-details rack-details">
       {pad && <details className="pad-sound nodrag nopan nowheel" open>
         <summary>Pad {index + 1} sound</summary>
@@ -502,11 +483,34 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
 
       </details>
       </div>
-      <div className="rack-levels">
-      {pad && <CardKnob label="Pad level" title="Volume of the selected pad" min={-60} max={6} step={1} resetValue={0} value={pad.volumeDb}
-        bookmark={padBookmark("level")} display={(value) => `${value} dB`} onChange={(volumeDb) => updatePad({ volumeDb })} />}
-      {level}
       </div>
+      {pad && <SilenceControls key={index} pad start={pad.start} end={pad.end}
+        onApply={(edit) => onAudioEdit(index, edit)} />}
+      </div>
+      </div>
+      <div className="rack-sequence nodrag nopan nowheel">
+        <div className="rack-sequence-head">
+          <button type="button" className={sequencePlaying ? "transport-button active" : "transport-button"}
+            aria-label={sequencePlaying ? "Stop rack sequence" : "Play rack sequence"}
+            title="Loop this rack's own groove at the master BPM — pads stay playable live over it"
+            onClick={() => sequencePlaying ? onSequenceStop?.() : onSequencePlay?.()}>
+            {sequencePlaying ? "Stop" : "Play"}
+          </button>
+          <span className="rack-sequence-label">Sequence · Pad {index + 1}</span>
+          <label>Steps <select aria-label="Rack sequence steps" value={rack.sequence?.length ?? 16}
+            onChange={(event) => onChange({ ...rack, sequence: resizeRackSequence(rack.sequence, Number(event.currentTarget.value)) })}>
+            {stepLengths.map((length) => <option key={length} value={length}>{length}</option>)}
+          </select></label>
+        </div>
+        <div className="step-grid" role="group" aria-label={`Sequence steps for pad ${index + 1}`}>
+          {(rack.sequence ?? emptyRackSequence()).steps.map((pads, step) => (
+            <button key={step} type="button"
+              className={`step-button${step % 4 === 0 ? " step-beat" : ""}${pads.length && !pads.includes(index) ? " step-other" : ""}${sequencePlaying && sequenceStep === step ? " step-current" : ""}`}
+              aria-label={`Pad ${index + 1} step ${step + 1}`} aria-pressed={pads.includes(index)}
+              title={pads.length ? `Step ${step + 1} · pads ${pads.map((pad) => pad + 1).join(", ")}` : `Step ${step + 1}`}
+              onClick={() => onChange({ ...rack, sequence: toggleRackStep(rack.sequence, step, index) })} />
+          ))}
+        </div>
       </div>
     </>
   );
