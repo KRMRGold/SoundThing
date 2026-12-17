@@ -1,0 +1,111 @@
+import { expect, test } from "vitest";
+import { strFromU8, unzipSync } from "fflate";
+import {
+  addSequencerRow, isRackSequence, isSequencerSettings, normalizeRackSequence,
+  normalizeSequencerSettings, removeSequencerRow, resizeRackSequence, resizeSequencer,
+  stepSeconds, swapRackSequencePads, toggleRackStep, toggleSequencerRowMuted,
+  toggleSequencerStep,
+} from "../../src/audio/sequencer";
+import { moveRackPad, normalizeDrumRack, sameRackVoiceSettings } from "../../src/audio/drumRack";
+import { createProjectFile, readProjectFile } from "../../src/storage/projectFile";
+import { normalizeStoredSoundThing, type AudioSourceRecord, type StoredSoundThing } from "../../src/storage/workspace";
+import { makeToneWav } from "../fixtures/audio";
+
+test("rack groove toggles pads per step, empties to undefined, resizes by tiling", () => {
+  let groove = toggleRackStep(undefined, 0, 0);
+  groove = toggleRackStep(groove, 0, 4);
+  groove = toggleRackStep(groove, 8, 0);
+  expect(groove?.length).toBe(16);
+  expect(groove?.steps[0]).toEqual([0, 4]);
+  expect(groove?.steps[8]).toEqual([0]);
+  expect(isRackSequence(groove)).toBe(true);
+  expect(toggleRackStep(groove, 0, 0)?.steps[0]).toEqual([4]);
+  const only = toggleRackStep(undefined, 3, 2);
+  expect(toggleRackStep(only, 3, 2)).toBeUndefined();
+  const short = resizeRackSequence(groove, 8);
+  expect(short?.steps).toHaveLength(8);
+  expect(short?.steps[0]).toEqual([0, 4]);
+  const long = resizeRackSequence(short, 16);
+  expect(long?.steps[8]).toEqual([0, 4]); // tiled
+  expect(normalizeRackSequence({ length: 16, steps: Array(16).fill([]) })).toBeUndefined();
+  expect(normalizeRackSequence({ length: 7, steps: [[1.5, -1, 2, 2]] })?.steps[0]).toEqual([2]);
+  expect(stepSeconds(120)).toBe(0.125);
+  expect(stepSeconds(165)).toBeCloseTo(60 / 165 / 4);
+});
+
+test("pad moves carry the groove; sequence edits do not choke voices", () => {
+  const rack = normalizeDrumRack({
+    mode: "manual", sensitivity: 60, bpm: 120, beatDivision: 1, regions: 4,
+    pads: [], slices: {
+      0: { start: 0, end: 0.5, volumeDb: 0, choke: 0 },
+      1: { start: 0.5, end: 1, volumeDb: 0, choke: 0 },
+    },
+    sequence: toggleRackStep(toggleRackStep(undefined, 0, 0), 4, 1),
+  }, 0, 1, 1);
+  expect(rack.sequence?.steps[0]).toEqual([0]);
+  const moved = moveRackPad(rack, 0, 1, 1);
+  expect(moved.sequence?.steps[0]).toEqual([1]);
+  expect(moved.sequence?.steps[4]).toEqual([0]);
+  expect(swapRackSequencePads(rack.sequence, 0, 1)?.steps[0]).toEqual([1]);
+  const edited = { ...rack, sequence: toggleRackStep(rack.sequence, 2, 0) };
+  expect(sameRackVoiceSettings(rack, edited)).toBe(true);
+});
+
+test("sequencer rows add on the beat, toggle, mute, resize, remove", () => {
+  let settings = addSequencerRow({ rows: [], length: 16 }, "rack-1");
+  settings = addSequencerRow(settings, "inst-1");
+  expect(addSequencerRow(settings, "rack-1")).toBe(settings); // no duplicates
+  expect(settings.rows[0].steps.filter(Boolean)).toHaveLength(4);
+  settings = toggleSequencerStep(settings, 0, 3);
+  expect(settings.rows[0].steps[3]).toBe(true);
+  settings = toggleSequencerRowMuted(settings, 1);
+  expect(settings.rows[1].muted).toBe(true);
+  expect(isSequencerSettings(settings)).toBe(true);
+  const short = resizeSequencer(settings, 8);
+  expect(short.rows[0].steps).toHaveLength(8);
+  expect(resizeSequencer(short, 16).rows[0].steps[8]).toBe(true); // tiled beat
+  expect(removeSequencerRow(settings, 0).rows).toHaveLength(1);
+  expect(normalizeSequencerSettings({ length: 99, rows: [{ cardId: "x", steps: [true] }] }))
+    .toEqual({ length: 16, rows: [{ cardId: "x", steps: [true, ...Array(15).fill(false)] }] });
+});
+
+function card(overrides: Partial<StoredSoundThing>): StoredSoundThing {
+  return {
+    id: "card", sourceId: "src", sourceName: "tone.wav", duration: 1, waveform: [0.5],
+    position: { x: 0, y: 0 }, playbackRate: 1, volumeDb: -6, loop: false,
+    sampleStart: 0, sampleEnd: 1, loopStart: 0, loopEnd: 1, ...overrides,
+  };
+}
+
+test("sequencer card and rack groove persist at format 51 and round-trip", async () => {
+  const wav = makeToneWav({ segments: [{ freq: 440, seconds: 1 }] });
+  const source: AudioSourceRecord = {
+    id: "src", name: "tone.wav", mimeType: "audio/wav", size: wav.byteLength,
+    blob: new Blob([wav.buffer as ArrayBuffer], { type: "audio/wav" }), duration: 1, waveform: [0.5],
+  };
+  const rack = card({
+    id: "rack-1", mode: "drumRack",
+    rack: normalizeDrumRack({
+      mode: "manual", sensitivity: 60, bpm: 120, beatDivision: 1, regions: 4, pads: [],
+      slices: { 0: { start: 0, end: 0.5, volumeDb: 0, choke: 0 } },
+      sequence: toggleRackStep(undefined, 0, 0),
+    }, 0, 1, 1),
+  });
+  const sequencer = card({
+    id: "seq-1", sourceId: "", sourceName: "Sequencer 1", mode: "sequencer",
+    sequencer: addSequencerRow({ rows: [], length: 16 }, "rack-1"),
+  });
+  const file = await createProjectFile([rack, sequencer], [source], 165);
+  const manifest = JSON.parse(strFromU8(unzipSync(new Uint8Array(await file.arrayBuffer()))["manifest.json"]));
+  expect(manifest.version).toBe(51);
+  const imported = await readProjectFile(new File([file], "project.soundthing"));
+  expect(imported.soundThings.find((thing) => thing.id === "seq-1")?.sequencer?.rows[0].cardId).toBe("rack-1");
+  expect(imported.soundThings.find((thing) => thing.id === "rack-1")?.rack?.sequence?.steps[0]).toEqual([0]);
+  // Autosave normalization keeps both shapes.
+  expect(normalizeStoredSoundThing(sequencer).sequencer?.rows).toHaveLength(1);
+  expect(normalizeStoredSoundThing(rack).rack?.sequence?.steps[0]).toEqual([0]);
+  // Without sequencer features the earliest format still wins.
+  const plain = await createProjectFile([card({})], [source], 120);
+  const plainManifest = JSON.parse(strFromU8(unzipSync(new Uint8Array(await plain.arrayBuffer()))["manifest.json"]));
+  expect(plainManifest.version).toBeLessThan(51);
+});

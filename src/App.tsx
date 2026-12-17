@@ -85,6 +85,8 @@ import { defaultBpm, isBeatOrigin, playbackBpmsMatch, resolveBeatOrigin, type Sa
 import InstrumentControls from "./components/InstrumentControls";
 import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
+import SequencerCard from "./components/SequencerCard";
+import { normalizeSequencerSettings, stepSeconds, type SequencerSettings } from "./audio/sequencer";
 import { addPatternColumn, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, patternStructure, type PatternSettings } from "./audio/patternCard";
 import EmptySound from "./components/EmptySound";
 import { buildDemoWorkspace } from "./demoProject";
@@ -163,6 +165,10 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   loopRecording?: BlankLoopSettings;
   pattern?: PatternSettings;
   patternCells?: (number | undefined)[];
+  sequencer?: SequencerSettings;
+  /** Rack groove or Sequencer card currently stepping, and its step. */
+  sequencePlaying?: boolean;
+  sequenceStep?: number;
   effect?: EffectSettings;
   modulator?: ModulatorSettings;
   modulationTargets?: ModulationTarget[];
@@ -201,6 +207,11 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onPatternChange: (id: string, settings: PatternSettings) => void;
   onPatternPlay: (id: string) => void;
   onPatternStop: (id: string) => void;
+  onSequencerChange: (id: string, settings: SequencerSettings) => void;
+  onSequencerPlay: (id: string) => void;
+  onSequencerStop: (id: string) => void;
+  onRackSequencePlay: (id: string) => void;
+  onRackSequenceStop: (id: string) => void;
   onLoadImpulse: (id: string, file: File) => void;
 };
 
@@ -500,7 +511,9 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           duration={data.duration} start={data.sampleStart} end={data.sampleEnd}
           page={data.padPage ?? 0} onPage={(page) => data.onPadPage(id, page)} onDropSample={(index, transfer) => data.onAudioDrop(transfer, id, index)}
           onChange={(next, bookmarksOnly) => data.onRackChange(id, next, bookmarksOnly)} onPlay={(index) => data.onPadPlay(id, index)}
-          onAudioEdit={(slot, edit) => data.onAudioEdit(id, edit, slot)} onSequenceCard={() => data.onPadsToCard?.(id)} level={level} />
+          onAudioEdit={(slot, edit) => data.onAudioEdit(id, edit, slot)} onSequenceCard={() => data.onPadsToCard?.(id)} level={level}
+          sequencePlaying={data.sequencePlaying} sequenceStep={data.sequenceStep}
+          onSequencePlay={() => data.onRackSequencePlay(id)} onSequenceStop={() => data.onRackSequenceStop(id)} />
       ) : (
         <>
         <SamplerWaveform
@@ -670,11 +683,20 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   const { id, data } = props;
   const { effects, outputs, bpm, signalSources, hasModulators, destinations, mapped, pending,
     setOutputs, setControlSource, mapParameter, unmapParameter, updateMapping, updateModulator, cancelMapping } = useContext(routingControls);
+  const { armedId } = useContext(instrumentRouting);
   if (data.pattern) {
     return <PatternCard id={id} name={data.sourceName} settings={data.pattern} playing={data.playing}
       currentCells={data.patternCells} bpm={bpm}
       onChange={(settings) => data.onPatternChange(id, settings)}
       onPlay={() => data.onPatternPlay(id)} onStop={() => data.onPatternStop(id)}
+      onDuplicate={() => data.onDuplicate(id)} />;
+  }
+  if (data.sequencer) {
+    return <SequencerCard id={id} name={data.sourceName} settings={data.sequencer}
+      playing={Boolean(data.sequencePlaying)} currentStep={data.sequenceStep}
+      armed={armedId === id} onArm={() => data.onArm(id)}
+      onChange={(settings) => data.onSequencerChange(id, settings)}
+      onPlay={() => data.onSequencerPlay(id)} onStop={() => data.onSequencerStop(id)}
       onDuplicate={() => data.onDuplicate(id)} />;
   }
   if (data.modulator) {
@@ -785,7 +807,7 @@ function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.bookmarks && { bookmarks: node.data.bookmarks }),
     ...(node.data.pan && { pan: node.data.pan }),
     ...(node.data.width !== undefined && { width: node.data.width }),
-    ...(node.data.samplePitch && !node.data.instrument && !node.data.rack && !node.data.pattern && { samplePitch: node.data.samplePitch }),
+    ...(node.data.samplePitch && !node.data.instrument && !node.data.rack && !node.data.pattern && !node.data.sequencer && { samplePitch: node.data.samplePitch }),
     ...(node.data.muted && { muted: true }),
     ...(node.data.solo && { solo: true }),
     duration: node.data.duration,
@@ -803,15 +825,16 @@ function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.sourceId && !node.data.rack && normalizeSampleFades(node.data)),
     ...(node.data.instrument && { mode: "instrument", instrument: node.data.instrument }),
     ...(node.data.pattern && { mode: "pattern" as const, pattern: node.data.pattern }),
-    ...(!node.data.sourceId && !node.data.pattern && { mode: "empty" as const }),
+    ...(node.data.sequencer && { mode: "sequencer" as const, sequencer: node.data.sequencer }),
+    ...(!node.data.sourceId && !node.data.pattern && !node.data.sequencer && { mode: "empty" as const }),
     ...(node.data.rack && { mode: "drumRack", rack: node.data.rack }),
-    ...(node.data.tempo && !node.data.instrument && !node.data.rack && !node.data.pattern && { tempo: node.data.tempo }),
-    ...(node.data.parts && !node.data.instrument && !node.data.rack && !node.data.pattern && { parts: node.data.parts }),
-    ...(node.data.overdubs && !node.data.instrument && !node.data.rack && !node.data.pattern && { overdubs: node.data.overdubs }),
+    ...(node.data.tempo && !node.data.instrument && !node.data.rack && !node.data.pattern && !node.data.sequencer && { tempo: node.data.tempo }),
+    ...(node.data.parts && !node.data.instrument && !node.data.rack && !node.data.pattern && !node.data.sequencer && { parts: node.data.parts }),
+    ...(node.data.overdubs && !node.data.instrument && !node.data.rack && !node.data.pattern && !node.data.sequencer && { overdubs: node.data.overdubs }),
     ...(node.data.overdubSource && { overdubSource: node.data.overdubSource }),
     ...(node.data.midiBindings && { midiBindings: node.data.midiBindings }),
     ...(node.data.loopRecording && { loopRecording: node.data.loopRecording }),
-    ...(!node.data.sourceId && !node.data.pattern && normalizeCreationState(node.data.creation)
+    ...(!node.data.sourceId && !node.data.pattern && !node.data.sequencer && normalizeCreationState(node.data.creation)
       && { creation: normalizeCreationState(node.data.creation) }),
   }));
 }
@@ -824,6 +847,7 @@ function standaloneSound(card: StoredSoundThing): StoredSoundThing {
     tempo: card.tempo && { ...card.tempo, linkReferenceId: undefined },
     overdubSource: card.overdubSource?.startsWith("card:") ? undefined : card.overdubSource,
     pattern: card.pattern && { columns: [] },
+    sequencer: card.sequencer && { rows: [], length: card.sequencer.length },
   };
 }
 
@@ -1828,6 +1852,145 @@ function Canvas() {
       ? { ...entry, data: { ...entry.data, pattern: next } } : entry));
   }, [editNodes, stopPattern]);
 
+
+  // Step sequencing (S4): a rack loops its own groove (pads trigger on
+  // steps, live pads play over it); a Sequencer card rows trigger rack
+  // grooves (restart) or instrument root notes. 16th steps on master BPM,
+  // drift-corrected timer chains like Pattern columns. Step voices
+  // release at the next step (step gate); live playing is untouched.
+  type StepRun = { timer?: number; step: number; nextAt: number; releases: (() => void)[]; owner?: string };
+  const rackRuns = useRef(new Map<string, StepRun>());
+  const sequencerRuns = useRef(new Map<string, StepRun>());
+
+  const setSequenceState = useCallback((id: string, playing: boolean, step?: number) => {
+    setNodes((current) => {
+      const entry = current.find((candidate) => candidate.id === id);
+      if (!entry || (entry.data.sequencePlaying === playing && entry.data.sequenceStep === step)) return current;
+      return current.map((candidate) => candidate.id === id
+        ? { ...candidate, data: { ...candidate.data, sequencePlaying: playing || undefined, sequenceStep: step } }
+        : candidate);
+    });
+  }, [setNodes]);
+
+  const stopRackSequence = useCallback((id: string) => {
+    const run = rackRuns.current.get(id);
+    if (!run) return;
+    rackRuns.current.delete(id);
+    window.clearTimeout(run.timer);
+    for (const release of run.releases) { try { release(); } catch { /* voice gone */ } }
+    setSequenceState(id, false, undefined);
+  }, [setSequenceState]);
+
+  const playRackSequence = useCallback(async (id: string, owner?: string) => {
+    if (operationInProgress.current) return;
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    if (!node?.data.rack?.sequence) return;
+    stopRackSequence(id);
+    const run: StepRun = { step: 0, nextAt: performance.now(), releases: [], owner };
+    rackRuns.current.set(id, run);
+    try { await resumeAudioEngine(); } catch { stopRackSequence(id); setMessage("Could not start audio."); return; }
+    if (rackRuns.current.get(id) !== run) return;
+    run.nextAt = performance.now();
+    const tick = () => {
+      if (rackRuns.current.get(id) !== run) return;
+      const current = nodesRef.current.find((entry) => entry.id === id);
+      const sequence = current?.data.rack?.sequence;
+      if (!current || !sequence) { stopRackSequence(id); return; }
+      for (const release of run.releases) { try { release(); } catch { /* voice gone */ } }
+      run.releases = [];
+      const step = run.step % sequence.length;
+      for (const pad of sequence.steps[step] ?? []) {
+        try {
+          const release = triggerDrumPad({ ...current.data, id, rack: current.data.rack! }, pad, 1);
+          if (release) run.releases.push(release);
+        } catch { /* pad bank disposed */ }
+      }
+      setSequenceState(id, true, step);
+      run.step = step + 1;
+      run.nextAt += stepSeconds(masterBpmRef.current) * 1000;
+      run.timer = window.setTimeout(tick, Math.max(0, run.nextAt - performance.now()));
+    };
+    tick();
+  }, [setSequenceState, stopRackSequence]);
+
+  const stopSequencer = useCallback((id: string) => {
+    const run = sequencerRuns.current.get(id);
+    if (run) {
+      sequencerRuns.current.delete(id);
+      window.clearTimeout(run.timer);
+      for (const release of run.releases) { try { release(); } catch { /* voice gone */ } }
+    }
+    for (const [rackId, rackRun] of [...rackRuns.current]) {
+      if (rackRun.owner === id) stopRackSequence(rackId);
+    }
+    if (run) setSequenceState(id, false, undefined);
+  }, [setSequenceState, stopRackSequence]);
+
+  const triggerSequencerTarget = useCallback((sequencerId: string, cardId: string): (() => void) | undefined => {
+    const target = nodesRef.current.find((node) => node.id === cardId);
+    if (!target?.data.sourceId) return undefined;
+    if (target.data.rack) {
+      if (target.data.rack.sequence) void playRackSequence(cardId, sequencerId);
+      return undefined;
+    }
+    if (target.data.instrument) return triggerPatternEntry(sequencerId, cardId);
+    return undefined;
+  }, [playRackSequence, triggerPatternEntry]);
+
+  const playSequencer = useCallback(async (id: string) => {
+    if (operationInProgress.current || sequencerRuns.current.has(id)) return;
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    if (!node?.data.sequencer?.rows.length) return;
+    const run: StepRun = { step: 0, nextAt: performance.now(), releases: [] };
+    sequencerRuns.current.set(id, run);
+    try { await resumeAudioEngine(); } catch { stopSequencer(id); setMessage("Could not start audio."); return; }
+    if (sequencerRuns.current.get(id) !== run) return;
+    run.nextAt = performance.now();
+    const tick = () => {
+      if (sequencerRuns.current.get(id) !== run) return;
+      const current = nodesRef.current.find((entry) => entry.id === id);
+      const settings = current?.data.sequencer;
+      if (!settings) { stopSequencer(id); return; }
+      for (const release of run.releases) { try { release(); } catch { /* voice gone */ } }
+      run.releases = [];
+      const step = run.step % settings.length;
+      for (const row of settings.rows) {
+        if (row.muted || !row.steps[step]) continue;
+        const release = triggerSequencerTarget(id, row.cardId);
+        if (release) run.releases.push(release);
+      }
+      setSequenceState(id, true, step);
+      run.step = step + 1;
+      run.nextAt += stepSeconds(masterBpmRef.current) * 1000;
+      run.timer = window.setTimeout(tick, Math.max(0, run.nextAt - performance.now()));
+    };
+    tick();
+  }, [setSequenceState, stopSequencer, triggerSequencerTarget]);
+
+  const updateSequencer = useCallback((id: string, settings: SequencerSettings) => {
+    if (operationInProgress.current) return;
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    if (!node?.data.sequencer) return;
+    const eligible = new Set(nodesRef.current
+      .filter((entry) => entry.data.sourceId && (entry.data.rack || entry.data.instrument))
+      .map((entry) => entry.id));
+    const known = new Set(nodesRef.current.map((entry) => entry.id));
+    const normalized = normalizeSequencerSettings(settings);
+    const next = { ...normalized, rows: normalized.rows.filter((row) =>
+      eligible.has(row.cardId) || !known.has(row.cardId)) };
+    if (JSON.stringify(next) === JSON.stringify(node.data.sequencer)) return;
+    // Muting/removing a rack row silences its groove now.
+    for (const row of next.rows) {
+      if (row.muted && rackRuns.current.get(row.cardId)?.owner === id) stopRackSequence(row.cardId);
+    }
+    for (const row of node.data.sequencer.rows) {
+      if (!next.rows.some((entry) => entry.cardId === row.cardId)
+        && rackRuns.current.get(row.cardId)?.owner === id) stopRackSequence(row.cardId);
+    }
+    editNodes((current) => current.map((entry) => entry.id === id
+      ? { ...entry, data: { ...entry.data, sequencer: next } } : entry));
+  }, [editNodes, stopRackSequence]);
+
   useEffect(() => () => {
     for (const run of patternRuns.current.values()) {
       for (const column of run.columns) {
@@ -1837,6 +2000,12 @@ function Canvas() {
     }
     patternRuns.current.clear();
     patternOwned.current.clear();
+    for (const run of [...rackRuns.current.values(), ...sequencerRuns.current.values()]) {
+      window.clearTimeout(run.timer);
+      for (const release of run.releases) { try { release(); } catch { /* voice gone */ } }
+    }
+    rackRuns.current.clear();
+    sequencerRuns.current.clear();
   }, []);
 
   const updateSettings = useCallback((id: string, settings: Partial<PlaybackSettings>) => {
@@ -1965,15 +2134,18 @@ function Canvas() {
   // metronome stops. Card playing flags reset so UI matches silence.
   const panic = useCallback(() => {
     for (const id of [...patternRuns.current.keys()]) stopPattern(id);
+    for (const id of [...sequencerRuns.current.keys()]) stopSequencer(id);
+    for (const id of [...rackRuns.current.keys()]) stopRackSequence(id);
     patternOwned.current.clear();
     releaseAll();
     panicAudioEngine();
     stopMetronome();
     setMetronome(false);
     setNodes((current) => current.map((node) => node.data.playing || node.data.paused || node.data.patternCells !== undefined
-      ? { ...node, data: { ...node.data, playing: false, paused: false, patternCells: undefined } } : node));
+      ? { ...node, data: { ...node.data, playing: false, paused: false, patternCells: undefined,
+          sequencePlaying: undefined, sequenceStep: undefined } } : node));
     setMessage("Panic — all sound stopped.");
-  }, [releaseAll, setNodes, stopPattern]);
+  }, [releaseAll, setNodes, stopPattern, stopRackSequence, stopSequencer]);
 
   // Delete/Backspace removes the selected wire (cards keep their own
   // React Flow delete handling; this only fires with a wire selected
@@ -2108,9 +2280,29 @@ function Canvas() {
     return false;
   }, [cancelMidiLearning, captureActive, editNodes, overdub, play, startCapture, stop, stopLoopCapture, undoOverdub]);
 
-  const midi = useMidiInput(onMidiNote, releaseAll, onLoopMidi, onMidiPitchBend);
+  // Armed Sequencer: MIDI note 36 + row triggers that row (rack groove
+  // restart / instrument root, released on note off). Other notes and
+  // unarmed sequencers leave the instrument path untouched.
+  const sequencerMidiReleases = useRef(new Map<number, () => void>());
+  const onSequencerMidiNote = useCallback((note: Parameters<typeof onMidiNote>[0]) => {
+    const sequencerNode = nodesRef.current.find((node) => node.id === armedId && node.data.sequencer);
+    if (!sequencerNode?.data.sequencer) { onMidiNote(note); return; }
+    const row = sequencerNode.data.sequencer.rows[note.note - 36];
+    if (!row || row.muted) return;
+    if (note.type === "on") {
+      sequencerMidiReleases.current.get(note.note)?.();
+      void resumeAudioEngine().then(() => {
+        const release = triggerSequencerTarget(sequencerNode.id, row.cardId);
+        if (release) sequencerMidiReleases.current.set(note.note, release);
+      }).catch(() => {});
+    } else {
+      sequencerMidiReleases.current.get(note.note)?.();
+      sequencerMidiReleases.current.delete(note.note);
+    }
+  }, [armedId, onMidiNote, triggerSequencerTarget]);
+  const midi = useMidiInput(onSequencerMidiNote, releaseAll, onLoopMidi, onMidiPitchBend);
   const midiAvailable = Boolean(midi.input);
-  const activeArmedId = armed?.id ?? null;
+  const activeArmedId = armed?.id ?? (nodes.some((node) => node.id === armedId && node.data.sequencer) ? armedId : null);
   const instrumentRoutingValue = useMemo(() => ({ armedId: activeArmedId, receiverId, midiInput: midiAvailable }),
     [activeArmedId, receiverId, midiAvailable]);
   useEffect(() => {
@@ -2209,7 +2401,13 @@ function Canvas() {
       if (!retained.has(node.id)) {
         stopSoundThing(node.id);
         stopDrumRack(node.id);
+        stopSequencer(node.id);
+        stopRackSequence(node.id);
       }
+    }
+    for (const id of [...sequencerRuns.current.keys()]) {
+      const after = entry.nodes.find((node) => node.id === id)?.data;
+      if (!after?.sequencer) stopSequencer(id);
     }
     const restored = entry.nodes.map((node) => {
       const old = present.get(node.id);
@@ -2240,6 +2438,8 @@ function Canvas() {
           playing: node.data.pattern ? patternRuns.current.has(node.id)
             : (sameAudio || Boolean(swapped)) && Boolean(live?.playing),
           patternCells: node.data.pattern && patternRuns.current.has(node.id) ? live?.patternCells : undefined,
+          sequencePlaying: (sequencerRuns.current.has(node.id) || rackRuns.current.has(node.id)) || undefined,
+          sequenceStep: sequencerRuns.current.has(node.id) || rackRuns.current.has(node.id) ? live?.sequenceStep : undefined,
           paused: (sameAudio || Boolean(sameLoop)) && Boolean(live?.paused) } };
     });
     setArmedId((id) => id && retained.has(id) ? id : null);
@@ -2250,7 +2450,7 @@ function Canvas() {
     }
     setNodes(restored);
     refreshHistoryControls();
-  }, [cancelLayout, cancelMidiLearning, cancelOverdub, captureActive, history, refreshHistoryControls, setNodes, stopPattern]);
+  }, [cancelLayout, cancelMidiLearning, cancelOverdub, captureActive, history, refreshHistoryControls, setNodes, stopPattern, stopRackSequence, stopSequencer]);
 
   useEffect(() => {
     function endRange(event: PointerEvent) {
@@ -2340,6 +2540,8 @@ function Canvas() {
         solo: undefined,
         midiBindings: undefined,
         patternCells: undefined,
+        sequencePlaying: undefined,
+        sequenceStep: undefined,
         playing: false,
         paused: false,
       },
@@ -2380,6 +2582,10 @@ function Canvas() {
           ...column, cells: column.cells.map((cell) => ({ ...cell, cardId: cell.cardId ? remap(cell.cardId) : null })),
         })) } : undefined,
         patternCells: undefined,
+        sequencer: original.data.sequencer ? { ...original.data.sequencer,
+          rows: original.data.sequencer.rows.map((row) => ({ ...row, cardId: remap(row.cardId), steps: [...row.steps] })) } : undefined,
+        sequencePlaying: undefined,
+        sequenceStep: undefined,
         modulationTargets: original.data.modulationTargets?.map((target) => ({ ...target, targetId: remap(target.targetId) })),
         outputEffectIds: original.data.outputEffectIds?.map(remap),
         noteOutputIds: original.data.noteOutputIds?.map(remap),
@@ -2413,7 +2619,7 @@ function Canvas() {
 
   const createInstrument = useCallback((id: string) => {
     const original = nodesRef.current.find((node) => node.id === id);
-    if (!original || original.data.instrument || original.data.rack || original.data.pattern || operationInProgress.current) return;
+    if (!original || original.data.instrument || original.data.rack || original.data.pattern || original.data.sequencer || operationInProgress.current) return;
     const copy: SoundThingNode = {
       id: crypto.randomUUID(), type: "soundThing", selected: true,
       position: { x: original.position.x + defaultCardWidth + 40, y: original.position.y + 45 },
@@ -2426,7 +2632,7 @@ function Canvas() {
 
   const createRack = useCallback((id: string) => {
     const original = nodesRef.current.find((node) => node.id === id);
-    if (!original || original.data.instrument || original.data.rack || original.data.pattern || operationInProgress.current) return;
+    if (!original || original.data.instrument || original.data.rack || original.data.pattern || original.data.sequencer || operationInProgress.current) return;
     const { sourceId, sampleStart, sampleEnd, tempo } = original.data;
     const audio = getDecodedAudio(sourceId);
     if (!audio) { setMessage("The source audio could not be loaded."); return; }
@@ -2490,7 +2696,7 @@ function Canvas() {
     try {
       const audio = await load();
       if (!audio) return;
-      editNodes((current) => current.map((node) => node.id === id && !node.data.sourceId && !node.data.pattern ? {
+      editNodes((current) => current.map((node) => node.id === id && !node.data.sourceId && !node.data.pattern && !node.data.sequencer ? {
         // Creation-card knobs carry into the sample card: Level overrides the
         // whole-audio default; Pitch/Pan/Width already live on the node data.
         ...node, data: { ...node.data, ...wholeAudio(audio), volumeDb: node.data.volumeDb,
@@ -2777,6 +2983,7 @@ function Canvas() {
         midiBindings: normalized.midiBindings,
         loopRecording: normalized.loopRecording,
         pattern: normalized.pattern,
+        sequencer: normalized.sequencer,
         creation: normalized.creation,
         tempo: normalized.tempo,
         playing: false,
@@ -2812,10 +3019,15 @@ function Canvas() {
         onPatternChange: updatePattern,
         onPatternPlay: (patternId: string) => { void playPattern(patternId); },
         onPatternStop: stopPattern,
+        onSequencerChange: updateSequencer,
+        onSequencerPlay: (sequencerId: string) => { void playSequencer(sequencerId); },
+        onSequencerStop: stopSequencer,
+        onRackSequencePlay: (rackId: string) => { void playRackSequence(rackId); },
+        onRackSequenceStop: stopRackSequence,
       },
     };
   }, [appendOrEditParts, changeCard, changeLoopRecording, changePadPage, createInstrument, createRack, dropOnCard, duplicate, editSoundAudio, generateCardAudio,
-    loadImpulse, overdub, pause, play, playPad, playPattern, setOverdubSource, stageCardFile, makeStaged, changeCreation, stop, stopPattern, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSettings, updateTempo]);
+    loadImpulse, overdub, pause, play, playPad, playPattern, playRackSequence, playSequencer, setOverdubSource, stageCardFile, makeStaged, changeCreation, stop, stopPattern, stopRackSequence, stopSequencer, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSequencer, updateSettings, updateTempo]);
 
   // Render every audible pad in order into one editable waveform card.
   const padsToCard = useCallback(async (id: string, position?: { x: number; y: number }) => {
@@ -2869,6 +3081,8 @@ function Canvas() {
 
   const applyWorkspace = useCallback((snapshot: WorkspaceSnapshot, audio: Map<string, PreparedAudioSource>) => {
     for (const id of [...patternRuns.current.keys()]) stopPattern(id);
+    for (const id of [...sequencerRuns.current.keys()]) stopSequencer(id);
+    for (const id of [...rackRuns.current.keys()]) stopRackSequence(id);
     cancelLayout();
     cancelMidiLearning();
     history.clear();
@@ -2924,7 +3138,7 @@ function Canvas() {
     restoredUnmeasured.current = new Set(nextNodes.map(node => node.id));
     setNodes(nextNodes);
     setWorkspaceNeedsFit(nextNodes.length > 0);
-  }, [applyMasterLimiter, cancelLayout, cancelMapping, cancelMidiLearning, history, makeEffect, makeModulator, makeNode, refreshHistoryControls, setNodes, setTarget, stopPattern]);
+  }, [applyMasterLimiter, cancelLayout, cancelMapping, cancelMidiLearning, history, makeEffect, makeModulator, makeNode, refreshHistoryControls, setNodes, setTarget, stopPattern, stopRackSequence, stopSequencer]);
 
   const addFiles = useCallback(async (files: FileList | File[] | (() => Promise<File>), position: { x: number; y: number }) => {
     if (!beginOperation("Importing audio…")) return;
@@ -3035,6 +3249,17 @@ function Canvas() {
     while (names.has(`Pattern ${index}`)) index += 1;
     const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: `Pattern ${index}`, duration: 0,
       waveform: [], ...normalizePlaybackSettings({}, 0), mode: "pattern", pattern: { columns: [] }, position: placeCard() });
+    editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
+    revealCard(node.id);
+  }, [makeNode, placeCard, editNodes, revealCard]);
+
+  const addSequencer = useCallback(() => {
+    if (operationInProgress.current) return;
+    const names = new Set(nodesRef.current.filter((node) => node.data.sequencer).map((node) => node.data.sourceName));
+    let index = 1;
+    while (names.has(`Sequencer ${index}`)) index += 1;
+    const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: `Sequencer ${index}`, duration: 0,
+      waveform: [], ...normalizePlaybackSettings({}, 0), mode: "sequencer", sequencer: { rows: [], length: 16 }, position: placeCard() });
     editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
     revealCard(node.id);
   }, [makeNode, placeCard, editNodes, revealCard]);
@@ -3450,6 +3675,7 @@ function Canvas() {
               <option value="Limiter">Limiter</option>
             </select>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addPattern}>Pattern</button>
+            <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addSequencer}>Sequencer</button>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={() => addModulator("lfo")}>LFO</button>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={() => addModulator("pattern")}>Automation</button>
           </div>
@@ -3556,7 +3782,7 @@ function Canvas() {
               nodes={nodes.map(node => ({ ...node,
                 // Estimates let visible-only rendering cull (and the minimap
                 // place) cards before they have ever been measured on screen.
-                initialWidth: node.data.sourceId || node.data.effect || node.data.modulator || node.data.pattern
+                initialWidth: node.data.sourceId || node.data.effect || node.data.modulator || node.data.pattern || node.data.sequencer
                   ? defaultCardWidth : defaultCardWidth * 1.2,
                 initialHeight: node.data.effect?.type === "limiter" || node.data.effect?.type === "eq" ? 620 : 460,
                 draggable: canvasInteractive && !lockedCards.has(node.id),
@@ -3586,7 +3812,7 @@ function Canvas() {
               onNodesChange={onNodesChange}
               onNodesDelete={(removed) => {
                 const active = captureActive.current;
-                for (const node of removed) { cancelMidiLearning(node.id); stopPattern(node.id); }
+                for (const node of removed) { cancelMidiLearning(node.id); stopPattern(node.id); stopSequencer(node.id); stopRackSequence(node.id); }
                 if (active && removed.some((node) => node.id === active.cardId || node.id === active.sourceCardId)) {
                   cancelLoopCapture();
                 }

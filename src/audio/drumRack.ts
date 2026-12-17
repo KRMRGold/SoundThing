@@ -2,6 +2,7 @@ import { isBpm } from "./tempo";
 import { isAmpEnvelope, maxTransposeSemitones, normalizeGateLength, normalizeTuning, validGateLength, type AmpEnvelope } from "./instrumentSettings";
 import { hasFadeCurves, normalizeSampleFades, validSampleFades, type SampleFades } from "./playback";
 import { validBookmarks } from "./cardPresentation";
+import { normalizeRackSequence, swapRackSequencePads, type RackSequence } from "./sequencer";
 
 export const firstPadNote = 36;
 export const padKeys = ["Z", "X", "C", "V", "A", "S", "D", "F", "Q", "W", "E", "R", "1", "2", "3", "4"];
@@ -32,6 +33,8 @@ export type DrumRackSettings = {
   padCount?: number;
   triggerMode?: PadTriggerMode;
   samples?: Record<number, PadSample>;
+  /** Rack-owned step groove (format 51): steps trigger pads, pads stay live. */
+  sequence?: RackSequence;
 };
 
 export function rackPadCount(rack: DrumRackSettings) {
@@ -88,7 +91,8 @@ export function padAudible(rack: DrumRackSettings, index: number, end: number) {
 
 // Mix-only edits should not destroy a held or playing pad voice.
 export function sameRackVoiceSettings(a: DrumRackSettings, b: DrumRackSettings) {
-  const omitMix = (key: string, value: unknown) => key === "muted" || key === "solo" ? undefined : value;
+  // Sequence edits are performance edits: they must not choke voices.
+  const omitMix = (key: string, value: unknown) => key === "muted" || key === "solo" || key === "sequence" ? undefined : value;
   return a === b || JSON.stringify(a, omitMix) === JSON.stringify(b, omitMix);
 }
 
@@ -111,7 +115,8 @@ export function moveRackPad(rack: DrumRackSettings, from: number, to: number, en
   }
   const slices = swapSlots(rackSlices(rack, end));
   const samples = swapSlots(rack.samples);
-  return { ...withRackSlices(rack, slices), samples: Object.keys(samples).length ? samples : undefined };
+  return { ...withRackSlices(rack, slices), samples: Object.keys(samples).length ? samples : undefined,
+    sequence: swapRackSequencePads(rack.sequence, from, to) };
 }
 
 export function padVoiceSettings(pad: PadVoiceSettings | undefined): PadVoiceSettings {
@@ -194,6 +199,7 @@ export function normalizeDrumRack(value: DrumRackSettings | undefined, start: nu
     ...(padCount !== padsPerPage && { padCount }),
     ...((value?.triggerMode === "gate" || value?.triggerMode === "loop") && { triggerMode: value.triggerMode }),
     ...(Object.keys(samples).length > 0 && { samples }),
+    ...(normalizeRackSequence(value?.sequence) && { sequence: normalizeRackSequence(value?.sequence) }),
   };
 }
 

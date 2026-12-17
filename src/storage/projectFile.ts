@@ -20,6 +20,7 @@ import {
   type StoredSoundThing,
 } from "./workspace";
 import { isCreationState } from "../audio/creationState";
+import { isRackSequence, isSequencerSettings } from "../audio/sequencer";
 
 const PROJECT_FORMAT = "soundthing-project";
 const SAMPLER_VERSION = 1;
@@ -72,6 +73,7 @@ const MASTER_VOLUME_VERSION = 47;
 const NOTE_WIRES_VERSION = 48;
 const GATE_LENGTH_VERSION = 49;
 const EQ_VERSION = 50;
+const SEQUENCER_VERSION = 51;
 function usesCreativeFilters(graph?: RoutingGraph) {
   return Boolean(graph?.filters.some(({settings}) => settings.type === "comb" || settings.type === "formant" || settings.comb !== undefined || settings.formant !== undefined));
 }
@@ -93,7 +95,7 @@ type ProjectManifest = {
     | typeof LINK_SYNC_VERSION | typeof BEAT_ORIGIN_VERSION | typeof SYNC_GROUP_VERSION | typeof FILTER_CHAIN_VERSION
     | typeof INDEPENDENT_SLICES_VERSION | typeof DELAY_VERSION | typeof REVERB_VERSION | typeof CONTROL_VERSION | typeof MODULATION_VERSION
     | typeof PAD_LOOP_VERSION | typeof VARIABLE_PATTERN_VERSION | typeof CARD_MIX_VERSION | typeof INDEPENDENT_REVERB_VERSION | typeof BOOKMARK_VERSION | typeof MODULATION_AMOUNT_VERSION | typeof FADE_CURVE_VERSION | typeof SAMPLE_PITCH_VERSION
-    | typeof STEREO_WIDTH_VERSION | typeof DYNAMICS_VERSION | typeof LOOP_CROSSFADE_VERSION | typeof STEREO_MODULATION_VERSION | typeof PAD_MIX_VERSION | typeof EXTENDED_FILTER_LFO_VERSION | typeof CREATIVE_FILTER_VERSION | typeof PATTERN_CARD_VERSION | typeof PATTERN_ROWS_VERSION | typeof PATTERN_COLUMNS_VERSION | typeof EFFECT_GAIN_VERSION | typeof LIMITER_VERSION | typeof MULTI_ROUTING_VERSION | typeof EXPANDED_MODULATION_VERSION | typeof CREATION_CARD_VERSION | typeof CREATION_STATE_VERSION | typeof MASTER_VOLUME_VERSION | typeof NOTE_WIRES_VERSION | typeof GATE_LENGTH_VERSION | typeof EQ_VERSION;
+    | typeof STEREO_WIDTH_VERSION | typeof DYNAMICS_VERSION | typeof LOOP_CROSSFADE_VERSION | typeof STEREO_MODULATION_VERSION | typeof PAD_MIX_VERSION | typeof EXTENDED_FILTER_LFO_VERSION | typeof CREATIVE_FILTER_VERSION | typeof PATTERN_CARD_VERSION | typeof PATTERN_ROWS_VERSION | typeof PATTERN_COLUMNS_VERSION | typeof EFFECT_GAIN_VERSION | typeof LIMITER_VERSION | typeof MULTI_ROUTING_VERSION | typeof EXPANDED_MODULATION_VERSION | typeof CREATION_CARD_VERSION | typeof CREATION_STATE_VERSION | typeof MASTER_VOLUME_VERSION | typeof NOTE_WIRES_VERSION | typeof GATE_LENGTH_VERSION | typeof EQ_VERSION | typeof SEQUENCER_VERSION;
   createdAt: string;
   soundThings: StoredSoundThing[];
   audioSources: ProjectAudioSource[];
@@ -147,14 +149,16 @@ function validateSoundThings(value: unknown, version: ProjectManifest["version"]
     }
     const mode = version >= INSTRUMENT_VERSION ? item.mode : undefined;
     const pattern = version >= PATTERN_CARD_VERSION && mode === "pattern" ? item.pattern : undefined;
+    const sequencer = version >= SEQUENCER_VERSION && mode === "sequencer" ? item.sequencer : undefined;
     const instrument = mode === "instrument" ? item.instrument : undefined;
     const tempo = version >= TEMPO_VERSION ? item.tempo : undefined;
     const rack = version >= RACK_VERSION && mode === "drumRack" ? item.rack : undefined;
     if (mode !== undefined && mode !== "sample" && mode !== "instrument" && !(version >= RACK_VERSION && mode === "drumRack")
-      && !(version >= SOURCE_SLOTS_VERSION && mode === "empty") && !(version >= PATTERN_CARD_VERSION && mode === "pattern")) {
+      && !(version >= SOURCE_SLOTS_VERSION && mode === "empty") && !(version >= PATTERN_CARD_VERSION && mode === "pattern")
+      && !(version >= SEQUENCER_VERSION && mode === "sequencer")) {
       throw new Error(`Sound thing ${index + 1} uses an unsupported mode.`);
     }
-    if ((mode === "empty" || mode === "pattern") !== (item.sourceId === "")) throw new Error(`Sound thing ${index + 1} has an invalid source.`);
+    if ((mode === "empty" || mode === "pattern" || mode === "sequencer") !== (item.sourceId === "")) throw new Error(`Sound thing ${index + 1} has an invalid source.`);
     const rawPattern: unknown = pattern;
     if (mode === "pattern" && (!isPatternSettings(pattern)
       || (version < PATTERN_ROWS_VERSION && isRecord(rawPattern) && Array.isArray(rawPattern.rows))
@@ -163,6 +167,12 @@ function validateSoundThings(value: unknown, version: ProjectManifest["version"]
     }
     if (item.pattern !== undefined && mode !== "pattern") {
       throw new Error(`Sound thing ${index + 1} has pattern entries but is not a pattern card.`);
+    }
+    if (mode === "sequencer" && !isSequencerSettings(sequencer)) {
+      throw new Error(`Sound thing ${index + 1} has invalid sequencer rows.`);
+    }
+    if (item.sequencer !== undefined && mode !== "sequencer") {
+      throw new Error(`Sound thing ${index + 1} has sequencer rows but is not a sequencer card.`);
     }
     if (item.parts !== undefined && (version < SOURCE_SLOTS_VERSION || (mode !== undefined && mode !== "sample")
       || !Array.isArray(item.parts) || item.parts.length > maxParts || !item.parts.every(isAudioRegion))) {
@@ -176,7 +186,7 @@ function validateSoundThings(value: unknown, version: ProjectManifest["version"]
     if (item.samplePitch !== undefined && (version < SAMPLE_PITCH_VERSION || !(sample || (mode === "empty" && version >= CREATION_CARD_VERSION)) || !validSamplePitch(item.samplePitch))) {
       throw new Error("Invalid sample pitch settings.");
     }
-    if (item.width !== undefined && (version < STEREO_WIDTH_VERSION || (mode === "empty" && version < CREATION_CARD_VERSION) || mode === "pattern" || !validStereoWidth(item.width))) {
+    if (item.width !== undefined && (version < STEREO_WIDTH_VERSION || (mode === "empty" && version < CREATION_CARD_VERSION) || mode === "pattern" || mode === "sequencer" || !validStereoWidth(item.width))) {
       throw new Error("This project contains invalid stereo width settings.");
     }
     if (item.loopCrossfadeMs !== undefined && (version < LOOP_CROSSFADE_VERSION || !sample || !validLoopCrossfade(item.loopCrossfadeMs))) {
@@ -214,7 +224,7 @@ function validateSoundThings(value: unknown, version: ProjectManifest["version"]
       || Object.keys(instrumentRanges).some((key) => !Number.isFinite(instrument[key])))) {
       throw new Error(`Sound thing ${index + 1} has invalid instrument settings.`);
     }
-    if (tempo !== undefined && (!isRecord(tempo) || mode === "instrument" || mode === "drumRack" || mode === "pattern" || !isBpm(tempo.originalBpm)
+    if (tempo !== undefined && (!isRecord(tempo) || mode === "instrument" || mode === "drumRack" || mode === "pattern" || mode === "sequencer" || !isBpm(tempo.originalBpm)
       || (tempo.sync !== "off" && tempo.sync !== "repitch")
       || (tempo.quantize !== "none" && tempo.quantize !== "beat" && tempo.quantize !== "bar")
       || (tempo.phaseBeat !== undefined && !Number.isFinite(tempo.phaseBeat))
@@ -235,6 +245,9 @@ function validateSoundThings(value: unknown, version: ProjectManifest["version"]
       throw new Error(`Sound thing ${index + 1} has invalid drum rack settings.`);
     }
     if (isRecord(rack)) {
+      if (rack.sequence !== undefined && (version < SEQUENCER_VERSION || !isRackSequence(rack.sequence))) {
+        throw new Error(`Sound thing ${index + 1} has an invalid rack sequence.`);
+      }
       const samples = rack.samples;
       const slices = rack.slices;
       if ((version < SOURCE_SLOTS_VERSION && (rack.padCount !== undefined || samples !== undefined))
@@ -260,6 +273,7 @@ function validateSoundThings(value: unknown, version: ProjectManifest["version"]
       tempo,
       ...(mode === "drumRack" && { rack }),
       ...(mode === "pattern" && { pattern }),
+      ...(mode === "sequencer" && { sequencer }),
       sampleStart: typeof item.sampleStart === "number" ? item.sampleStart : 0,
       sampleEnd: typeof item.sampleEnd === "number" ? item.sampleEnd : item.duration,
       loopStart: typeof item.loopStart === "number" ? item.loopStart : 0,
@@ -312,6 +326,15 @@ function validatePatternReferences(cards: StoredSoundThing[]) {
   }
 }
 
+function validateSequencerReferences(cards: StoredSoundThing[]) {
+  const blocked = new Set(cards.filter((card) => card.mode === "pattern" || card.mode === "sequencer").map((card) => card.id));
+  for (const card of cards) {
+    if (card.sequencer?.rows.some((row) => blocked.has(row.cardId))) {
+      throw new Error("A sequencer row cannot reference a pattern or sequencer card.");
+    }
+  }
+}
+
 export async function createProjectFile(
   soundThings: StoredSoundThing[],
   availableSources: AudioSourceRecord[],
@@ -321,6 +344,7 @@ export async function createProjectFile(
 ): Promise<Blob> {
   const normalized = soundThings.map(normalizeStoredSoundThing);
   validatePatternReferences(normalized);
+  validateSequencerReferences(normalized);
   const graph = routing && (routing.filters.length || routing.delays?.length || routing.reverbs?.length
     || routing.duckers?.length || routing.dynamics?.length || routing.eqs?.length || routing.routes.length || routing.controls?.length || routing.noteLinks?.length || routing.modulators?.length || routing.modulations?.length)
     ? validateRoutingForCards(routing, normalized) : undefined;
@@ -393,7 +417,9 @@ export async function createProjectFile(
     || (card.rack && [...card.rack.pads, ...Object.values(card.rack.slices ?? {}), ...Object.values(card.rack.samples ?? {})]
       .some(pad => pad.gateLength !== undefined)))
     || graph?.modulations?.some(link => link.parameter === "gateLength");
-  const version = graph?.eqs?.length ? EQ_VERSION
+  const hasSequencer = normalized.some((thing) => thing.mode === "sequencer" || thing.rack?.sequence);
+  const version = hasSequencer ? SEQUENCER_VERSION
+    : graph?.eqs?.length ? EQ_VERSION
     : hasGateLength ? GATE_LENGTH_VERSION
     : graph?.noteLinks?.length ? NOTE_WIRES_VERSION
     : hasMasterVolume ? MASTER_VOLUME_VERSION
@@ -484,7 +510,7 @@ export async function readProjectFile(file: File): Promise<ImportedProject> {
     && parsed.version !== FILTER_CHAIN_VERSION && parsed.version !== INDEPENDENT_SLICES_VERSION && parsed.version !== DELAY_VERSION
     && parsed.version !== REVERB_VERSION && parsed.version !== CONTROL_VERSION && parsed.version !== MODULATION_VERSION
     && parsed.version !== PAD_LOOP_VERSION && parsed.version !== VARIABLE_PATTERN_VERSION && parsed.version !== CARD_MIX_VERSION && parsed.version !== INDEPENDENT_REVERB_VERSION && parsed.version !== BOOKMARK_VERSION && parsed.version !== MODULATION_AMOUNT_VERSION && parsed.version !== FADE_CURVE_VERSION && parsed.version !== SAMPLE_PITCH_VERSION
-    && parsed.version !== STEREO_WIDTH_VERSION && parsed.version !== DYNAMICS_VERSION && parsed.version !== LOOP_CROSSFADE_VERSION && parsed.version !== STEREO_MODULATION_VERSION && parsed.version !== PAD_MIX_VERSION && parsed.version !== EXTENDED_FILTER_LFO_VERSION && parsed.version !== CREATIVE_FILTER_VERSION && parsed.version !== PATTERN_CARD_VERSION && parsed.version !== PATTERN_ROWS_VERSION && parsed.version !== PATTERN_COLUMNS_VERSION && parsed.version !== EFFECT_GAIN_VERSION && parsed.version !== LIMITER_VERSION && parsed.version !== MULTI_ROUTING_VERSION && parsed.version !== EXPANDED_MODULATION_VERSION && parsed.version !== CREATION_CARD_VERSION && parsed.version !== CREATION_STATE_VERSION && parsed.version !== MASTER_VOLUME_VERSION && parsed.version !== NOTE_WIRES_VERSION && parsed.version !== GATE_LENGTH_VERSION && parsed.version !== EQ_VERSION) {
+    && parsed.version !== STEREO_WIDTH_VERSION && parsed.version !== DYNAMICS_VERSION && parsed.version !== LOOP_CROSSFADE_VERSION && parsed.version !== STEREO_MODULATION_VERSION && parsed.version !== PAD_MIX_VERSION && parsed.version !== EXTENDED_FILTER_LFO_VERSION && parsed.version !== CREATIVE_FILTER_VERSION && parsed.version !== PATTERN_CARD_VERSION && parsed.version !== PATTERN_ROWS_VERSION && parsed.version !== PATTERN_COLUMNS_VERSION && parsed.version !== EFFECT_GAIN_VERSION && parsed.version !== LIMITER_VERSION && parsed.version !== MULTI_ROUTING_VERSION && parsed.version !== EXPANDED_MODULATION_VERSION && parsed.version !== CREATION_CARD_VERSION && parsed.version !== CREATION_STATE_VERSION && parsed.version !== MASTER_VOLUME_VERSION && parsed.version !== NOTE_WIRES_VERSION && parsed.version !== GATE_LENGTH_VERSION && parsed.version !== EQ_VERSION && parsed.version !== SEQUENCER_VERSION) {
     throw new Error(`This project uses an unsupported format version (${String(parsed.version)}).`);
   }
   if (parsed.version >= TEMPO_VERSION && !isBpm(parsed.masterBpm)) throw new Error("This project has an invalid master tempo.");
@@ -495,6 +521,7 @@ export async function readProjectFile(file: File): Promise<ImportedProject> {
   }
   validateLoopLinks(soundThings, parsed.version >= SYNC_GROUP_VERSION);
   validatePatternReferences(soundThings);
+  validateSequencerReferences(soundThings);
   const bindings = soundThings.flatMap((thing) => Object.values(thing.midiBindings ?? {}).map(midiTriggerKey));
   if (new Set(bindings).size !== bindings.length) throw new Error("This project contains duplicate loop MIDI bindings.");
   const routing = parsed.version === ROUTING_VERSION || (parsed.version > ROUTING_VERSION && parsed.routing !== undefined)

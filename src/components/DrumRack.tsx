@@ -13,12 +13,13 @@ import SamplerWaveform from "./SamplerWaveform";
 import SilenceControls from "./SilenceControls";
 import type { SilenceEdit } from "../audio/sampleEditing";
 import { BpmInput } from "./TempoControls";
+import { emptyRackSequence, resizeRackSequence, stepLengths, toggleRackStep } from "../audio/sequencer";
 
 const noPeaks: number[] = [];
 const padMoveType = "application/x-soundthing-pad-move";
 const triggerLabels = { trigger: "Trigger", gate: "Gate", loop: "Loop while held" };
 
-export default function DrumRack({ id, rack, audio, waveform, duration, start, end, page, onPage, onChange, onPlay, onDropSample, onAudioEdit, onSequenceCard, level }: {
+export default function DrumRack({ id, rack, audio, waveform, duration, start, end, page, onPage, onChange, onPlay, onDropSample, onAudioEdit, onSequenceCard, level, sequencePlaying, sequenceStep, onSequencePlay, onSequenceStop }: {
   id: string;
   rack: DrumRackSettings;
   audio?: AudioBuffer;
@@ -34,6 +35,10 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
   onAudioEdit: (index: number, edit: SilenceEdit | "reverse" | "normalize" | "trim-silence") => void;
   onSequenceCard: () => void;
   level: ReactNode;
+  sequencePlaying?: boolean;
+  sequenceStep?: number;
+  onSequencePlay?: () => void;
+  onSequenceStop?: () => void;
 }) {
   const [selected, setSelected] = useState(0);
   const [padFocus, setPadFocus] = useState(0);
@@ -379,6 +384,30 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
             <span>{padIndex + 1}{filled && <small>{loaded?.name ?? "Slice"}</small>}</span><span className="pad-keys"><strong className="pad-note">{midiNoteName(note)}</strong><kbd>{key}</kbd></span>
           </button>;
         })}
+      </div>
+      <div className="rack-sequence nodrag nopan nowheel">
+        <div className="rack-sequence-head">
+          <button type="button" className={sequencePlaying ? "transport-button active" : "transport-button"}
+            aria-label={sequencePlaying ? "Stop rack sequence" : "Play rack sequence"}
+            title="Loop this rack's own groove at the master BPM — pads stay playable live over it"
+            onClick={() => sequencePlaying ? onSequenceStop?.() : onSequencePlay?.()}>
+            {sequencePlaying ? "Stop" : "Play"}
+          </button>
+          <span className="rack-sequence-label">Sequence · Pad {index + 1}</span>
+          <label>Steps <select aria-label="Rack sequence steps" value={rack.sequence?.length ?? 16}
+            onChange={(event) => onChange({ ...rack, sequence: resizeRackSequence(rack.sequence, Number(event.currentTarget.value)) })}>
+            {stepLengths.map((length) => <option key={length} value={length}>{length}</option>)}
+          </select></label>
+        </div>
+        <div className="step-grid" role="group" aria-label={`Sequence steps for pad ${index + 1}`}>
+          {(rack.sequence ?? emptyRackSequence()).steps.map((pads, step) => (
+            <button key={step} type="button"
+              className={`step-button${step % 4 === 0 ? " step-beat" : ""}${pads.length && !pads.includes(index) ? " step-other" : ""}${sequencePlaying && sequenceStep === step ? " step-current" : ""}`}
+              aria-label={`Pad ${index + 1} step ${step + 1}`} aria-pressed={pads.includes(index)}
+              title={pads.length ? `Step ${step + 1} · pads ${pads.map((pad) => pad + 1).join(", ")}` : `Step ${step + 1}`}
+              onClick={() => onChange({ ...rack, sequence: toggleRackStep(rack.sequence, step, index) })} />
+          ))}
+        </div>
       </div>
       {pad && <SilenceControls key={index} pad start={pad.start} end={pad.end}
         onApply={(edit) => onAudioEdit(index, edit)} />}

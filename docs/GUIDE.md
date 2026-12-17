@@ -62,6 +62,11 @@ For an ongoing link, set **Sync** to **Off** on the follower and start both loop
 4. Drag a filled pad to move or swap it. Hover over another bank while dragging to reach its pads. Drop a pad on empty canvas to copy its audio to a sample card. While zoomed in, selecting a pad brings its audio into view at the same time scale. **Full** returns to the entire waveform.
 5. Set the rack's **Default** to **Trigger** to play through once, **Gate** to release early when you let go, or **Loop while held** to repeat until you release the pad, key or MIDI note. Use the visible **Pad sound** controls to override that mode for one pad and edit its fades, pitch, ADSR and **Gate** length (percent of the slice the pad holds before its release stage; 100% = full). Use **Mute group** to make pads stop one another, such as open and closed hi-hats. **Rack level** adjusts the entire rack; **Pad level** adjusts the selected pad. The waveform shows one signed envelope across all source channels without altering stereo playback.
 6. Drop an audio file or a selected waveform region onto any pad. **Clear sound** removes the dropped audio and restores the underlying slice if there is one.
+7. **Rack sequence**: select a pad, click steps in the **Sequence** strip to put that pad on those steps (16th notes, 4–32 steps), then **Play**. The groove loops at the master BPM and pads stay playable live over it, like a sampler with a loop inside. A step with another pad shows a mark underneath. Moving a pad carries its steps with it.
+
+## Sequencer card (channel rack)
+
+Add a **Sequencer** card from the toolbar. Each row is a drum rack or instrument (add with **+ Row** or drag the card in); click steps to trigger that row — a rack row restarts its groove, an instrument row plays its root note (note wires layer as usual). Steps are 16ths on the master BPM, 4–32 long; **M** mutes a row live and silences a groove it started. **Arm** the card for MIDI: note 36 triggers row 1, 37 row 2, and so on. Pattern cards stay the loop launcher — the Sequencer is the step layer, so launch sections with Pattern and chop with steps/pads. **Panic** stops sequencers and rack grooves too. Sequencer cards and rack grooves save in project format 51; older projects load unchanged.
 
 ## Browse and save samples
 

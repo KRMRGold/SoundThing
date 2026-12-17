@@ -553,6 +553,45 @@ details.card-output .output-options label { display: flex; align-items: center; 
   flex: 1; min-width: 0; text-overflow: ellipsis; padding: 4px 6px; border: 1px solid var(--pg-border, var(--design-border, #51453a));
   border-radius: 5px; background: var(--pg-panel, var(--design-panel, #25211e)); color: var(--pg-text, var(--design-text, #eee8df)); font: inherit;
 }
+
+/* Step sequencer: rack groove strip + FL channel-rack rows. */
+.sequencer-card { border-color: var(--pg-accent, var(--design-accent, #c9a86a)); }
+.sequencer-rows { display: grid; gap: 5px; margin-top: 10px; }
+.sequencer-rows > select {
+  min-height: 30px; padding: 4px; text-align: center; appearance: none; -webkit-appearance: none;
+  border: 1px dashed var(--pg-border, var(--design-border, #685341)); border-radius: 4px;
+  background: transparent; color: var(--pg-muted, var(--design-muted, #d6bda6)); font: inherit; font-size: 11px; cursor: pointer;
+}
+.sequencer-row {
+  display: grid; grid-template-columns: 86px minmax(0, 1fr) auto auto; align-items: center; gap: 5px;
+  padding: 4px 5px; border: 1px solid var(--pg-border, var(--design-border, #5d4c3c)); border-radius: 4px;
+  border-left: 3px solid var(--cell-tint, var(--pg-border, var(--design-border, #5d4c3c)));
+  background: var(--pg-panel, var(--design-panel, #211d19));
+}
+.sequencer-row-muted { opacity: .5; }
+.sequencer-row-muted .sequencer-row-name { text-decoration: line-through; }
+.sequencer-row-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; font-weight: 600; }
+.sequencer-row .card-action { min-height: 22px; padding: 0 4px; border-color: transparent; background: transparent; }
+.sequencer-row-mute[aria-pressed="true"] { color: var(--pg-accent, var(--design-accent, #e8c87e)); }
+.step-grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }
+.step-button {
+  height: 26px; min-width: 0; padding: 0; border-radius: 4px; cursor: pointer;
+  border: 1px solid var(--pg-border, var(--design-border, #51453a));
+  background: var(--pg-surface, var(--design-surface, #2a231c));
+}
+.step-button.step-beat { background: color-mix(in srgb, var(--pg-accent, var(--design-accent, #c99a75)) 14%, var(--pg-surface, var(--design-surface, #2a231c))); }
+.step-button[aria-pressed="true"] { background: var(--pg-accent, var(--design-accent, #c99a75)); border-color: var(--pg-accent, var(--design-accent, #e8c87e)); }
+.step-button.step-other { box-shadow: inset 0 -4px 0 var(--pg-muted, var(--design-muted, #9d9185)); }
+.step-button.step-current { outline: 2px solid var(--pg-text, var(--design-text, #eee8df)); outline-offset: -2px; }
+.rack-sequence { margin-top: 8px; display: grid; gap: 5px; }
+.rack-sequence-head { display: flex; align-items: center; gap: 8px; color: var(--pg-muted, var(--design-muted, #c9b7a6)); font-size: 11px; }
+.rack-sequence-head .transport-button { min-width: 54px; padding: 4px 10px; }
+.rack-sequence-label { font-weight: 600; color: var(--pg-text, var(--design-text, #eee8df)); }
+.rack-sequence-head label { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.rack-sequence-head select, .pattern-bpm select {
+  padding: 2px 4px; border: 1px solid var(--pg-border, var(--design-border, #51453a)); border-radius: 5px;
+  background: var(--pg-panel, var(--design-panel, #25211e)); color: var(--pg-text, var(--design-text, #eee8df)); font: inherit;
+}
 .pattern-hint { margin: 6px 0 0; color: var(--pg-muted, var(--design-muted, #9d9185)); font-size: 10px; }
 .stop-button { padding: 6px 12px; border: 1px solid #51453a; border-radius: 6px; background: #25211e; color: #e9e1d8; font-size: 11px; }
 .stop-button:enabled:hover { border-color: var(--accent); }
@@ -949,7 +988,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .react-flow__edge.selected .react-flow__edge-path { stroke-width: 4; filter: drop-shadow(0 0 4px rgb(255 243 223 / .55)); }
 /* Ports are fat ring targets: colored ring, dark center, colored dot. */
 .react-flow__handle:is(.audio-port,.sync-port,.control-port,.modulation-port,.note-port) {
-  width: 20px; height: 20px; border: 2.5px solid var(--port-color, #a2c1a5);
+  width: 22px; height: 22px; border: 2.5px solid var(--port-color, #a2c1a5);
   background: radial-gradient(circle, var(--port-color, #a2c1a5) 0 3.5px, #211c18 4.5px);
   box-shadow: 0 1px 4px rgb(0 0 0 / .55); cursor: crosshair; z-index: 6;
 }
