@@ -4,7 +4,8 @@ A playable multilooper built around a spatial canvas of independently playable s
 
 Arrange sounds like instruments on a desk, then play, edit, and combine them independently. No conventional arrangement timeline required.
 
-![SoundThing canvas](./2026-11-24.png)
+<img width="1908" height="977" alt="soundthing-demo-readme" src="https://github.com/user-attachments/assets/afe002b4-af56-4a16-8c25-9d555a92eacf" />
+
 
 *Alpha — still in active development. Expect rough edges; projects save in a portable format that older versions can usually still open.*
 
