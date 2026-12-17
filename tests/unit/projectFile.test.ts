@@ -405,9 +405,12 @@ test("format 19 saves a Delay and validates its controls and mixed effect routes
   manifest.routing.delays[0].settings.feedback = 100;
   contents["manifest.json"] = strToU8(JSON.stringify(manifest));
   await expect(readProjectFile(new File([zipSync(contents)], "invalid-delay.soundthing"))).rejects.toThrow("invalid effect settings");
-  await expect(createProjectFile([thing], [source], 100, {
+  // Feedback cycles are format 43 now, not an error.
+  const cyclic = await createProjectFile([thing], [source], 100, {
     ...routing, routes: [...routing.routes, { soundId: "delay", filterId: "filter" }],
-  })).rejects.toThrow("audio routing cycle");
+  });
+  const cyclicManifest = JSON.parse(strFromU8(unzipSync(new Uint8Array(await cyclic.arrayBuffer()))["manifest.json"]));
+  expect(cyclicManifest.version).toBe(43);
 });
 
 test("format 20 includes audio used only by a convolution impulse and validates its settings", async () => {
@@ -440,7 +443,7 @@ test("format 20 includes audio used only by a convolution impulse and validates 
   await expect(readProjectFile(new File([zipSync(contents)], "invalid-ir.soundthing"))).rejects.toThrow("invalid effect settings");
 });
 
-test("format 21 stores a Ducker key independently of audio and rejects incompatible or cyclic signals", async () => {
+test("format 21 stores a Ducker key independently of audio and rejects incompatible signals", async () => {
   const position = { x: 0, y: 0 };
   const routing = {
     filters: [{ id: "filter", name: "Filter 1", position, settings: defaultFilter }],
@@ -457,9 +460,10 @@ test("format 21 stores a Ducker key independently of audio and rejects incompati
   manifest.version = 20;
   contents["manifest.json"] = strToU8(JSON.stringify(manifest));
   await expect(readProjectFile(new File([zipSync(contents)], "old-duck.soundthing"))).rejects.toThrow("invalid effect settings");
+  // A downstream sidechain key is bounded analysis, not an audio cycle.
   await expect(createProjectFile([thing], [source], 120, {
     ...routing, controls: [{ sourceId: "filter", targetId: "ducker" }],
-  })).rejects.toThrow("audio routing cycle");
+  })).resolves.toBeInstanceOf(Blob);
   await expect(createProjectFile([thing], [source], 120, {
     ...routing, controls: [{ sourceId: thing.id, targetId: "filter" }],
   })).rejects.toThrow("invalid control connection");
@@ -657,4 +661,26 @@ test("format 37 preserves creative filter settings and rejects old archives", as
   await expect(readProjectFile(new File([zipSync(archive)],"old.soundthing"))).rejects.toThrow("format 37");
   filters[0].settings.comb!.feedback = 100;
   await expect(createProjectFile([thing],[source],120,{filters,routes:[]})).rejects.toThrow("invalid effect settings");
+});
+
+test("format 43 round-trips fan-out, self-feedback and master sends; older formats reject them", async () => {
+  const position = { x: 0, y: 0 };
+  const routing = {
+    filters: [{ id: "filter", name: "Filter 1", position, settings: defaultFilter }],
+    delays: [{ id: "delay", name: "Delay 1", position, settings: defaultDelay }],
+    routes: [
+      { soundId: thing.id, filterId: "filter" },
+      { soundId: thing.id, filterId: "delay" },
+      { soundId: "delay", filterId: "delay" },
+    ],
+    masterSends: ["delay"],
+  };
+  const archive = await createProjectFile([thing], [source], 120, routing);
+  const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
+  expect(manifest.version).toBe(43);
+  expect(await readProjectFile(new File([archive], "multi.soundthing"))).toMatchObject({ routing });
+  manifest.version = 42;
+  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
+  await expect(readProjectFile(new File([zipSync(contents)], "old-multi.soundthing"))).rejects.toThrow();
 });

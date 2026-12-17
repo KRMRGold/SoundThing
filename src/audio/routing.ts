@@ -82,6 +82,9 @@ export type RoutingGraph = {
   duckers?: StoredDucker[];
   dynamics?: StoredEffect<DynamicsSettings>[];
   routes: AudioRoute[];
+  // Sources that also send to Master alongside their effect routes.
+  // Absent/empty keeps the legacy rule: Master only when unrouted.
+  masterSends?: string[];
   controls?: ControlRoute[];
   modulators?: StoredModulator[];
   modulations?: ModulationRoute[];
@@ -116,6 +119,41 @@ export function canConnectSignal(outputs: SignalOutputs, sourceId: string, targe
     for (const next of outputs.get(id) ?? []) pending.push(next);
   }
   return true;
+}
+
+export const feedbackRouteGain = 0.85;
+export function routeKey(soundId: string, filterId: string) { return JSON.stringify([soundId, filterId]); }
+
+// Routes that close a cycle (self-routes included). The mixer puts
+// capped, soft-clipped, DC-blocked, 1 ms-delayed protection in these.
+export function feedbackRoutes(routes: readonly AudioRoute[]): ReadonlySet<string> {
+  const outputs = new Map<string, string[]>();
+  for (const { soundId, filterId } of routes) outputs.set(soundId, [...(outputs.get(soundId) ?? []), filterId]);
+  const reaches = (from: string, goal: string) => {
+    const seen = new Set<string>(); const pending = [from];
+    while (pending.length) {
+      const id = pending.pop()!;
+      if (id === goal) return true;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      pending.push(...(outputs.get(id) ?? []));
+    }
+    return false;
+  };
+  return new Set(routes.filter(({ soundId, filterId }) => reaches(filterId, soundId))
+    .map(({ soundId, filterId }) => routeKey(soundId, filterId)));
+}
+
+export function usesMultiRouting(routing: RoutingGraph | undefined) {
+  if (!routing) return false;
+  if (routing.masterSends?.length) return true;
+  const perSource = new Map<string, number>();
+  for (const { soundId } of routing.routes) {
+    const count = (perSource.get(soundId) ?? 0) + 1;
+    if (count > 1) return true;
+    perSource.set(soundId, count);
+  }
+  return feedbackRoutes(routing.routes).size > 0;
 }
 
 function hasSignalCycle(outputs: SignalOutputs) {
@@ -173,11 +211,14 @@ function isStoredEffect<T extends EffectSettings>(value: unknown, validate: (set
     && !!position && Number.isFinite(position.x) && Number.isFinite(position.y) && validate(settings);
 }
 
-// Each card sends to one downstream effect or to the master.
+// Cards may fan out to several effects (and back into themselves);
+// duplicate routes are rejected and feedback routes are protected in
+// the mixer. allowMultiRouting=false restores the legacy single-output,
+// acyclic rules for older project formats.
 export function validateRouting(value: unknown, soundIds: Set<string>, cardIds = soundIds, allowEffectRoutes = true, allowDelays = true,
-  allowReverbs = true, allowControls = true, allowModulation = true, allowDynamics = true): RoutingGraph {
+  allowReverbs = true, allowControls = true, allowModulation = true, allowDynamics = true, allowMultiRouting = true): RoutingGraph {
   if (!value || typeof value !== "object") throw new Error("This project has no valid audio routing.");
-  const { filters, delays, reverbs, duckers, dynamics, routes, controls, modulators, modulations } = value as Partial<RoutingGraph>;
+  const { filters, delays, reverbs, duckers, dynamics, routes, masterSends, controls, modulators, modulations } = value as Partial<RoutingGraph>;
   if (!Array.isArray(filters) || !filters.every((filter) => isStoredEffect(filter, isFilterSettings)) || !Array.isArray(routes)
     || (delays !== undefined && (!allowDelays || !Array.isArray(delays) || !delays.every((delay) => isStoredEffect(delay, isDelaySettings))))
     || (reverbs !== undefined && (!allowReverbs || !Array.isArray(reverbs) || !reverbs.every((reverb) => isStoredEffect(reverb, isReverbSettings))))
@@ -185,6 +226,8 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
     || (dynamics !== undefined && (!allowDynamics || !Array.isArray(dynamics) || !dynamics.every(effect => isStoredEffect(effect, isDynamicsSettings))))
     || (controls !== undefined && (!allowControls || !Array.isArray(controls)))
     || (modulators !== undefined && (!allowModulation || !Array.isArray(modulators) || !modulators.every(isStoredModulator)))
+    || (masterSends !== undefined && (!allowMultiRouting || !Array.isArray(masterSends)
+      || !masterSends.every((id) => typeof id === "string" && id.length > 0)))
     || (modulations !== undefined && (!allowModulation || !Array.isArray(modulations)))) {
     throw new Error("This project has invalid effect settings or audio routing.");
   }
@@ -192,7 +235,7 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
   const effectIds = new Set<string>();
   const routing = { filters, ...(delays?.length && { delays }), ...(reverbs?.length && { reverbs }), ...(duckers?.length && { duckers }),
     ...(dynamics?.length && { dynamics }),
-    routes, ...(controls?.length && { controls }), ...(modulators?.length && { modulators }), ...(modulations?.length && { modulations }) };
+    routes, ...(masterSends?.length && { masterSends }), ...(controls?.length && { controls }), ...(modulators?.length && { modulators }), ...(modulations?.length && { modulations }) };
   const parameterTargets = new Map<string, ParameterTarget>([...soundIds].map((id) => [id, "sound"]));
   for (const effect of routingEffects(routing)) {
     if (effectIds.has(effect.id) || cardIds.has(effect.id)) throw new Error("This project contains duplicate card IDs.");
@@ -201,15 +244,22 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
     if (kind) parameterTargets.set(effect.id, kind);
   }
 
+  const seenRoutes = new Set<string>();
   const outputs = new Map<string, string>();
   for (const entry of routes) {
     if (!entry || typeof entry !== "object") throw new Error("This project has an invalid audio connection.");
     const { soundId, filterId } = entry;
     if ((!soundIds.has(soundId) && !(allowEffectRoutes && effectIds.has(soundId)))
-      || !effectIds.has(filterId) || outputs.has(soundId)) {
+      || !effectIds.has(filterId) || seenRoutes.has(routeKey(soundId, filterId))
+      || (!allowMultiRouting && outputs.has(soundId))) {
       throw new Error("This project has an invalid audio connection.");
     }
+    seenRoutes.add(routeKey(soundId, filterId));
     outputs.set(soundId, filterId);
+  }
+  if (masterSends && (new Set(masterSends).size !== masterSends.length
+    || masterSends.some((id) => !soundIds.has(id) && !effectIds.has(id)))) {
+    throw new Error("This project has an invalid audio connection.");
   }
   const duckerIds = new Set(duckers?.map(({ id }) => id));
   const keyed = new Set<string>();
@@ -220,7 +270,7 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
     }
     keyed.add(entry.targetId);
   }
-  if (hasSignalCycle(signalOutputs(routing))) throw new Error("This project contains an audio routing cycle.");
+  if (!allowMultiRouting && hasSignalCycle(signalOutputs(routing))) throw new Error("This project contains an audio routing cycle.");
 
   const modulatorIds = new Set<string>();
   for (const { id } of modulators ?? []) {

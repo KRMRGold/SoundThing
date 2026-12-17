@@ -63,8 +63,8 @@ function loadAppearance(): Appearance {
 const waveform = Array.from({length:512},(_,i) => (0.23+0.6*Math.abs(Math.sin(i*0.071)))*Math.exp(-((i%64)/90))*(0.75+0.25*Math.cos(i*1.8)));
 const rack = () => normalizeDrumRack({...normalizeDrumRack(undefined,0,4),mode:"manual",pads:Array.from({length:8},(_,i)=>makePad(i*0.5))},0,4);
 const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
-  {id:"preview-sample",name:"Sample",data:{loop:true,fadeIn:0.12,fadeOut:0.3,outputEffectId:"preview-filter",tempo:{originalBpm:120,sync:"off",quantize:"none"}}},
-  {id:"preview-filter",name:"Filter",data:{effect:defaultFilter,outputEffectId:"preview-delay"}},
+  {id:"preview-sample",name:"Sample",data:{loop:true,fadeIn:0.12,fadeOut:0.3,outputEffectIds:["preview-filter"],tempo:{originalBpm:120,sync:"off",quantize:"none"}}},
+  {id:"preview-filter",name:"Filter",data:{effect:defaultFilter,outputEffectIds:["preview-delay"]}},
   {id:"preview-delay",name:"Delay",data:{effect:defaultDelay}},
   {id:"preview-instrument",name:"Instrument",data:{instrument:defaultInstrument}},
   {id:"preview-rack",name:"Drum rack",data:{rack:rack()}},
@@ -161,17 +161,19 @@ function Playground() {
   const routing = useMemo(()=>canvasRouting(nodes),[nodes]);
   const effects = useMemo(()=>routingEffects(routing),[routing]);
   const outputs = useMemo(()=>signalOutputs(routing),[routing]);
-  const setOutput = (id:string,outputEffectId?:string)=>{if(!outputEffectId||canConnectSignal(outputs,id,outputEffectId))patch(id,{outputEffectId});};
+  const setOutputs = (id:string,outputEffectIds:string[],masterOutput:boolean|undefined)=>patch(id,{outputEffectIds:outputEffectIds.length?outputEffectIds:undefined,masterOutput});
+  const addOutput = (id:string,effectId:string)=>{const node=nodes.find(n=>n.id===id);if(node&&!(node.data.outputEffectIds??[]).includes(effectId))setOutputs(id,[...(node.data.outputEffectIds??[]),effectId],canConnectSignal(outputs,id,effectId)?node.data.masterOutput:true);};
+  const removeOutput = (id:string,effectId:string)=>{const node=nodes.find(n=>n.id===id);if(node)setOutputs(id,(node.data.outputEffectIds??[]).filter(x=>x!==effectId),node.data.masterOutput);};
   const mapParameter = (id:string,target:ModulationTarget)=>patch(id,d=>({modulationTargets:[...(d.modulationTargets??[]).filter(t=>modulationTargetKey(t)!==modulationTargetKey(target)),target]}));
   const unmapParameter = (id:string,target:ModulationTarget)=>patch(id,d=>({modulationTargets:d.modulationTargets?.filter(t=>modulationTargetKey(t)!==modulationTargetKey(target))}));
   const edges:Edge[] = appearance.wires ? [
     ...nodes.flatMap(n=>n.data.tempo?.linkReferenceId && nodes.some(source=>source.id===n.data.tempo?.linkReferenceId) ? [{id:"s-"+n.id,source:n.data.tempo.linkReferenceId,target:n.id,sourceHandle:"sync-out",targetHandle:"sync-in",className:"sync-wire"}] : []),
-    ...(routing?.routes??[]).map(({soundId,filterId})=>({id:"a-"+soundId,source:soundId,target:filterId,sourceHandle:"audio-out",targetHandle:"audio-in",className:"audio-wire"})),
+    ...(routing?.routes??[]).map(({soundId,filterId})=>({id:"a-"+soundId+"->"+filterId,source:soundId,target:filterId,sourceHandle:"audio-out",targetHandle:"audio-in",className:"audio-wire"})),
     ...(routing?.modulations??[]).map(({sourceId,targetId,parameter})=>({id:"m-"+sourceId+"-"+targetId+"-"+parameter,source:sourceId,target:targetId,sourceHandle:"modulation-out",targetHandle:"modulation-in",className:"modulation-wire"})),
     ...(routing?.controls??[]).map(({sourceId,targetId})=>({id:"c-"+targetId,source:sourceId,target:targetId,sourceHandle:"control-out",targetHandle:"control-in",className:"control-wire"}))
   ]: [];
   function connect(wire:Connection) {
-    if(wire.sourceHandle==="audio-out"&&wire.targetHandle==="audio-in")setOutput(wire.source,wire.target);
+    if(wire.sourceHandle==="audio-out"&&wire.targetHandle==="audio-in")addOutput(wire.source,wire.target);
     else if(wire.sourceHandle==="control-out"&&wire.targetHandle==="control-in")patch(wire.target,{controlSourceId:wire.source});
     else if(wire.sourceHandle==="sync-out"&&wire.targetHandle==="sync-in"&&wire.source!==wire.target)patch(wire.target,d=>d.tempo?{tempo:{...d.tempo,linkReferenceId:wire.source}}:{});
   }
@@ -181,7 +183,7 @@ function Playground() {
     destinations:nodes.map(n=>({id:n.id,name:n.data.sourceName,parameters:availableTargetParameters(n.data)})),
     mapped:new Set((routing?.modulations??[]).map(modulationTargetKey)),cancelMapping:noop,mapParameter,unmapParameter,
     updateMapping:mapParameter,updateModulator:(id:string,modulator:NonNullable<SoundThingData["modulator"]>)=>patch(id,{modulator:{...modulator,bypass:true}}),
-    setOutput,setControlSource:(id:string,controlSourceId?:string)=>patch(id,{controlSourceId})
+    setOutputs,addOutput,removeOutput,setControlSource:(id:string,controlSourceId?:string)=>patch(id,{controlSourceId})
   };
   const style = Object.fromEntries([...colors.map(([key])=>["--pg-"+key,appearance[key]]),...ranges.map(([key,,,,,,unit])=>["--pg-"+key,appearance[key]+unit]),["--pg-shadow-alpha",appearance.shadow/100],["--pg-card-background",appearance.gradient?"linear-gradient(145deg,var(--pg-surface),var(--pg-panel))":"var(--pg-surface)"]]) as CSSProperties;
   function exportAppearance() {

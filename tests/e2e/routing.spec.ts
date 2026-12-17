@@ -13,6 +13,14 @@ async function importTone(page: Page, name = "route-tone.wav", audio = wav) {
   return card;
 }
 
+
+async function chooseOutput(card: Locator, label: string) {
+  const summary = card.locator("details.card-output summary");
+  await summary.click();
+  await card.getByRole("checkbox", { name: label, exact: true }).check();
+  await summary.click();
+}
+
 async function fit(page: Page) {
   await page.getByRole("button", { name: "Fit View" }).click();
 }
@@ -161,8 +169,8 @@ test("distortion adds harmonics, compressor controls level and their chain reope
   const distortion = page.getByRole("article", { name: "Distortion 1", exact: true });
   const compressor = page.getByRole("article", { name: "Compressor 1", exact: true });
   const knob = (card: Locator, name: string) => card.getByRole("slider", { name, exact: true });
-  const output = (card: Locator) => card.getByRole("combobox", { name: "Audio output" });
-  await output(source).selectOption({ label: "Distortion 1" });
+  const output = (card: Locator) => card.locator("details.card-output summary");
+  await chooseOutput(source, "Distortion 1");
   await knob(distortion, "Drive").fill("30");
   await knob(distortion, "Tone").fill("16000");
   await knob(distortion, "Output level").fill("-12");
@@ -179,7 +187,7 @@ test("distortion adds harmonics, compressor controls level and their chain reope
   await bypass.press("Enter");
   const dry = 0.25 * 10 ** (-6 / 20) / Math.SQRT2;
   await expect.poll(async () => Math.abs(await masterRms(page) - dry)).toBeLessThan(0.008);
-  await output(distortion).selectOption({ label: "Compressor 1" });
+  await chooseOutput(distortion, "Compressor 1");
   await knob(compressor, "Threshold").fill("-36");
   await knob(compressor, "Ratio").fill("10");
   await knob(compressor, "Attack").fill("5");
@@ -202,8 +210,8 @@ test("distortion adds harmonics, compressor controls level and their chain reope
   await expect(page.getByText(/Opened dynamics\.soundthing/)).toBeVisible();
   await expect(knob(distortion, "Wet / dry")).toHaveValue("80");
   await expect(knob(compressor, "Makeup gain")).toHaveValue("12");
-  await expect(output(source).locator("option:checked")).toHaveText("Distortion 1");
-  await expect(output(distortion).locator("option:checked")).toHaveText("Compressor 1");
+  await expect(output(source)).toContainText("Distortion 1");
+  await expect(output(distortion)).toContainText("Compressor 1");
 });
 
 test("wires a playing sampler to an audible filter and restores saved routing", async ({ page }, testInfo) => {
@@ -223,7 +231,7 @@ test("wires a playing sampler to an audible filter and restores saved routing", 
 
   await wireCards(page, sound, effect);
   await expect(page.locator(".react-flow__edge.audio-wire")).toHaveCount(1);
-  await expect(sound.getByRole("combobox", { name: "Audio output" }).locator("option:checked")).toHaveText("Filter 1");
+  await expect(sound.locator("details.card-output summary")).toContainText("Filter 1");
   await expect.poll(() => masterRms(page)).toBeLessThan(dry / 20);
   await expect(sound.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
 
@@ -277,11 +285,11 @@ test("deleting two selected filters reroutes a live loop to Master and Undo rest
   await fit(page);
   const first = page.getByRole("article", { name: "Filter 1", exact: true });
   const second = page.getByRole("article", { name: "Filter 2", exact: true });
-  const output = sound.getByRole("combobox", { name: "Audio output" });
+  const output = sound.locator("details.card-output summary");
   const wires = page.locator(".react-flow__edge.audio-wire");
   await first.getByRole("slider", { name: "Cutoff" }).press("Home");
-  await output.selectOption({ label: "Filter 1" });
-  await first.getByRole("combobox", { name: "Audio output" }).selectOption({ label: "Filter 2" });
+  await chooseOutput(sound, "Filter 1");
+  await chooseOutput(first, "Filter 2");
   await expect(wires).toHaveCount(2);
   await sound.getByRole("button", { name: "Play", exact: true }).press("Enter");
   await expect(sound.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
@@ -295,12 +303,12 @@ test("deleting two selected filters reroutes a live loop to Master and Undo rest
   await expect.poll(() => masterRms(page)).toBeGreaterThan(0.05);
   await page.keyboard.press("Control+z");
   await expect(wires).toHaveCount(2);
-  await expect(output.locator("option:checked")).toHaveText("Filter 1");
+  await expect(output).toContainText("Filter 1");
   await expect(sound.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await expect.poll(() => masterRms(page)).toBeLessThan(0.005);
 });
 
-test("chains filters live, rejects feedback, and restores the chain on reopen", async ({ page }, testInfo) => {
+test("chains filters live, allows protected feedback, and restores the chain on reopen", async ({ page }, testInfo) => {
   test.setTimeout(60_000);
   await page.goto("/");
   const sound = await importTone(page);
@@ -311,22 +319,20 @@ test("chains filters live, rejects feedback, and restores the chain on reopen", 
   await fit(page);
   const first = page.getByRole("article", { name: "Filter 1", exact: true });
   const second = page.getByRole("article", { name: "Filter 2", exact: true });
-  const output = (card: Locator) => card.getByRole("combobox", { name: "Audio output" });
+  const output = (card: Locator) => card.locator("details.card-output summary");
   const bypass = (card: Locator) => card.getByRole("button", { name: "Bypass", exact: true });
   const wires = page.locator(".react-flow__edge.audio-wire");
   await first.getByRole("slider", { name: "Cutoff" }).press("Home");
   await second.getByRole("slider", { name: "Cutoff" }).press("Home");
   await sound.getByRole("button", { name: "Play", exact: true }).press("Enter");
   await expect.poll(() => masterRms(page)).toBeGreaterThan(0.05);
-  await output(sound).selectOption({ label: "Filter 1" });
+  await chooseOutput(sound, "Filter 1");
   await wireCards(page, first, second);
   await expect(wires).toHaveCount(2);
-  await expect(output(first).locator("option:checked")).toHaveText("Filter 2");
-  await expect(output(second).getByRole("option", { name: "Filter 1" })).toHaveCount(0);
-
+  await expect(output(first)).toContainText("Filter 2");
   await wireCards(page, second, first);
-  await expect(wires).toHaveCount(2);
-  await expect(output(second)).toHaveValue("");
+  await expect(wires).toHaveCount(3);
+  await expect(output(second)).toContainText("Master + Filter 1");
   await expect.poll(() => masterRms(page)).toBeLessThan(0.005);
   await bypass(first).press("Enter");
   await expect.poll(() => masterRms(page)).toBeLessThan(0.005);
@@ -338,24 +344,24 @@ test("chains filters live, rejects feedback, and restores the chain on reopen", 
 
   await first.getByRole("button", { name: "Delete card", exact: true }).press("Enter");
   await expect(wires).toHaveCount(1);
-  await expect(output(sound).locator("option:checked")).toHaveText("Filter 2");
+  await expect(output(sound)).toContainText("Filter 2");
   await expect.poll(() => masterRms(page)).toBeLessThan(0.005);
   await expect(sound.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
-  await expect(wires).toHaveCount(2);
-  await expect(output(first).locator("option:checked")).toHaveText("Filter 2");
+  await expect(wires).toHaveCount(3);
+  await expect(output(first)).toContainText("Filter 2");
 
   const saved = page.waitForEvent("download");
   await projectAction(page, "Save project");
   const path = testInfo.outputPath("filter-chain.soundthing");
   await (await saved).saveAs(path);
   await page.reload();
-  await expect(wires).toHaveCount(2);
+  await expect(wires).toHaveCount(3);
   const chooser = page.waitForEvent("filechooser");
   await projectAction(page, "Open project");
   await (await chooser).setFiles(path);
   await expect(page.getByText(/Opened filter-chain\.soundthing/)).toBeVisible();
-  await expect(output(first).locator("option:checked")).toHaveText("Filter 2");
+  await expect(output(first)).toContainText("Filter 2");
   await sound.getByRole("button", { name: "Play", exact: true }).press("Enter");
   await bypass(first).press("Enter");
   await expect.poll(() => masterRms(page)).toBeLessThan(0.005);
@@ -377,10 +383,10 @@ test("a Delay in an effects chain repeats on the master beat and restores its se
   const feedback = delay.getByRole("slider", { name: "Feedback", exact: true });
   const mix = delay.getByRole("slider", { name: "Mix", exact: true });
   const bypass = delay.getByRole("button", { name: "Bypass", exact: true });
-  await sound.getByRole("combobox", { name: "Audio output" }).selectOption({ label: "Filter 1" });
+  await chooseOutput(sound, "Filter 1");
   await wireCards(page, filter, delay);
   await expect(page.locator(".react-flow__edge.audio-wire")).toHaveCount(2);
-  await expect(delay.getByRole("combobox", { name: "Audio output" }).getByRole("option", { name: "Filter 1" })).toHaveCount(0);
+  await expect(delay.locator("details.card-output summary")).toContainText("Master");
   await feedback.fill("50");
   await mix.fill("50");
 
@@ -424,7 +430,7 @@ test("a Delay in an effects chain repeats on the master beat and restores its se
   await expect(page.locator(".react-flow__edge.audio-wire")).toHaveCount(2);
   await expectEchoes(0.45);
   await delay.getByRole("button", { name: "Delete card", exact: true }).press("Enter");
-  await expect(filter.getByRole("combobox", { name: "Audio output" })).toHaveValue("");
+  await expect(filter.locator("details.card-output summary")).toContainText("Master");
   await expect(page.locator(".react-flow__edge.audio-wire")).toHaveCount(1);
   await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
   await expect(readout).toHaveText("450 ms");
@@ -446,7 +452,7 @@ test("convolution processes two routed sources with bundled and custom impulses"
   const bypass = reverb.getByRole("button", { name: "Bypass", exact: true });
   await expect(impulse.locator("option")).toHaveCount(6);
   await wireCards(page, sound, reverb);
-  await second.getByRole("combobox", { name: "Audio output" }).selectOption({ label: "Reverb 1" });
+  await chooseOutput(second, "Reverb 1");
   await expect(page.locator(".react-flow__edge.audio-wire")).toHaveCount(2);
   const ids = await Promise.all([sound, second].map((card) =>
     card.evaluate((node) => node.closest(".react-flow__node")!.getAttribute("data-id")!)));
@@ -507,7 +513,7 @@ test("a dragged waveform region and its fades survive cleanup, recovery and a fr
   await fit(page);
   const reverb = page.getByRole("article", { name: "Reverb 1", exact: true });
   const impulse = reverb.getByRole("combobox", { name: "Impulse response", exact: true });
-  await sound.getByRole("combobox", { name: "Audio output" }).selectOption({ label: "Reverb 1" });
+  await chooseOutput(sound, "Reverb 1");
   await sample.getByRole("slider", { name: "Start", exact: true }).fill("0.4");
   await sample.getByRole("slider", { name: "End", exact: true }).fill("1.2");
   await sample.getByRole("slider", { name: "Fade Out", exact: true }).fill("0.1");
@@ -577,8 +583,8 @@ test("instrument voices and rack hits can share a filter", async ({ page }) => {
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("1");
   await rack.getByRole("button", { name: "Slice", exact: true }).click();
   await rack.getByText("Slices & pads", { exact: true }).click();
-  await instrument.getByRole("combobox", { name: "Audio output" }).selectOption({ label: "Filter 1" });
-  await rack.getByRole("combobox", { name: "Audio output" }).selectOption({ label: "Filter 1" });
+  await chooseOutput(instrument, "Filter 1");
+  await chooseOutput(rack, "Filter 1");
   await expect(page.locator(".react-flow__edge.audio-wire")).toHaveCount(2);
 
   await instrument.getByRole("button", { name: "Arm", exact: true }).click();
@@ -610,7 +616,7 @@ test("a Ducker uses a separate control wire, preserves the trigger audio, and re
   const sidechain = ducker.getByRole("combobox", { name: "Sidechain source" });
   const bypass = ducker.getByRole("button", { name: "Bypass", exact: true });
   await expect(sidechain.getByRole("option", { name: "Ducker 1", exact: true })).toHaveCount(0);
-  await bass.getByRole("combobox", { name: "Audio output" }).selectOption({ label: "Ducker 1" });
+  await chooseOutput(bass, "Ducker 1");
   await ducker.getByRole("slider", { name: "Amount", exact: true }).fill("80");
   await ducker.getByRole("slider", { name: "Release", exact: true }).fill("240");
   for (const card of [bass, key]) {
@@ -634,7 +640,7 @@ test("a Ducker uses a separate control wire, preserves the trigger audio, and re
   await expect(page.locator(".react-flow__edge.control-wire")).toHaveCount(1);
   await expect.poll(() => levelAt(page, 220)).toBeLessThan(bassLevel - 8);
   await expect.poll(() => levelAt(page, 880)).toBeCloseTo(keyLevel, 0);
-  await expect(key.getByRole("combobox", { name: "Audio output" })).toHaveValue("");
+  await expect(key.locator("details.card-output summary")).toContainText("Master");
   await sidechain.selectOption("");
   await expect(page.locator(".react-flow__edge.control-wire")).toHaveCount(0);
   await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
@@ -678,7 +684,7 @@ test("a failed sidechain worklet leaves the program audio audible", async ({ pag
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Ducker");
   const ducker = page.getByRole("article", { name: "Ducker 1", exact: true });
   await expect(ducker.getByText("Sidechain unavailable", { exact: true })).toBeVisible();
-  await sound.getByRole("combobox", { name: "Audio output" }).selectOption({ label: "Ducker 1" });
+  await chooseOutput(sound, "Ducker 1");
   await sound.getByRole("button", { name: "Play", exact: true }).press("Enter");
   await expect.poll(() => masterRms(page)).toBeGreaterThan(0.03);
 });
@@ -715,7 +721,7 @@ test("one live scope follows Master or the selected output while routing changes
   await playing.getByText("route-tone.wav", { exact: true }).click();
   await expect(panel.getByText("route-tone.wav", { exact: true })).toBeVisible();
   await expect.poll(() => scopeHeight(display)).toBeGreaterThan(8);
-  await playing.getByRole("combobox", { name: "Audio output" }).selectOption({ label: "Filter 1" });
+  await chooseOutput(playing, "Filter 1");
   await expect(page.locator(".react-flow__edge.audio-wire")).toHaveCount(1);
   const filter = page.getByRole("article", { name: "Filter 1", exact: true });
   await filter.getByRole("slider", { name: "Cutoff" }).press("Home");
@@ -750,7 +756,7 @@ test("Master scope shows a reverb tail after the one-shot ends and then flattens
   await expect(reverb.getByRole("combobox", { name: "Impulse response" }).locator("option:checked")).toHaveText("delayed-tone.wav");
   await reverb.getByRole("slider", { name: "Dry", exact: true }).fill("0");
   await reverb.getByRole("slider", { name: "Wet", exact: true }).fill("100");
-  await sound.getByRole("combobox", { name: "Audio output" }).selectOption({ label: "Reverb 1" });
+  await chooseOutput(sound, "Reverb 1");
   await page.getByRole("button", { name: "Live scope" }).click();
   const display = page.getByRole("img", { name: "Live waveform" });
   await expect.poll(() => scopeHeight(display)).toBe(2);
@@ -1004,4 +1010,37 @@ test("limiter card and master limiter controls work", async ({ page }) => {
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await expect(ceiling).toBeDisabled();
   await page.screenshot({ path: "test-results/limiter-card-master.png" });
+});
+
+test("fan-out to two effects and protected self-feedback delay decays", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  const sound = await importTone(page);
+  const add = page.getByRole("combobox", { name: "Add effects or modulation" });
+  await add.selectOption("Filter");
+  await add.selectOption("Delay");
+  await fit(page);
+  const filter = page.getByRole("article", { name: "Filter 1", exact: true });
+  const delay = page.getByRole("article", { name: "Delay 1", exact: true });
+  const wires = page.locator(".react-flow__edge.audio-wire");
+  // Fan-out: one sound into both effects at once.
+  await chooseOutput(sound, "Filter 1");
+  await chooseOutput(sound, "Delay 1");
+  await expect(wires).toHaveCount(2);
+  await expect(sound.locator("details.card-output summary")).toContainText("Filter 1 + Delay 1");
+  // Self-feedback on the delay via its output picker; Master stays on.
+  await chooseOutput(delay, "Delay 1 (itself)");
+  await expect(wires).toHaveCount(3);
+  await expect(delay.locator("details.card-output summary")).toContainText("Master + Delay 1 (itself)");
+  await delay.getByRole("slider", { name: "Mix", exact: true }).fill("60");
+  await delay.getByRole("slider", { name: "Feedback", exact: true }).fill("0");
+  await sound.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expect.poll(() => masterRms(page)).toBeGreaterThan(0.01);
+  // Bounded: feedback cannot run away past a sane ceiling.
+  await page.waitForTimeout(1500);
+  expect(await masterRms(page)).toBeLessThan(0.9);
+  await sound.getByRole("button", { name: "Stop", exact: true }).press("Enter");
+  // Decays away after the source stops instead of latching.
+  await expect.poll(() => masterRms(page), { timeout: 8000 }).toBeLessThan(0.005);
+  void filter;
 });

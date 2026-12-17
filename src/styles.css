@@ -63,6 +63,10 @@ button { cursor: pointer; }
 .effect-card { border-color: var(--design-effect, #aac9ac); --knob-accent: var(--design-effect, #aac9ac); }
 .effect-option, .card-output { display: flex; align-items: center; gap: 7px; margin-top: 9px; color: #d6bda6; font-size: 11px; }
 .effect-option select, .card-output select { min-width: 0; background: #231e1a; border: 1px solid #51453a; border-radius: 5px; color: #eee8df; padding: 3px 5px; font: inherit; }
+details.card-output { display: block; position: relative; }
+details.card-output summary { cursor: pointer; background: #231e1a; border: 1px solid #51453a; border-radius: 5px; color: #eee8df; padding: 3px 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+details.card-output .output-options { position: absolute; left: 0; bottom: calc(100% + 4px); z-index: 30; display: grid; gap: 2px; min-width: 150px; max-height: 220px; overflow: auto; background: #2a231d; border: 1px solid #51453a; border-radius: 7px; padding: 7px 9px; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+details.card-output .output-options label { display: flex; align-items: center; gap: 7px; color: #eee8df; cursor: pointer; white-space: nowrap; }
 
 .limiter-visual { display: flex; gap: 10px; margin-top: 10px; align-items: stretch; }
 .limiter-wave { position: relative; flex: 1; min-width: 0; height: 150px; border: 1px solid var(--design-border, #423a30); background: #171513; overflow: hidden; }

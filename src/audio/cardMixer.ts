@@ -1,5 +1,5 @@
 import * as Tone from "tone";
-import { delaySeconds, filterUsesGain, filterUsesResonance, isCreativeFilter, maxDelaySeconds, type AudioRoute, type ControlRoute, type EffectSettings, type StoredEffect } from "./routing";
+import { delaySeconds, feedbackRouteGain, feedbackRoutes, filterUsesGain, filterUsesResonance, isCreativeFilter, maxDelaySeconds, routeKey, type AudioRoute, type ControlRoute, type EffectSettings, type StoredEffect } from "./routing";
 import { createCreativeFilter } from "./creativeFilters";
 import { createDucker } from "./ducker";
 import { createCompressor, createDistortion, createLimiter } from "./dynamics";
@@ -11,7 +11,8 @@ import { defaultBpm } from "./tempo";
 import { createSamplePitch } from "./samplePitch";
 import { defaultStereoWidth, type CardMix } from "./cardPresentation";
 
-type MixerOutput = { send: GainNode; target: EffectChannel | null | undefined };
+type RouteConnection = { nodes: AudioNode[]; feedback: boolean };
+type MixerOutput = { send: GainNode; connections: Map<string, RouteConnection> };
 type SoundChannel = MixerOutput & { input: GainNode; level: GainNode; pan: StereoPannerNode; gate: GainNode;
   pitch?: ReturnType<typeof createSamplePitch>; semitones?: number; width?: ReturnType<typeof connectStereoWidth> };
 type ReadSource = (sourceId: string) => AudioBuffer | undefined;
@@ -61,7 +62,7 @@ function connectStereoWidth(context: BaseAudioContext, input: AudioNode, output:
 class EffectChannel implements MixerOutput {
   readonly input: GainNode;
   readonly send: GainNode;
-  target: MixerOutput["target"];
+  readonly connections = new Map<string, RouteConnection>();
   private readonly processor: BiquadFilterNode | DelayNode | ConvolverNode | GainNode | DynamicsCompressorNode;
   private readonly distortion?: ReturnType<typeof createDistortion>;
   private readonly compressor?: ReturnType<typeof createCompressor>;
@@ -264,7 +265,8 @@ class CardMixer {
   private readonly captures = new Map<GainNode, (id: string) => boolean>();
   private readonly controlConnections = new Map<string, { sourceId: string; output: GainNode; input: GainNode }>();
   private soundIds = new Set<string>();
-  private routes = new Map<string, string>();
+  private routes: readonly AudioRoute[] = [];
+  private masterSends = new Set<string>();
   private readonly modulation: ModulationEngine;
   private modulationPlan?: ModulationPlan;
 
@@ -272,24 +274,87 @@ class CardMixer {
     this.modulation = new ModulationEngine(context);
   }
 
-  private connectTarget(channel: MixerOutput, target: EffectChannel | null) {
-    if (target) channel.send.connect(target.input);
-    else Tone.connect(channel.send, Tone.getDestination());
-    channel.target = target;
+  // One connection per destination ("master" or an effect id). Feedback
+  // routes (self/cycle) pass through capped gain, a DC-blocking highpass,
+  // a tanh soft clip and a 1 ms delay: WebAudio cycles need a DelayNode,
+  // and the bounded loop cannot run away or latch at DC. The master
+  // limiter remains the final ceiling.
+  private connectRoute(sourceId: string, channel: MixerOutput, destination: string, feedback: boolean) {
+    if (destination === "master") {
+      Tone.connect(channel.send, Tone.getDestination());
+      channel.connections.set(destination, { nodes: [], feedback: false });
+      return;
+    }
+    const target = this.effects.get(destination);
+    if (!target) return;
+    if (!feedback) {
+      channel.send.connect(target.input);
+      channel.connections.set(destination, { nodes: [], feedback: false });
+      return;
+    }
+    const gain = this.context.createGain();
+    gain.gain.value = feedbackRouteGain;
+    const dcBlock = this.context.createBiquadFilter();
+    dcBlock.type = "highpass";
+    dcBlock.frequency.value = 15;
+    const clip = this.context.createWaveShaper();
+    const curve = new Float32Array(257);
+    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(i / 128 - 1);
+    clip.curve = curve;
+    const delay = this.context.createDelay(0.01);
+    delay.delayTime.value = 0.001;
+    // Clip first, then the capped gain: loop gain stays below 1 at any
+    // level, so feedback always decays instead of latching.
+    channel.send.connect(clip).connect(dcBlock).connect(gain).connect(delay).connect(target.input);
+    channel.connections.set(destination, { nodes: [clip, dcBlock, gain, delay], feedback: true });
+    void sourceId;
   }
 
-  private disconnectTarget(channel: MixerOutput) {
-    if (channel.target === undefined) return;
-    if (channel.target) channel.send.disconnect(channel.target.input);
-    else Tone.disconnect(channel.send, Tone.getDestination());
-    channel.target = undefined;
+  private disconnectRoute(channel: MixerOutput, destination: string) {
+    const connection = channel.connections.get(destination);
+    if (!connection) return;
+    if (destination === "master") Tone.disconnect(channel.send, Tone.getDestination());
+    else if (connection.nodes.length) {
+      channel.send.disconnect(connection.nodes[0]);
+      for (const node of connection.nodes) node.disconnect();
+    } else {
+      const target = this.effects.get(destination);
+      if (target) channel.send.disconnect(target.input);
+    }
+    channel.connections.delete(destination);
+  }
+
+  private disconnectAll(channel: MixerOutput) {
+    for (const destination of [...channel.connections.keys()]) this.disconnectRoute(channel, destination);
+  }
+
+  private desiredDestinations(id: string): Map<string, boolean> {
+    const feedback = feedbackRoutes(this.routes);
+    const desired = new Map<string, boolean>();
+    for (const route of this.routes) {
+      if (route.soundId === id && this.effects.has(route.filterId)) {
+        desired.set(route.filterId, feedback.has(routeKey(route.soundId, route.filterId)));
+      }
+    }
+    if (!desired.size || this.masterSends.has(id)) desired.set("master", false);
+    return desired;
+  }
+
+  private syncConnections(id: string, channel: MixerOutput) {
+    const desired = this.desiredDestinations(id);
+    for (const [destination, connection] of [...channel.connections]) {
+      if (desired.get(destination) !== connection.feedback) this.disconnectRoute(channel, destination);
+    }
+    for (const [destination, feedback] of desired) {
+      if (!channel.connections.has(destination)) this.connectRoute(id, channel, destination, feedback);
+    }
   }
 
   private channel(id: string) {
     const existing = this.channels.get(id);
     if (existing) return existing;
     const channel: SoundChannel = { input: this.context.createGain(), level: this.context.createGain(), pan: this.context.createStereoPanner(),
-      gate: this.context.createGain(), send: this.context.createGain(), target: undefined };
+      gate: this.context.createGain(), send: this.context.createGain(), connections: new Map() };
     // Explicit stereo upmix preserves the old unity center gain for mono sources.
     channel.pan.channelCount = 2;
     channel.pan.channelCountMode = "explicit";
@@ -305,8 +370,7 @@ class CardMixer {
       if (includes(id)) channel.level.connect(capture);
     }
     this.channels.set(id, channel);
-    const destination = this.routes.get(id);
-    this.connectTarget(channel, destination ? this.effects.get(destination) ?? null : null);
+    this.syncConnections(id, channel);
     return channel;
   }
 
@@ -382,7 +446,7 @@ class CardMixer {
   }
 
   update(soundIds: Set<string>, effects: readonly StoredEffect[], routes: readonly AudioRoute[], bpm: number, readSource?: ReadSource,
-    controls: readonly ControlRoute[] = [], modulation?: ModulationPlan, mix: ReadonlyMap<string, CardMix> = new Map()) {
+    controls: readonly ControlRoute[] = [], modulation?: ModulationPlan, mix: ReadonlyMap<string, CardMix> = new Map(), masterSends: readonly string[] = []) {
     const previousMix = this.mix;
     this.soundIds = soundIds;
     this.mix = mix;
@@ -400,7 +464,8 @@ class CardMixer {
       channel.pan.pan.setTargetAtTime(value?.pan ?? 0, this.context.currentTime, 0.01);
       channel.gate.gain.setTargetAtTime(value?.muted || (this.soloActive && !value?.solo) ? 0 : 1, this.context.currentTime, 0.01);
     }
-    this.routes = new Map(routes.map(({ soundId, filterId }) => [soundId, filterId]));
+    this.routes = routes;
+    this.masterSends = new Set(masterSends);
     const activeEffects = new Set(effects.map(({ id }) => id));
     for (const { id, settings } of effects) {
       const effect = this.effects.get(id);
@@ -413,12 +478,6 @@ class CardMixer {
       output.disconnect(input);
       this.controlConnections.delete(id);
     }
-    const changes = new Map<MixerOutput, EffectChannel | null>();
-    const collectChange = (id: string, channel: MixerOutput) => {
-      const targetId = this.routes.get(id);
-      const target = targetId && activeEffects.has(targetId) ? this.effects.get(targetId) ?? null : null;
-      if (target !== channel.target) changes.set(channel, target);
-    };
     for (const [id, channel] of this.channels) {
       if (!soundIds.has(id)) {
         channel.input.disconnect();
@@ -427,22 +486,23 @@ class CardMixer {
         channel.width?.dispose();
         channel.pan.disconnect();
         channel.gate.disconnect();
-        this.disconnectTarget(channel);
+        this.disconnectAll(channel);
         this.channels.delete(id);
-      } else collectChange(id, channel);
+      }
     }
     for (const [id, effect] of this.effects) {
       if (!activeEffects.has(id)) {
-        this.disconnectTarget(effect);
+        // Drop wires into the removed effect before disposing it.
+        for (const channel of [...this.channels.values(), ...this.effects.values()]) this.disconnectRoute(channel, id);
+        this.disconnectAll(effect);
         effect.dispose();
         this.effects.delete(id);
-      } else collectChange(id, effect);
+      }
     }
-    // Disconnect old routes before connecting replacements. Leave analyser taps connected.
-    for (const channel of changes.keys()) this.disconnectTarget(channel);
-    for (const [channel, target] of changes) {
-      this.connectTarget(channel, target);
-    }
+    // Sync every source's destination set (fan-out, fan-in, feedback).
+    // Analyser taps on send stay connected.
+    for (const [id, channel] of this.channels) this.syncConnections(id, channel);
+    for (const [id, effect] of this.effects) if (activeEffects.has(id)) this.syncConnections(id, effect);
     for (const { sourceId, targetId } of controls) {
       if (this.controlConnections.has(targetId)) continue;
       const output = this.output(sourceId);
@@ -459,14 +519,14 @@ class CardMixer {
 const mixers = new WeakMap<BaseAudioContext, CardMixer>();
 
 export function configureCardMixer(soundIds: Set<string>, effects: readonly StoredEffect[], routes: readonly AudioRoute[], bpm: number,
-  readSource?: ReadSource, controls?: readonly ControlRoute[], modulation?: ModulationPlan, mix?: ReadonlyMap<string, CardMix>) {
+  readSource?: ReadSource, controls?: readonly ControlRoute[], modulation?: ModulationPlan, mix?: ReadonlyMap<string, CardMix>, masterSends?: readonly string[]) {
   const context = Tone.getContext().rawContext as BaseAudioContext;
   let mixer = mixers.get(context);
   if (!mixer) {
     mixer = new CardMixer(context);
     mixers.set(context, mixer);
   }
-  mixer.update(soundIds, effects, routes, bpm, readSource, controls, modulation, mix);
+  mixer.update(soundIds, effects, routes, bpm, readSource, controls, modulation, mix, masterSends);
 }
 
 export function getCardInput(id: string | undefined) {

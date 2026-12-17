@@ -11,6 +11,14 @@ async function addLoop(page: Page) {
   return sound;
 }
 
+
+async function chooseOutput(card: Locator, label: string) {
+  const summary = card.locator("details.card-output summary");
+  await summary.click();
+  await card.getByRole("checkbox", { name: label, exact: true }).check();
+  await summary.click();
+}
+
 async function connect(page: Page, from: Locator, to: Locator) {
   await expect(from).toBeVisible();
   await expect(to).toBeVisible();
@@ -151,7 +159,7 @@ test("a mapped effect follows its pattern and the original knob setting returns 
   await page.getByRole("button", { name: "Fit View" }).click();
   const filter = page.getByRole("article", { name: "Filter 1", exact: true });
   const pattern = page.getByRole("article", { name: "Automation 1", exact: true });
-  await sound.getByRole("combobox", { name: "Audio output" }).selectOption({ label: "Filter 1" });
+  await chooseOutput(sound, "Filter 1");
   const unmodulated = await measure(page, 250);
   for (let step = 1; step <= 8; step++) await pattern.getByRole("slider", { name: `Step ${step}`, exact: true }).fill("0");
   await pattern.getByRole("combobox", { name: "Modulation target" }).selectOption({ label: "Filter 1 · Cutoff" });
@@ -196,7 +204,7 @@ test("dragging Map to onto a knob selects that parameter and shows the live valu
   await page.getByRole("button", { name: "Fit View" }).click();
   const pattern = page.getByRole("article", { name: "Automation 1", exact: true });
   const filter = page.getByRole("article", { name: "Filter 1", exact: true });
-  await page.getByRole("article", { name: "mod-tone.wav", exact: true }).getByRole("combobox", { name: "Audio output" }).selectOption({ label: "Filter 1" });
+  await chooseOutput(page.getByRole("article", { name: "mod-tone.wav", exact: true }), "Filter 1");
   for (let i = 1; i <= 8; i++) await pattern.getByRole("slider", { name: `Step ${i}`, exact: true }).fill("0");
   const knob = filter.getByRole("slider", { name: "Cutoff", exact: true });
   const base = await knob.inputValue();

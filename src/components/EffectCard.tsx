@@ -8,14 +8,56 @@ import { maxEffectGainDb } from "../audio/effectGain";
 export type EffectCardPorts = {
   id: string;
   name: string;
-  outputId?: string;
+  outputIds?: readonly string[];
+  masterOutput?: boolean;
   controlOutput?: boolean;
   modulationInput?: boolean;
   destinations: readonly Pick<StoredEffect, "id" | "name">[];
-  onOutput: (effectId: string | undefined) => void;
+  onOutputs: (effectIds: string[], masterOutput: boolean | undefined) => void;
 };
 
-export default function EffectCard({ id, name, outputId, destinations, onOutput, controlOutput, modulationInput, kind, bypass, onBypass, gainDb, onGainChange, children, onDragOver, onDrop }: EffectCardPorts & {
+// Multi-output picker: Master plus any number of effects (including the
+// card itself for feedback). Master is on by default when nothing else
+// is connected.
+export function OutputPicker({ selfId, destinations, outputIds, masterOutput, onOutputs }: {
+  selfId: string;
+  destinations: readonly Pick<StoredEffect, "id" | "name">[];
+  outputIds?: readonly string[];
+  masterOutput?: boolean;
+  onOutputs: (effectIds: string[], masterOutput: boolean | undefined) => void;
+}) {
+  const selected = outputIds ?? [];
+  const master = masterOutput ?? selected.length === 0;
+  const names = destinations.filter(({ id }) => selected.includes(id))
+    .map(({ id, name }) => id === selfId ? `${name} (itself)` : name);
+  const summary = [...(master ? ["Master"] : []), ...names].join(" + ") || "Nothing";
+  const toggle = (effectId: string, checked: boolean) => {
+    const next = checked ? [...selected, effectId] : selected.filter((id) => id !== effectId);
+    // First effect route replaces the default Master send (legacy
+    // behavior); feedback into itself keeps Master on so it is audible.
+    // Removing the last route restores the default Master send.
+    onOutputs(next, checked && effectId === selfId ? true
+      : checked && masterOutput === undefined ? false
+      : !checked && next.length === 0 && masterOutput === false ? undefined
+      : masterOutput);
+  };
+  return <details className="card-output nodrag nopan nowheel">
+    <summary aria-label="Audio output" title="Choose outputs: Master and/or any effects, including itself for feedback">
+      Output · {summary}
+    </summary>
+    <div className="output-options">
+      <label><input type="checkbox" checked={master}
+        onChange={(event) => onOutputs([...selected], event.target.checked)} /> Master</label>
+      {destinations.map(({ id, name }) => <label key={id}>
+        <input type="checkbox" checked={selected.includes(id)}
+          onChange={(event) => toggle(id, event.target.checked)} />
+        {id === selfId ? `${name} (itself)` : name}
+      </label>)}
+    </div>
+  </details>;
+}
+
+export default function EffectCard({ id, name, outputIds, masterOutput, destinations, onOutputs, controlOutput, modulationInput, kind, bypass, onBypass, gainDb, onGainChange, children, onDragOver, onDrop }: EffectCardPorts & {
   gainDb?: number;
   onGainChange: (outputGainDb: number) => void;
   kind: "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter";
@@ -52,13 +94,7 @@ export default function EffectCard({ id, name, outputId, destinations, onOutput,
         value={gainDb ?? 0} display={value => `${value > 0 ? "+" : ""}${value} dB`}
         onChange={onGainChange} />
     </div>
-    <label className="card-output nodrag nopan nowheel">Output
-      <select aria-label="Audio output" value={outputId ?? ""} onChange={(event) => onOutput(event.target.value || undefined)}
-        disabled={!destinations.length}>
-        <option value="">Master</option>
-        {destinations.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-      </select>
-    </label>
+    <OutputPicker selfId={id} destinations={destinations} outputIds={outputIds} masterOutput={masterOutput} onOutputs={onOutputs} />
   </article>;
 }
 

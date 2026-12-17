@@ -94,7 +94,7 @@ import { loopCaptureContext } from "./components/loopCaptureContext";
 import { useLoopCapture } from "./components/useLoopCapture";
 import type { LoopTake } from "./audio/loopCapture";
 import FilterCard from "./components/FilterCard";
-import { DelayCard } from "./components/EffectCard";
+import { DelayCard, OutputPicker } from "./components/EffectCard";
 import ReverbCard from "./components/ReverbCard";
 import DuckerCard from "./components/DuckerCard";
 import DynamicsCard from "./components/DynamicsCard";
@@ -156,7 +156,8 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   effect?: EffectSettings;
   modulator?: ModulatorSettings;
   modulationTargets?: ModulationTarget[];
-  outputEffectId?: string;
+  outputEffectIds?: string[];
+  masterOutput?: boolean;
   controlSourceId?: string;
   padPage?: number;
   onPlay: (id: string, sourceId: string, settings: PlaybackSettings, tempo?: SampleTempo) => void;
@@ -300,7 +301,9 @@ export const routingControls = createContext<{ effects: StoredEffect[]; outputs:
   unmapParameter: (id: string, target: ModulationTarget) => void;
   updateMapping: (id: string, target: ModulationTarget) => void;
   updateModulator: (id: string, settings: ModulatorSettings) => void;
-  setOutput: (id: string, effectId: string | undefined) => void;
+  setOutputs: (id: string, effectIds: string[], masterOutput: boolean | undefined) => void;
+  addOutput: (id: string, effectId: string) => void;
+  removeOutput: (id: string, effectId: string) => void;
   setControlSource: (id: string, sourceId: string | undefined) => void }>({
   effects: noEffects,
   outputs: new Map(),
@@ -314,7 +317,9 @@ export const routingControls = createContext<{ effects: StoredEffect[]; outputs:
   unmapParameter: () => {},
   updateMapping: () => {},
   updateModulator: () => {},
-  setOutput: () => {},
+  setOutputs: () => {},
+  addOutput: () => {},
+  removeOutput: () => {},
   setControlSource: () => {},
 });
 
@@ -336,7 +341,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const readPlayhead = useCallback(() => getSoundThingPlayhead(id), [id]);
   const { armedId, receiverId, midiInput } = useContext(instrumentRouting);
   const { masterBpm, references, labels, followerCounts, align, link, unlink } = useContext(tempoPanel);
-  const { effects, hasModulators, setOutput } = useContext(routingControls);
+  const { effects, hasModulators, setOutputs } = useContext(routingControls);
   const { status: capture } = useContext(loopCaptureContext);
   const { instrument, rack } = data;
   const isInstrument = Boolean(instrument);
@@ -525,12 +530,8 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
       </div>
       </div>}
       {!empty && (!rack || effects.length > 0) && <div className="card-utilities">
-        {effects.length > 0 && <label className="card-output nodrag nopan nowheel">Output
-          <select aria-label="Audio output" value={data.outputEffectId ?? ""} onChange={(event) => setOutput(id, event.target.value || undefined)}>
-            <option value="">Master</option>
-            {effects.map((effect) => <option key={effect.id} value={effect.id}>{effect.name}</option>)}
-          </select>
-        </label>}
+        {effects.length > 0 && <OutputPicker selfId={id} destinations={effects} outputIds={data.outputEffectIds}
+          masterOutput={data.masterOutput} onOutputs={(ids, master) => setOutputs(id, ids, master)} />}
         {!rack && <div className="card-source-actions nodrag nopan nowheel">
           <button type="button" draggable className="card-action drag-region" title="Drag the selected audio to a card, pad, or the canvas"
             onDragStart={(event) => dragCardAudio(event.dataTransfer, id)}>Drag audio</button>
@@ -592,7 +593,7 @@ export const CanvasCard = memo(function CanvasCard(props: NodeProps<SoundThingNo
 function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   const { id, data } = props;
   const { effects, outputs, bpm, signalSources, hasModulators, destinations, mapped, pending,
-    setOutput, setControlSource, mapParameter, unmapParameter, updateMapping, updateModulator, cancelMapping } = useContext(routingControls);
+    setOutputs, setControlSource, mapParameter, unmapParameter, updateMapping, updateModulator, cancelMapping } = useContext(routingControls);
   if (data.pattern) {
     return <PatternCard id={id} name={data.sourceName} settings={data.pattern} playing={data.playing}
       currentCells={data.patternCells} bpm={bpm}
@@ -615,11 +616,11 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
       onChange={(settings) => updateModulator(id, settings)} />;
   }
   if (!data.effect) return <SoundThing {...props} />;
-  const ports = { id, name: data.sourceName, outputId: data.outputEffectId,
+  const ports = { id, name: data.sourceName, outputIds: data.outputEffectIds, masterOutput: data.masterOutput,
     controlOutput: effects.some((effect) => effect.id !== id && effect.settings.type === "ducker"),
     modulationInput: hasModulators,
-    destinations: effects.filter((effect) => canConnectSignal(outputs, id, effect.id)),
-    onOutput: (effectId: string | undefined) => setOutput(id, effectId) };
+    destinations: effects,
+    onOutputs: (effectIds: string[], master: boolean | undefined) => setOutputs(id, effectIds, master) };
   if (data.effect.type === "delay") return <DelayCard {...ports} settings={data.effect} bpm={bpm}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "delay" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "reverb") return <ReverbCard {...ports} settings={data.effect}
@@ -670,14 +671,17 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     else filters.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
   }
   if (!effectIds.size && !modulators.length) return undefined;
-  const routes = nodes.flatMap(({ id, data }) => (data.sourceId || data.effect) && data.outputEffectId && effectIds.has(data.outputEffectId)
-    ? [{ soundId: id, filterId: data.outputEffectId }]
+  const routes = nodes.flatMap(({ id, data }) => (data.sourceId || data.effect)
+    ? [...new Set(data.outputEffectIds ?? [])].filter((filterId) => effectIds.has(filterId))
+      .map((filterId) => ({ soundId: id, filterId }))
     : []);
+  const masterSends = nodes.flatMap(({ id, data }) => (data.sourceId || data.effect) && data.masterOutput
+    && (data.outputEffectIds?.some((filterId) => effectIds.has(filterId))) ? [id] : []);
   const sourceIds = new Set(nodes.flatMap(({ id, data }) => data.sourceId || data.effect ? [id] : []));
   const controls = controlLinks.filter(({ sourceId }) => sourceIds.has(sourceId));
   return { filters, ...(delays.length && { delays }), ...(reverbs.length && { reverbs }), ...(duckers.length && { duckers }),
     ...(dynamics.length && { dynamics }),
-    routes, ...(controls.length && { controls }), ...(modulators.length && { modulators }),
+    routes, ...(masterSends.length && { masterSends }), ...(controls.length && { controls }), ...(modulators.length && { modulators }),
     ...(modulationLinks.length && { modulations: modulationLinks }) };
 }
 
@@ -1085,24 +1089,42 @@ function Canvas() {
       routing?.routes ?? [], masterBpm, getDecodedAudio, routing?.controls, modulation,
       new Map(cardContents.filter(({ data }) => data.sourceId).map(({ id, data }) => [id, {
         pan: data.pan, width: data.width, muted: data.muted, solo: data.solo, samplePitch: data.instrument || data.rack ? undefined : data.samplePitch,
-      }])));
+      }])), routing?.masterSends);
   }, [cardContents, effectCards, routing, masterBpm]);
 
-  const validOutput = useCallback((sourceId: string, effectId: string | undefined) => {
+  const validOutput = useCallback((sourceId: string, effectId: string) => {
     const cards = nodesRef.current;
     const source = cards.find((node) => node.id === sourceId);
     if (!source || (!source.data.sourceId && !source.data.effect)) return false;
-    if (!effectId) return true;
     if (!cards.some((node) => node.id === effectId && node.data.effect)) return false;
-    return canConnectSignal(signalOutputs(canvasRouting(cards)), sourceId, effectId);
+    return !(source.data.outputEffectIds ?? []).includes(effectId);
   }, []);
-  const setOutput = useCallback((sourceId: string, effectId: string | undefined) => {
+  const setOutputs = useCallback((sourceId: string, effectIds: string[], masterOutput: boolean | undefined) => {
     if (operationInProgress.current) return;
-    const source = nodesRef.current.find((node) => node.id === sourceId);
-    if (!source || source.data.outputEffectId === effectId || !validOutput(sourceId, effectId)) return;
+    const cards = nodesRef.current;
+    const source = cards.find((node) => node.id === sourceId);
+    if (!source || (!source.data.sourceId && !source.data.effect)) return;
+    const valid = [...new Set(effectIds)].filter((effectId) =>
+      cards.some((node) => node.id === effectId && node.data.effect));
+    if (JSON.stringify(valid) === JSON.stringify(source.data.outputEffectIds ?? [])
+      && masterOutput === source.data.masterOutput) return;
     editNodes((current) => current.map((node) => node.id === sourceId
-      ? { ...node, data: { ...node.data, outputEffectId: effectId } } : node));
-  }, [editNodes, validOutput]);
+      ? { ...node, data: { ...node.data, outputEffectIds: valid.length ? valid : undefined, masterOutput } } : node));
+  }, [editNodes]);
+  const addOutput = useCallback((sourceId: string, effectId: string) => {
+    if (!validOutput(sourceId, effectId)) return;
+    const source = nodesRef.current.find((node) => node.id === sourceId)!;
+    // A wire that closes a cycle (incl. into itself) keeps a Master send
+    // so the feedback stays audible; protection lives in the mixer.
+    const closesCycle = !canConnectSignal(signalOutputs(canvasRouting(nodesRef.current)), sourceId, effectId);
+    setOutputs(sourceId, [...(source.data.outputEffectIds ?? []), effectId],
+      closesCycle ? true : source.data.masterOutput);
+  }, [setOutputs, validOutput]);
+  const removeOutput = useCallback((sourceId: string, effectId: string) => {
+    const source = nodesRef.current.find((node) => node.id === sourceId);
+    if (!source) return;
+    setOutputs(sourceId, (source.data.outputEffectIds ?? []).filter((id) => id !== effectId), source.data.masterOutput);
+  }, [setOutputs]);
   const validControl = useCallback((targetId: string, sourceId: string | undefined) => {
     const cards = nodesRef.current;
     if (!cards.some(({ id, data }) => id === targetId && data.effect?.type === "ducker")) return false;
@@ -1157,9 +1179,9 @@ function Canvas() {
   }, [editNodes]);
   const hasModulators = Boolean(routing?.modulators?.length);
   const routingValue = useMemo(() => ({
-    effects: effectCards, outputs, bpm: masterBpm, signalSources, setOutput, setControlSource,
+    effects: effectCards, outputs, bpm: masterBpm, signalSources, setOutputs, addOutput, removeOutput, setControlSource,
     hasModulators, destinations, mapped, pending: pendingMapping, cancelMapping, mapParameter, unmapParameter, updateMapping, updateModulator,
-  }), [effectCards, outputs, masterBpm, signalSources, setOutput, setControlSource, hasModulators, destinations, mapped,
+  }), [effectCards, outputs, masterBpm, signalSources, setOutputs, addOutput, removeOutput, setControlSource, hasModulators, destinations, mapped,
     pendingMapping, cancelMapping, mapParameter, unmapParameter, updateMapping, updateModulator]);
   const edges = useMemo<Edge[]>(() => {
     const wires: Edge[] = [];
@@ -1176,7 +1198,7 @@ function Canvas() {
         ...(color && { style: { stroke: cardColorHex[color] } }),
         selectable: false, deletable: false, reconnectable: "target" });
     };
-    for (const { soundId, filterId } of routing?.routes ?? []) addWire("audio", soundId, filterId, soundId);
+    for (const { soundId, filterId } of routing?.routes ?? []) addWire("audio", soundId, filterId, `${soundId}->${filterId}`);
     for (const { sourceId, targetId } of routing?.controls ?? []) addWire("control", sourceId, targetId, targetId);
     const modulationWires = new Map<string, { sourceId: string; targetId: string; parameters: Set<string> }>();
     for (const { sourceId, targetId, parameter } of routing?.modulations ?? []) {
@@ -1697,8 +1719,8 @@ function Canvas() {
       if (parameters.length === 1) mapParameter(wire.source, { targetId: wire.target, parameter: parameters[0] });
       else setPendingMapping({ sourceId: wire.source, targetId: wire.target });
     }
-    else setOutput(wire.source, wire.target);
-  }, [availableParameters, linkTempo, mapParameter, setControlSource, setOutput, validConnection]);
+    else addOutput(wire.source, wire.target);
+  }, [addOutput, availableParameters, linkTempo, mapParameter, setControlSource, validConnection]);
 
   const tempoPanelValue = useMemo(() => {
     const playing = new Map<string, Pick<BeatReference, "bpm" | "following">>();
@@ -1843,15 +1865,23 @@ function Canvas() {
     if (moving.size) next = constrainCardMoves(current, next, moving, snapDistance);
     const removed = new Set(changes.flatMap((change) => change.type === "remove" ? [change.id] : []));
     if (removed.size) {
-      const removedOutputs = new Map(current.filter((node) => removed.has(node.id)).map(({ id, data }) => [id, data.outputEffectId]));
+      const removedOutputs = new Map(current.filter((node) => removed.has(node.id)).map(({ id, data }) => [id, data.outputEffectIds ?? []]));
+      const surviving = (ids: readonly string[], seen = new Set<string>()): string[] => [...new Set(ids.flatMap((id) => {
+        if (!removed.has(id)) return [id];
+        if (seen.has(id)) return [];
+        seen.add(id);
+        return surviving(removedOutputs.get(id) ?? [], seen);
+      }))];
       next = next.map((node) => {
-        let outputEffectId = node.data.outputEffectId;
-        while (outputEffectId && removed.has(outputEffectId)) outputEffectId = removedOutputs.get(outputEffectId);
+        const outputEffectIds = surviving(node.data.outputEffectIds ?? []).filter((id) => id !== node.id || node.data.outputEffectIds?.includes(id));
         const controlSourceId = node.data.controlSourceId && !removed.has(node.data.controlSourceId) ? node.data.controlSourceId : undefined;
         const modulationTargets = node.data.modulationTargets?.filter(({ targetId }) => !removed.has(targetId));
-        return outputEffectId === node.data.outputEffectId && controlSourceId === node.data.controlSourceId
+        return JSON.stringify(outputEffectIds) === JSON.stringify(node.data.outputEffectIds ?? [])
+          && controlSourceId === node.data.controlSourceId
           && modulationTargets?.length === node.data.modulationTargets?.length
-          ? node : { ...node, data: { ...node.data, outputEffectId, controlSourceId, modulationTargets } };
+          ? node : { ...node, data: { ...node.data,
+            outputEffectIds: outputEffectIds.length ? outputEffectIds : undefined,
+            masterOutput: outputEffectIds.length ? node.data.masterOutput : undefined, controlSourceId, modulationTargets } };
       });
     }
     if (changes.some((change) => change.type === "position" && change.dragging === true)) {
@@ -2420,16 +2450,20 @@ function Canvas() {
     cardGesture.current = undefined;
     rangeGesture.current = null;
     refreshHistoryControls();
-    const outputs = new Map(snapshot.routing?.routes.map(({ soundId, filterId }) => [soundId, filterId]));
+    const outputs = new Map<string, string[]>();
+    for (const { soundId, filterId } of snapshot.routing?.routes ?? []) {
+      outputs.set(soundId, [...(outputs.get(soundId) ?? []), filterId]);
+    }
+    const masterSends = new Set(snapshot.routing?.masterSends ?? []);
     const controlSources = new Map(snapshot.routing?.controls?.map(({ targetId, sourceId }) => [targetId, sourceId]));
     const nextNodes: SoundThingNode[] = snapshot.soundThings.map((stored) => {
       const source = audio.get(stored.sourceId);
       const node = makeNode((stored.mode === "instrument" || stored.mode === "drumRack") && source ? { ...stored, duration: source.duration } : stored);
-      return { ...node, data: { ...node.data, outputEffectId: outputs.get(node.id) } };
+      return { ...node, data: { ...node.data, outputEffectIds: outputs.get(node.id), masterOutput: masterSends.has(node.id) || undefined } };
     });
     for (const effect of routingEffects(snapshot.routing)) {
       const node = makeEffect(effect);
-      nextNodes.push({ ...node, data: { ...node.data, outputEffectId: outputs.get(node.id), controlSourceId: controlSources.get(node.id) } });
+      nextNodes.push({ ...node, data: { ...node.data, outputEffectIds: outputs.get(node.id), masterOutput: masterSends.has(node.id) || undefined, controlSourceId: controlSources.get(node.id) } });
     }
     const modulationTargets = new Map<string, ModulationTarget[]>();
     for (const { sourceId, ...target } of snapshot.routing?.modulations ?? []) {
@@ -3044,7 +3078,7 @@ function Canvas() {
                 if (!point) return;
                 const hit = document.elementFromPoint(point.clientX, point.clientY);
                 if (!hit?.closest(".react-flow__pane") || hit.closest(".react-flow__node, .react-flow__edge, .react-flow__controls, .react-flow__minimap")) return;
-                if (edge.sourceHandle === "audio-out") setOutput(edge.source, undefined);
+                if (edge.sourceHandle === "audio-out") removeOutput(edge.source, edge.target);
                 else if (edge.sourceHandle === "control-out") setControlSource(edge.target, undefined);
                 else if (edge.sourceHandle === "sync-out") unlinkTempo(edge.target);
                 else if (edge.sourceHandle === "modulation-out") editNodes(current => current.map(node => node.id === edge.source
