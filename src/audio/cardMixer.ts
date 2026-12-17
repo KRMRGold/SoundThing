@@ -3,6 +3,7 @@ import { delaySeconds, feedbackRouteGain, feedbackRoutes, filterUsesGain, filter
 import { createCreativeFilter } from "./creativeFilters";
 import { createDucker } from "./ducker";
 import { createCompressor, createDistortion, createLimiter } from "./dynamics";
+import { createEq } from "./eq";
 import { effectGainLinear } from "./effectGain";
 import { lfoBaseRate, type ModulationClock, type ModulationRoute, type ParameterId, type StoredModulator } from "./modulation";
 import { ModulationEngine, type ParameterBinding } from "./modulationEngine";
@@ -70,6 +71,7 @@ class EffectChannel implements MixerOutput {
   private readonly distortion?: ReturnType<typeof createDistortion>;
   private readonly compressor?: ReturnType<typeof createCompressor>;
   private readonly limiter?: ReturnType<typeof createLimiter>;
+  private readonly eq?: ReturnType<typeof createEq>;
   private readonly feedback?: GainNode;
   private readonly preDelay?: DelayNode;
   private readonly wetLimiter?: DynamicsCompressorNode;
@@ -115,6 +117,9 @@ class EffectChannel implements MixerOutput {
     } else if (settings.type === "limiter") {
       this.limiter = createLimiter(context);
       this.processor = this.limiter.input;
+    } else if (settings.type === "eq") {
+      this.eq = createEq(context);
+      this.processor = this.eq.input;
     } else {
       this.processor = context.createBiquadFilter();
       this.standardFilterWet = context.createGain();
@@ -125,7 +130,7 @@ class EffectChannel implements MixerOutput {
     else this.input.connect(this.processor);
     if (this.wetLimiter) this.processor.connect(this.wetLimiter).connect(this.wet);
     else if (this.standardFilterWet) this.processor.connect(this.standardFilterWet).connect(this.wet);
-    else (this.distortion?.output ?? this.compressor?.output ?? this.limiter?.output ?? this.processor).connect(this.wet);
+    else (this.distortion?.output ?? this.compressor?.output ?? this.limiter?.output ?? this.eq?.output ?? this.processor).connect(this.wet);
     this.dry.connect(this.send);
     this.wet.connect(this.send);
   }
@@ -168,6 +173,8 @@ class EffectChannel implements MixerOutput {
       this.compressor.update(settings, apply);
     } else if (settings.type === "limiter" && this.limiter) {
       this.limiter.update(settings, apply);
+    } else if (settings.type === "eq" && this.eq) {
+      this.eq.update(settings, apply);
     } else if ("cutoff" in settings && "frequency" in this.processor) {
       if (isCreativeFilter(settings.type)) {
         if (this.creative?.kind !== settings.type) {
@@ -273,6 +280,16 @@ class EffectChannel implements MixerOutput {
       if (id === "ceiling") return { ...bindParameter(settings.ceiling, this.limiter.input.threshold), enabled: !settings.bypass };
       if (id === "dynamicsRelease") return { ...bindParameter(settings.release, this.limiter.input.release, 0.001), enabled: !settings.bypass };
     }
+    if (settings.type === "eq" && this.eq) {
+      const match = /^eqBand([1-4])(Frequency|Gain)$/.exec(id);
+      if (match) {
+        const index = Number(match[1]) - 1;
+        const band = settings.bands[index];
+        return match[2] === "Frequency"
+          ? { ...bindParameter(band.frequency, this.eq.bands[index].frequency), ceiling: this.context.sampleRate / 2, enabled: !settings.bypass }
+          : { ...bindParameter(band.gainDb, this.eq.bands[index].gain), enabled: !settings.bypass };
+      }
+    }
     if ("cutoff" in settings && isCreativeFilter(settings.type)) {
       if (id === "vowel" || id === "formantShift") {
         const formant = settings.formant;
@@ -320,6 +337,7 @@ class EffectChannel implements MixerOutput {
     this.distortion?.dispose();
     this.compressor?.dispose();
     this.limiter?.dispose();
+    this.eq?.dispose();
     this.wet.disconnect();
     this.dry.disconnect();
   }

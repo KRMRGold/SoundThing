@@ -129,6 +129,8 @@ On a sample card in **Loop** mode, **Loop crossfade** blends the audio around ea
 
 Set **Original BPM** on two loops, then drag the purple **Sync** output on the reference loop to the purple input on the loop you want to follow it. The dashed wire represents the same relationship as **Link Sync**. Use **Unlink** in the follower's Tempo controls to disconnect it.
 
+Choose **EQ** in **Effects & modulation** for a 4-band parametric EQ (low shelf, two peaking bands, high shelf). Drag the colored band points on the big response graph (sideways for frequency, up/down for gain), or select a band and use the Frequency / Band gain / Q knobs — Q applies to the peaking bands; shelf slope is fixed. The live spectrum behind the curve shows the signal through the card. Band frequency and gain can be modulated, and the shared Gain knob trims the output.
+
 Choose **Ducker** in **Effects & modulation** and send the sound you want to turn down into its audio input. Drag the orange control output from your kick or drum rack to the Ducker's orange input, or select that card under **Sidechain**. **Amount** sets how far the volume drops. **Release** sets how quickly it recovers. The trigger keeps playing through its own audio route. Select **None** to clear the trigger.
 
 ### Layer instruments with note wires

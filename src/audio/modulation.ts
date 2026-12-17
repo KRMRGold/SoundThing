@@ -1,7 +1,7 @@
 import { maxReverbPreDelay } from "./reverb";
 import { isCardColor, validBookmarks, type CardPresentation } from "./cardPresentation";
 
-export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "modulator";
+export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "modulator";
 
 type ParameterSpec = {
   label: string;
@@ -12,7 +12,7 @@ type ParameterSpec = {
   targets: readonly ParameterTarget[];
 };
 
-const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter"] as const;
+const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter", "eq"] as const;
 export const parameterRegistry = {
   level: { label: "Level", min: -60, max: 6, scale: "linear", unit: "dB", targets: ["sound"] },
   pan: { label: "Pan", min: -1, max: 1, scale: "linear", unit: "", targets: ["sound"] },
@@ -50,6 +50,14 @@ export const parameterRegistry = {
   dynamicsRelease: { label: "Release", min: 10, max: 1_000, scale: "linear", unit: "ms", targets: ["compressor", "limiter"] },
   makeup: { label: "Makeup gain", min: 0, max: 24, scale: "linear", unit: "dB", targets: ["compressor"] },
   ceiling: { label: "Ceiling", min: -12, max: 0, scale: "linear", unit: "dB", targets: ["limiter"] },
+  eqBand1Frequency: { label: "Band 1 frequency", min: 20, max: 20_000, scale: "log", unit: "Hz", targets: ["eq"] },
+  eqBand1Gain: { label: "Band 1 gain", min: -18, max: 18, scale: "linear", unit: "dB", targets: ["eq"] },
+  eqBand2Frequency: { label: "Band 2 frequency", min: 20, max: 20_000, scale: "log", unit: "Hz", targets: ["eq"] },
+  eqBand2Gain: { label: "Band 2 gain", min: -18, max: 18, scale: "linear", unit: "dB", targets: ["eq"] },
+  eqBand3Frequency: { label: "Band 3 frequency", min: 20, max: 20_000, scale: "log", unit: "Hz", targets: ["eq"] },
+  eqBand3Gain: { label: "Band 3 gain", min: -18, max: 18, scale: "linear", unit: "dB", targets: ["eq"] },
+  eqBand4Frequency: { label: "Band 4 frequency", min: 20, max: 20_000, scale: "log", unit: "Hz", targets: ["eq"] },
+  eqBand4Gain: { label: "Band 4 gain", min: -18, max: 18, scale: "linear", unit: "dB", targets: ["eq"] },
   outputGain: { label: "Gain", min: -24, max: 24, scale: "linear", unit: "dB", targets: effectTargets },
   lfoRate: { label: "Rate", min: 0.05, max: 20, scale: "log", unit: "Hz", targets: ["modulator"] },
   lfoDepth: { label: "Depth", min: 0, max: 100, scale: "linear", unit: "%", targets: ["modulator"] },
@@ -61,6 +69,8 @@ export const expandedParameters = new Set<ParameterId>([
   "filterGain", "combFrequency", "combFeedback", "combDamping", "vowel", "formantShift", "formantFocus",
   "delayTime", "dry", "drive", "tone", "threshold", "ratio", "dynamicsAttack", "dynamicsRelease",
   "makeup", "ceiling", "outputGain", "lfoRate", "lfoDepth",
+  "eqBand1Frequency", "eqBand1Gain", "eqBand2Frequency", "eqBand2Gain",
+  "eqBand3Frequency", "eqBand3Gain", "eqBand4Frequency", "eqBand4Gain",
 ]);
 
 export type ParameterId = keyof typeof parameterRegistry;

@@ -15,7 +15,7 @@ Arrange sounds like instruments on a desk, then play, edit, and combine them ind
 - **Loop and edit** — select waveform regions, loop them, fade, slice, reverse, normalize, and sync loops to a master tempo.
 - **Play instruments** — turn a sample into a playable instrument or a drum rack of pads; play with computer keys or physical MIDI.
 - **Pattern** — sequence cards in tracker-style columns with independent lengths (polymeter).
-- **Wire effects** — filter (incl. comb/formant), delay, reverb, ducker, distortion, compressor, and limiter cards. One card can fan out to several effects, many cards can feed one effect, and effects can feed back into themselves safely.
+- **Wire effects** — filter (incl. comb/formant), 4-band EQ with a draggable response graph and live spectrum, delay, reverb, ducker, distortion, compressor, and limiter cards. One card can fan out to several effects, many cards can feed one effect, and effects can feed back into themselves safely.
 - **Modulate anything** — LFOs and step automation mapped to knobs, ADSR, sample start/end, and effect controls; modulators can even modulate themselves.
 - **Save** — the canvas autosaves in your browser, and projects export as portable, self-contained `.soundthing` files.
 

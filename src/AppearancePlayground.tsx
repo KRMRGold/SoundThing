@@ -4,6 +4,7 @@ import { CanvasCard, availableTargetParameters, canvasRouting, cardViewContext, 
 import { defaultFilter, defaultDelay, defaultDucker, canConnectSignal, routingEffects, signalOutputs } from "./audio/routing";
 import { defaultReverb } from "./audio/reverb";
 import { defaultDistortion, defaultCompressor, defaultLimiter } from "./audio/dynamics";
+import { defaultEq } from "./audio/eq";
 import { defaultLfo, defaultPattern, modulationTargetKey, type ModulationTarget } from "./audio/modulation";
 import { appendCard, canvasDotSize } from "./cardLayout";
 import RangeSlider from "./components/RangeSlider";
@@ -84,6 +85,7 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-distortion",name:"Distortion",data:{effect:defaultDistortion}},
   {id:"preview-compressor",name:"Compressor",data:{effect:defaultCompressor}},
   {id:"preview-limiter",name:"Limiter",data:{effect:defaultLimiter}},
+  {id:"preview-eq",name:"EQ",data:{effect:{...defaultEq,bands:[{frequency:100,gainDb:5,q:0.7},{frequency:400,gainDb:-4,q:1.2},{frequency:1600,gainDb:6,q:1},{frequency:6400,gainDb:3,q:0.7}]}}},
   {id:"preview-ducker",name:"Ducker",data:{effect:defaultDucker,controlSourceId:"preview-rack"}},
   {id:"preview-sync",name:"Synced sample",data:{loop:true,tempo:{originalBpm:120,sync:"off",quantize:"none",linkReferenceId:"preview-sample"}}},
   {id:"preview-blank",name:"Blank sound",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[]}},

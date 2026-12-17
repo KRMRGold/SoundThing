@@ -971,7 +971,7 @@ test("every effect card has a Gain knob that changes value", async ({ page }) =>
   await page.goto("/");
   await importTone(page);
   const add = page.getByRole("combobox", { name: "Add effects or modulation" });
-  for (const kind of ["Filter", "Delay", "Reverb", "Ducker", "Distortion", "Compressor", "Limiter"]) {
+  for (const kind of ["Filter", "EQ", "Delay", "Reverb", "Ducker", "Distortion", "Compressor", "Limiter"]) {
     await add.selectOption(kind);
     const card = page.getByRole("article", { name: `${kind} 1`, exact: true });
     const gain = card.getByRole("slider", { name: "Gain", exact: true });
@@ -1013,6 +1013,37 @@ test("limiter card and master limiter controls work", async ({ page }) => {
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await expect(ceiling).toBeDisabled();
   await page.screenshot({ path: "test-results/limiter-card-master.png" });
+});
+
+test("EQ card graph points and knobs edit bands", async ({ page }) => {
+  await page.goto("/");
+  await importTone(page);
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("EQ");
+  const eq = page.getByRole("article", { name: "EQ 1", exact: true });
+  await expect(eq.getByRole("img", { name: /EQ frequency response/ })).toBeVisible();
+  await expect(eq.locator(".eq-spectrum")).toBeVisible();
+  await expect(eq.getByRole("slider", { name: "Gain", exact: true })).toBeVisible();
+  // Drag band 3 point up/right: gain and frequency both move.
+  const point = eq.getByRole("slider", { name: "Band 3 Peak 2 point" });
+  await expect(point).toHaveAttribute("aria-valuetext", /1\.6 kHz, 0 dB/);
+  const box = await point.boundingBox();
+  if (!box) throw new Error("EQ point has no box");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 - 45, { steps: 8 });
+  await page.mouse.up();
+  await expect(point).not.toHaveAttribute("aria-valuetext", /1\.6 kHz, 0 dB/);
+  await expect(eq.getByRole("slider", { name: "Band gain", exact: true })).not.toHaveValue("0");
+  // Knobs edit the selected band; shelf Q is fixed/disabled.
+  await eq.getByRole("slider", { name: "Band gain", exact: true }).fill("-6");
+  await expect(point).toHaveAttribute("aria-valuetext", /-6 dB/);
+  await eq.getByRole("slider", { name: "Q", exact: true }).fill("4");
+  await expect(eq.getByRole("slider", { name: "Q", exact: true })).toHaveValue("4");
+  await eq.getByRole("button", { name: "1 Low shelf" }).click();
+  await expect(eq.getByRole("slider", { name: "Q", exact: true })).toBeDisabled();
+  await eq.getByRole("slider", { name: "Band gain", exact: true }).fill("8");
+  await expect(eq.getByRole("slider", { name: "Band 1 Low shelf point" })).toHaveAttribute("aria-valuetext", /\+8 dB/);
+  await page.screenshot({ path: "test-results/eq-card.png" });
 });
 
 test("fan-out to two effects and protected self-feedback delay decays", async ({ page }) => {

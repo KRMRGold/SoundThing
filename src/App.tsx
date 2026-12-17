@@ -102,6 +102,8 @@ import { DelayCard, OutputPicker } from "./components/EffectCard";
 import ReverbCard from "./components/ReverbCard";
 import DuckerCard from "./components/DuckerCard";
 import DynamicsCard from "./components/DynamicsCard";
+import EqCard from "./components/EqCard";
+import { defaultEq } from "./audio/eq";
 import { defaultCompressor, defaultDistortion, defaultLimiter, defaultMasterLimiter, type MasterLimiterSettings } from "./audio/dynamics";
 import { setMasterLimiter } from "./audio/masterLimiter";
 import ModulationCard, { type ModulationDestination } from "./components/ModulationCard";
@@ -706,6 +708,8 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "ducker" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "distortion" || data.effect.type === "compressor" || data.effect.type === "limiter") return <DynamicsCard {...ports} settings={data.effect}
     onChange={(settings) => data.onEffectChange(id, (current) => current.type === settings.type ? settings : current)} />;
+  if (data.effect.type === "eq") return <EqCard {...ports} settings={data.effect}
+    onChange={(settings) => data.onEffectChange(id, (current) => current.type === "eq" ? settings : current)} />;
   return <FilterCard {...ports} settings={data.effect}
     onChange={(changes) => data.onEffectChange(id, (current) =>
       "cutoff" in current ? { ...current, ...changes } : current)} />;
@@ -719,6 +723,7 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
   const reverbs: NonNullable<RoutingGraph["reverbs"]> = [];
   const duckers: NonNullable<RoutingGraph["duckers"]> = [];
   const dynamics: NonNullable<RoutingGraph["dynamics"]> = [];
+  const eqs: NonNullable<RoutingGraph["eqs"]> = [];
   const controlLinks: NonNullable<RoutingGraph["controls"]> = [];
   const modulators: StoredModulator[] = [];
   const modulationLinks: ModulationRoute[] = [];
@@ -742,6 +747,7 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     else if (data.effect.type === "distortion" || data.effect.type === "compressor" || data.effect.type === "limiter") dynamics.push({
       id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }),
     });
+    else if (data.effect.type === "eq") eqs.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
     else filters.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
   }
   const playableIds = new Set(nodes.flatMap(({ id, data }) => (data.instrument || data.rack) && data.sourceId ? [id] : []));
@@ -759,7 +765,7 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
   const sourceIds = new Set(nodes.flatMap(({ id, data }) => data.sourceId || data.effect ? [id] : []));
   const controls = controlLinks.filter(({ sourceId }) => sourceIds.has(sourceId));
   return { filters, ...(delays.length && { delays }), ...(reverbs.length && { reverbs }), ...(duckers.length && { duckers }),
-    ...(dynamics.length && { dynamics }),
+    ...(dynamics.length && { dynamics }), ...(eqs.length && { eqs }),
     routes, ...(masterSends.length && { masterSends }), ...(controls.length && { controls }),
     ...(noteLinks.length && { noteLinks }), ...(modulators.length && { modulators }),
     ...(modulationLinks.length && { modulations: modulationLinks }) };
@@ -2962,12 +2968,12 @@ function Canvas() {
     revealCard(node.id);
   }, [makeNode, placeCard, editNodes, revealCard]);
 
-  const addEffect = useCallback((kind: "Filter" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter") => {
+  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter") => {
     if (operationInProgress.current) return;
     const names = new Set(nodesRef.current.filter((node) => node.data.effect).map((node) => node.data.sourceName));
     let index = 1;
     while (names.has(`${kind} ${index}`)) index += 1;
-    const settings = { Filter: defaultFilter, Delay: defaultDelay, Reverb: defaultReverb, Ducker: defaultDucker,
+    const settings = { Filter: defaultFilter, EQ: defaultEq, Delay: defaultDelay, Reverb: defaultReverb, Ducker: defaultDucker,
       Distortion: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter };
     const card = makeEffect({ id: crypto.randomUUID(), name: `${kind} ${index}`, position: placeCard(), settings: settings[kind] });
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), { ...card, selected: true }));
@@ -3359,11 +3365,12 @@ function Canvas() {
             <select className="toolbar-button" aria-label="Add effects or modulation" value="" disabled={busy !== null}
               onChange={(event) => {
                 const type = event.currentTarget.value;
-                if (type === "Filter" || type === "Delay" || type === "Reverb" || type === "Ducker"
+                if (type === "Filter" || type === "EQ" || type === "Delay" || type === "Reverb" || type === "Ducker"
                   || type === "Distortion" || type === "Compressor" || type === "Limiter") addEffect(type);
               }}>
               <option value="" disabled hidden>Effect</option>
               <option value="Filter">Filter</option>
+              <option value="EQ">EQ</option>
               <option value="Delay">Delay</option>
               <option value="Reverb">Reverb</option>
               <option value="Ducker">Ducker</option>
@@ -3460,7 +3467,7 @@ function Canvas() {
                 // place) cards before they have ever been measured on screen.
                 initialWidth: node.data.sourceId || node.data.effect || node.data.modulator || node.data.pattern
                   ? defaultCardWidth : defaultCardWidth * 1.2,
-                initialHeight: node.data.effect?.type === "limiter" ? 620 : 460,
+                initialHeight: node.data.effect?.type === "limiter" || node.data.effect?.type === "eq" ? 620 : 460,
                 draggable: canvasInteractive && !lockedCards.has(node.id),
                 selectable: canvasInteractive,
                 connectable: canvasInteractive,

@@ -10,7 +10,7 @@ const keySteps = new Map([["ArrowLeft", -1], ["ArrowDown", -1], ["ArrowRight", 1
 export type KnobBookmarkControl = { positions?: number[]; onChange: (positions: number[]) => void };
 
 export default function CardKnob({ id, label, min, max, step, value, display, valueText, renderValue, dragRange, exactValue, commitOnRelease,
-  fineStep, pageStep, resetValue, modulationParameter, bookmark, title = "Drag up or down. Arrow keys adjust; double-click or press 0 to reset.", onChange }: {
+  fineStep, pageStep, resetValue, modulationParameter, bookmark, disabled, title = "Drag up or down. Arrow keys adjust; double-click or press 0 to reset.", onChange }: {
   id?: string;
   label: string;
   min: number;
@@ -28,6 +28,7 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
   resetValue: number;
   modulationParameter?: ParameterId;
   bookmark?: KnobBookmarkControl;
+  disabled?: boolean;
   title?: string;
   onChange: (value: number) => void;
 }) {
@@ -153,7 +154,7 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
       </svg>
       <span className="card-knob-dial" aria-hidden="true" />
       {liveReadout !== undefined && <span className="card-knob-live-indicator" aria-hidden="true" />}
-      <input id={id} type="range" min={min} max={max} step={exactValue ? "any" : step} value={displayedValue} aria-label={label}
+      <input id={id} type="range" disabled={disabled} min={min} max={max} step={exactValue ? "any" : step} value={displayedValue} aria-label={label}
         aria-valuetext={valueText ?? readout} data-modulation-parameter={modulationParameter}
         aria-haspopup={modulationParameter ? "dialog" : undefined} title={modulationParameter ? `${title} Right-click for modulation.` : title}
         onChange={(event) => onChange(event.currentTarget.valueAsNumber)}
