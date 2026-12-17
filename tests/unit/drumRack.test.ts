@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { detectOnsets, makePad, midiNoteForPad, normalizeDrumRack, padAudible, sameRackVoiceSettings, moveRackPad, padForMidiNote, padsPerPage, padUsesGate, rackPadCount, sliceRack } from "../../src/audio/drumRack";
+import { detectOnsets, makePad, midiNoteForPad, normalizeDrumRack, padAudible, sameRackVoiceSettings, moveRackPad, padForMidiNote, padsPerPage, padUsesGate, rackPadCount, sliceRack, visibleDrumPads } from "../../src/audio/drumRack";
 
 test("detects isolated click attacks across channels to within 10 ms and ignores silence", () => {
   for (const rate of [24_000, 44_100, 48_000]) {
@@ -50,6 +50,13 @@ test("slicing opens complete banks and preserves existing MIDI notes through pad
   expect(detected.pads).toHaveLength(21);
   expect(rackPadCount(detected)).toBe(32);
   expect(rackPadCount(normalizeDrumRack({ ...rack, padCount: 92 }, 0, 4))).toBe(96);
+  // 32 pads always show: a fresh or legacy 16-pad rack counts 32, larger
+  // racks round up to a full visible page, and 32 needs no padCount field.
+  expect(visibleDrumPads).toBe(32);
+  expect(rackPadCount(rack)).toBe(32);
+  expect(rack.padCount).toBeUndefined();
+  expect(rackPadCount(normalizeDrumRack({ ...rack, padCount: 16 }, 0, 4))).toBe(32);
+  expect(rackPadCount(normalizeDrumRack({ ...rack, padCount: 48 }, 0, 4))).toBe(64);
   const notes = Array.from({ length: 96 }, (_, index) => midiNoteForPad(index));
   expect(notes.slice(0, 92)).toEqual(Array.from({ length: 92 }, (_, index) => index + 36));
   expect(notes.slice(92)).toEqual([32, 33, 34, 35]);

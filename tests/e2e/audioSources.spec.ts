@@ -76,11 +76,8 @@ test("drags a faded waveform region directly to a blank card and a drum pad", as
   await fit(page);
 
   const rack = page.getByRole("article", { name: "Drum rack faded.wav" });
-  await rack.getByRole("combobox", { name: "Banks", exact: true }).selectOption("2");
-  const secondBank = rack.getByRole("button", { name: "Pads 17–32", exact: true });
-  await secondBank.click();
-  await expect(secondBank).toHaveAttribute("aria-pressed", "true");
-  await expect(rack.getByRole("group", { name: "Drum pads", exact: true }).locator('button[data-empty="true"]')).toHaveCount(16);
+  await expect(rack.getByRole("combobox", { name: "Banks", exact: true })).toHaveValue("2");
+  await expect(rack.getByRole("group", { name: "Drum pads", exact: true }).getByRole("button")).toHaveCount(32);
   await grip.dragTo(rack.getByRole("button", { name: /^Pad 17,/ }));
   await expect(rack.getByRole("button", { name: /^Pad 17,/ })).toContainText("faded.wav");
   await expect(rack.getByRole("slider", { name: "Fade In", exact: true })).toHaveValue(fadeIn);
@@ -127,7 +124,6 @@ test("drag slice boundaries and play dropped audio in the last pad bank after po
   await original.getByRole("button", { name: "Create drum rack", exact: true }).click();
   await fit(page);
   const rack = page.getByRole("article", { name: "Drum rack rack-source.wav" });
-  await rack.getByText("Slices & pads", { exact: true }).click();
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
   await rack.getByRole("button", { name: "Slice", exact: true }).click();
@@ -144,14 +140,14 @@ test("drag slice boundaries and play dropped audio in the last pad bank after po
 
   await rack.getByRole("combobox", { name: "Banks", exact: true }).selectOption("6");
   const banks = rack.getByRole("group", { name: "Pad banks", exact: true });
-  await expect(banks.getByRole("button")).toHaveCount(6);
-  const bank = banks.getByRole("button", { name: "Pads 81–96" });
+  await expect(banks.getByRole("button")).toHaveCount(3);
+  const bank = banks.getByRole("button", { name: "Pads 65–96" });
   await bank.click();
   await expect(bank).toHaveAttribute("aria-pressed", "true");
   await bank.press("ArrowLeft");
-  await expect(banks.getByRole("button", { name: "Pads 65–80" })).toBeFocused();
+  await expect(banks.getByRole("button", { name: "Pads 33–64" })).toBeFocused();
   await bank.click();
-  await expect(rack.getByRole("group", { name: "Drum pads", exact: true }).getByRole("button")).toHaveCount(16);
+  await expect(rack.getByRole("group", { name: "Drum pads", exact: true }).getByRole("button")).toHaveCount(32);
   const pad = rack.getByRole("button", { name: "Pad 96, MIDI 35, key 4", exact: true });
   const wav = makeToneWav({ segments: [{ freq: 660, seconds: 2 }] });
   const transfer = await page.evaluateHandle((bytes) => {
@@ -170,7 +166,8 @@ test("drag slice boundaries and play dropped audio in the last pad bank after po
   try {
     const reopened = other.getByRole("article", { name: "Drum rack rack-source.wav" });
     await expect(reopened.getByRole("combobox", { name: "Banks", exact: true })).toHaveValue("6");
-    await reopened.getByRole("button", { name: "Pads 81–96" }).click();
+    await reopened.getByRole("button", { name: "Pads 65–96" }).click();
+    await reopened.getByRole("button", { name: /^Pad 96,/ }).click();
     await reopened.getByRole("button", { name: /^Pad 96,/ }).press("4");
     await hear(other, 660);
   } finally {

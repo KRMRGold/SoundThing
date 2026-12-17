@@ -1,7 +1,7 @@
 import RangeSlider from "./RangeSlider";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { makePad, maxDrumBanks, maxDrumPads, midiNoteForPad, minimumSlice, moveRackPad, padForMidiNote, padKeys, padsPerPage,
-  padAudible, padTriggerMode, padUsesGate, rackPadCount, rackPadSequence, rackSlices, sliceRack, withRackSlices, type DrumRackSettings, type DrumSlice, type PadBookmarks, type PadTriggerMode, type SliceMode } from "../audio/drumRack";
+  padAudible, padTriggerMode, padUsesGate, rackPadCount, visibleDrumPads, rackPadSequence, rackSlices, sliceRack, withRackSlices, type DrumRackSettings, type DrumSlice, type PadBookmarks, type PadTriggerMode, type SliceMode } from "../audio/drumRack";
 import { getDecodedAudio, readDrumPlayhead, readPlayingPads, subscribeToNoteActivity } from "../audio/engine";
 import { defaultPadEnvelope, maxTransposeSemitones } from "../audio/instrumentSettings";
 import { midiNoteName, useNoteInputFeedback } from "../audio/noteInputFeedback";
@@ -19,7 +19,7 @@ const noPeaks: number[] = [];
 const padMoveType = "application/x-soundthing-pad-move";
 const triggerLabels = { trigger: "Trigger", gate: "Gate", loop: "Loop while held" };
 
-export default function DrumRack({ id, rack, audio, waveform, duration, start, end, page, onPage, onChange, onPlay, onDropSample, onAudioEdit, onSequenceCard, level, sequencePlaying, sequenceStep, onSequencePlay, onSequenceStop }: {
+export default function DrumRack({ id, rack, audio, waveform, duration, start, end, page, onPage, onChange, onPlay, onDropSample, onAudioEdit, onSequenceCard, level, mix, sequencePlaying, sequenceStep, onSequencePlay, onSequenceStop }: {
   id: string;
   rack: DrumRackSettings;
   audio?: AudioBuffer;
@@ -35,6 +35,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
   onAudioEdit: (index: number, edit: SilenceEdit | "reverse" | "normalize" | "trim-silence") => void;
   onSequenceCard: () => void;
   level: ReactNode;
+  mix: ReactNode;
   sequencePlaying?: boolean;
   sequenceStep?: number;
   onSequencePlay?: () => void;
@@ -93,16 +94,20 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
     ? activity.split(",").map(Number).filter((slot) => !rack.samples?.[slot]) : []), [id, activity, rack.samples]);
   const occupied = Math.max(0, ...[...Object.keys(slices), ...Object.keys(rack.samples ?? {})].map((slot) => Number(slot) + 1));
   const bankCount = count / padsPerPage;
-  const lastPage = bankCount - 1;
-  const currentPage = Math.min(lastPage, page);
-  const offset = currentPage * padsPerPage;
+  // The grid shows two banks (32 pads) at once; `page` still names the
+  // 16-pad bank the computer keys play, so selecting a pad picks its bank.
+  const pageCount = count / visibleDrumPads;
+  const lastPage = pageCount - 1;
+  const currentBank = Math.min(bankCount - 1, Math.max(0, page));
+  const currentPage = Math.floor(currentBank / 2);
+  const offset = currentPage * visibleDrumPads;
   const rackMode = rack.triggerMode ?? "trigger";
   const freeSlot = Array.from({ length: maxDrumPads }, (_, slot) => slot).find((slot) => !slices[slot] && !rack.samples?.[slot]);
 
-  function changeBank(bank: number) {
-    const first = bank * padsPerPage;
-    if (index < first || index >= first + padsPerPage) selectPad(first);
-    else onPage(bank);
+  function changePage(nextPage: number) {
+    const first = nextPage * visibleDrumPads;
+    if (index < first || index >= first + visibleDrumPads) selectPad(first);
+    else onPage(nextPage * 2 + (currentBank % 2));
   }
 
   function select(slot: number) {
@@ -120,7 +125,8 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
 
   function resizeBanks(banks: number) {
     onChange({ ...rack, padCount: banks * padsPerPage });
-    changeBank(Math.min(currentPage, banks - 1));
+    if (index >= banks * padsPerPage) selectPad((banks / 2 - 1) * visibleDrumPads);
+    else onPage(Math.min(currentBank, banks - 1));
   }
 
   function clamp(slot: number, time: number) {
@@ -141,7 +147,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
     if (sliceEnd - time < minimumSlice || (original && time - original.sampleStart < minimumSlice)) return;
     const nextSlices = { ...slices, [freeSlot]: { ...makePad(time), end: sliceEnd } };
     if (original) nextSlices[original.index] = { ...slices[original.index], end: time };
-    onChange({ ...withRackSlices(rack, nextSlices), padCount: Math.max(count, (Math.floor(freeSlot / padsPerPage) + 1) * padsPerPage) });
+    onChange({ ...withRackSlices(rack, nextSlices), padCount: Math.max(count, (Math.floor(freeSlot / visibleDrumPads) + 1) * visibleDrumPads) });
     setShowSlices(true);
     select(freeSlot);
   }
@@ -266,7 +272,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
           onDragStart={(event) => { event.stopPropagation(); dragPadSequence(event.dataTransfer, id); }}
           onClick={onSequenceCard}>Pads to waveform</button>
         <label>Banks <select aria-label="Banks" value={bankCount} onChange={(event) => resizeBanks(Number(event.target.value))}>
-          {Array.from({ length: maxDrumBanks }, (_, index) => index + 1).map((banks) => <option key={banks} value={banks}
+          {Array.from({ length: maxDrumBanks / 2 }, (_, index) => (index + 1) * 2).map((banks) => <option key={banks} value={banks}
             disabled={banks * padsPerPage < occupied}>{banks}</option>)}
         </select></label>
         <label>Default <select aria-label="Rack trigger mode" value={rackMode}
@@ -284,21 +290,21 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
         const bank = Math.max(0, Math.min(lastPage, currentPage + step));
         event.preventDefault();
         event.stopPropagation();
-        changeBank(bank);
+        changePage(bank);
         event.currentTarget.querySelectorAll("button")[bank]?.focus();
       }}>
         {Array.from({ length: lastPage + 1 }, (_, bank) => {
-          const first = bank * padsPerPage;
-          const end = first + padsPerPage;
+          const first = bank * visibleDrumPads;
+          const end = first + visibleDrumPads;
           return <button type="button" key={bank} aria-label={`Pads ${first + 1}–${end}`} aria-pressed={bank === currentPage}
-            onClick={() => changeBank(bank)}
-            onDragEnter={(event) => { if (carriesAudio(event.dataTransfer)) changeBank(bank); }}
+            onClick={() => changePage(bank)}
+            onDragEnter={(event) => { if (carriesAudio(event.dataTransfer)) changePage(bank); }}
             onDragOver={(event) => { if (carriesAudio(event.dataTransfer)) { event.preventDefault(); event.stopPropagation(); } }}
             onDrop={(event) => { if (carriesAudio(event.dataTransfer)) { event.preventDefault(); event.stopPropagation(); } }}>
             <span className="pad-bank-map" aria-hidden="true">
-              {Array.from({ length: padsPerPage }, (_, cell) => {
+              {Array.from({ length: visibleDrumPads }, (_, cell) => {
                 const slot = first + cell;
-                return <span key={cell} style={{ gridRow: 4 - Math.floor(cell / 4), gridColumn: cell % 4 + 1 }}
+                return <span key={cell} style={{ gridRow: 8 - Math.floor(cell / 4), gridColumn: cell % 4 + 1 }}
                   data-filled={Boolean(rack.samples?.[slot] || slices[slot])} data-playing={playing.has(slot) || undefined} />;
               })}
             </span>
@@ -308,14 +314,15 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
       </div>}
       <div className="rack-body">
       <div className="drum-pads nodrag nopan nowheel" role="group" aria-label="Drum pads">
-        {padKeys.map((key, localIndex) => {
+        {Array.from({ length: visibleDrumPads }, (_, localIndex) => {
+          const key = padKeys[localIndex % padsPerPage];
           const padIndex = offset + localIndex;
           const loaded = rack.samples?.[padIndex];
           const slot = loaded ?? slices[padIndex];
           const filled = Boolean(slot);
           const gate = filled && padUsesGate(rack, slot);
           const note = midiNoteForPad(padIndex);
-          return <button type="button" key={localIndex} draggable={filled} style={{ gridRow: 4 - Math.floor(localIndex / 4), gridColumn: localIndex % 4 + 1 }}
+          return <button type="button" key={localIndex} draggable={filled} style={{ gridRow: 8 - Math.floor(localIndex / 4), gridColumn: localIndex % 4 + 1 }}
             aria-label={`Pad ${padIndex + 1}, MIDI ${note}, key ${key}`}
             aria-description={`MIDI keyboard note ${midiNoteName(note)}`}
             aria-pressed={index === padIndex} data-empty={!filled} data-playing={playing.has(padIndex) || undefined}
@@ -392,6 +399,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
       {pad && <CardKnob label="Pad level" title="Volume of the selected pad" min={-60} max={6} step={1} resetValue={0} value={pad.volumeDb}
         bookmark={padBookmark("level")} display={(value) => `${value} dB`} onChange={(volumeDb) => updatePad({ volumeDb })} />}
       {level}
+      <div className="card-mix rack-mix">{mix}</div>
       </div>
       <div className="card-details rack-details">
       {pad && <details className="pad-sound nodrag nopan nowheel" open>
@@ -428,7 +436,6 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
           onChange={(changes) => updatePad({ envelope: { ...(pad.envelope ?? defaultPadEnvelope), ...changes } })} />
       </details>}
       <section className="drum-settings nodrag nopan nowheel" aria-label="Slices and pads">
-        <div className="rack-section-title">Slices &amp; pads</div>
         <div className="drum-options">
           <label>Slice by <select aria-label="Slice by" value={rack.mode} onChange={(event) => onChange({ ...rack, mode: event.target.value as SliceMode })}>
             <option value="transient">Transients</option><option value="beat">Beats</option>

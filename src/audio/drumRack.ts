@@ -7,6 +7,8 @@ import { normalizeRackSequence, swapRackSequencePads, type RackSequence } from "
 export const firstPadNote = 36;
 export const padKeys = ["Z", "X", "C", "V", "A", "S", "D", "F", "Q", "W", "E", "R", "1", "2", "3", "4"];
 export const padsPerPage = padKeys.length;
+/** Pads shown at once in the rack grid: two 16-pad banks stacked (4×8). */
+export const visibleDrumPads = padsPerPage * 2;
 export const legacyMaxDrumPads = 128 - firstPadNote;
 export const maxDrumBanks = Math.ceil(legacyMaxDrumPads / padsPerPage);
 export const maxDrumPads = maxDrumBanks * padsPerPage;
@@ -42,7 +44,9 @@ export function rackPadCount(rack: DrumRackSettings) {
 }
 
 function fullBankCount(padCount: number) {
-  return Math.min(maxDrumBanks, Math.max(1, Math.ceil(padCount / padsPerPage))) * padsPerPage;
+  // Racks always show at least 32 pads; larger racks grow a full visible
+  // page (32) at a time so the grid never shows a partial page.
+  return Math.min(maxDrumPads, Math.max(visibleDrumPads, Math.ceil(padCount / visibleDrumPads) * visibleDrumPads));
 }
 
 export function midiNoteForPad(index: number) {
@@ -186,7 +190,7 @@ export function normalizeDrumRack(value: DrumRackSettings | undefined, start: nu
     }
   }
   const occupied = Math.max(slices ? 0 : sliced.length, ...[...Object.keys(samples), ...Object.keys(slices ?? {})].map((key) => Number(key) + 1));
-  const requested = Number.isInteger(value?.padCount) ? Math.min(maxDrumPads, value!.padCount!) : padsPerPage;
+  const requested = Number.isInteger(value?.padCount) ? Math.min(maxDrumPads, value!.padCount!) : visibleDrumPads;
   const padCount = fullBankCount(Math.max(occupied, requested));
   return {
     mode: value?.mode === "beat" || value?.mode === "region" || value?.mode === "manual" ? value.mode : "transient",
@@ -196,7 +200,7 @@ export function normalizeDrumRack(value: DrumRackSettings | undefined, start: nu
     regions: Number.isInteger(value?.regions) ? Math.max(1, Math.min(maxDrumPads, value!.regions)) : 4,
     pads: slices ? [] : sliced,
     ...(slices && { slices }),
-    ...(padCount !== padsPerPage && { padCount }),
+    ...(padCount !== visibleDrumPads && { padCount }),
     ...((value?.triggerMode === "gate" || value?.triggerMode === "loop") && { triggerMode: value.triggerMode }),
     ...(Object.keys(samples).length > 0 && { samples }),
     ...(normalizeRackSequence(value?.sequence) && { sequence: normalizeRackSequence(value?.sequence) }),

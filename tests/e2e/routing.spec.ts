@@ -578,11 +578,9 @@ test("instrument voices and rack hits can share a filter", async ({ page }) => {
   const rack = page.getByRole("article", { name: "Drum rack route-tone.wav" });
   const filter = page.getByRole("article", { name: "Filter 1", exact: true });
   await filter.getByRole("slider", { name: "Cutoff" }).press("Home");
-  await rack.getByText("Slices & pads", { exact: true }).click();
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("1");
   await rack.getByRole("button", { name: "Slice", exact: true }).click();
-  await rack.getByText("Slices & pads", { exact: true }).click();
   await chooseOutput(instrument, "Filter 1");
   await chooseOutput(rack, "Filter 1");
   await expect(page.locator(".react-flow__edge.audio-wire")).toHaveCount(2);

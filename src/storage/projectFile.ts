@@ -1,7 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { instrumentRanges, maxTransposeSemitones, validGateLength } from "../audio/instrumentSettings";
 import { defaultBpm, isBeatOffset, isBeatOrigin, isBpm } from "../audio/tempo";
-import { hasPadVoiceSettings, isDrumSlice, isPadSample, legacyMaxDrumPads, maxDrumPads, padsPerPage, rackPadCount, validPadVoiceSettings } from "../audio/drumRack";
+import { hasPadVoiceSettings, isDrumSlice, isPadSample, legacyMaxDrumPads, maxDrumPads, padsPerPage, rackPadCount, visibleDrumPads, validPadVoiceSettings } from "../audio/drumRack";
 import { hasFadeCurves, validLoopCrossfade, validSampleFades } from "../audio/playback";
 import { referencedSourceIds } from "./sourceReferences";
 import { isAudioRegion, maxParts } from "../audio/sampleEditing";
@@ -379,7 +379,10 @@ export async function createProjectFile(
   const hasFilterChains = graph?.routes.some(({ soundId }) => filterIds.has(soundId));
   const hasTempo = masterBpm !== defaultBpm || normalized.some((thing) => thing.tempo);
   const hasRack = normalized.some((thing) => thing.mode === "drumRack");
-  const hasSlots = normalized.some((thing) => thing.mode === "empty" || thing.parts || (thing.rack && (rackPadCount(thing.rack) !== padsPerPage || thing.rack.samples)));
+  // 32 pads is the rack default now and needs no padCount field; only racks
+  // using slots past the first bank (or a larger page) need the slots format.
+  const hasSlots = normalized.some((thing) => thing.mode === "empty" || thing.parts || (thing.rack && (rackPadCount(thing.rack) !== visibleDrumPads || thing.rack.samples
+    || thing.rack.pads.length > padsPerPage || Object.keys(thing.rack.slices ?? {}).some((slot) => Number(slot) >= padsPerPage))));
   const hasOverdubs = normalized.some((thing) => thing.overdubs);
   const hasLoopControls = normalized.some((thing) => thing.midiBindings || thing.overdubSource);
   const hasMidiRecord = normalized.some((thing) => thing.midiBindings?.record || thing.loopRecording);

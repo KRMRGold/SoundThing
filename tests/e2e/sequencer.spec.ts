@@ -20,7 +20,6 @@ test("rack groove loops, pads play live over it, sequencer row triggers and mute
   await page.getByRole("button", { name: "Create drum rack", exact: true }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
   const rack = page.getByRole("article", { name: "Drum rack two-hits.wav" });
-  await rack.getByText("Slices & pads", { exact: true }).click();
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
   await rack.getByRole("button", { name: "Slice", exact: true }).click();

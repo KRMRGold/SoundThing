@@ -12,10 +12,23 @@ async function addRack(page: Page, wav = makeToneWav({ segments: [440, 880].map(
   await page.getByRole("button", { name: "Create drum rack", exact: true }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
   const rack = page.getByRole("article", { name: "Drum rack two-hits.wav" });
-  // Slices & pads is always visible — no click needed, and clicking its title cannot hide it.
+  // Slice controls are always visible with no heading/box, and 32 pads show.
   await expect(rack.getByRole("combobox", { name: "Slice by" })).toBeVisible();
-  await rack.getByText("Slices & pads", { exact: true }).click();
-  await expect(rack.getByRole("combobox", { name: "Slice by" })).toBeVisible();
+  await expect(rack.getByText("Slices & pads", { exact: true })).toHaveCount(0);
+  await expect(rack.getByRole("group", { name: "Drum pads", exact: true }).getByRole("button")).toHaveCount(32);
+  await expect(rack.getByRole("button", { name: /^Pad 32,/ })).toBeVisible();
+  // Pan/Width and Mute/Solo sit on the top row, right of Rack level.
+  const rackLevel = (await rack.getByRole("slider", { name: "Rack level", exact: true }).boundingBox())!;
+  for (const control of [
+    rack.getByRole("button", { name: "Mute", exact: true }),
+    rack.getByRole("button", { name: "Solo", exact: true }),
+    rack.getByRole("slider", { name: "Pan", exact: true }),
+    rack.getByRole("slider", { name: "Width", exact: true }),
+  ]) {
+    const box = (await control.boundingBox())!;
+    expect(box.x).toBeGreaterThan(rackLevel.x);
+    expect(Math.abs(box.y - rackLevel.y)).toBeLessThan(40);
+  }
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
   await rack.getByRole("button", { name: "Slice", exact: true }).click();
@@ -334,18 +347,8 @@ test("pads trim independently and move or swap sounds with their settings", asyn
   await expect(start).toHaveValue("2");
   await expect(end).toHaveValue("4");
 
-  await rack.getByRole("combobox", { name: "Banks", exact: true }).selectOption("2");
   await page.getByRole("button", { name: "Fit View" }).press("Enter");
-  const source = (await pad(5).boundingBox())!;
-  const bank = rack.getByRole("button", { name: "Pads 17–32" });
-  const bankBounds = (await bank.boundingBox())!;
-  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(bankBounds.x + bankBounds.width / 2, bankBounds.y + bankBounds.height / 2, { steps: 8 });
-  await expect(bank).toHaveAttribute("aria-pressed", "true");
-  const target = (await pad(17).boundingBox())!;
-  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 8 });
-  await page.mouse.up();
+  await pad(5).dragTo(pad(17));
   await expect(pad(17)).toHaveAttribute("data-empty", "false");
   await expect(start).toHaveValue("2");
   await expect(end).toHaveValue("4");
@@ -358,8 +361,6 @@ test("pads trim independently and move or swap sounds with their settings", asyn
   await projectAction(page, "Open project");
   await (await reopen).setFiles(path);
   await expect(page.getByText(/Opened independent-pads\.soundthing/)).toBeVisible();
-  const details = rack.locator("details.drum-settings");
-  if (!(await details.evaluate((element: HTMLDetailsElement) => element.open))) await details.locator("summary").press("Enter");
   await edit.selectOption({ value: "1" });
   await expect(start).toHaveValue("0.15");
   await expect(end).toHaveValue(String(editedEnd));
@@ -541,7 +542,6 @@ test("manual and beat slicing save rack settings and leave the rack playable aft
     await (await picker).setFiles(path);
     await expect(fresh.getByText(/Opened rack\.soundthing/)).toBeVisible();
     const reopened = fresh.getByRole("article", { name: "Drum rack two-hits.wav" });
-    await reopened.getByText("Slices & pads", { exact: true }).click();
     await expect(reopened.getByRole("combobox", { name: "Slice by" })).toHaveValue("manual");
     await reopened.getByRole("combobox", { name: "Edit pad" }).selectOption({ value: "2" });
     await expect(reopened.getByRole("spinbutton", { name: "Pad start" })).toHaveValue("0.9");
@@ -644,7 +644,6 @@ test("pad and rack levels stay in place across pad sound and slices views", asyn
   const open = await position();
   await rack.getByText(/Pad 1 sound/).click();
   expect(await position()).toEqual(open);
-  await rack.getByText("Slices & pads", { exact: true }).click();
   expect(await position()).toEqual(open);
   await rack.getByText(/Pad 1 sound/).click();
   expect(await position()).toEqual(open);

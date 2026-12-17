@@ -436,6 +436,18 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const level = <CardKnob label={rack ? "Rack level" : "Level"} title={rack ? "Volume of the entire drum rack" : undefined} modulationParameter="level" resetValue={-6} min={-30} max={parameterRegistry.level.max} step={1}
     value={data.volumeDb} display={`${data.volumeDb > 0 ? "+" : ""}${data.volumeDb} dB`}
     onChange={(volumeDb) => data.onSettingsChange(id, { volumeDb })} />;
+  const mix = <>
+    <button type="button" className="card-action" aria-label="Mute" aria-pressed={Boolean(data.muted)}
+      onClick={() => data.onCardChange(id, { muted: !data.muted })}>M</button>
+    <button type="button" className="card-action" aria-label="Solo" aria-pressed={Boolean(data.solo)}
+      onClick={() => data.onCardChange(id, { solo: !data.solo })}>S</button>
+    <CardKnob label="Pan" modulationParameter="pan" min={-1} max={1} step={0.01} value={data.pan ?? 0} resetValue={0}
+      display={(value) => value === 0 ? "C" : `${Math.round(Math.abs(value) * 100)}${value < 0 ? "L" : "R"}`}
+      onChange={(pan) => data.onCardChange(id, { pan })} />
+    <CardKnob label="Width" modulationParameter="width" min={0} max={maxStereoWidth} step={1} value={data.width ?? defaultStereoWidth} resetValue={defaultStereoWidth}
+      display={value => `${value}%`} title="Stereo width. 0% mono, 100% original width. Double-click to reset."
+      onChange={(width) => data.onCardChange(id, { width: width === defaultStereoWidth ? undefined : width })} />
+  </>;
 
   return (
     <article
@@ -475,7 +487,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         <CardHeading name={data.sourceName}
           mode={instrument || rack ? (
             <>
-              <span className={`instrument-receiver${receiverId === id ? " active" : ""}`} title={rack ? "Receives MIDI notes from 36 and keys in the visible bank" : "Receives MIDI and computer keys A–K"}>{midiInput ? "MIDI" : "Keys"}</span>
+              <span className={`instrument-receiver${receiverId === id ? " active" : ""}`} title={rack ? "Receives MIDI notes from 36 and keys in the selected pad bank" : "Receives MIDI and computer keys A–K"}>{midiInput ? "MIDI" : "Keys"}</span>
               <button className="header-glyph header-mode nodrag nopan nowheel" aria-pressed={armedId === id} title="Arm MIDI / keys for this card" onClick={() => data.onArm(id)}>Arm</button>
             </>
           ) : !empty ? (
@@ -511,7 +523,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           duration={data.duration} start={data.sampleStart} end={data.sampleEnd}
           page={data.padPage ?? 0} onPage={(page) => data.onPadPage(id, page)} onDropSample={(index, transfer) => data.onAudioDrop(transfer, id, index)}
           onChange={(next, bookmarksOnly) => data.onRackChange(id, next, bookmarksOnly)} onPlay={(index) => data.onPadPlay(id, index)}
-          onAudioEdit={(slot, edit) => data.onAudioEdit(id, edit, slot)} onSequenceCard={() => data.onPadsToCard?.(id)} level={level}
+          onAudioEdit={(slot, edit) => data.onAudioEdit(id, edit, slot)} onSequenceCard={() => data.onPadsToCard?.(id)} level={level} mix={mix}
           sequencePlaying={data.sequencePlaying} sequenceStep={data.sequenceStep}
           onSequencePlay={() => data.onRackSequencePlay(id)} onSequenceStop={() => data.onRackSequenceStop(id)} />
       ) : (
@@ -603,18 +615,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           commitOnRelease onChange={value => data.onSettingsChange(id, { loopCrossfadeMs: value < 0 ? undefined : value })} />}
         {level}
       </div>}
-      <div className="card-mix nodrag nopan nowheel">
-        <button type="button" className="card-action" aria-label="Mute" aria-pressed={Boolean(data.muted)}
-          onClick={() => data.onCardChange(id, { muted: !data.muted })}>M</button>
-        <button type="button" className="card-action" aria-label="Solo" aria-pressed={Boolean(data.solo)}
-          onClick={() => data.onCardChange(id, { solo: !data.solo })}>S</button>
-        <CardKnob label="Pan" modulationParameter="pan" min={-1} max={1} step={0.01} value={data.pan ?? 0} resetValue={0}
-          display={(value) => value === 0 ? "C" : `${Math.round(Math.abs(value) * 100)}${value < 0 ? "L" : "R"}`}
-          onChange={(pan) => data.onCardChange(id, { pan })} />
-        <CardKnob label="Width" modulationParameter="width" min={0} max={maxStereoWidth} step={1} value={data.width ?? defaultStereoWidth} resetValue={defaultStereoWidth}
-          display={value => `${value}%`} title="Stereo width. 0% mono, 100% original width. Double-click to reset."
-          onChange={(width) => data.onCardChange(id, { width: width === defaultStereoWidth ? undefined : width })} />
-      </div>
+      {!rack && <div className="card-mix nodrag nopan nowheel">{mix}</div>}
       </div>}
       {!empty && (!rack || effects.length > 0 || hasNotePorts) && <div className="card-utilities">
         {effects.length > 0 && <OutputPicker selfId={id} destinations={effects} outputIds={data.outputEffectIds}
