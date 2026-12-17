@@ -946,6 +946,14 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .playground-sidebar { width:250px; flex:0 0 250px; overflow:auto; padding:12px; background:var(--pg-panel); border-right:1px solid var(--pg-border); scrollbar-width:thin; scrollbar-color:var(--pg-muted) transparent; font-size:12px; }
 .playground-sidebar section+section { border-top:1px solid var(--pg-border); margin-top:14px; padding-top:10px; }
 .playground-sidebar h2 { font-size:12px; margin:0 0 10px; }
+.playground-tabs { display:flex; border:1px solid var(--pg-border); border-radius:8px; overflow:hidden; margin-bottom:10px; }
+.playground-tab { flex:1; padding:7px 0; background:var(--pg-surface); color:var(--pg-muted); border:0; font:inherit; font-weight:700; cursor:pointer; }
+.playground-tab + .playground-tab { border-left:1px solid var(--pg-border); }
+.playground-tab.active { background:var(--pg-accent); color:var(--pg-canvas); }
+.playground-tab-note { color:var(--pg-muted); margin:0 0 10px; }
+.playground-make-theme { display:flex; gap:6px; }
+.playground-make-theme input { flex:1; min-width:0; }
+.playground-sidebar section small { display:block; color:var(--pg-muted); margin-top:6px; }
 .playground-color { display:grid; grid-template-columns:minmax(0,1fr) 26px 46px 22px; align-items:center; gap:4px; margin:6px 0; }
 .playground-color > * { min-width:0; box-sizing:border-box; }
 .playground-color span { overflow:hidden; white-space:nowrap; }

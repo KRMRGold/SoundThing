@@ -12,14 +12,17 @@ test("appearance playground is separate from the audio workspace",async({page})=
   await expect(preview.locator(".app-shell")).toHaveCount(0);
   const filter=preview.getByRole("article",{name:"Filter",exact:true});
   await expect(filter).toBeAttached();
+  await preview.getByRole("tab",{name:"UI",exact:true}).click();
   const width=preview.getByRole("slider",{name:"Card width",exact:true});
   await width.fill("500");
   await expect(filter).toHaveCSS("width","500px");
+  await preview.getByRole("tab",{name:"Theme",exact:true}).click();
   await preview.getByRole("button",{name:"Midnight",exact:true}).click();
   await expect(filter).toHaveCSS("color","rgb(233, 239, 249)");
   await preview.getByRole("button",{name:"Arrange",exact:true}).click();
   await filter.getByRole("combobox",{name:"Filter type"}).selectOption("highpass");
   await preview.reload();
+  await preview.getByRole("tab",{name:"UI",exact:true}).click();
   await expect(preview.getByRole("slider",{name:"Card width",exact:true})).toHaveValue("500");
   await preview.getByRole("button",{name:"Reset appearance",exact:true}).click();
   await expect(preview.getByRole("slider",{name:"Card width",exact:true})).toHaveValue("530");
@@ -65,6 +68,7 @@ test("playground colors and filter geometry update actual previews and persist",
   await color("Selected card color").fill("#ee44aa");
   await filter.locator(".sound-thing-heading").click();
   await expect(filter).toHaveCSS("outline-color","rgb(238, 68, 170)");
+  await page.getByRole("tab",{name:"UI",exact:true}).click();
   await page.getByRole("slider",{name:"Filter graph height",exact:true}).fill("160");
   await page.getByRole("slider",{name:"Filter graph width",exact:true}).fill("80");
   await page.getByRole("slider",{name:"Filter graph padding",exact:true}).fill("10");
@@ -73,9 +77,13 @@ test("playground colors and filter geometry update actual previews and persist",
   await expect(graph).toHaveCSS("padding-left","10px");
   await expect.poll(() => graph.evaluate(el=>el.getBoundingClientRect().width < el.closest("article")!.getBoundingClientRect().width)).toBe(true);
   await page.reload();
+  // Tab choice persists across reload (UI was active).
+  await expect(page.getByRole("tab",{name:"UI",exact:true})).toHaveAttribute("aria-selected","true");
+  await expect(page.getByRole("slider",{name:"Filter graph height",exact:true})).toHaveValue("160");
+  await page.getByRole("tab",{name:"Theme",exact:true}).click();
   await expect(color("Waveform color")).toHaveValue("#336699");
   await expect(color("Selected card color")).toHaveValue("#ee44aa");
-  await expect(page.getByRole("slider",{name:"Filter graph height",exact:true})).toHaveValue("160");
+  await page.getByRole("tab",{name:"UI",exact:true}).click();
   const downloadPromise=page.waitForEvent("download");
   await page.getByRole("button",{name:"Export design",exact:true}).click();
   const download=await downloadPromise;
@@ -87,8 +95,9 @@ test("playground colors and filter geometry update actual previews and persist",
   expect(exported.appearance.waveformColor).toBe("#336699");
   expect(exported.appearance.filterGraphHeight).toBe(160);
   await page.getByRole("button",{name:"Reset appearance",exact:true}).click();
-  await expect(color("Waveform color")).toHaveValue("#dfa982");
   await expect(page.getByRole("slider",{name:"Filter graph height",exact:true})).toHaveValue("112");
+  await page.getByRole("tab",{name:"Theme",exact:true}).click();
+  await expect(color("Waveform color")).toHaveValue("#dfa982");
 });
 
 test("adding a preview card does not move existing nodes", async ({page})=>{
@@ -122,6 +131,7 @@ test("accepted card appearance is the live and playground default", async ({page
 
   await page.goto("/?playground=1");
   await page.getByRole("button",{name:"Reset appearance",exact:true}).click();
+  await page.getByRole("tab",{name:"UI",exact:true}).click();
   for(const [name,value] of [["Card width","530"],["Minimum card height","100"],["Card padding","9"],["Corner radius","0"],["Knob diameter","34"],["Button height","28"],["Waveform height","80"],["Label size","11"],["Card spacing","20"],["Arrange columns","5"],["Effect knob columns","4"],["Drum pad height","50"],["Drum pad gap","0"],["Shadow strength","35"]]){
     await expect(page.getByRole("slider",{name,exact:true})).toHaveValue(value);
   }
@@ -137,17 +147,21 @@ test("accepted card appearance is the live and playground default", async ({page
 
 test("individual playground settings reset to the current workspace baseline",async({page})=>{
   await page.goto("/?playground=1");
+  await page.getByRole("tab",{name:"UI",exact:true}).click();
   const width=page.getByRole("slider",{name:"Card width",exact:true});
   await width.fill("600");
+  await page.getByRole("tab",{name:"Theme",exact:true}).click();
   const background=page.getByLabel("Waveform background",{exact:true});
   await background.fill("#123456");
   const waveform=page.getByRole("article",{name:"Sample",exact:true}).locator(".waveform-editor").first();
   await expect(waveform).toHaveCSS("background-color","rgb(18, 52, 86)");
   await page.getByRole("button",{name:"Reset Waveform background",exact:true}).click();
   await expect(background).toHaveValue("#171513");
+  await page.getByRole("tab",{name:"UI",exact:true}).click();
   await expect(width).toHaveValue("600");
   await page.getByRole("button",{name:"Reset Card width",exact:true}).click();
   await expect(width).toHaveValue("530");
+  await page.getByRole("tab",{name:"Theme",exact:true}).click();
   await page.getByLabel("Knob gradient light",{exact:true}).fill("#334455");
   await expect(page.getByRole("article",{name:"Filter",exact:true}).locator(".card-knob-dial").first()).toHaveCSS("background-image",/rgb\(51, 68, 85\)/);
   await page.getByRole("checkbox",{name:"Knob gradient",exact:true}).uncheck();
@@ -162,7 +176,7 @@ test("save and switch a theme from the playground and workspace settings",async(
   await page.getByLabel("Waveform background",{exact:true}).fill("#112233");
   await page.getByRole("textbox",{name:"Theme name",exact:true}).fill("My blue theme");
   await page.getByRole("button",{name:"Make theme",exact:true}).click();
-  await expect(page.locator(".playground-top [role=status]")).toContainText("Theme saved");
+  await expect(page.locator(".playground-sidebar [role=status]")).toContainText("Theme saved");
   await page.goto("/");
   await page.getByRole("button",{name:"Sound",exact:true}).click();
   await page.getByRole("button",{name:"Settings",exact:true}).click();
@@ -208,6 +222,7 @@ test("sample trim and fade knobs support normal bookmark controls",async({page})
 
 test("playground canvas background previews dots, grid and none with color and spacing",async({page})=>{
   await page.goto("/?playground=1");
+  await page.getByRole("tab",{name:"UI",exact:true}).click();
   const background=page.getByLabel("Canvas background",{exact:true});
   await expect(background).toHaveValue("dots");
   const pattern=page.locator(".playground-canvas .react-flow__background pattern");
@@ -219,11 +234,40 @@ test("playground canvas background previews dots, grid and none with color and s
   await expect(page.locator(".playground-canvas .react-flow__background path")).not.toHaveCount(0);
   await background.selectOption("none");
   await expect(page.locator(".playground-canvas .react-flow__background")).toHaveCount(0);
-  // Grid color is a theme color, editable in the playground Theme section.
+  // Grid color is a theme color, editable in the playground Theme tab.
+  await page.getByRole("tab",{name:"Theme",exact:true}).click();
   await expect(page.getByLabel("Grid / dots",{exact:true})).toBeVisible();
   // Preview cards match the app: no giant letter badges.
   await expect(page.locator(".playground-canvas .object-mark")).toHaveCount(0);
   // Preview-only: reload keeps the choice, workspace is untouched.
   await page.reload();
+  await page.getByRole("tab",{name:"UI",exact:true}).click();
   await expect(page.getByLabel("Canvas background",{exact:true})).toHaveValue("none");
+});
+
+test("playground Theme and UI tabs separate theme saves from UI design",async({page})=>{
+  await page.goto("/?playground=1");
+  const themeTab=page.getByRole("tab",{name:"Theme",exact:true});
+  const uiTab=page.getByRole("tab",{name:"UI",exact:true});
+  await expect(themeTab).toHaveAttribute("aria-selected","true");
+  // Theme tab: palettes, colors, Make theme. No UI sizes.
+  await expect(page.getByText("Colors and gradients — these save into a theme.")).toBeVisible();
+  await expect(page.getByRole("button",{name:"Midnight",exact:true})).toBeVisible();
+  await expect(page.getByLabel("Card surface",{exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Make theme",exact:true})).toBeVisible();
+  await expect(page.getByRole("slider",{name:"Card width",exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Export design",exact:true})).toHaveCount(0);
+  // Preview canvas stays visible on both tabs.
+  await expect(page.getByLabel("Preview canvas")).toBeVisible();
+  await uiTab.click();
+  await expect(uiTab).toHaveAttribute("aria-selected","true");
+  await expect(page.getByText(/UI only, not saved into a theme/)).toBeVisible();
+  await expect(page.getByRole("slider",{name:"Card width",exact:true})).toBeVisible();
+  await expect(page.getByLabel("Canvas background",{exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Export design",exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Make theme",exact:true})).toHaveCount(0);
+  await expect(page.getByLabel("Preview canvas")).toBeVisible();
+  // Tab choice persists in playground storage.
+  await page.reload();
+  await expect(page.getByRole("tab",{name:"UI",exact:true})).toHaveAttribute("aria-selected","true");
 });

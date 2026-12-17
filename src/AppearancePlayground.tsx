@@ -60,6 +60,14 @@ function loadAppearance(): Appearance {
   } catch { /* use defaults if storage is unavailable */ }
   return next;
 }
+type PlaygroundTab = "theme" | "ui";
+function loadTab(): PlaygroundTab {
+  try {
+    const value = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+    if (value && typeof value === "object" && value.tab === "ui") return "ui";
+  } catch { /* default to Theme */ }
+  return "theme";
+}
 const waveform = Array.from({length:512},(_,i) => (0.23+0.6*Math.abs(Math.sin(i*0.071)))*Math.exp(-((i%64)/90))*(0.75+0.25*Math.cos(i*1.8)));
 const rack = () => normalizeDrumRack({...normalizeDrumRack(undefined,0,4),mode:"manual",pads:Array.from({length:8},(_,i)=>makePad(i*0.5))},0,4);
 const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
@@ -94,6 +102,7 @@ function Playground() {
   const [workspaceTheme,setWorkspaceTheme] = useState(()=>readThemes().colors);
   const [themeName,setThemeName] = useState("");
   const [themeNotice,setThemeNotice] = useState("");
+  const [tab,setTab] = useState<PlaygroundTab>(loadTab);
   const baseline = {...defaults,...workspaceTheme};
   useEffect(()=>{
     const sync=()=>setWorkspaceTheme(readThemes().colors);
@@ -140,7 +149,7 @@ function Playground() {
     setNodes(examples.map((e,i)=>makeNode(e.id,e.name,e.data,{x:(i%defaults.columns)*(defaults.width+defaults.gap),y:Math.floor(i/defaults.columns)*760})));
   },[makeNode,setNodes]);
   useEffect(()=>{resetCards();},[resetCards]);
-  useEffect(()=>{try{localStorage.setItem(storageKey,JSON.stringify(appearance));}catch{setStorageNotice("Appearance storage unavailable; export to keep changes.");}},[appearance]);
+  useEffect(()=>{try{localStorage.setItem(storageKey,JSON.stringify({...appearance,tab}));}catch{setStorageNotice("Appearance storage unavailable; export to keep changes.");}},[appearance,tab]);
   const update = <K extends keyof Appearance,>(key:K,value:Appearance[K])=>setAppearance(current=>({...current,[key]:value}));
   const resetSetting = <K extends keyof Appearance,>(key:K) => update(key,baseline[key]);
   const resetButton = (key:keyof Appearance,label:string) => <button type="button" className="playground-reset" aria-label={`Reset ${label}`} title={`Reset ${label} to workspace default`} disabled={appearance[key]===baseline[key]} onClick={()=>resetSetting(key)}>↶</button>;
@@ -194,21 +203,33 @@ function Playground() {
   }
   return <main className="appearance-playground" style={style} data-stacked={appearance.stacked} data-knob-gradient={appearance.knobGradient}>
     <header className="playground-top"><div><strong>SoundThing · Playground</strong><small>Appearance only · no audio or project changes</small></div>
-      <div><input aria-label="Theme name" placeholder="Theme name" value={themeName} maxLength={80} onChange={event=>setThemeName(event.currentTarget.value)}/><button className="toolbar-button" disabled={!themeName.trim()} onClick={makeTheme}>Make theme</button><button className="toolbar-button" onClick={exportAppearance}>Export design</button><a className="toolbar-button" href={window.location.pathname}>Main workspace</a></div>
-    {themeNotice&&<small role="status">{themeNotice}</small>}
+      <div><a className="toolbar-button" href={window.location.pathname}>Main workspace</a></div>
     </header>
     <div className="playground-body">
       <aside className="playground-sidebar" aria-label="Appearance controls">
-        <section><h2>Theme</h2><div className="playground-presets">{Object.entries(palettes).map(([name,palette])=><button key={name} className="toolbar-button" onClick={()=>setAppearance(current=>({...current,...palette}))}>{name}</button>)}</div>
+        <div className="playground-tabs" role="tablist" aria-label="Playground sections">
+          <button type="button" role="tab" aria-selected={tab==="theme"} className={tab==="theme"?"playground-tab active":"playground-tab"} onClick={()=>setTab("theme")}>Theme</button>
+          <button type="button" role="tab" aria-selected={tab==="ui"} className={tab==="ui"?"playground-tab active":"playground-tab"} onClick={()=>setTab("ui")}>UI</button>
+        </div>
+        {storageNotice&&<small role="status">{storageNotice}</small>}
+        {tab==="theme" ? <div role="tabpanel" aria-label="Theme controls">
+        <p className="playground-tab-note">Colors and gradients — these save into a theme.</p>
+        <section><h2>Palettes &amp; colors</h2><div className="playground-presets">{Object.entries(palettes).map(([name,palette])=><button key={name} className="toolbar-button" onClick={()=>setAppearance(current=>({...current,...palette}))}>{name}</button>)}</div>
           {colors.map(([key,label])=><div className="playground-color" key={key}><label htmlFor={`playground-color-${key}`}>{label}</label><input id={`playground-color-${key}`} type="color" aria-label={label} value={appearance[key]} onChange={e=>update(key,e.target.value)}/><span>{appearance[key]}</span>{resetButton(key,label)}</div>)}
           {checks.slice(0,2).map(checkRow)}
         </section>
+        <section><h2>Save theme</h2>
+          <div className="playground-make-theme"><input aria-label="Theme name" placeholder="Theme name" value={themeName} maxLength={80} onChange={event=>setThemeName(event.currentTarget.value)}/><button className="toolbar-button" disabled={!themeName.trim()} onClick={makeTheme}>Make theme</button></div>
+          {themeNotice&&<small role="status">{themeNotice}</small>}
+        </section>
+        </div> : <div role="tabpanel" aria-label="UI controls">
+        <p className="playground-tab-note">Sizes, spacing and layout — UI only, not saved into a theme. Use Export design to keep them.</p>
         <section><h2>Canvas</h2>
           <div className="playground-check"><label>Background <select aria-label="Canvas background" value={appearance.background}
             onChange={e=>update("background",e.target.value as Appearance["background"])}>
             <option value="dots">Dots</option><option value="grid">Grid</option><option value="none">None</option>
           </select></label>{resetButton("background","Canvas background")}</div>
-          <small>Grid / dots color is in Theme above. Spacing previews here; the workspace snap pitch stays 56px.</small>
+          <small>Grid / dots color is in the Theme tab. Spacing previews here; the workspace snap pitch stays 56px.</small>
         </section>
         <section><h2>Components</h2>
           <div className="playground-components">
@@ -239,8 +260,12 @@ function Playground() {
         <section><h2>Cards &amp; layout</h2>
           {ranges.map(([key,label,min,max,step,,unit])=><div className="playground-range" key={key}><span>{label}</span><output>{appearance[key]}{unit}</output>{resetButton(key,label)}<RangeSlider aria-label={label} min={min} max={max} step={step} value={appearance[key]} onChange={e=>update(key,e.currentTarget.valueAsNumber)}/></div>)}
           {checks.slice(2).map(checkRow)}
-          {storageNotice&&<small role="status">{storageNotice}</small>}
         </section>
+        <section><h2>Design file</h2>
+          <button className="toolbar-button" onClick={exportAppearance}>Export design</button>
+          <small>Exports the full appearance (theme colors + UI sizes) as JSON.</small>
+        </section>
+        </div>}
       </aside>
       <div className="playground-main">
         <div className="playground-actions"><button className="toolbar-button" title="Use current main workspace appearance" onClick={()=>setAppearance({...baseline})}>Original</button><button className="toolbar-button" onClick={()=>setAppearance({...baseline})}>Reset appearance</button><select aria-label="Example card" value={example} onChange={e=>setExample(e.target.value)}>{examples.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select>
