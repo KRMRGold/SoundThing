@@ -2,7 +2,7 @@
 
 These notices do not change the project’s own license or grant rights beyond upstream terms. The npm inventory uses non-optional production-marked entries in the current lockfile. Exact npm release tarballs were fetched as data, checked against lockfile integrity digests, and root license/notice texts retained below; no dependency code was run. This is not a verified inventory of a particular distributed build. Dev-only and optional-platform artifacts have not been collected.
 
-SoundThing’s README reserves rights in its own code. Third-party terms remain separate. Production web bundle contents and optional samples, audio, fonts and artwork must be checked before each release.
+SoundThing’s original software is governed by the combined terms in [LICENSE](LICENSE). Third-party terms remain separate. Production web bundle contents and optional samples, audio, fonts and artwork must be checked before each release.
 
 ## Package inventory
 
