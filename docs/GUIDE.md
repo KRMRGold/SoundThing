@@ -1,0 +1,186 @@
+# SoundThing — user guide
+
+Detailed how-to for every feature. For the short version, see the [README](../README.md).
+
+## First prototype
+
+- Add samples from **Files** or drop audio files straight onto the canvas.
+- Drag across the waveform to select a region, or drag its Start and End handles. Playback continues while you drag. On release it keeps its place if it falls inside the new region, or picks up from the new start.
+- Scroll on the waveform to zoom around the pointer. Middle-drag the zoomed waveform to pan, or use Shift-scroll or the bar under the time range. **Zoom to selection** fits the selected region, **Full** fits the entire source while keeping the selection, and **↕** makes the waveform taller.
+- Play the selected region in One-Shot or Loop mode.
+- Drag the mint handles along the bottom of the waveform toward the middle to fade the start or end of a sample, instrument or pad. Double-click a handle to reset it. The shaded area previews the fade while you drag. Release to apply it in one edit. The **Fade In** and **Fade Out** knobs still work. Arrow keys move the handles in 5 ms steps, or 1 ms with Ctrl.
+- Drag from the bottom edge of a selected region or slice to copy it to the canvas, another card, or a drum pad. The copy carries its fades. When appended to another sample, the fades stay with that clip.
+- Follow each playing sound on its own waveform. The playhead wraps in Loop mode and holds on Pause.
+- Adjust playback rate and level per sound thing.
+- Drag on empty canvas space with the left mouse button to box-select sound things; drag a selected sound thing to move the selection together.
+- Middle-drag the canvas background to pan around the canvas.
+- Drag cards near one another to snap their edges together. Cards make room when imported, opened or expanded.
+- Use **+** to duplicate a card or **×** to delete it. Drag a box around several cards and press **Delete** or **Backspace**. One Undo brings the group and its connections back.
+- Use **Undo** and **Redo** in the toolbar or press Ctrl/Command+Z and Ctrl/Command+Shift+Z. Ctrl+Y also redoes an edit. History holds 200 edits for the open project. Reloading or switching projects starts a fresh history.
+- Use **Settings → Project** to open, save, or restore a workspace. Where direct file access is available, **Save project** (Ctrl/Command+S) updates the current file or asks for a location on the first save.
+- Use **Settings → Project → Save project as…** (Ctrl/Command+Shift+S) to name a copy. If the browser uses downloads, enter a name and choose **Download copy**. Each save in this mode downloads a new file using the remembered name.
+
+## Card names
+
+A **sound card** is any tile on the canvas. A **sample card** plays audio, an **instrument card** plays it from notes, a **drum rack** holds pads, and a **blank card** has no audio yet. A **pad** is one slot in a drum rack and a **bank** is one group of up to 16 pads.
+
+## Play a sample as an instrument
+
+1. Choose **Instrument** on a sample card to create a new card from its selected region.
+2. Select the instrument or use **Arm** to keep sending notes to it while you work on other cards.
+3. Click or tap the instrument's piano keys to play it directly. You can also use computer keys `A W S E D F T G Y H U J K` for C4 through C5, or open **Settings**, choose **Enable MIDI**, and select a connected keyboard.
+
+**Root note** is marked on the keyboard strip. The **Pitch** knob transposes the instrument in semitones and saves with the card. A MIDI pitch wheel adds up to two semitones of bend. **Hold** offers Play through, Gate, or Loop held. Gate releases the note when you let go of the key. **Envelope & velocity** opens the level-shaping controls.
+
+SoundThing reconnects MIDI automatically when the browser has saved permission for this site. A click in the app may be needed to start browser audio after reload.
+
+## Sync a loop to master tempo
+
+1. Set **BPM** in the toolbar and choose **Loop** on the sample card.
+2. Open **Tempo**, enter the original BPM or use **Tap**, then choose **Repitch**.
+3. Under **Start**, pick **Now**, **Beat**, or **Bar**, then press **Play**. Trim rhythmic regions to whole beats for consistent repeats.
+
+Repitch changes the loop's speed and pitch together. The card shows its original tempo, sync state and effective tempo.
+
+If you know how many beats a loop contains, select the region and enter its **Region length** under **Tempo**. Choose **Beats** or **Bars (4/4)**, then press **Set BPM** with the calculated value shown on the button. A four-beat selection lasting 2.4 seconds sets **Original BPM** to 100. Applying the value behaves like editing Original BPM directly.
+
+To set one loop's speed manually, give it an **Original BPM** and leave **Sync** set to **Off**. Use the card's **BPM** knob or type an exact playback BPM. The knob applies on release and the field applies when you press Enter or leave it. Changing a running loop's BPM keeps its position and changes its pitch along with its speed.
+
+Turn **Beat Offset** up to move a loop later or down to move it earlier by up to half a beat. Hold **Ctrl** while dragging for finer adjustments. The offset applies on release and leaves the playback BPM in place. Double-click the knob or press **0** while it is focused to reset it. Beat Offset works on independent and master-synced loops with an Original BPM and saves with the card.
+
+Set an **Original BPM** in Loop mode to show **Beat 1**. Drag the flag to the first beat you want to use, such as the kick after a pickup. You can zoom in for finer placement, or focus the flag and use the arrow keys. Double-click the flag or press **Home** to return to the trim start. The marker saves with the card and is used for master sync, **Align Beats**, and **Link Sync**.
+
+To align two playing loops at the same BPM, open **Tempo** on the loop you want to move. Choose the other loop under **Beat reference** and press **Align Beats**. SoundThing uses each loop's **Beat 1** and updates the target's **Beat Offset** in one step. The adjustment saves with the card, and the reference stays independent. Use loops trimmed to whole beats to keep their beats aligned across repeats.
+
+For an ongoing link, set **Sync** to **Off** on the follower and start both loops. Open its **Tempo** controls, choose a **Beat reference**, and press **Link Sync**. Repeat on each loop you want to follow that reference. Followers match its BPM and align their Beat 1 markers. The reference's **Tempo** panel shows how many loops it leads. While the reference is paused, followers keep playing at the last BPM and realign on resume. **Unlink** releases one follower at its current BPM. Projects save the group. Trim the loops to whole beats for consistent repeats.
+
+## Turn a loop into drum pads
+
+1. Select a region on a sample card and choose **Create drum rack**. SoundThing places detected hits on pads in a new card.
+2. Set the bank count with **Banks** and switch between groups of 16 pads. Slicing opens more banks when needed. Racks support six banks. Select or arm the rack for keyboard or MIDI playback. The first 92 pads use MIDI notes 36–127, and pads 93–96 use MIDI notes 32–35.
+3. Click a slice to select its pad. Drag the flag to trim its start and the right edge of the selection to trim its end. **Slices & pads** has exact **Start** and **End** fields. Double-click inside a slice to split it and put the new part in the first free slot. A split can open another bank. Existing pad assignments stay in place.
+4. Drag a filled pad to move or swap it. Hover over another bank while dragging to reach its pads. Drop a pad on empty canvas to copy its audio to a sample card. While zoomed in, selecting a pad brings its audio into view at the same time scale. **Full** returns to the entire waveform.
+5. Set the rack's **Default** to **Trigger** to play through once, **Gate** to release early when you let go, or **Loop while held** to repeat until you release the pad, key or MIDI note. Use the visible **Pad sound** controls to override that mode for one pad and edit its fades, pitch and ADSR. Use **Mute group** to make pads stop one another, such as open and closed hi-hats. **Rack level** adjusts the entire rack; **Pad level** adjusts the selected pad. The waveform shows one signed envelope across all source channels without altering stereo playback.
+6. Drop an audio file or a selected waveform region onto any pad. **Clear sound** removes the dropped audio and restores the underlying slice if there is one.
+
+## Browse and save samples
+
+- Open **Files** and click **Choose folder…**, or drop a folder from your file manager into the panel. **↑** moves up one level. At the top of the folder you opened, it opens the chooser so you can select its parent. Use **Filter this folder** to narrow the list. Closing Files gives the canvas its space back and keeps your place.
+- Use the play button on a row to preview that sample. Drag the sample onto the canvas to place it where you drop it. Click the filename or press Enter on it to add the sample near the center.
+- Drag a waveform selection or a populated drum pad into Files to save that audio as a WAV with its fades. For a selected sample or instrument card, **Save selection…** in Files does the same thing.
+- Select a single card and click **Save card…** to save an editable `.soundthing-card` preset with its audio. Open it from Files or drop it onto the canvas to add a separate card. A preset saves the individual card's settings and assets. Use a project save to keep connections between cards and MIDI assignments.
+- Use **Save in folder** to grant write access when your browser offers it. A drag saves immediately when access has already been granted. Existing files keep their names and new exports get a numbered suffix. With a read-only folder, use **Save as…** or **Download**, depending on what your browser supports.
+- Brave may label its folder picker **Upload**. SoundThing uses the files locally in your browser. Choose the folder again to pick up changes when using this picker.
+
+## Make, combine and record sounds
+
+- **New sound** starts as a creation card: draw a waveform, record, make a tone or noise, or open/drop a file, set Pitch/Level/Pan/Width, then **Make sample card** turns it into a playable sample card carrying those settings.
+- Select part of a waveform and use **Zoom to selection** to focus on it. Use **Drag audio** to copy the selection onto a blank card or the canvas. Drop it onto a sample card to append it. Open the card’s clip list to reorder or remove clips. The card plays the clips in sequence.
+- **Silence selection** quiets the selected audio while keeping the timing. **Keep selection** trims the card to that audio. On a loaded drum pad, **Silence pad** quiets just that pad.
+- **Add a gap** inserts silence at a time, before or after the selection, or between clips. The current selection stays selected. A gap inserted inside or at its edges extends the selection, and one inserted earlier shifts it. Waveform zoom and expansion are retained. The gap controls show insertion time, silence duration and resulting length. Undo restores the previous audio.
+- **Reverse** flips the audio on a sample or instrument and moves the selection with it. Open a drum pad's sound panel and use **Reverse pad** to flip that pad. Audio edits support Undo.
+- **Normalize** brings the loudest sample in the selection to −1 dBFS. Use **Normalize pad** in a pad’s sound panel to normalize that pad independently. The edit keeps the selection and supports Undo.
+- Use **Level** to raise playback up to +6 dB. Level changes playback gain, while Normalize edits a private copy of the selected audio.
+- Open **Record** and choose **SoundThing** to capture the app’s mix while you play. Choose **Microphone / audio input** for a connected input or **Shared audio** for a source offered by your browser. Those two modes can also include the SoundThing mix. **Stop recording** adds a playable card.
+- The toolbar and recording cards show a red indicator, elapsed time, and a live waveform as soon as capture starts. Fixed loops and layers also show progress through the take.
+
+## Record a live loop
+
+1. Choose **New card**, then open **Record loop**.
+2. Select **SoundThing mix** to capture what is playing, or **Mic / audio input** to record a new part while the current loops keep playing.
+3. Choose **Manual**, click **Start loop recording**, and finish with **Stop and loop**. For a synced take, choose **1**, **2**, **4**, or **8 bars** and click **Arm loop**. Recording starts on the next bar and finishes automatically.
+
+The same card begins looping as soon as SoundThing prepares the take. **Cancel take** leaves it blank. Undo restores the blank card after a successful recording. Fixed takes follow the master clock. You can save both kinds of recorded loop like any other sound card.
+
+For hands-free recording, open **MIDI Learn** inside **Record loop** and learn **Record** with a MIDI key, pad, or momentary CC button. In **Manual**, press once to start and again while recording to finish the loop. With a fixed bar count, press once to arm the take. SoundThing starts at the next bar and finishes automatically.
+
+Once the take starts looping, the same button becomes **Overdub**. Each press arms one pass at the next loop boundary. A mic take keeps **Mic / audio input** as its overdub source. A mix take defaults to **Other cards**. You can change it in **Record from**. Saved projects keep the binding, and undoing the first take restores the blank card's recording setup.
+
+## Overdub a loop
+
+1. Set a sample card to **Loop** and play it. Under **Record from**, choose a named sample, instrument, or drum rack to record just that card. **Other cards** captures the rest of the canvas together. **Mic / audio input** records a connected input.
+2. Click **Add layer**. The card shows when it is armed, when it is recording one loop, and when the layer is added. Card inputs capture audio before filter routing. Deleting the selected input card during the take cancels it.
+3. The loop shows how many layers you added. Click **Undo last layer** to remove the latest layer while the loop keeps playing. Repeat to step back through earlier layers. The toolbar undo and redo can also reverse those edits in the current session.
+
+Saved projects keep the overdub history in archive format 7 or newer.
+
+## Control a loop with MIDI
+
+1. Set a sample card to **Loop**, open **MIDI Learn**, and enable MIDI if prompted.
+2. Click **Learn** beside **Play / Stop**, **Overdub**, or **Undo overdub**, then send a MIDI note or press a momentary MIDI CC button. Click **Clear** to remove a binding.
+3. Use the mapped controls from the selected MIDI input. **Overdub** uses the card's **Record from** choice. Unmapped notes still reach the instrument or drum rack. The toolbar's MIDI channel filter applies to performance notes. Each loop mapping listens on its learned channel.
+
+Mappings and the chosen overdub input are saved with the project in archive format 8 or newer.
+
+## Route sound through effects
+
+1. Choose an effect in **Effects & modulation**. Drag a wire from the right edge of a sound card to the left edge of the effect, or use the sound card's **Output** menu.
+2. Use the same wire or menu to chain effects, such as **Sound → Delay → Reverb**. Several cards can feed the same effect.
+3. A filter gives you low-pass, high-pass and band-pass modes with **Cutoff** and **Resonance**. On a Delay card, **Time** sets the note division and shows its interval at the master BPM. **Feedback** sets how much of each echo repeats. **Mix** blends the echoes with the incoming sound.
+4. **Bypass** passes audio dry through that stage. Choose **Master** in an **Output** menu to send that card directly to the mix. Deleting an effect connects its inputs to the next stage. Chains and settings save with the project.
+
+**Distortion** uses **Drive** for saturation, **Tone** to shape the highs, **Output level** for the whole stage, and **Wet / dry** to blend with the original signal. **Compressor** has **Threshold**, **Ratio**, **Attack**, **Release**, and **Makeup gain**.
+
+The **Master** meter in the footer shows the peak level. **Clip** lights when the signal reaches 0 dBFS and stays lit until you click it. If it lights again, lower the levels of sounds contributing to the overload.
+
+### Connect loop timing and sidechain triggers
+
+On a sample card in **Loop** mode, **Loop crossfade** blends the audio around each wrap while preserving the loop length. **Auto** keeps the original automatic de-clicking. Set **0 ms** to turn seam processing off, or choose up to **250 ms**. Short loops limit the blend to half the loop on each side. Fade In and Fade Out still apply independently.
+
+Set **Original BPM** on two loops, then drag the purple **Sync** output on the reference loop to the purple input on the loop you want to follow it. The dashed wire represents the same relationship as **Link Sync**. Use **Unlink** in the follower's Tempo controls to disconnect it.
+
+Choose **Ducker** in **Effects & modulation** and send the sound you want to turn down into its audio input. Drag the orange control output from your kick or drum rack to the Ducker's orange input, or select that card under **Sidechain**. **Amount** sets how far the volume drops. **Release** sets how quickly it recovers. The trigger keeps playing through its own audio route. Select **None** to clear the trigger.
+
+### Modulate knobs
+
+Right-click a supported knob (or focus it and press Shift+F10) and choose **Add LFO** or **Add Automation** to create an already-mapped card. It starts bypassed so the sound does not jump; click Bypass to enable it. Right-click the mapped knob to remove the mapping. Alternatively, choose **LFO** or **Automation** from **Effects & modulation**. Drag **Map to** directly onto a compatible knob, or use the adjacent target menu for keyboard access. The blue card ports still support wiring. A blue indicator and live readout follow the modulated value while the saved knob setting stays independent; bypass or remove the mapping to return to the saved setting. For a card with several available knobs, the wire opens the parameter choice. One modulator can drive several knobs, several modulators can share a knob (offsets sum), and LFOs can modulate their own/other LFOs' Rate and Depth.
+
+- **LFO** moves the target around its saved setting. Set its shape, depth, and rate in Hz or musical divisions. The preview shows the signed offset as a percentage of the target range and the duration of one cycle.
+- **Automation** loops 4, 8, 16, or 32 editable steps over one, two, or four bars at the Master BPM. Click or drag in the graph to edit values; use Step values for keyboard-accessible sliders. **Step** holds a value and **Ramp** blends between steps. Changing resolution resamples the existing cyclic curve; Undo restores the original grid. The playhead follows the audio clock when the modulator is mapped and enabled. Mapped destinations show their parameter ranges.
+
+Targets include sound-card Level/Pan/Width, instrument ADSR, sample Start/End, filter/comb/formant controls, delay/reverb/ducker controls, distortion/compressor/limiter controls, and every effect's Gain. Bypass the modulator or remove a mapping to return that knob to its saved value. Projects save the modulators, patterns, and their mappings.
+
+### Watch the live signal
+
+Click **Scope** beside the **Master** meter. Choose **Master** to see the full mix, or **Selected card** and select a sound or effect card to see its output. The scope follows the selection while it stays open. Click **Scope** again to close it.
+
+### Use convolution reverb
+
+Choose a space or texture from **Impulse**, use **Load file** to pick an audio file, or use the visible **Drop audio here** impulse waveform area. Drag a selected waveform region or a populated drum pad onto that area. The Reverb card uses that region and its fades. Recorded and generated sounds work the same way.
+
+**Decay** shortens the impulse, **Pre-delay** delays the wet signal, and **Mix** blends it with the dry signal. Each kernel uses up to the first eight seconds of the selected audio. SoundThing keeps the original audio intact and bundles custom impulses with the project.
+
+## Project files and browser storage
+
+A `.soundthing` file is a ZIP-based project archive containing a versioned JSON manifest, the workspace layout and sound-thing sampler settings, and the audio assets used by the project. It is self-contained: moving the project file to another device does not require the original audio files or the browser's existing database.
+
+The canvas also autosaves to a local IndexedDB copy for the same browser profile and site origin shortly after every change (including un-made New Sound drawings and staged files), so reloading restores it as left; saving a project file is still the way to keep or move work. Autosave failures (for example full browser storage) are reported in the status line. When you open another project, SoundThing asks before replacing unsaved changes and keeps the previous canvas in one recovery slot. **Restore previous workspace** swaps the two workspaces, even after a reload.
+
+Identical audio bytes share one stored copy. Each sound card keeps its own name, region, playback settings and position. If an older workspace refers to audio that was moved before SoundThing made a managed copy, first return those files to their original locations.
+
+Open **Settings → Storage** to see the stored audio used by the project, protected by saved workspaces or undo history, and eligible for cleanup. **Clean unused audio** asks before removing unused browser-stored audio. It does not save or download a project or delete your original files. Stop playing and paused sounds, and close other SoundThing tabs before cleaning.
+
+**Protect browser storage** asks the browser to keep the local copy. Clearing site data can still remove both workspace slots. Keep the downloaded `.soundthing` file somewhere safe.
+
+Sample-only projects without tempo settings use archive version 1. Instruments require version 2, tempo settings version 3, and drum racks version 4. Blank cards, combined regions, and racks with a custom pad count or dropped sounds use version 5 and open in SoundThing 0.14.0 or later. Single-stage filter routing is supported from version 6. Filter chains use version 17 and open in SoundThing 0.37.0 or later.
+
+Projects that use **Loop while held** on a rack or individual pad require SoundThing 0.47.0 or newer (archive version 23). Patterns with a resolution other than eight steps require SoundThing 0.49.0 or newer (archive version 24). Other projects continue to save in the earliest format that supports their settings.
+
+
+### Canvas performance controls
+
+Double-click a card name to rename it or use the color swatch to change the border. Sound cards have Mute (M), Solo (S), Pan and Width. Width is 100% by default, 0% sums to mono, and values above 100% widen stereo. Mono audio keeps its level. Map automation or an LFO to Pan or Width using the same controls as Level. Width applies before Pan, after the single-card and overdub capture taps. Master recording follows the audible mix. Muting and soloing gate the sound's output and its sidechain feeds while playback continues.
+
+Hover over a wire to see its signal type, connected cards and any mapped knobs. Drag the target end onto empty canvas to disconnect it. Audio returns to Master. Disconnecting a modulation wire removes all mappings between those two cards.
+
+Use ⧉ or Shift-click + to duplicate a sound card with settings intact. Copies start stopped and omit exclusive MIDI mappings, external tempo references and solo state. Wires hides visual connections without changing routing. Panic releases note voices and held drum pads while sample loops continue.
+
+Reverb Wet/Dry become independent when either knob is edited. Legacy linked Mix modulation behaves as before until an independent setting is saved. Independent gains use archive format 26.
+
+Alt-click a supported knob or press Alt+B while focused to bookmark its position (up to eight). Click a dot to recall. Shift-click or Delete removes a bookmark. Resetting the knob keeps its bookmarks. Drum pad Level, Pitch, Fade In and Fade Out each keep their own bookmarks. These follow the pad sound when you move it, and projects and card presets preserve them.
+
+Each modulation destination has a strength from 0–100% and independent inversion. At 0%, the saved target value is unchanged; at 100%, the prior full-range behavior is preserved. Inversion reverses LFO polarity or mirrors a pattern's normalized values. Archive format 28 stores nondefault mapping amounts. Use Perform to temporarily hide detailed editors without changing sound or settings. Set BPM opens source tempo setup; Use master BPM explicitly assigns the current master BPM as source metadata.
+
+Shift-click or right-click a waveform fade handle (or focus it and press C) to cycle Smooth, Linear, Slow and Fast curves. Drag the handle to change duration. Smooth is the original taper; nondefault fade curves use archive format 29.
+
+Use the small minus/plus and lock icons by a card's name to collapse its editors and prevent manual dragging. These view controls are session-only; automatic layout may still reposition a locked card to avoid overlaps. Hover a wire to highlight its endpoints, or click a mapped parameter's name to center its target card. The source BPM setup has ÷2 and ×2 correction buttons within the valid tempo range. Fullscreen is available where the browser supports it.
