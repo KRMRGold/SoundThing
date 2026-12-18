@@ -700,6 +700,7 @@ export const CanvasCard = memo(function CanvasCard(props: NodeProps<SoundThingNo
   const { id, data } = props;
   const [compact, setCompact] = useState(false);
   const overview = useOverview();
+  const { armedId } = useContext(instrumentRouting);
   const { locked, toggleLock, colorGroups, renameColorGroup } = useContext(cardViewContext);
   return <CardIdentity.Provider value={{ color: data.color, bookmarks: data.bookmarks, colorGroups, renameColorGroup,
     compact, toggleCompact: () => setCompact(value => !value),
@@ -708,7 +709,7 @@ export const CanvasCard = memo(function CanvasCard(props: NodeProps<SoundThingNo
     rename: sourceName => data.onCardChange(id, { sourceName }),
     recolor: color => data.onCardChange(id, { color }) }}>
     <OverviewContext.Provider value={overview}><CanvasCardBody {...props} /></OverviewContext.Provider>
-    {overview && <CardOverview id={id} data={data} />}
+    {overview && <CardOverview id={id} data={data} armed={armedId === id} />}
   </CardIdentity.Provider>;
 });
 

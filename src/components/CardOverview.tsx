@@ -1,17 +1,35 @@
-import { useReactFlow, useStore } from "@xyflow/react";
-import { createContext, memo } from "react";
+import { useReactFlow, useStore, useStoreApi } from "@xyflow/react";
+import { createContext, memo, useEffect, useState } from "react";
 import type { SoundThingData } from "../App";
 import { cardColorHex } from "../audio/cardPresentation";
 
-// Subscribe to the threshold only. Pan and wheel frames shouldn't render every card.
-// 0.40 keeps a Fit View of three or four tall cards (zoom ~0.42-0.44)
-// operable; overview is for larger canvases / deliberate zoom-out.
+// Subscribe to the zoom zone only. Pan and wheel frames shouldn't render
+// every card. Hysteresis: overview below 0.38, full cards above 0.42, and
+// whichever state you are in holds between them, so hovering near the old
+// 0.40 line no longer flickers tiles in and out. A Fit View of three or
+// four tall cards (zoom ~0.42-0.44) stays operable either way.
 export const OverviewContext = createContext(false);
+export function nextOverview(current: boolean, zoom: number): boolean {
+  if (zoom < 0.38) return true;
+  if (zoom > 0.42) return false;
+  return current;
+}
 export function useOverview() {
-  return useStore(state => state.transform[2] < 0.40 && !!state.domNode?.closest(".canvas-wrap"));
+  const store = useStoreApi();
+  const [overview, setOverview] = useState(() => {
+    const state = store.getState();
+    return state.transform[2] < 0.40 && !!state.domNode?.closest(".canvas-wrap");
+  });
+  // -1 overview zone, 1 full zone, 0 hysteresis band (keep current state).
+  const zone = useStore(state => !state.domNode?.closest(".canvas-wrap") ? 1
+    : state.transform[2] < 0.38 ? -1 : state.transform[2] > 0.42 ? 1 : 0);
+  useEffect(() => {
+    if (zone !== 0) setOverview(zone < 0);
+  }, [zone]);
+  return overview;
 }
 
-export default function CardOverview({ id, data }: { id: string; data: SoundThingData }) {
+export default function CardOverview({ id, data, armed }: { id: string; data: SoundThingData; armed?: boolean }) {
   const { fitView } = useReactFlow();
 
 
@@ -33,9 +51,14 @@ export default function CardOverview({ id, data }: { id: string; data: SoundThin
       aria-label={`Zoom to ${sourceName}`}
       onClick={() => void fitView({ nodes: [{ id }], padding: 0.1, maxZoom: 1.3, duration: 180 })}>{sourceName}</button>
     {(sample || rack || instrument) && data.waveform.length > 0 && <Peaks values={data.waveform} />}
-    {toggle && <button type="button" className="overview-toggle nodrag nopan"
-      disabled={!running && (pattern?.columns.length === 0 || sequencer?.rows.length === 0)}
-      onClick={() => toggle(id)}>{running ? "Stop" : rack ? "Play groove" : data.paused ? "Resume" : "Play"}</button>}
+    {(toggle || instrument || rack || sequencer) && <div className="overview-actions">
+      {(instrument || rack || sequencer) && <button type="button" className="overview-toggle overview-arm nodrag nopan"
+        aria-pressed={!!armed} title="Arm MIDI / keys for this card"
+        onClick={() => data.onArm(id)}>Arm</button>}
+      {toggle && <button type="button" className="overview-toggle nodrag nopan"
+        disabled={!running && (pattern?.columns.length === 0 || sequencer?.rows.length === 0)}
+        onClick={() => toggle(id)}>{running ? "Stop" : rack ? "Play groove" : data.paused ? "Resume" : "Play"}</button>}
+    </div>}
   </div>;
 }
 

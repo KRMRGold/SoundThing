@@ -708,6 +708,27 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .card-overview[data-running] .overview-toggle, .card-overview .overview-toggle:hover {
   background: var(--design-accent); color: var(--design-canvas);
 }
+.overview-actions { display: flex; gap: 4cqw; align-items: center; justify-content: center; max-width: 100%; }
+.card-overview .overview-arm[aria-pressed="true"] {
+  background: #c0392b; color: #fff; border-color: #e74c3c;
+}
+/* Zoom crossfade: tiles fade/scale in, full-card detail fades back in.
+   Only mounted (visible) cards animate; adaptive tiers and reduced
+   motion turn it off entirely so it never costs frame time under load. */
+@keyframes overview-in { from { opacity: 0; transform: scale(.985); } }
+@keyframes card-detail-in { from { opacity: 0; } }
+.card-overview { animation: overview-in 160ms ease-out; }
+.react-flow__node:not(:has(> .card-overview)) .sound-thing > :not(.react-flow__handle) {
+  animation: card-detail-in 160ms ease-out;
+}
+html[data-perf-tier="1"] .card-overview, html[data-perf-tier="2"] .card-overview,
+html[data-perf-tier="3"] .card-overview,
+html[data-perf-tier="1"] .sound-thing > :not(.react-flow__handle),
+html[data-perf-tier="2"] .sound-thing > :not(.react-flow__handle),
+html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .card-overview, .react-flow__node:not(:has(> .card-overview)) .sound-thing > :not(.react-flow__handle) { animation: none; }
+}
 /* Selected ring takes the card's own color; uncolored cards keep the theme accent. Ring is shadow-only, so geometry never shifts. */
 .react-flow__node.selected .sound-thing { border-color: var(--card-tint, var(--design-selectedCard,#c99a75)); box-shadow: 0 0 0 1px var(--card-tint, var(--design-selectedCard,#c99a75)), 0 12px 35px rgb(0 0 0 / var(--design-shadowAlpha, .35)); }
 .react-flow__node .sound-thing[data-capture-phase="recording"] {

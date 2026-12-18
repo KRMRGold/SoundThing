@@ -34,3 +34,41 @@ test("overview plays the demo, zooms into Pattern without restarting, and stops"
   await expect(pattern.getByText("Play")).toBeVisible();
   await expect.poll(geometry).toEqual(before);
 });
+
+test("overview rack tile arms red and hysteresis holds tiles in the zoom band", async ({ page }) => {
+  await page.goto("/");
+  await dropAudio(page, { name: "sample.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 220, seconds: 1 }] })) });
+  await page.getByRole("button", { name: "Create drum rack" }).click();
+  await expect(page.getByRole("article", { name: "Drum rack sample.wav" })).toBeVisible();
+  const zoom = () => page.locator(".react-flow__viewport").evaluate(el => {
+    const match = (el as HTMLElement).style.transform.match(/scale\(([\d.]+)\)/);
+    return match ? Number(match[1]) : 1;
+  });
+  const wheel = (deltaY: number) => page.locator(".react-flow__pane").evaluate((el, dy) => {
+    const rect = el.getBoundingClientRect();
+    el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: dy,
+      clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }));
+  }, deltaY);
+  const tile = page.locator(".card-overview").filter({ hasText: "Drum rack" });
+  for (let i = 0; i < 40 && await zoom() >= 0.38; i++) { await wheel(60); await page.waitForTimeout(30); }
+  await expect(tile).toBeVisible();
+  const arm = tile.getByRole("button", { name: "Arm", exact: true });
+  await expect(tile.getByRole("button", { name: "Play groove" })).toBeVisible();
+  await arm.click();
+  await expect(arm).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => arm.evaluate(el => getComputedStyle(el).backgroundColor)).toBe("rgb(192, 57, 43)");
+  if (process.env.SCREENSHOT_OVERVIEW) {
+    await page.screenshot({ path: process.env.SCREENSHOT_OVERVIEW });
+  }
+  // Zoom back into the 0.38-0.42 band: hysteresis keeps the tile (and Arm).
+  for (let i = 0; i < 40 && await zoom() <= 0.395; i++) { await wheel(-20); await page.waitForTimeout(30); }
+  expect(await zoom()).toBeLessThanOrEqual(0.42);
+  await expect(tile).toBeVisible();
+  await expect(arm).toHaveAttribute("aria-pressed", "true");
+  // Past 0.42 the full card returns, still armed.
+  for (let i = 0; i < 40 && await zoom() <= 0.43; i++) { await wheel(-20); await page.waitForTimeout(30); }
+  await expect(tile).toHaveCount(0);
+  await expect(page.getByRole("article", { name: "Drum rack sample.wav" })
+    .getByRole("button", { name: "Arm", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
