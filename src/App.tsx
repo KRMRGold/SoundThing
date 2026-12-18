@@ -1,5 +1,5 @@
 import ThemeEditor from "./components/ThemeEditor";
-import CardOverview, { OverviewContext, useOverview } from "./components/CardOverview";
+import CardOverview, { noteGestureViewportMove, noteViewportMoveEnd, noteViewportMoveStart, OverviewContext, useOverview } from "./components/CardOverview";
 import RangeSlider from "./components/RangeSlider";
 import {
   applyNodeChanges,
@@ -1223,6 +1223,7 @@ function Canvas() {
   const [portMenu, setPortMenu] = useState<{ x: number; y: number; nodeId: string; handleId: string } | null>(null);
   const [wireContextMenu, setWireContextMenu] = useState<{ x: number; y: number; edgeId: string } | null>(null);
   const portPress = useRef<{ x: number; y: number; nodeId: string; handleId: string } | null>(null);
+  const viewportMove = useRef(0);
   const [fullscreen, setFullscreen] = useState(Boolean(document.fullscreenElement));
   useEffect(() => {
     const update = () => setFullscreen(Boolean(document.fullscreenElement));
@@ -4098,6 +4099,7 @@ function Canvas() {
     const px = event.clientX - rect.left;
     const py = event.clientY - rect.top;
     const scale = zoom / viewport.zoom;
+    noteGestureViewportMove();
     void setViewport({ x: px - (px - viewport.x) * scale, y: py - (py - viewport.y) * scale, zoom });
   }, [getViewport, setViewport]);
 
@@ -4370,7 +4372,11 @@ function Canvas() {
               }}
               onEdgeMouseEnter={(event, edge) => setWireHover({ id: edge.id, x: event.clientX, y: event.clientY })}
               onEdgeMouseLeave={() => setWireHover(null)}
-              onMoveStart={() => setWireHover(null)}
+              onMoveStart={(event) => { setWireHover(null);
+                // Null source event = programmatic move (Fit View etc.);
+                // overview hysteresis resolves those by midpoint.
+                viewportMove.current = noteViewportMoveStart(!event); }}
+              onMoveEnd={() => noteViewportMoveEnd(viewportMove.current)}
               isValidConnection={validConnection}
               onConnect={connectWire}
               onReconnect={() => { /* Dropping on a port leaves the old connection intact. */ }}

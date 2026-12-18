@@ -9,17 +9,45 @@ import { cardColorHex } from "../audio/cardPresentation";
 // 0.40 line no longer flickers tiles in and out. A Fit View of three or
 // four tall cards (zoom ~0.42-0.44) stays operable either way.
 export const OverviewContext = createContext(false);
-export function nextOverview(current: boolean, zoom: number, previousZoom?: number): boolean {
+export function nextOverview(current: boolean, zoom: number, previousZoom?: number,
+  programmatic = false): boolean {
   if (zoom < 0.38) return true;
   if (zoom > 0.42) return false;
-  // A discontinuous jump into the band (Fit View, demo/workspace fit)
-  // has no meaningful "current state" to hold: resolve by the 0.40
-  // midpoint. Gradual wheel zoom holds state, which is the anti-flicker
-  // point of the band. Without this, fits landing at 0.388 (demo) or
-  // 0.397 (six cards) stayed full-card after 0.156 changed canvas size
-  // (CI #311 canvas:321, overview:18).
+  // A programmatic move into the band (Fit View, demo/workspace fit,
+  // zoom-to-card, zoom buttons) has no meaningful "current state" to
+  // hold: resolve by the 0.40 midpoint. Gradual wheel zoom holds state,
+  // which is the anti-flicker point of the band. Jump size alone can't
+  // tell them apart: Fit View from 0.437 lands at the demo's 0.388, a
+  // jump under the old 0.06 threshold, and stayed full-card with no
+  // overview tiles (CI #314 overview:18, where a slow runner can also
+  // click Fit mid zoom-to animation, near 0.42). The jump check stays
+  // as a fallback for fits that fire no move-start.
+  if (programmatic) return zoom < 0.40;
   if (previousZoom !== undefined && Math.abs(zoom - previousZoom) > 0.06) return zoom < 0.40;
   return current;
+}
+// React Flow reports a null source event for programmatic viewport moves
+// (fitView/setViewport/zoom buttons) and the real wheel/touch/mouse event
+// for gestures. App forwards onMoveStart/onMoveEnd here so updateOverview
+// knows which kind of move produced the zoom it is seeing. The generation
+// guard keeps a delayed move-end (React Flow defers it a tick) from
+// clearing a newer move's flag.
+let programmaticMove = false;
+let moveGeneration = 0;
+let pendingGestureMove = false;
+// The canvas wheel handler zooms through setViewport, so its move-start
+// also carries a null source event; it marks the move as a gesture first
+// so wheel zoom keeps hysteresis instead of resolving by midpoint.
+export function noteGestureViewportMove() {
+  pendingGestureMove = true;
+}
+export function noteViewportMoveStart(programmatic: boolean): number {
+  programmaticMove = programmatic && !pendingGestureMove;
+  pendingGestureMove = false;
+  return ++moveGeneration;
+}
+export function noteViewportMoveEnd(generation: number) {
+  if (generation === moveGeneration) programmaticMove = false;
 }
 // One shared overview state for every card: per-card state diverged for
 // cards mounted at different zooms (one demo tile among full cards).
@@ -27,7 +55,7 @@ let overviewState = false;
 let previousZoom: number | undefined;
 const overviewListeners = new Set<() => void>();
 function updateOverview(zoom: number) {
-  const next = nextOverview(overviewState, zoom, previousZoom);
+  const next = nextOverview(overviewState, zoom, previousZoom, programmaticMove);
   previousZoom = zoom;
   if (next === overviewState) return;
   overviewState = next;

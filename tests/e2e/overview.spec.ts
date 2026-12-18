@@ -90,3 +90,27 @@ test("overview rack tile arms red and hysteresis holds tiles in the zoom band", 
   await expect(page.getByRole("article", { name: "Drum rack sample.wav" })
     .getByRole("button", { name: "Arm", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
+
+test("Fit View from just above the hysteresis band restores overview tiles", async ({ page }) => {
+  await page.goto("/?demo=1");
+  await readyCanvas(page);
+  const pattern = page.locator(".card-overview").filter({ hasText: "Pattern 1" });
+  await expect(pattern).toBeVisible();
+  const zoom = () => page.locator(".react-flow__viewport").evaluate(el => {
+    const match = (el as HTMLElement).style.transform.match(/scale\(([\d.]+)\)/);
+    return match ? Number(match[1]) : 1;
+  });
+  const wheel = (deltaY: number) => page.locator(".react-flow__pane").evaluate((el, dy) => {
+    const rect = el.getBoundingClientRect();
+    el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: dy,
+      clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }));
+  }, deltaY);
+  // Wheel up to just above the band: full cards, no tiles. The demo fit
+  // zoom (~0.388) is then less than 0.06 away, so jump size alone cannot
+  // tell this Fit View from a wheel step (CI #314).
+  for (let i = 0; i < 40 && await zoom() <= 0.435; i++) { await wheel(-20); await page.waitForTimeout(30); }
+  await expect(page.locator(".card-overview")).toHaveCount(0);
+  await page.getByRole("button", { name: /fit view/i }).click();
+  await expect.poll(zoom).toBeLessThan(0.40);
+  await expect(pattern.getByText("Play")).toBeVisible();
+});
