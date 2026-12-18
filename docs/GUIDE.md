@@ -36,23 +36,17 @@ SoundThing reconnects MIDI automatically when the browser has saved permission f
 
 ## Sync a loop to master tempo
 
-1. Set **BPM** in the toolbar and choose **Loop** on the sample card.
-2. Open **Tempo**, enter the original BPM or use **Tap**, then choose **Repitch**.
-3. Under **Start**, pick **Now**, **Beat**, or **Bar**, then press **Play**. Trim rhythmic regions to whole beats for consistent repeats.
+1. Set master **BPM** in the footer and choose **Loop** on the sample card.
+2. Press **SYNC** (below **Record from**) to beatmatch to master BPM; pick **Beat** or **Bar** launch quantize, hold **− / +** to bend tempo temporarily.
+3. Press **Play**. Trim rhythmic regions to whole beats for consistent repeats.
 
-Repitch changes the loop's speed and pitch together. The card shows its original tempo, sync state and effective tempo.
+Repitch changes the loop's speed and pitch together. Turning SYNC off frees the loop: the card's **BPM** knob (or exact playback BPM field) then sets its speed manually, keeping position while pitch follows speed.
 
-If you know how many beats a loop contains, select the region and enter its **Region length** under **Tempo**. Choose **Beats** or **Bars (4/4)**, then press **Set BPM** with the calculated value shown on the button. A four-beat selection lasting 2.4 seconds sets **Original BPM** to 100. Applying the value behaves like editing Original BPM directly.
+Turn **Beat Offset** up to move a loop later or down to move it earlier by up to half a beat. Hold **Ctrl** while dragging for finer adjustments. Double-click the knob or press **0** while focused to reset it.
 
-To set one loop's speed manually, give it an **Original BPM** and leave **Sync** set to **Off**. Use the card's **BPM** knob or type an exact playback BPM. The knob applies on release and the field applies when you press Enter or leave it. Changing a running loop's BPM keeps its position and changes its pitch along with its speed.
+Once a loop has tempo (SYNC pressed once), **Beat 1** shows on the waveform. Drag the flag to the first beat; double-click or **Home** returns to trim start. It saves with the card and is used for master sync and linked loops.
 
-Turn **Beat Offset** up to move a loop later or down to move it earlier by up to half a beat. Hold **Ctrl** while dragging for finer adjustments. The offset applies on release and leaves the playback BPM in place. Double-click the knob or press **0** while it is focused to reset it. Beat Offset works on independent and master-synced loops with an Original BPM and saves with the card.
-
-Set an **Original BPM** in Loop mode to show **Beat 1**. Drag the flag to the first beat you want to use, such as the kick after a pickup. You can zoom in for finer placement, or focus the flag and use the arrow keys. Double-click the flag or press **Home** to return to the trim start. The marker saves with the card and is used for master sync, **Align Beats**, and **Link Sync**.
-
-To align two playing loops at the same BPM, open **Tempo** on the loop you want to move. Choose the other loop under **Beat reference** and press **Align Beats**. SoundThing uses each loop's **Beat 1** and updates the target's **Beat Offset** in one step. The adjustment saves with the card, and the reference stays independent. Use loops trimmed to whole beats to keep their beats aligned across repeats.
-
-For an ongoing link, set **Sync** to **Off** on the follower and start both loops. Open its **Tempo** controls, choose a **Beat reference**, and press **Link Sync**. Repeat on each loop you want to follow that reference. Followers match its BPM and align their Beat 1 markers. The reference's **Tempo** panel shows how many loops it leads. While the reference is paused, followers keep playing at the last BPM and realign on resume. **Unlink** releases one follower at its current BPM. Projects save the group. Trim the loops to whole beats for consistent repeats.
+For an ongoing link, drag the purple **Sync** output on a reference loop to the purple input on a follower loop (SYNC off on the follower). Followers match its BPM and align Beat 1 markers; remove the wire to unlink at the current BPM. Projects save the group.
 
 ## Turn a loop into drum pads
 
@@ -66,7 +60,7 @@ For an ongoing link, set **Sync** to **Off** on the follower and start both loop
 
 ## DJ sync
 
-Every playable loop surface has a **SYNC** strip. On a sample loop card (Mode = Loop), SYNC beatmatches playback to the master BPM (repitch from Original BPM), launches quantized to the next **Bar** (or **Beat**), and phase-locks to the master beatgrid (Beat 1 marker + Beat Offset). Hold **− / +** to bend tempo temporarily and release to return to beatmatch. Pattern, Sequencer, and rack-groove SYNC launch quantized to the master clock (Pattern also follows master BPM); bend shifts their next tick, Beat Offset knob sets phase. DJ sync settings save in project format 52.
+Every playable loop surface has a **SYNC** strip; on sample loop cards it sits beneath **Record from**. On a sample loop card (Mode = Loop), SYNC beatmatches playback to the master BPM (repitch from Original BPM), launches quantized to the next **Bar** (or **Beat**), and phase-locks to the master beatgrid (Beat 1 marker + Beat Offset). Hold **− / +** to bend tempo temporarily and release to return to beatmatch. Pattern, Sequencer, and rack-groove SYNC launch quantized to the master clock (Pattern also follows master BPM); bend shifts their next tick, Beat Offset knob sets phase. DJ sync settings save in project format 52.
 
 ## Sequencer card (channel rack)
 
@@ -136,7 +130,7 @@ The **Master** meter in the footer shows the peak level. **Clip** lights when th
 
 On a sample card in **Loop** mode, **Loop crossfade** blends the audio around each wrap while preserving the loop length. **Auto** keeps the original automatic de-clicking. Set **0 ms** to turn seam processing off, or choose up to **250 ms**. Short loops limit the blend to half the loop on each side. Fade In and Fade Out still apply independently.
 
-Set **Original BPM** on two loops, then drag the purple **Sync** output on the reference loop to the purple input on the loop you want to follow it. The dashed wire represents the same relationship as **Link Sync**. Use **Unlink** in the follower's Tempo controls to disconnect it.
+Give two loops tempo (press **SYNC** once on each, then turn it off on the follower), then drag the purple **Sync** output on the reference loop to the purple input on the follower. Remove the wire to disconnect it.
 
 Choose **EQ** in **Effects & modulation** for a 4-band parametric EQ (low shelf, two peaking bands, high shelf). Drag the colored band points on the big response graph (sideways for frequency, up/down for gain), or select a band and use the Frequency / Band gain / Q knobs — Q applies to the peaking bands; shelf slope is fixed. The live spectrum behind the curve shows the signal through the card. Band frequency and gain can be modulated, and the shared Gain knob trims the output.
 

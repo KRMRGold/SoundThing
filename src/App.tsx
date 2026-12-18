@@ -117,7 +117,7 @@ import WireEdge, { wireActions } from "./components/WireEdge";
 import RecordingControl from "./components/RecordingControl";
 import SilenceControls from "./components/SilenceControls";
 import { cardAudioType, carriesAudio, carriesPadSequence, dragCardAudio, readDraggedPad } from "./components/audioDrop";
-import TempoControls, { BeatOffsetControl, BpmInput, PlaybackTempoControl, type BeatReference } from "./components/TempoControls";
+import { BeatOffsetControl, BpmInput, PlaybackTempoControl, type BeatReference } from "./components/TempoControls";
 import SamplerWaveform from "./components/SamplerWaveform";
 import StorageStatus from "./components/StorageStatus";
 import {
@@ -412,7 +412,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const updateNodeInternals = useUpdateNodeInternals();
   const readPlayhead = useCallback(() => getSoundThingPlayhead(id), [id]);
   const { armedId, receiverId, midiInput } = useContext(instrumentRouting);
-  const { masterBpm, references, labels, followerCounts, align, link, unlink } = useContext(tempoPanel);
+  const { masterBpm } = useContext(tempoPanel);
   const { effects, hasModulators, setOutputs, noteDestinations, setNoteOutputs } = useContext(routingControls);
   const { status: capture } = useContext(loopCaptureContext);
   const { instrument, rack } = data;
@@ -599,6 +599,9 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
               </select>
             </label>
           </div>
+          <OverdubControl id={id} loop={data.loop} playing={data.playing} layerCount={data.overdubs?.length ?? 0}
+            source={data.overdubSource} onSourceChange={(source) => data.onOverdubSource(id, source)}
+            onRecord={() => data.onOverdub(id)} onUndo={() => data.onUndoOverdub(id)} />
           <DjSyncStrip sync={data.tempo?.sync === "repitch" ? { quantize: data.tempo.quantize === "beat" ? "beat" : "bar" } : undefined}
             disabled={!data.loop} title={data.loop ? undefined : "Set Mode to Loop for DJ sync"}
             onChange={(djSync) => data.onTempoChange(id, djSync
@@ -607,9 +610,6 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             onNudge={(dir) => { if (data.tempo) data.onTempoChange(id, { ...data.tempo,
               offsetBeats: Math.max(-0.5, Math.min(0.5, (data.tempo.offsetBeats ?? 0) + dir * 0.01)) || undefined }); }}
             onBend={(factor) => setLoopBend(id, factor)} />
-          <OverdubControl id={id} loop={data.loop} playing={data.playing} layerCount={data.overdubs?.length ?? 0}
-            source={data.overdubSource} onSourceChange={(source) => data.onOverdubSource(id, source)}
-            onRecord={() => data.onOverdub(id)} onUndo={() => data.onUndoOverdub(id)} />
           </>
         )}
         </>
@@ -653,11 +653,6 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
       </div>}
       </div>}
       {!empty && !rack && <div className="card-details">
-        {!instrument && <TempoControls id={id} tempo={data.tempo} masterBpm={masterBpm} loop={data.loop} playing={data.playing}
-          rate={data.playbackRate} regionSeconds={data.sampleEnd - data.sampleStart} references={references} followerCount={followerCounts.get(id) ?? 0}
-          linked={referenceId ? { label: labels.get(referenceId) ?? "Reference loop", running: references.some((ref) => ref.id === referenceId) } : undefined}
-          onAlign={(referenceId) => align(id, referenceId)} onLink={(referenceId) => link(id, referenceId)} onUnlink={() => unlink(id)}
-          onChange={(tempo) => data.onTempoChange(id, tempo)} />}
         {!instrument && data.loop && <LoopMidiControl id={id} bindings={data.midiBindings} />}
         <SilenceControls start={data.sampleStart} end={data.sampleEnd} duration={data.duration} parts={data.parts}
           onKeepSelection={() => data.onAudioEdit(id, "keep-selection")}

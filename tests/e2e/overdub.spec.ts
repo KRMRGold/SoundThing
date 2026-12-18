@@ -137,10 +137,10 @@ test("input overdub follows a repitched loop and retains last-pass undo when reo
   });
   await page.goto("/");
   const loop = await importTone(page, "repitch.wav", 440, 1.5);
-  const originalBpm = loop.getByRole("spinbutton", { name: "Original BPM" });
-  await originalBpm.fill("240");
-  await originalBpm.press("Enter");
-  await loop.getByRole("combobox", { name: "Tempo sync" }).selectOption("repitch");
+  const master = page.getByRole("spinbutton", { name: "Master BPM", exact: true });
+  await master.fill("240"); await master.press("Enter");
+  await loop.getByRole("button", { name: "SYNC", exact: true }).press("Enter");
+  await master.fill("120"); await master.press("Enter");
   await loop.getByRole("combobox", { name: "Record from" }).selectOption("mic");
   await button(loop, "Play").press("Enter");
   await expect(button(loop, "Add layer")).toBeEnabled();

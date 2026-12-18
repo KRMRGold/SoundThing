@@ -63,7 +63,7 @@ test("UI fixes: red Arm/Bypass, visible envelope, MIDI label, outside-click pick
   await page.screenshot({ path: "test-results/ui-fixes-instrument.png" });
 });
 
-test("SYNC strip has no nudge arrows and tempo section is flat", async ({ page }) => {
+test("SYNC strip below Record from, no tempo section", async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto("/");
   await readyCanvas(page);
@@ -72,7 +72,13 @@ test("SYNC strip has no nudge arrows and tempo section is flat", async ({ page }
   await card.getByLabel("Mode").selectOption("loop");
   await expect(card.getByRole("button", { name: "SYNC", exact: true })).toBeVisible();
   await expect(card.getByRole("button", { name: /Nudge/ })).toHaveCount(0);
-  await expect(card.locator(".sample-tempo summary")).toHaveCount(0);
-  await expect(card.getByRole("spinbutton", { name: "Original BPM" })).toBeVisible();
+  await expect(card.locator(".sample-tempo")).toHaveCount(0);
+  await expect(card.getByRole("spinbutton", { name: "Original BPM" })).toHaveCount(0);
+  await expect(card.getByRole("spinbutton", { name: "Region length" })).toHaveCount(0);
+  const recordBox = (await card.getByRole("combobox", { name: "Record from" }).boundingBox())!;
+  const syncBox = (await card.getByRole("button", { name: "SYNC", exact: true }).boundingBox())!;
+  const bendBox = (await card.getByRole("button", { name: "Bend tempo down" }).boundingBox())!;
+  expect(syncBox.y).toBeGreaterThan(recordBox.y);
+  expect(bendBox.y).toBeGreaterThan(recordBox.y);
   await page.screenshot({ path: "test-results/ui-fixes-sync.png" });
 });

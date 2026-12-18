@@ -354,10 +354,10 @@ for (const mode of ["one-shot", "loop", "repitch"]) {
     const card = await importSampler(page, wav);
     await card.getByRole("combobox", { name: "Mode" }).selectOption(mode === "one-shot" ? "one-shot" : "loop");
     if (mode === "repitch") {
-      const bpm = card.getByRole("spinbutton", { name: "Original BPM" });
-      await bpm.fill("100");
-      await bpm.press("Enter");
-      await card.getByRole("combobox", { name: "Tempo sync" }).selectOption("repitch");
+      const master = page.getByRole("spinbutton", { name: "Master BPM", exact: true });
+      await master.fill("100"); await master.press("Enter");
+      await card.getByRole("button", { name: "SYNC", exact: true }).press("Enter");
+      await master.fill("120"); await master.press("Enter");
     }
     const rate = mode === "repitch" ? 1.2 : 1;
     await card.getByRole("button", { name: "Play", exact: true }).click();

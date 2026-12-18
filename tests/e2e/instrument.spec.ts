@@ -218,7 +218,6 @@ test("a saved blank-card MIDI binding arms a full fixed-bar microphone take afte
     const take = fresh.getByRole("article", { name: "Recorded loop.wav", exact: true });
     await expect(take.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
     await expect(take.getByText("LENGTH 1.00s", { exact: true })).toBeVisible();
-    await expect(take.locator('input[aria-label="Original BPM"]')).toHaveValue("240");
     await frequency(fresh, 660);
     await expect(take.getByRole("combobox", { name: "Record from" })).toHaveValue("mic");
     await take.getByText("MIDI Learn", { exact: true }).press("Enter");

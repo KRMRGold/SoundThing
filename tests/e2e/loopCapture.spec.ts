@@ -96,7 +96,6 @@ test("fixed capture keeps its full bar count, starts in sync, and survives proje
     await (await picker).setFiles(path);
     const imported = captured(fresh);
     await expect(imported.getByRole("combobox", { name: "Mode" })).toHaveValue("loop");
-    await expect(imported.locator('input[aria-label="Original BPM"]')).toHaveValue("240");
     await imported.getByRole("button", { name: "Play", exact: true }).press("Enter");
     await hearTone(fresh, 440);
   } finally {
