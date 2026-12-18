@@ -213,7 +213,10 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
               <ol className="pattern-cells">
                 {column.cells.map((cell, cellIndex) => {
                   const source = cell.cardId ? names.get(cell.cardId) : undefined;
-                  const label = cell.cardId === null ? "Pause" : source ? source.name : "Missing card";
+                  const baseLabel = cell.cardId === null ? "Pause" : source ? source.name : "Missing card";
+                  const occurrence = cell.cardId === null ? 0
+                    : column.cells.slice(0, cellIndex).filter((entry) => entry.cardId === cell.cardId).length;
+                  const label = occurrence ? `${baseLabel} ${occurrence + 1}` : baseLabel;
                   const active = playing && !column.stopped && currentCells?.[columnIndex] === cellIndex;
                   const clipped = cellStart >= column.lengthBeats;
                   cellStart += cell.beats;

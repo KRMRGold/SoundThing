@@ -70,7 +70,7 @@ Every playable loop surface has a **SYNC** strip. On a sample loop card (Mode = 
 
 ## Sequencer card (channel rack)
 
-Add a **Sequencer** card from the toolbar. Each row is a drum rack or instrument (add with **+ Row** or drag the card in); click steps to trigger that row — a rack row restarts its groove, an instrument row plays its root note (note wires layer as usual). Steps are 16ths on the master BPM, 4–32 long; **M** mutes a row live and silences a groove it started. **Arm** the card for MIDI: note 36 triggers row 1, 37 row 2, and so on. Pattern cards stay the loop launcher — the Sequencer is the step layer, so launch sections with Pattern and chop with steps/pads. **Panic** stops sequencers and rack grooves too. Sequencer cards and rack grooves save in project format 51; older projects load unchanged.
+Add a **Sequencer** card from the toolbar. Each row is a drum rack or instrument (add with **+ Row** or drag the card in; the same card can be added several times — duplicate rows keep independent steps and mute); click steps to trigger that row — a rack row restarts its groove, an instrument row plays its root note (note wires layer as usual). Steps are 16ths on the master BPM, 4–32 long; **M** mutes a row live and silences a groove it started. **Arm** the card for MIDI: note 36 triggers row 1, 37 row 2, and so on. Pattern cards stay the loop launcher — the Sequencer is the step layer, so launch sections with Pattern and chop with steps/pads. **Panic** stops sequencers and rack grooves too. Sequencer cards and rack grooves save in project format 51; older projects load unchanged.
 
 ## Browse and save samples
 

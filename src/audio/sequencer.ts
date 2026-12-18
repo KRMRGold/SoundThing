@@ -130,8 +130,9 @@ export function isSequencerSettings(value: unknown): value is SequencerSettings 
 }
 
 export function addSequencerRow(settings: SequencerSettings, cardId: string): SequencerSettings {
-  if (!cardId || settings.rows.length >= maxSequencerRows
-    || settings.rows.some((row) => row.cardId === cardId)) return settings;
+  // Same card may appear in several rows; each row keeps its own
+  // steps/mute, so one rack/instrument can be chopped several ways.
+  if (!cardId || settings.rows.length >= maxSequencerRows) return settings;
   return { ...settings, rows: [...settings.rows, {
     cardId,
     // New rows start on the beat so adding one is audible immediately.

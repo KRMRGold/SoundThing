@@ -35,7 +35,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
   const sources = useContext(patternSourcesContext)
     .filter((source) => source.kind === "Drum rack" || source.kind === "Instrument");
   const names = new Map(sources.map((source) => [source.id, source]));
-  const available = sources.filter((source) => !settings.rows.some((row) => row.cardId === source.id));
+  const available = sources; // already-added cards stay pickable: duplicate rows are allowed
 
   return (
     <article className={`sound-thing sequencer-card${compact ? " card-compact" : ""}`} aria-label={`Sequencer ${name}`}
@@ -81,10 +81,12 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
       <div className="sequencer-rows nodrag nopan nowheel">
         {settings.rows.map((row, rowIndex) => {
           const source = names.get(row.cardId);
-          const label = source ? source.name : "Missing card";
+          const baseLabel = source ? source.name : "Missing card";
+          const occurrence = settings.rows.slice(0, rowIndex).filter((entry) => entry.cardId === row.cardId).length;
+          const label = occurrence ? `${baseLabel} ${occurrence + 1}` : baseLabel;
           const tint = source?.color ? cardColorHex[source.color] : undefined;
           return (
-            <div key={row.cardId} className={`sequencer-row${row.muted ? " sequencer-row-muted" : ""}`}
+            <div key={rowIndex} className={`sequencer-row${row.muted ? " sequencer-row-muted" : ""}`}
               style={tint ? { "--cell-tint": tint } as CSSProperties : undefined}>
               <span className="sequencer-row-name" title={source ? `${source.kind} · ${label}` : label}>
                 {tint && <span className="pattern-cell-dot" aria-hidden="true" />}{label}

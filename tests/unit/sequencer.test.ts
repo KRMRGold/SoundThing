@@ -54,7 +54,11 @@ test("pad moves carry the groove; sequence edits do not choke voices", () => {
 test("sequencer rows add on the beat, toggle, mute, resize, remove", () => {
   let settings = addSequencerRow({ rows: [], length: 16 }, "rack-1");
   settings = addSequencerRow(settings, "inst-1");
-  expect(addSequencerRow(settings, "rack-1")).toBe(settings); // no duplicates
+  settings = addSequencerRow(settings, "rack-1"); // duplicates allowed
+  expect(settings.rows.map((row) => row.cardId)).toEqual(["rack-1", "inst-1", "rack-1"]);
+  settings = toggleSequencerStep(settings, 2, 3);
+  expect(settings.rows[2].steps[3]).toBe(true);
+  expect(settings.rows[0].steps[3]).toBe(false); // duplicate rows are independent
   expect(settings.rows[0].steps.filter(Boolean)).toHaveLength(4);
   settings = toggleSequencerStep(settings, 0, 3);
   expect(settings.rows[0].steps[3]).toBe(true);
@@ -64,7 +68,7 @@ test("sequencer rows add on the beat, toggle, mute, resize, remove", () => {
   const short = resizeSequencer(settings, 8);
   expect(short.rows[0].steps).toHaveLength(8);
   expect(resizeSequencer(short, 16).rows[0].steps[8]).toBe(true); // tiled beat
-  expect(removeSequencerRow(settings, 0).rows).toHaveLength(1);
+  expect(removeSequencerRow(settings, 0).rows).toHaveLength(2);
   expect(normalizeSequencerSettings({ length: 99, rows: [{ cardId: "x", steps: [true] }] }))
     .toEqual({ length: 16, rows: [{ cardId: "x", steps: [true, ...Array(15).fill(false)] }] });
 });

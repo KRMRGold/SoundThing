@@ -2021,9 +2021,11 @@ function Canvas() {
     const next = { ...normalized, rows: normalized.rows.filter((row) =>
       eligible.has(row.cardId) || !known.has(row.cardId)) };
     if (JSON.stringify(next) === JSON.stringify(node.data.sequencer)) return;
-    // Muting/removing a rack row silences its groove now.
+    // Muting/removing a rack row silences its groove now, unless a
+    // duplicate unmuted row for the same card still drives it.
     for (const row of next.rows) {
-      if (row.muted && rackRuns.current.get(row.cardId)?.owner === id) stopRackSequence(row.cardId);
+      if (row.muted && !next.rows.some((entry) => entry.cardId === row.cardId && !entry.muted)
+        && rackRuns.current.get(row.cardId)?.owner === id) stopRackSequence(row.cardId);
     }
     for (const row of node.data.sequencer.rows) {
       if (!next.rows.some((entry) => entry.cardId === row.cardId)
