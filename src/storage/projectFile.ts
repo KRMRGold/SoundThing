@@ -10,7 +10,7 @@ import { isLoopMidiBindings, loopMidiActions, midiTriggerKey, recordMidiActions 
 import { isBlankLoopSettings } from "../audio/loopRecordingSettings";
 import { legacyFilterTypes, usesExpandedModulation, usesMultiRouting, validateRouting, type RoutingGraph } from "../audio/routing";
 import { legacyLfoShapes, patternSteps } from "../audio/modulation";
-import { isCardColor, validCardMix, validBookmarks, validSamplePitch, validStereoWidth } from "../audio/cardPresentation";
+import { isCardColor, normalizeColorGroups, validCardMix, validBookmarks, validSamplePitch, validStereoWidth, type ColorGroups } from "../audio/cardPresentation";
 import { isPatternSettings, patternNeedsColumnsFormat, patternSettingsForProject } from "../audio/patternCard";
 import { routingEffects } from "../audio/routing";
 import { defaultMasterLimiter, isMasterLimiterSettings, type MasterLimiterSettings } from "../audio/dynamics";
@@ -75,6 +75,7 @@ const GATE_LENGTH_VERSION = 49;
 const EQ_VERSION = 50;
 const SEQUENCER_VERSION = 51;
 const DJ_SYNC_VERSION = 52;
+const COLOR_GROUPS_VERSION = 53;
 function usesCreativeFilters(graph?: RoutingGraph) {
   return Boolean(graph?.filters.some(({settings}) => settings.type === "comb" || settings.type === "formant" || settings.comb !== undefined || settings.formant !== undefined));
 }
@@ -96,13 +97,14 @@ type ProjectManifest = {
     | typeof LINK_SYNC_VERSION | typeof BEAT_ORIGIN_VERSION | typeof SYNC_GROUP_VERSION | typeof FILTER_CHAIN_VERSION
     | typeof INDEPENDENT_SLICES_VERSION | typeof DELAY_VERSION | typeof REVERB_VERSION | typeof CONTROL_VERSION | typeof MODULATION_VERSION
     | typeof PAD_LOOP_VERSION | typeof VARIABLE_PATTERN_VERSION | typeof CARD_MIX_VERSION | typeof INDEPENDENT_REVERB_VERSION | typeof BOOKMARK_VERSION | typeof MODULATION_AMOUNT_VERSION | typeof FADE_CURVE_VERSION | typeof SAMPLE_PITCH_VERSION
-    | typeof STEREO_WIDTH_VERSION | typeof DYNAMICS_VERSION | typeof LOOP_CROSSFADE_VERSION | typeof STEREO_MODULATION_VERSION | typeof PAD_MIX_VERSION | typeof EXTENDED_FILTER_LFO_VERSION | typeof CREATIVE_FILTER_VERSION | typeof PATTERN_CARD_VERSION | typeof PATTERN_ROWS_VERSION | typeof PATTERN_COLUMNS_VERSION | typeof EFFECT_GAIN_VERSION | typeof LIMITER_VERSION | typeof MULTI_ROUTING_VERSION | typeof EXPANDED_MODULATION_VERSION | typeof CREATION_CARD_VERSION | typeof CREATION_STATE_VERSION | typeof MASTER_VOLUME_VERSION | typeof NOTE_WIRES_VERSION | typeof GATE_LENGTH_VERSION | typeof EQ_VERSION | typeof SEQUENCER_VERSION | typeof DJ_SYNC_VERSION;
+    | typeof STEREO_WIDTH_VERSION | typeof DYNAMICS_VERSION | typeof LOOP_CROSSFADE_VERSION | typeof STEREO_MODULATION_VERSION | typeof PAD_MIX_VERSION | typeof EXTENDED_FILTER_LFO_VERSION | typeof CREATIVE_FILTER_VERSION | typeof PATTERN_CARD_VERSION | typeof PATTERN_ROWS_VERSION | typeof PATTERN_COLUMNS_VERSION | typeof EFFECT_GAIN_VERSION | typeof LIMITER_VERSION | typeof MULTI_ROUTING_VERSION | typeof EXPANDED_MODULATION_VERSION | typeof CREATION_CARD_VERSION | typeof CREATION_STATE_VERSION | typeof MASTER_VOLUME_VERSION | typeof NOTE_WIRES_VERSION | typeof GATE_LENGTH_VERSION | typeof EQ_VERSION | typeof SEQUENCER_VERSION | typeof DJ_SYNC_VERSION | typeof COLOR_GROUPS_VERSION;
   createdAt: string;
   soundThings: StoredSoundThing[];
   audioSources: ProjectAudioSource[];
   masterBpm?: number;
   masterLimiter?: MasterLimiterSettings;
   routing?: RoutingGraph;
+  colorGroups?: ColorGroups;
 };
 
 export type ImportedProject = {
@@ -111,6 +113,7 @@ export type ImportedProject = {
   masterBpm?: number;
   masterLimiter?: MasterLimiterSettings;
   routing?: RoutingGraph;
+  colorGroups?: ColorGroups;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -347,6 +350,7 @@ export async function createProjectFile(
   masterBpm = defaultBpm,
   routing?: RoutingGraph,
   masterLimiter: MasterLimiterSettings = defaultMasterLimiter,
+  colorGroups?: ColorGroups,
 ): Promise<Blob> {
   const normalized = soundThings.map(normalizeStoredSoundThing);
   validatePatternReferences(normalized);
@@ -428,7 +432,9 @@ export async function createProjectFile(
     || graph?.modulations?.some(link => link.parameter === "gateLength");
   const hasSequencer = normalized.some((thing) => thing.mode === "sequencer" || thing.rack?.sequence);
   const hasDjSync = normalized.some((thing) => thing.pattern?.djSync || thing.sequencer?.djSync || thing.rack?.sequence?.djSync);
-  const version = hasDjSync ? DJ_SYNC_VERSION
+  const groups = normalizeColorGroups(colorGroups);
+  const version = groups ? COLOR_GROUPS_VERSION
+    : hasDjSync ? DJ_SYNC_VERSION
     : hasSequencer ? SEQUENCER_VERSION
     : graph?.eqs?.length ? EQ_VERSION
     : hasGateLength ? GATE_LENGTH_VERSION
@@ -484,6 +490,7 @@ export async function createProjectFile(
     ...(version >= TEMPO_VERSION && { masterBpm }),
     ...(version >= LIMITER_VERSION && hasLimiter && { masterLimiter }),
     ...(graph && { routing: graph }),
+    ...(groups && { colorGroups: groups }),
   };
 
   archive[MANIFEST_PATH] = strToU8(JSON.stringify(manifest, null, 2));
@@ -521,10 +528,13 @@ export async function readProjectFile(file: File): Promise<ImportedProject> {
     && parsed.version !== FILTER_CHAIN_VERSION && parsed.version !== INDEPENDENT_SLICES_VERSION && parsed.version !== DELAY_VERSION
     && parsed.version !== REVERB_VERSION && parsed.version !== CONTROL_VERSION && parsed.version !== MODULATION_VERSION
     && parsed.version !== PAD_LOOP_VERSION && parsed.version !== VARIABLE_PATTERN_VERSION && parsed.version !== CARD_MIX_VERSION && parsed.version !== INDEPENDENT_REVERB_VERSION && parsed.version !== BOOKMARK_VERSION && parsed.version !== MODULATION_AMOUNT_VERSION && parsed.version !== FADE_CURVE_VERSION && parsed.version !== SAMPLE_PITCH_VERSION
-    && parsed.version !== STEREO_WIDTH_VERSION && parsed.version !== DYNAMICS_VERSION && parsed.version !== LOOP_CROSSFADE_VERSION && parsed.version !== STEREO_MODULATION_VERSION && parsed.version !== PAD_MIX_VERSION && parsed.version !== EXTENDED_FILTER_LFO_VERSION && parsed.version !== CREATIVE_FILTER_VERSION && parsed.version !== PATTERN_CARD_VERSION && parsed.version !== PATTERN_ROWS_VERSION && parsed.version !== PATTERN_COLUMNS_VERSION && parsed.version !== EFFECT_GAIN_VERSION && parsed.version !== LIMITER_VERSION && parsed.version !== MULTI_ROUTING_VERSION && parsed.version !== EXPANDED_MODULATION_VERSION && parsed.version !== CREATION_CARD_VERSION && parsed.version !== CREATION_STATE_VERSION && parsed.version !== MASTER_VOLUME_VERSION && parsed.version !== NOTE_WIRES_VERSION && parsed.version !== GATE_LENGTH_VERSION && parsed.version !== EQ_VERSION && parsed.version !== SEQUENCER_VERSION && parsed.version !== DJ_SYNC_VERSION) {
+    && parsed.version !== STEREO_WIDTH_VERSION && parsed.version !== DYNAMICS_VERSION && parsed.version !== LOOP_CROSSFADE_VERSION && parsed.version !== STEREO_MODULATION_VERSION && parsed.version !== PAD_MIX_VERSION && parsed.version !== EXTENDED_FILTER_LFO_VERSION && parsed.version !== CREATIVE_FILTER_VERSION && parsed.version !== PATTERN_CARD_VERSION && parsed.version !== PATTERN_ROWS_VERSION && parsed.version !== PATTERN_COLUMNS_VERSION && parsed.version !== EFFECT_GAIN_VERSION && parsed.version !== LIMITER_VERSION && parsed.version !== MULTI_ROUTING_VERSION && parsed.version !== EXPANDED_MODULATION_VERSION && parsed.version !== CREATION_CARD_VERSION && parsed.version !== CREATION_STATE_VERSION && parsed.version !== MASTER_VOLUME_VERSION && parsed.version !== NOTE_WIRES_VERSION && parsed.version !== GATE_LENGTH_VERSION && parsed.version !== EQ_VERSION && parsed.version !== SEQUENCER_VERSION && parsed.version !== DJ_SYNC_VERSION && parsed.version !== COLOR_GROUPS_VERSION) {
     throw new Error(`This project uses an unsupported format version (${String(parsed.version)}).`);
   }
   if (parsed.version >= TEMPO_VERSION && !isBpm(parsed.masterBpm)) throw new Error("This project has an invalid master tempo.");
+  if (parsed.colorGroups !== undefined && (parsed.version < COLOR_GROUPS_VERSION || !normalizeColorGroups(parsed.colorGroups))) {
+    throw new Error("Named color groups require project format 53.");
+  }
 
   const soundThings = validateSoundThings(parsed.soundThings, parsed.version);
   if (new Set(soundThings.map((thing) => thing.id)).size !== soundThings.length) {
@@ -640,5 +650,6 @@ export async function readProjectFile(file: File): Promise<ImportedProject> {
     ...(parsed.version >= TEMPO_VERSION && { masterBpm: parsed.masterBpm as number }),
     ...(parsed.masterLimiter !== undefined && { masterLimiter: parsed.masterLimiter as MasterLimiterSettings }),
     ...(routing && { routing }),
+    ...(parsed.colorGroups !== undefined && { colorGroups: normalizeColorGroups(parsed.colorGroups) }),
   };
 }

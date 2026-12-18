@@ -32,7 +32,7 @@ test("keyboard shortcuts overlay opens with ? and button, Esc closes", async ({ 
   const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("Duplicate selected card(s) with settings");
-  await expect(dialog).toContainText("Save project");
+  await expect(dialog).toContainText("Save");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await page.getByRole("button", { name: "Keyboard shortcuts" }).click();

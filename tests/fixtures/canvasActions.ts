@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 type AudioFile = { name: string; mimeType: string; buffer: Uint8Array };
-type ProjectAction = "Open project" | "Save project" | "Restore previous workspace";
+type ProjectAction = "Open project" | "Save" | "Restore previous workspace";
 
 export function readyCanvas(page: Page) {
   return page.locator(".react-flow:not([inert])").waitFor();
@@ -36,7 +36,7 @@ export async function projectAction(page: Page, name: ProjectAction) {
   await showSettings(page);
   await settings.getByRole("region", { name: "Project", exact: true })
     .getByRole("button", { name, exact: true }).click();
-  if (name === "Save project" && !wasOpen) {
+  if (name === "Save" && !wasOpen) {
     await settings.getByRole("button", { name: "Close settings", exact: true }).click();
   }
 }

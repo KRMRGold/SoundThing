@@ -156,7 +156,7 @@ test("input overdub follows a repitched loop and retains last-pass undo when reo
   expect(await page.evaluate(() => (window as unknown as { overdubTrack: MediaStreamTrack }).overdubTrack.readyState)).toBe("ended");
 
   const saved = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const path = testInfo.outputPath("overdub.soundthing");
   await (await saved).saveAs(path);
   const context = await page.context().browser()!.newContext();

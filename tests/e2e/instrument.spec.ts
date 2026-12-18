@@ -174,7 +174,7 @@ test("a saved blank-card MIDI binding arms a full fixed-bar microphone take afte
   await send(page, [0x92, 44, 100]);
   await expect(learn).toHaveText("Ch 3 · Note 44");
   const download = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const path = testInfo.outputPath("blank-midi-record.soundthing");
   await (await download).saveAs(path);
 
@@ -288,7 +288,7 @@ test("learned MIDI buttons play, overdub, and undo a loop alongside instrument n
   await expect.poll(() => layerLevel(page)).toBeGreaterThan(-48);
 
   const download = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const path = testInfo.outputPath("midi-loop.soundthing");
   await (await download).saveAs(path);
   await send(page, [0xB1, 43, 127]);
@@ -335,7 +335,7 @@ test("a saved browser MIDI grant reconnects after reload without asking again", 
   await expect(page.locator(".toolbar").getByRole("button", { name: "Enable MIDI" })).toHaveCount(0);
   await enableMidiInSettings(page);
   const saved = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   await saved;
   await page.reload();
   const midiSettings = await openMidiSettings(page);
@@ -524,7 +524,7 @@ test("restores instrument settings across reload and portable reopen", async ({ 
   await expect(card.getByRole("img", { name: /Envelope graph:.*decay 2000 milliseconds, sustain 0 percent/ })).toBeVisible();
   await card.getByRole("slider", { name: "Velocity sensitivity" }).press("Home");
   const pendingDownload = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const path = await (await pendingDownload).path();
   await page.reload();
   await expect(card.getByRole("combobox", { name: "Root note" })).toHaveValue("50");

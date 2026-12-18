@@ -146,7 +146,7 @@ test("automation follows the master BPM and restores editable patterns and param
   expect(slow.interval).toBeCloseTo(0.5, 1);
 
   const saved = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const path = testInfo.outputPath("modulation.soundthing");
   await (await saved).saveAs(path);
   const picker = page.waitForEvent("filechooser");

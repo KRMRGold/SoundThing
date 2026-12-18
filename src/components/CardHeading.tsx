@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { cardColorHex, cardColors, type CardColor, type KnobBookmarks } from "../audio/cardPresentation";
+import { cardColorHex, cardColors, type CardColor, type ColorGroups, type KnobBookmarks } from "../audio/cardPresentation";
 
-export const CardIdentity = createContext<{ color?: CardColor; bookmarks?: KnobBookmarks; setBookmarks?: (bookmarks: KnobBookmarks) => void; compact?: boolean; toggleCompact?: () => void; locked?: boolean; toggleLock?: () => void; rename: (name: string) => void; recolor: (color?: CardColor) => void }>({
+export const CardIdentity = createContext<{ color?: CardColor; bookmarks?: KnobBookmarks; setBookmarks?: (bookmarks: KnobBookmarks) => void; compact?: boolean; toggleCompact?: () => void; locked?: boolean; toggleLock?: () => void; colorGroups?: ColorGroups; renameColorGroup?: (color: CardColor, name: string) => void; rename: (name: string) => void; recolor: (color?: CardColor) => void }>({
   rename: () => {}, recolor: () => {},
 });
 
@@ -13,7 +13,8 @@ export const CardIdentity = createContext<{ color?: CardColor; bookmarks?: KnobB
  */
 export default function CardHeading({ name, mode, actions, children }:
   { name: string; mode?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
-  const { color, rename, recolor, compact, toggleCompact, locked, toggleLock } = useContext(CardIdentity);
+  const { color, rename, recolor, compact, toggleCompact, locked, toggleLock, colorGroups, renameColorGroup } = useContext(CardIdentity);
+  const [groupDraft, setGroupDraft] = useState<string>();
   const [draft, setDraft] = useState<string>();
   const [colorsOpen, setColorsOpen] = useState(false);
   const colorWrap = useRef<HTMLSpanElement>(null);
@@ -52,10 +53,20 @@ export default function CardHeading({ name, mode, actions, children }:
             <button type="button" className="card-color-swatch none" aria-label="No color" title="No color"
               aria-pressed={!color} onClick={() => pick(undefined)}>∅</button>
             {cardColors.map(value => <button key={value} type="button" className="card-color-swatch"
-              aria-label={`Card color ${value}`} title={value[0].toUpperCase() + value.slice(1)}
+              aria-label={`Card color ${value}`} title={colorGroups?.[value] ?? value[0].toUpperCase() + value.slice(1)}
               aria-pressed={color === value} style={{ background: cardColorHex[value] }}
               onClick={() => pick(value)} />)}
           </span>
+          {color && renameColorGroup && <label className="card-color-group-name">Group name
+            <input aria-label={`Group name for ${color}`} maxLength={40}
+              placeholder={color[0].toUpperCase() + color.slice(1)}
+              value={groupDraft ?? colorGroups?.[color] ?? ""}
+              onChange={event => setGroupDraft(event.currentTarget.value)}
+              onBlur={() => { if (groupDraft !== undefined) renameColorGroup(color, groupDraft); setGroupDraft(undefined); }}
+              onKeyDown={event => { event.stopPropagation();
+                if (event.key === "Enter") event.currentTarget.blur();
+                if (event.key === "Escape") { setGroupDraft(undefined); event.currentTarget.blur(); } }} />
+          </label>}
         </span>}
       </span>
       {draft !== undefined ? <input className="card-name-input nodrag nopan nowheel" aria-label="Card name" autoFocus

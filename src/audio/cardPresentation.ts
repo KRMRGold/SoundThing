@@ -18,6 +18,17 @@ export function validSamplePitch(value: unknown): value is number {
 }
 export type KnobBookmarks = Record<string, number[]>;
 export type CardPresentation = { color?: CardColor; bookmarks?: KnobBookmarks };
+/** Named color groups: a name per card color (e.g. blue = "Drums"). */
+export type ColorGroups = Partial<Record<CardColor, string>>;
+export function normalizeColorGroups(value: unknown): ColorGroups | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const groups: ColorGroups = {};
+  for (const color of cardColors) {
+    const name = (value as Record<string, unknown>)[color];
+    if (typeof name === "string" && name.trim()) groups[color] = name.trim().slice(0, 40);
+  }
+  return Object.keys(groups).length ? groups : undefined;
+}
 export function validBookmarks(value: unknown): value is KnobBookmarks {
   return Boolean(value && typeof value === "object" && !Array.isArray(value) &&
     Object.keys(value).length <= 64 && Object.entries(value).every(([key, positions]) =>

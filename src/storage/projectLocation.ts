@@ -46,6 +46,6 @@ export async function requestProjectWriteAccess(handle: FileSystemFileHandle) {
     requestPermission?: (options: { mode: "readwrite" }) => Promise<PermissionState>;
   };
   if (file.requestPermission && await file.requestPermission({ mode: "readwrite" }) !== "granted") {
-    throw new Error(`Allow write access to ${handle.name}, or choose Save project as… in Settings.`);
+    throw new Error(`Allow write access to ${handle.name}, or choose Save As in Settings.`);
   }
 }

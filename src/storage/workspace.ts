@@ -1,4 +1,4 @@
-import { defaultStereoWidth, isCardColor, validSamplePitch, validStereoWidth, validBookmarks, type CardPresentation, type CardMix } from "../audio/cardPresentation";
+import { defaultStereoWidth, isCardColor, normalizeColorGroups, validSamplePitch, validStereoWidth, validBookmarks, type CardPresentation, type CardMix, type ColorGroups } from "../audio/cardPresentation";
 import { referencedSourceIds, remapRoutingSources, remapSources, unreferencedSourceIds } from "./sourceReferences";
 import { normalizeInstrumentSettings, type InstrumentSettings } from "../audio/instrumentSettings";
 import { isBeatOrigin, isBpm, normalizeSampleTempo, type SampleTempo } from "../audio/tempo";
@@ -67,6 +67,7 @@ export type WorkspaceSnapshot = {
   routing?: RoutingGraph;
   projectHandle?: FileSystemFileHandle;
   downloadName?: string;
+  colorGroups?: ColorGroups;
 };
 
 type WorkspaceRecord = WorkspaceSnapshot & { id: "current" | "previous"; savedAt: string };
@@ -319,6 +320,7 @@ export function loadWorkspaces() {
       hasUnsavedChanges: record.hasUnsavedChanges === true,
       projectHandle: record.projectHandle?.kind === "file" ? record.projectHandle : undefined,
       downloadName: typeof record.downloadName === "string" ? record.downloadName : undefined,
+      colorGroups: normalizeColorGroups(record.colorGroups),
       masterBpm: isBpm(record.masterBpm) ? record.masterBpm : undefined,
       ...(isMasterLimiterSettings(record.masterLimiter) && { masterLimiter: record.masterLimiter }),
       ...(record.routing && {

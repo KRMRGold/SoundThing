@@ -32,8 +32,8 @@ test("Save project as names a downloadable copy when the browser has no file pic
   await page.getByRole("button", { name: "Sound", exact: true }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const project = page.getByRole("region", { name: "Project", exact: true });
-  await project.getByRole("button", { name: "Save project as…", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Save project as", exact: true });
+  await project.getByRole("button", { name: "Save As", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Save As", exact: true });
   const name = dialog.getByRole("textbox", { name: "File name" });
   const download = dialog.getByRole("button", { name: "Download copy" });
   await expect(name).toBeFocused();
@@ -79,7 +79,7 @@ test("saves back to the current project, including after reload, and keeps copie
   const addCard = page.getByRole("button", { name: "Sound", exact: true });
   const status = page.locator(".project-status");
   const settings = page.getByRole("button", { name: "Settings", exact: true });
-  const saveAs = page.getByRole("button", { name: "Save project as…", exact: true });
+  const saveAs = page.getByRole("button", { name: "Save As", exact: true });
   const fileCount = async (name: string) => {
     const bytes = await page.evaluate(async (name) => {
       const handle = await (await navigator.storage.getDirectory()).getFileHandle(name);
@@ -90,13 +90,13 @@ test("saves back to the current project, including after reload, and keeps copie
   };
 
   await addCard.click();
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   await expect(status).toHaveText("Saved song.soundthing.");
   expect(await fileCount("song.soundthing")).toBe(1);
 
   await addCard.click();
   await page.evaluate(() => sessionStorage.setItem("project-deny-write", "true"));
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   await expect(status).toContainText("Allow write access to song.soundthing");
   expect(await fileCount("song.soundthing")).toBe(1);
   await page.evaluate(() => sessionStorage.removeItem("project-deny-write"));
@@ -106,7 +106,7 @@ test("saves back to the current project, including after reload, and keeps copie
 
   await page.reload();
   await addCard.click();
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   await expect(status).toHaveText("Saved song.soundthing.");
   expect(await fileCount("song.soundthing")).toBe(3);
   expect(await page.evaluate(() => sessionStorage.getItem("project-save-picks"))).toBe("1");
@@ -124,7 +124,7 @@ test("saves back to the current project, including after reload, and keeps copie
   await projectAction(page, "Open project");
   await expect(status).toContainText("Opened song.soundthing");
   await addCard.click();
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   await expect(status).toHaveText("Saved song.soundthing.");
   expect(await fileCount("song.soundthing")).toBe(4);
   expect(await fileCount("copy.soundthing")).toBe(3);
@@ -132,7 +132,7 @@ test("saves back to the current project, including after reload, and keeps copie
   await projectAction(page, "Restore previous workspace");
   await expect(status).toHaveText("Restored the previous workspace.");
   await addCard.click();
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   await expect(status).toHaveText("Saved copy.soundthing.");
   expect(await fileCount("copy.soundthing")).toBe(4);
 });
@@ -249,7 +249,7 @@ test("keeps imported sources playable after the original moves and reopens a por
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeLessThan(0.001);
 
   const downloadPromise = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const project = testInfo.outputPath("portable.soundthing");
   await (await downloadPromise).saveAs(project);
   const positions = await page.locator(".react-flow__node").evaluateAll((nodes) =>

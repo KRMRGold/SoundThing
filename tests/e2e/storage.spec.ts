@@ -212,7 +212,7 @@ test("first load upgrades legacy files in place and new matching imports reuse t
   await expect(things.first().getByRole("slider", { name: "Rate" })).toHaveValue("1");
   expect((await inventory(page)).sources).toHaveLength(1);
   const downloaded = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   await downloaded;
   const stored = (await inventory(page)).current!.soundThings;
   expect(stored.map((thing) => thing.sourceId)).toEqual(["legacy-id", "legacy-id"]);
@@ -282,7 +282,7 @@ async function removeCard(page: Page, name: string) {
 
 async function save(page: Page) {
   const download = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   await download;
 }
 

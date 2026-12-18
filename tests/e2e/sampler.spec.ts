@@ -141,7 +141,7 @@ test("loop crossfade smooths the wrap at the same period and reopens with the ca
   });
   expect(pendingCrossfade).toBe(40);
   const download = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const archive = testInfo.outputPath("loop-crossfade.soundthing");
   await (await download).saveAs(archive);
   const chooser = page.waitForEvent("filechooser");
@@ -575,7 +575,7 @@ test("shared audio keeps independent regions, rate and level through playback an
   expect(Number(settings[0][1])).toBeLessThan(Number(settings[1][0]));
   expect(settings.map((fields) => fields.slice(-2))).toEqual([["0.005", "0"], ["0", "0.005"]]);
   const download = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const path = testInfo.outputPath("sampler.soundthing");
   await (await download).saveAs(path);
   await page.reload();
@@ -870,7 +870,7 @@ test("stereo Width adjusts the side signal, preserves mono and reopens with the 
   expect(wideRight).toBeCloseTo(originalLeft / 2, 2);
 
   const download = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const archive = testInfo.outputPath("width.soundthing");
   await (await download).saveAs(archive);
   const chooser = page.waitForEvent("filechooser");

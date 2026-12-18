@@ -17,8 +17,8 @@ Detailed how-to for every feature. For the short version, see the [README](../RE
 - Drag cards near one another to snap their edges together. Cards make room when imported, opened or expanded.
 - Use **+** to duplicate a card or **×** to delete it. Drag a box around several cards and press **Delete** or **Backspace**. One Undo brings the group and its connections back.
 - Use **Undo** and **Redo** in the toolbar or press Ctrl/Command+Z and Ctrl/Command+Shift+Z. Ctrl+Y also redoes an edit. History holds 200 edits for the open project. Reloading or switching projects starts a fresh history.
-- Use **Settings → Project** to open, save, or restore a workspace. Where direct file access is available, **Save project** (Ctrl/Command+S) updates the current file or asks for a location on the first save.
-- Use **Settings → Project → Save project as…** (Ctrl/Command+Shift+S) to name a copy. If the browser uses downloads, enter a name and choose **Download copy**. Each save in this mode downloads a new file using the remembered name.
+- **Save** and **Save As** are the first things in Settings. **Save** (Ctrl/Command+S) overwrites the current project — no picker when the file/name is known (download browsers re-download the same name). **Save As** (Ctrl/Command+Shift+S) makes a new named copy.
+- Mouse wheel zooms the canvas even hovering a card (inner lists still scroll). **W A S D** pans when no instrument/rack is armed or selected. **Arrange** (View) lays cards into columns by color/group; name a color in the card color popover to make it a group (e.g. blue = Drums).
 
 ## Card names
 

@@ -66,7 +66,7 @@ import { maxOverdubs, renderOverdub, type OverdubSource, type OverdubVersion } f
 import { allLoopMidiActions, loopMidiActions, midiTriggerKey, recordMidiActions, type LoopMidiAction, type LoopMidiBindings, type MidiTrigger } from "./audio/loopMidi";
 import { defaultBlankLoop, type BlankLoopSettings } from "./audio/loopRecordingSettings";
 import { configureCardMixer } from "./audio/cardMixer";
-import { cardColorHex, defaultStereoWidth, maxSamplePitch, maxStereoWidth, type CardColor, type CardMix, type KnobBookmarks } from "./audio/cardPresentation";
+import { cardColorHex, cardColors, defaultStereoWidth, maxSamplePitch, maxStereoWidth, normalizeColorGroups, type CardColor, type CardMix, type ColorGroups, type KnobBookmarks } from "./audio/cardPresentation";
 import CardHeading, { CardIdentity } from "./components/CardHeading";
 import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, effectParameterTarget, filterUsesGain, filterUsesResonance, noteLinkTargets, routingEffects, signalOutputs,
   type EffectSettings, type RoutingGraph, type StoredEffect } from "./audio/routing";
@@ -680,15 +680,15 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   );
 }
 
-export const cardViewContext = createContext<{ locked: ReadonlySet<string>; toggleLock: (id: string) => void }>({
-  locked: new Set(), toggleLock: () => {},
+export const cardViewContext = createContext<{ locked: ReadonlySet<string>; toggleLock: (id: string) => void; colorGroups?: ColorGroups; renameColorGroup?: (color: CardColor, name: string) => void }>({
+  locked: new Set(), toggleLock: () => {}, renameColorGroup: () => {},
 });
 
 export const CanvasCard = memo(function CanvasCard(props: NodeProps<SoundThingNode>) {
   const { id, data } = props;
   const [compact, setCompact] = useState(false);
-  const { locked, toggleLock } = useContext(cardViewContext);
-  return <CardIdentity.Provider value={{ color: data.color, bookmarks: data.bookmarks,
+  const { locked, toggleLock, colorGroups, renameColorGroup } = useContext(cardViewContext);
+  return <CardIdentity.Provider value={{ color: data.color, bookmarks: data.bookmarks, colorGroups, renameColorGroup,
     compact, toggleCompact: () => setCompact(value => !value),
     locked: locked.has(id), toggleLock: () => toggleLock(id),
     setBookmarks: bookmarks => data.onCardChange(id, { bookmarks: Object.keys(bookmarks).length ? bookmarks : undefined }),
@@ -813,8 +813,8 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     ...(modulationLinks.length && { modulations: modulationLinks }) };
 }
 
-function snapshotKey({ soundThings, masterBpm: bpm, masterLimiter, routing }: Omit<WorkspaceSnapshot, "hasUnsavedChanges">) {
-  return JSON.stringify([bpm ?? defaultBpm, masterLimiter ?? defaultMasterLimiter, soundThings, routing ?? null]);
+function snapshotKey({ soundThings, masterBpm: bpm, masterLimiter, routing, colorGroups }: Omit<WorkspaceSnapshot, "hasUnsavedChanges">) {
+  return JSON.stringify([bpm ?? defaultBpm, masterLimiter ?? defaultMasterLimiter, soundThings, routing ?? null, colorGroups ?? null]);
 }
 
 function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
@@ -1024,7 +1024,7 @@ function ProjectDownloadDialog({ suggestion, onCancel, onDownload }: {
       event.preventDefault();
       if (base) onDownload(`${base}.soundthing`);
     }}>
-      <h2 id="download-title">Save project as</h2>
+      <h2 id="download-title">Save As</h2>
       <label>File name <input value={name} onChange={(event) => setName(event.target.value)} /></label>
       <p>This browser downloads a new .soundthing file.</p>
       <div>
@@ -1121,7 +1121,15 @@ function Canvas() {
     lockedCardsRef.current = next;
     setLockedCards(next);
   }, []);
-  const cardView = useMemo(() => ({ locked: lockedCards, toggleLock: toggleCardLock }), [lockedCards, toggleCardLock]);
+  const [colorGroups, setColorGroups] = useState<ColorGroups | undefined>(undefined);
+  const colorGroupsRef = useRef<ColorGroups | undefined>(undefined);
+  const renameColorGroup = useCallback((color: CardColor, name: string) => {
+    const next = normalizeColorGroups({ ...colorGroupsRef.current, [color]: name });
+    colorGroupsRef.current = next;
+    setColorGroups(next);
+  }, []);
+  const cardView = useMemo(() => ({ locked: lockedCards, toggleLock: toggleCardLock, colorGroups, renameColorGroup }),
+    [lockedCards, toggleCardLock, colorGroups, renameColorGroup]);
   const [wireHover, setWireHover] = useState<{ id: string; x: number; y: number } | null>(null);
   const [selectedWireId, setSelectedWireId] = useState<string | null>(null);
   const [portMenu, setPortMenu] = useState<{ x: number; y: number; nodeId: string; handleId: string } | null>(null);
@@ -1209,7 +1217,7 @@ function Canvas() {
   const autosaveWarned = useRef(false);
   const currentProject = useRef<Pick<WorkspaceSnapshot, "projectHandle" | "downloadName">>({});
   const projectInput = useRef<HTMLInputElement>(null);
-  const { screenToFlowPosition, flowToScreenPosition, getZoom, fitView, setCenter } = useReactFlow();
+  const { screenToFlowPosition, flowToScreenPosition, getZoom, fitView, setCenter, getViewport, setViewport } = useReactFlow();
   const nodesMeasured = useNodesInitialized();
   useEffect(() => {
     if (!workspaceNeedsFit || !nodesMeasured) return;
@@ -2526,7 +2534,7 @@ function Canvas() {
 
   const readWorkspace = useCallback((): WorkspaceSnapshot => {
     const snapshot = {
-      soundThings: storedSoundThings(nodesRef.current), masterBpm: masterBpmRef.current, masterLimiter: masterLimiterRef.current, routing: canvasRouting(nodesRef.current),
+      soundThings: storedSoundThings(nodesRef.current), masterBpm: masterBpmRef.current, masterLimiter: masterLimiterRef.current, routing: canvasRouting(nodesRef.current), colorGroups: colorGroupsRef.current,
     };
     return { ...snapshot, ...currentProject.current, hasUnsavedChanges: snapshotKey(snapshot) !== lastSavedWorkspace.current };
   }, []);
@@ -2559,7 +2567,7 @@ function Canvas() {
     window.clearTimeout(autosaveTimer.current);
     autosaveTimer.current = window.setTimeout(flushAutosave, 600);
     return () => window.clearTimeout(autosaveTimer.current);
-  }, [nodes, masterBpm, masterLimiter, busy, flushAutosave]);
+  }, [nodes, masterBpm, masterLimiter, busy, colorGroups, flushAutosave]);
   useEffect(() => {
     const flush = () => { window.clearTimeout(autosaveTimer.current); flushAutosave(); };
     const onVisibility = () => { if (document.visibilityState === "hidden") flush(); };
@@ -3170,6 +3178,8 @@ function Canvas() {
     cancelMapping();
     setTarget(null);
     setArmedId(null);
+    colorGroupsRef.current = normalizeColorGroups(snapshot.colorGroups);
+    setColorGroups(colorGroupsRef.current);
     const bpm = snapshot.masterBpm ?? defaultBpm;
     masterBpmRef.current = bpm;
     setMasterBpm(bpm);
@@ -3179,10 +3189,10 @@ function Canvas() {
     for (const [sourceId, source] of audio) retainAudioSource(sourceId, source);
     currentProject.current = { projectHandle: snapshot.projectHandle, downloadName: snapshot.downloadName };
     lastSavedWorkspace.current = snapshot.hasUnsavedChanges ? null
-      : snapshotKey({ masterBpm: bpm, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter, soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes) });
+      : snapshotKey({ masterBpm: bpm, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter, soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes), colorGroups: colorGroupsRef.current });
 
     lastAutosavedKey.current = snapshotKey({ masterBpm: bpm, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter,
-      soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes) });
+      soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes), colorGroups: colorGroupsRef.current });
     restoredUnmeasured.current = new Set(nextNodes.map(node => node.id));
     setNodes(nextNodes);
     setWorkspaceNeedsFit(nextNodes.length > 0);
@@ -3384,7 +3394,10 @@ function Canvas() {
             const demo = await buildDemoWorkspace(manageAudio);
             if (cancelled) return;
             if (demo) {
-              applyWorkspace(demo, new Map());
+              // applyWorkspace disposes retained buffers and re-retains only
+              // this map; the demo must pass its decoded audio or Play finds
+              // no buffer (Firefox demo bug: cards silent, new cards fine).
+              applyWorkspace(demo, await prepareWorkspaceAudio(demo));
               return;
             }
           } catch { /* fall through to the empty canvas */ }
@@ -3430,7 +3443,10 @@ function Canvas() {
 
       // Ask for access during the click, before preparing the archive.
       if (handle) await requestProjectWriteAccess(handle);
-      else if (!downloadFilename) {
+      else if (!downloadFilename && (saveAs || !snapshot.downloadName)) {
+        // Save overwrites the current project: with a known handle or
+        // download name there is no picker/prompt. Only Save As (or a
+        // first-ever save) asks where the new file goes.
         handle = await chooseProjectToSave(filename);
         if (saveAs && !handle) {
           setDownloadSuggestion(suggestion);
@@ -3439,7 +3455,7 @@ function Canvas() {
       }
 
       const sources = await loadAudioSources([...referencedSourceIds(soundThings, routing)]);
-      const project = await createProjectFile(soundThings, sources, masterBpm ?? defaultBpm, routing, limiterSettings);
+      const project = await createProjectFile(soundThings, sources, masterBpm ?? defaultBpm, routing, limiterSettings, snapshot.colorGroups);
       const location = handle ? { projectHandle: handle } : { downloadName: filename };
       if (handle) {
         await writeFile(handle, project);
@@ -3447,7 +3463,7 @@ function Canvas() {
         lastSavedWorkspace.current = snapshotKey(snapshot);
       }
       try {
-        await saveWorkspace({ soundThings, masterBpm, masterLimiter: limiterSettings, routing, ...location, hasUnsavedChanges: false });
+        await saveWorkspace({ soundThings, masterBpm, masterLimiter: limiterSettings, routing, colorGroups: snapshot.colorGroups, ...location, hasUnsavedChanges: false });
         lastAutosavedKey.current = snapshotKey(snapshot);
       } catch (error) {
         if (!handle) throw error;
@@ -3568,7 +3584,7 @@ function Canvas() {
       const importedThings = project.soundThings.map((thing) => remapSources(thing, sourceIdMap));
       const routing = remapRoutingSources(project.routing, sourceIdMap);
       const result = await replaceWorkspace({ soundThings: importedThings, hasUnsavedChanges: false,
-        masterBpm: project.masterBpm, masterLimiter: project.masterLimiter, routing, projectHandle, downloadName: projectHandle ? undefined : file.name }, previous, importedSources);
+        masterBpm: project.masterBpm, masterLimiter: project.masterLimiter, routing, colorGroups: project.colorGroups, projectHandle, downloadName: projectHandle ? undefined : file.name }, previous, importedSources);
       const resolvedAudio = new Map(Array.from(audio, ([id, source]) => [result.remappedIds.get(id)!, source]));
       applyWorkspace(result.current, resolvedAudio);
       setSettingsOpen(false);
@@ -3655,6 +3671,81 @@ function Canvas() {
   const menuSource = parameterMenu && nodes.find(({ data }) => data.modulationTargets?.some((entry) =>
     modulationTargetKey(entry) === modulationTargetKey(parameterMenu.target)));
 
+  // Arrange by color/groups: one column per color (named groups first in
+  // palette order), uncolored cards last, stacked by measured height.
+  const arrangeCards = useCallback(() => {
+    if (operationInProgress.current || !nodesRef.current.length) return;
+    const order: (CardColor | undefined)[] = [...cardColors, undefined];
+    const columns = order.map(color => nodesRef.current.filter(node => node.data.color === color)).filter(column => column.length);
+    const positions = new Map<string, { x: number; y: number }>();
+    columns.forEach((column, columnIndex) => {
+      let y = 0;
+      for (const node of column) {
+        positions.set(node.id, { x: columnIndex * (defaultCardWidth + 70), y });
+        y += (node.measured?.height ?? 460) + 56;
+      }
+    });
+    editNodes(current => current.map(node => positions.has(node.id) ? { ...node, position: positions.get(node.id)! } : node));
+    const names = columns.map(column => {
+      const color = column[0].data.color;
+      return color ? (colorGroupsRef.current?.[color] ?? color) : "uncolored";
+    });
+    setMessage(`Arranged by color/groups: ${names.join(" · ")}.`);
+    window.setTimeout(() => void fitView({ maxZoom: 1.2, padding: 0.08 }), 60);
+  }, [editNodes, fitView]);
+
+  // Wheel zoom anywhere on the canvas, including hovering a card. Inner
+  // scrollable areas (lists, popovers, panels) keep their own scrolling
+  // while they can still scroll in that direction.
+  const onCanvasWheel = useCallback((event: React.WheelEvent) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target || target.closest(".react-flow__controls, .react-flow__minimap, .settings-panel, .files-panel, select")) return;
+    let element: Element | null = target;
+    while (element && !element.classList.contains("canvas-wrap")) {
+      const style = window.getComputedStyle(element);
+      if ((style.overflowY === "auto" || style.overflowY === "scroll")
+        && element.scrollHeight > element.clientHeight + 1) {
+        const canScroll = event.deltaY < 0 ? element.scrollTop > 0
+          : element.scrollTop + element.clientHeight < element.scrollHeight - 1;
+        if (canScroll) return;
+        break;
+      }
+      element = element.parentElement;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const viewport = getViewport();
+    const delta = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaMode === 2 ? event.deltaY * 400 : event.deltaY;
+    const zoom = Math.min(2, Math.max(0.15, viewport.zoom * Math.exp(-delta * 0.0015)));
+    if (zoom === viewport.zoom) return;
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const px = event.clientX - rect.left;
+    const py = event.clientY - rect.top;
+    const scale = zoom / viewport.zoom;
+    void setViewport({ x: px - (px - viewport.x) * scale, y: py - (py - viewport.y) * scale, zoom });
+  }, [getViewport, setViewport]);
+
+  // WASD pans the canvas. Instrument/pad keys win when a playable card is
+  // armed or selected (A/W/S/D are notes/pads there); typing always wins.
+  useEffect(() => {
+    function onWasd(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+      const key = event.key.toLowerCase();
+      if (!["w", "a", "s", "d"].includes(key)) return;
+      if (event.target instanceof Element
+        && event.target.closest("input, select, textarea, [contenteditable]")) return;
+      if (nodesRef.current.some(node => (node.selected || node.id === armedId) && (node.data.instrument || node.data.rack))) return;
+      event.preventDefault();
+      const step = event.shiftKey ? 240 : 90;
+      const viewport = getViewport();
+      const dx = key === "a" ? step : key === "d" ? -step : 0;
+      const dy = key === "w" ? step : key === "s" ? -step : 0;
+      void setViewport({ ...viewport, x: viewport.x + dx, y: viewport.y + dy });
+    }
+    window.addEventListener("keydown", onWasd);
+    return () => window.removeEventListener("keydown", onWasd);
+  }, [armedId, getViewport, setViewport]);
+
   const filesSelection = filesOpen ? nodes.filter((node) => node.selected) : [];
   const filesCard = filesSelection.length === 1 ? filesSelection[0] : undefined;
 
@@ -3729,7 +3820,7 @@ function Canvas() {
           </div>
           <div className="toolbar-group" role="group" aria-label="Project">
             <span className="toolbar-group-label" aria-hidden="true">Project</span>
-            <button type="button" className="toolbar-button" title="Save project (Ctrl or Command + S)"
+            <button type="button" className="toolbar-button" title="Save (Ctrl or Command + S)"
               disabled={busy !== null} onClick={() => void saveProject()}>Save</button>
             <button type="button" className="toolbar-button" disabled={busy !== null || capturing}
               onClick={() => canOpenProjectFile ? void openProject() : projectInput.current?.click()}>Open</button>
@@ -3744,6 +3835,8 @@ function Canvas() {
           </div>
           <div className="toolbar-group" role="group" aria-label="View">
             <span className="toolbar-group-label" aria-hidden="true">View</span>
+            <button type="button" className="toolbar-button" title="Arrange cards into columns by color/group"
+              disabled={busy !== null || !nodes.length} onClick={arrangeCards}>Arrange</button>
             <button type="button" className="toolbar-button" aria-pressed={performanceMode}
               title="Hide detailed editing controls while performing" onClick={() => setPerformanceMode(value => !value)}>Perform</button>
             <details className="wire-visibility" ref={wireMenu}>
@@ -3795,7 +3888,7 @@ function Canvas() {
           transfer.effectAllowed = "copy";
         }}
         onDragEnd={() => { folderDrag.current = null; }} />
-      <section className="canvas-wrap" data-performance-mode={performanceMode || undefined} data-fitting-workspace={workspaceNeedsFit} onDrop={onDrop} onDragOver={onDragOver}
+      <section className="canvas-wrap" data-performance-mode={performanceMode || undefined} data-fitting-workspace={workspaceNeedsFit} onDrop={onDrop} onDragOver={onDragOver} onWheelCapture={onCanvasWheel}
         onPointerDownCapture={(event) => {
           const port = event.button === 0 ? portAt(event.target) : undefined;
           portPress.current = port ? { ...port, x: event.clientX, y: event.clientY } : null;
@@ -3932,6 +4025,24 @@ function Canvas() {
       </section>
       {settingsOpen && <aside id="settings-panel" className="settings-panel" aria-label="Settings">
         <header><strong>Settings</strong><button type="button" className="icon-button delete-card" title="Close settings" aria-label="Close settings" onClick={() => setSettingsOpen(false)}>×</button></header>
+        <section aria-label="Project">
+          <h2>Project</h2>
+          {(currentProject.current.projectHandle || currentProject.current.downloadName) &&
+            <p className="project-filename">{currentProject.current.projectHandle?.name ?? currentProject.current.downloadName}</p>}
+          <div className="project-actions">
+            <button className="toolbar-button primary" title="Save (Ctrl or Command + S)"
+              disabled={busy !== null} onClick={() => void saveProject()}>Save</button>
+            <button className="toolbar-button" disabled={busy !== null} title="Save As (Ctrl or Command + Shift + S)"
+              onClick={() => void saveProject(true)}>Save As</button>
+            <button className="toolbar-button" disabled={busy !== null || capturing}
+              onClick={() => canOpenProjectFile ? void openProject() : projectInput.current?.click()}>Open project</button>
+            {hasPreviousWorkspace && (
+              <button className="toolbar-button" disabled={busy !== null || capturing} onClick={() => void restorePreviousWorkspace()}>
+                Restore previous workspace
+              </button>
+            )}
+          </div>
+        </section>
         <ThemeEditor />
         <section aria-label="Canvas">
           <h2>Canvas</h2>
@@ -3944,24 +4055,6 @@ function Canvas() {
             <option value="none">None</option>
           </select></label>
           <p>Cards snap to grid intersections unless the background is None.</p>
-        </section>
-        <section aria-label="Project">
-          <h2>Project</h2>
-          {(currentProject.current.projectHandle || currentProject.current.downloadName) &&
-            <p className="project-filename">{currentProject.current.projectHandle?.name ?? currentProject.current.downloadName}</p>}
-          <div className="project-actions">
-            <button className="toolbar-button" disabled={busy !== null || capturing}
-              onClick={() => canOpenProjectFile ? void openProject() : projectInput.current?.click()}>Open project</button>
-            <button className="toolbar-button primary" title="Save project (Ctrl or Command + S)"
-              disabled={busy !== null} onClick={() => void saveProject()}>Save project</button>
-            <button className="toolbar-button" disabled={busy !== null} title="Save project as (Ctrl or Command + Shift + S)"
-              onClick={() => void saveProject(true)}>Save project as…</button>
-            {hasPreviousWorkspace && (
-              <button className="toolbar-button" disabled={busy !== null || capturing} onClick={() => void restorePreviousWorkspace()}>
-                Restore previous workspace
-              </button>
-            )}
-          </div>
         </section>
         <section className="midi-controls" aria-label="Metronome and recording">
           <h2>Metronome &amp; recording</h2>
@@ -4044,7 +4137,7 @@ function Canvas() {
             </div>
             <dl className="shortcuts-list">
               {[
-                ["Ctrl/⌘ + S", "Save project (Shift: save as)"],
+                ["Ctrl/⌘ + S", "Save (Shift: Save As)"],
                 ["Ctrl/⌘ + Z", "Undo"],
                 ["Ctrl/⌘ + Shift + Z or Ctrl + Y", "Redo"],
                 ["Ctrl/⌘ + D", "Duplicate selected card(s) with settings"],
@@ -4061,6 +4154,8 @@ function Canvas() {
                 ["A W S E D F T G Y H U J K", "Play instrument notes (armed/selected instrument)"],
                 ["Z X C V A S D F Q W E R 1 2 3 4", "Trigger drum pads in current bank"],
                 ["Hold Space / Shift", "Pan canvas / box-select cards"],
+                ["W A S D", "Pan canvas (when no instrument/rack is armed or selected)"],
+                ["Mouse wheel", "Zoom canvas, even hovering a card"],
               ].map(([keys, what]) => (
                 <div key={keys}><dt>{keys}</dt><dd>{what}</dd></div>
               ))}

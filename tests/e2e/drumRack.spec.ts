@@ -109,7 +109,7 @@ test("pad knob bookmarks follow the sound when moved and survive reopening", asy
   await expect(fade).toHaveValue("0.2");
 
   const download = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const archive = testInfo.outputPath("pad-bookmarks.soundthing");
   await (await download).saveAs(archive);
   const open = page.waitForEvent("filechooser");
@@ -309,7 +309,7 @@ test("moves the first marker both ways and plays the pad with independent fades,
   await rack.getByRole("combobox", { name: "Edit pad" }).selectOption({ value: "0" });
   await expect(rack.getByRole("slider", { name: "Fade In", exact: true })).toHaveValue("0.005");
   const download = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   await download;
   await page.reload();
   await expect(rack.getByRole("slider", { name: "Fade In", exact: true })).toHaveValue("0.005");
@@ -372,7 +372,7 @@ test("pads trim independently and move or swap sounds with their settings", asyn
   await expect(end).toHaveValue("4");
 
   const saved = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const path = testInfo.outputPath("independent-pads.soundthing");
   await (await saved).saveAs(path);
   const reopen = page.waitForEvent("filechooser");
@@ -548,7 +548,7 @@ test("manual and beat slicing save rack settings and leave the rack playable aft
   await frequency(page, 880);
 
   const download = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const path = testInfo.outputPath("rack.soundthing");
   await (await download).saveAs(path);
   await page.reload();

@@ -46,7 +46,7 @@ async function copyRegion(page: Page, source: Locator, target: Locator) {
 
 async function saveAndOpen(page: Page, testInfo: TestInfo) {
   const download = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const path = testInfo.outputPath("audio-sources.soundthing");
   await (await download).saveAs(path);
   const context = await page.context().browser()!.newContext();

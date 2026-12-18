@@ -47,7 +47,7 @@ export default function ThemeEditor() {
       <option value="custom" disabled>Custom (unsaved)</option>
       {state.saved.length>0&&<optgroup label="My themes">{state.saved.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</optgroup>}
     </select></label>
-    <details open><summary>Theme editor</summary>
+    <details><summary>Theme editor</summary>
       <p>App themes ship with SoundThing and can't be deleted; editing one makes an unsaved custom copy. My themes are saved in this browser only.</p>
       {themeColors.map(([key,label])=><div className="theme-color-row" key={key}>
         <label htmlFor={`theme-color-${key}`}>{label}</label><input id={`theme-color-${key}`} type="color" aria-label={label} value={state.colors[key]} onChange={event=>edit(key,event.currentTarget.value)}/>

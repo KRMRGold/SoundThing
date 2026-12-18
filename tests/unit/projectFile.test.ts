@@ -730,3 +730,12 @@ test("format 43 round-trips fan-out, self-feedback and master sends; older forma
   contents["manifest.json"] = strToU8(JSON.stringify(manifest));
   await expect(readProjectFile(new File([zipSync(contents)], "old-multi.soundthing"))).rejects.toThrow();
 });
+
+test("round-trips named color groups in format 53", async () => {
+  const archive = await createProjectFile([{ ...thing, color: "blue" }], [source], 120, undefined, undefined,
+    { blue: "Drums", pink: "  Pads  " });
+  const imported = await readProjectFile(new File([archive], "groups.soundthing"));
+  expect(imported.colorGroups).toEqual({ blue: "Drums", pink: "Pads" });
+  const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  expect(JSON.parse(strFromU8(contents["manifest.json"])).version).toBe(53);
+});

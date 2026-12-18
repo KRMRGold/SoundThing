@@ -198,7 +198,7 @@ test("distortion adds harmonics, compressor controls level and their chain reope
   await expect(source.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
 
   const download = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const archivePath = testInfo.outputPath("dynamics.soundthing");
   await (await download).saveAs(archivePath);
   const stored = await readProjectFile(new File([new Uint8Array(await readFile(archivePath))], "dynamics.soundthing"));
@@ -247,7 +247,7 @@ test("wires a playing sampler to an audible filter and restores saved routing", 
   await sound.getByRole("button", { name: "Stop", exact: true }).click();
 
   const download = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const path = testInfo.outputPath("fixture-routing.soundthing");
   await (await download).saveAs(path);
   await page.reload();
@@ -352,7 +352,7 @@ test("chains filters live, allows protected feedback, and restores the chain on 
   await expect(output(first)).toContainText("Filter 2");
 
   const saved = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const path = testInfo.outputPath("filter-chain.soundthing");
   await (await saved).saveAs(path);
   await page.reload();
@@ -416,7 +416,7 @@ test("a Delay in an effects chain repeats on the master beat and restores its se
   await expect(readout).toHaveText("450 ms");
 
   const saved = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const path = testInfo.outputPath("delay.soundthing");
   await (await saved).saveAs(path);
   const picker = page.waitForEvent("filechooser");
@@ -531,7 +531,7 @@ test("a dragged waveform region and its fades survive cleanup, recovery and a fr
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(impulse.locator("option:checked")).toHaveText("region.wav");
   const saved = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const path = testInfo.outputPath("convolution.soundthing");
   await (await saved).saveAs(path);
   const archive = await readProjectFile(new File([await readFile(path)], "convolution.soundthing"));
@@ -657,7 +657,7 @@ test("a Ducker uses a separate control wire, preserves the trigger audio, and re
   await expect.poll(() => levelAt(page, 220)).toBeLessThan(bassLevel - 8);
 
   const saved = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const path = testInfo.outputPath("ducker.soundthing");
   await (await saved).saveAs(path);
   const chooser = page.waitForEvent("filechooser");

@@ -119,7 +119,7 @@ test("Link Sync tracks a reference's tempo and phase, restores a saved pair, and
   await expectLinked(110);
 
   const saved = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const path = testInfo.outputPath("linked-loops.soundthing");
   await (await saved).saveAs(path);
   const reopen = page.waitForEvent("filechooser");
@@ -216,7 +216,7 @@ test("several loops share a Link Sync reference and can leave independently", as
   await expectGroup(110);
 
   const save = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const path = testInfo.outputPath("sync-group.soundthing");
   await (await save).saveAs(path);
   const reopen = page.waitForEvent("filechooser");
@@ -399,7 +399,7 @@ test("Beat Offset nudges one playing loop, supports Ctrl-drag and saves with the
   await expect(knob).toHaveValue("-0.5");
 
   const saved = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const archive = testInfo.outputPath("beat-offset.soundthing");
   await (await saved).saveAs(archive);
   const reopen = page.waitForEvent("filechooser");
@@ -453,7 +453,7 @@ test("playback BPM changes one running loop and survives portable reopen", async
   await expect(bpm).toHaveValue("120.25");
 
   const saved = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const archive = testInfo.outputPath("playback-tempo.soundthing");
   await (await saved).saveAs(archive);
   const reopen = page.waitForEvent("filechooser");
@@ -537,7 +537,7 @@ test("loop controls follow master BPM and preserve the original tempo on reload 
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().synced.length)).toBe(0);
 
   const saved = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const path = testInfo.outputPath("tempo.soundthing");
   await (await saved).saveAs(path);
   await page.reload();

@@ -84,7 +84,7 @@ test("fixed capture keeps its full bar count, starts in sync, and survives proje
   await hearTone(page, 440);
 
   const save = page.waitForEvent("download");
-  await projectAction(page, "Save project");
+  await projectAction(page, "Save");
   const path = testInfo.outputPath("captured-loop.soundthing");
   await (await save).saveAs(path);
   const context = await page.context().browser()!.newContext();

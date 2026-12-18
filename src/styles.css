@@ -164,6 +164,8 @@ details.card-output .output-options label { display: flex; align-items: center; 
   box-shadow: 0 12px 35px rgb(0 0 0 / .4); font-size: 12px; white-space: nowrap;
 }
 .card-color-swatches { display: flex; gap: 7px; }
+.card-color-group-name { display: grid; gap: 4px; }
+.card-color-group-name input { width: 150px; }
 .card-color-swatch {
   width: 22px; height: 22px; padding: 0; border-radius: 50%; cursor: pointer;
   border: 2px solid transparent; background: transparent; color: var(--pg-muted, var(--design-muted, #a99a8c));
