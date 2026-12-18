@@ -97,7 +97,10 @@ test("overdub keeps the base level, stacks one pass per press, and supports live
   await button(extra, "Play").press("Enter");
   await button(loop, "Add layer").press("Enter");
   await expect(loop.getByText("Recording layer · one loop", { exact: true })).toBeVisible();
-  await expect(button(loop, "Undo last layer")).toBeVisible({ timeout: 6000 });
+  // "Undo last layer" stays visible (disabled) during a take since the R3
+  // transport strip, so wait for the stacked layer count instead: stopping
+  // the source before the pass finishes would record a near-silent layer.
+  await expect(loop.getByText("2 layers", { exact: true })).toBeVisible({ timeout: 6000 });
   await button(extra, "Stop").press("Enter");
   await expect.poll(async () => (await bandLevels(page, loop)).extra).toBeGreaterThan(-43);
 
