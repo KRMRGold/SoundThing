@@ -649,18 +649,18 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           rate={followsTempo ? masterBpm / bpmOriginal : data.playbackRate}
           {...(!loopTempo && { minRate: minCardRate, maxRate: maxCardRate })}
           onRateChange={changePlaybackRate} />}
+        <BeatOffsetControl value={data.tempo?.offsetBeats ?? 0}
+          onChange={(offsetBeats) => data.onTempoChange(id, { ...(data.tempo ?? { originalBpm: masterBpm, sync: "off" as const, quantize: "none" as const }),
+            offsetBeats: offsetBeats || undefined })} />
         <CardKnob label="Pitch" min={-maxSamplePitch} max={maxSamplePitch} step={1} resetValue={0}
           value={data.samplePitch ?? 0} display={value => `${value > 0 ? "+" : ""}${value} st`}
           title="Shift pitch in semitones without changing Rate or BPM"
           onChange={samplePitch => data.onCardChange(id, { samplePitch: samplePitch || undefined })} />
-        <BeatOffsetControl value={data.tempo?.offsetBeats ?? 0}
-          onChange={(offsetBeats) => data.onTempoChange(id, { ...(data.tempo ?? { originalBpm: masterBpm, sync: "off" as const, quantize: "none" as const }),
-            offsetBeats: offsetBeats || undefined })} />
+        {level}
         {data.loop && <CardKnob label="Loop crossfade" min={-1} max={maxLoopCrossfadeMs} step={1} resetValue={-1}
           value={data.loopCrossfadeMs ?? -1} display={value => value < 0 ? "Auto" : `${value} ms`}
           title="Blend the end and beginning at each wrap. Auto uses the original de-click. 0 ms turns it off."
           commitOnRelease onChange={value => data.onSettingsChange(id, { loopCrossfadeMs: value < 0 ? undefined : value })} />}
-        {level}
       </div>}
       {!rack && <div className="card-mix nodrag nopan nowheel">{mix}</div>}
       </div>}

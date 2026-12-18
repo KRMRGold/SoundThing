@@ -922,7 +922,6 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .transport-strip .loop-capture-row { order: 11; flex-basis: 100%; margin-top: 2px; }
 
 .card-performance { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 5px; padding-bottom: 8px; }
-.card-performance:has(.card-beat-offset) { gap: 7px; }
 .linked-playback-bpm { color: #d6bda6; font-size: 11px; font-variant-numeric: tabular-nums; }
 .card-performance > .card-knob:only-of-type { margin-inline-start: auto; }
 .card-rate { flex: 1; grid-template-columns: 28px minmax(0, 1fr) 35px; margin-top: 0; }
