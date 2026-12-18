@@ -22,7 +22,7 @@ Click a card's **name** in this overview to zoom in and edit while the music kee
 - Adjust playback rate and level per sound thing.
 - Drag on empty canvas space with the left mouse button to box-select sound things; drag a selected sound thing to move the selection together. A selected card's outline ring uses that card's own color; cards with no color use the theme accent.
 - Middle-drag the canvas background to pan around the canvas.
-- Drag cards near one another to snap their edges together. Cards make room when imported, opened or expanded.
+- Canvas background (Settings): **Grid** draws lines at every 84px intersection, **Dots** (default) shows dots exactly on those intersections, **None** hides both. Cards snap to those same intersections when dragged or Arranged (unless None); drag cards near one another to snap their edges together. Cards make room when imported, opened or expanded.
 - Use **+** to duplicate a card or **×** to delete it. Drag a box around several cards and press **Delete** or **Backspace**. One Undo brings the group and its connections back.
 - Use **Undo** and **Redo** in the toolbar or press Ctrl/Command+Z and Ctrl/Command+Shift+Z. Ctrl+Y also redoes an edit. History holds 200 edits for the open project. Reloading or switching projects starts a fresh history.
 - **New** (Project toolbar group and Settings) starts a blank project after confirming; the current canvas is kept under **Restore previous workspace** in Settings. **Save** and **Save As** are the first things in Settings. **Save** (Ctrl/Command+S) overwrites the current project — no picker when the file/name is known (download browsers re-download the same name). **Save As** (Ctrl/Command+Shift+S) makes a new named copy.

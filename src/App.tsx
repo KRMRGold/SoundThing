@@ -79,7 +79,7 @@ import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, effectPar
 import { acceptsModulation, defaultLfo, defaultPattern, modulationRouteKey, modulationTargetKey, parameterRegistry, targetParameters,
   type ModulationRoute, type ModulationTarget, type ModulatorSettings, type ParameterId, type StoredModulator } from "./audio/modulation";
 import { defaultReverb, type ReverbImpulse } from "./audio/reverb";
-import { appendCard, canvasDotOffset, canvasDotSize, canvasGridPitch, constrainCardMoves, defaultCardWidth, separateMeasuredCards, snapCardsToGrid } from "./cardLayout";
+import { appendCard, canvasDotOffset, canvasDotSize, canvasGridPitch, constrainCardMoves, defaultCardWidth, separateMeasuredCards, snapCardsToGrid, snapToGrid } from "./cardLayout";
 import { EditHistory, type HistoryDirection } from "./editHistory";
 import { defaultInstrument, normalizeInstrumentSettings, type InstrumentSettings } from "./audio/instrumentSettings";
 import { normalizeDrumRack, padsPerPage, padVoiceSettings, rackPadCount, rackPadSequence, rackSlice, sameRackVoiceSettings, sliceRack, type DrumRackSettings } from "./audio/drumRack";
@@ -4116,7 +4116,7 @@ function Canvas() {
       positions.set(node.id, { x: rightX, y: rightY });
       rightY += heightOf(node) + gap;
     }
-    editNodes(current => current.map(node => positions.has(node.id) ? { ...node, position: positions.get(node.id)! } : node));
+    editNodes(current => current.map(node => positions.has(node.id) ? { ...node, position: snapToGrid(positions.get(node.id)!) } : node));
     const names = groups.map(group => {
       const color = group[0].data.color;
       return color ? (colorGroupsRef.current?.[color] ?? color) : "uncolored";
@@ -4469,7 +4469,7 @@ function Canvas() {
               proOptions={{ hideAttribution: true }}
             >
               {canvasBackground !== "none" && <Background color="var(--design-grid, var(--design-border))" gap={canvasGridPitch}
-                size={canvasDotSize} lineWidth={1.5}
+                size={canvasDotSize} lineWidth={canvasBackground === "grid" ? 1 : 1.5}
                 offset={canvasBackground === "dots" ? canvasDotOffset : 0}
                 variant={canvasBackground === "grid" ? BackgroundVariant.Lines : BackgroundVariant.Dots} />}
               <div className="canvas-watermark" aria-hidden="true">
@@ -4576,7 +4576,7 @@ function Canvas() {
             <option value="dots">Dots</option>
             <option value="none">None</option>
           </select></label>
-          <p>Cards snap to grid intersections unless the background is None.</p>
+          <p>Dots sit exactly on the grid intersections; cards snap to the same intersections unless the background is None.</p>
         </section>
         <section className="midi-controls" aria-label="Metronome and recording">
           <h2>Metronome &amp; recording</h2>

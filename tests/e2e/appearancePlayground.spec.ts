@@ -237,9 +237,9 @@ test("playground canvas background previews dots, grid and none with color and s
   const pattern=page.locator(".playground-canvas .react-flow__background pattern");
   await expect(pattern).toHaveCount(1);
   const spacing=page.getByLabel("Grid spacing",{exact:true});
-  const patternWidth=async()=>Number(await pattern.getAttribute("width"));
+  const patternWidth=async()=>Number(await pattern.first().getAttribute("width"));
   const beforeWidth=await patternWidth();
-  await spacing.fill("84");
+  await spacing.fill("126");
   // Pattern width is grid pitch scaled by the current zoom (0.62 initially).
   await expect.poll(patternWidth).toBeGreaterThan(beforeWidth*1.4);
   await background.selectOption("grid");

@@ -38,7 +38,7 @@ const ranges = [
   ["padHeight","Drum pad height",28,96,2,defaultAppearance.padHeight,"px"],
   ["padGap","Drum pad gap",0,14,1,defaultAppearance.padGap,"px"],
   ["shadow","Shadow strength",0,70,5,defaultAppearance.shadow,"%"],
-  ["gridPitch","Grid spacing",28,112,4,defaultAppearance.gridPitch,"px"],
+  ["gridPitch","Grid spacing",42,168,6,defaultAppearance.gridPitch,"px"],
   ["barPadding","Bar padding",2,16,1,6,"px"]
 ] as const;
 type ColorKey = typeof colors[number][0];
@@ -309,7 +309,7 @@ function Playground() {
             onChange={e=>update("background",e.target.value as Appearance["background"])}>
             <option value="dots">Dots</option><option value="grid">Grid</option><option value="none">None</option>
           </select></label>{resetButton("background","Canvas background")}</div>
-          <small>Grid / dots color is in the Theme tab. Spacing previews here; the workspace snap pitch stays 56px.</small>
+          <small>Grid / dots color is in the Theme tab. Spacing previews here; the workspace snap pitch stays 84px; dots sit on grid intersections.</small>
         </section>
         <section><h2>Components</h2>
           <div className="playground-components">
@@ -401,7 +401,7 @@ function Playground() {
           <patternSourcesContext.Provider value={[{id:"preview-sample",name:"Sample",kind:"Sound",color:"green"},{id:"preview-rack",name:"Drum rack",kind:"Drum rack",color:"blue"},{id:"preview-instrument",name:"Instrument",kind:"Instrument",color:"purple"}]}>
             <cardViewContext.Provider value={{locked,toggleLock:id=>setLocked(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;})}}>
               <ReactFlow<SoundThingNode> nodes={nodes.map(n=>({...n,draggable:!locked.has(n.id)}))} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onConnect={connect} defaultViewport={{x:24,y:24,zoom:0.62}} minZoom={0.1} maxZoom={2} panOnDrag={[1,2]} selectionOnDrag>
-                {appearance.background!=="none"&&<Background gap={appearance.gridPitch} color={appearance.grid} size={canvasDotSize} lineWidth={1.5}
+                {appearance.background!=="none"&&<Background gap={appearance.gridPitch} color={appearance.grid} size={canvasDotSize} lineWidth={appearance.background==="grid"?1:1.5}
                   offset={appearance.background==="dots"?-(appearance.gridPitch-canvasDotSize)/2:0}
                   variant={appearance.background==="grid"?BackgroundVariant.Lines:BackgroundVariant.Dots}/>}<Controls showInteractive={false}/>
               </ReactFlow>

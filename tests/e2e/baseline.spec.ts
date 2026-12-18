@@ -333,6 +333,7 @@ test("SoundThing branding and Settings close button match the canvas controls", 
   await expect(page.locator(".react-flow__background")).toHaveCount(0);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByLabel("Canvas background").selectOption("dots");
+  await expect(page.locator(".react-flow__background")).toHaveCount(1);
   await close.click();
   await expect(close).toHaveCount(0);
 });

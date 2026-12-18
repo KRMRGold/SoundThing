@@ -485,3 +485,30 @@ test("off-screen cards are virtualized while the minimap keeps every card", asyn
   await page.getByRole("button", { name: "Fit View", exact: true }).click();
   await expect(cards(page)).toHaveCount(40);
 });
+
+
+test("dots sit on grid intersections and arranged cards snap to the same 84px pitch", async ({ page }) => {
+  await expect(cards(page)).toHaveCount(3);
+  const pattern = page.locator(".canvas-wrap .react-flow__background pattern");
+  await expect(pattern).toHaveCount(1);
+  const dotsWidth = Number(await pattern.getAttribute("width"));
+  expect(dotsWidth).toBeGreaterThan(0);
+  // Switch to Grid: same pitch, so intersections land where the dots were.
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByLabel("Canvas background").selectOption("grid");
+  await expect(pattern).toHaveCount(1);
+  expect(Math.abs(Number(await pattern.getAttribute("width")) - dotsWidth)).toBeLessThan(0.01);
+  await page.getByRole("button", { name: "Close settings", exact: true }).click();
+  await page.getByRole("button", { name: "Arrange", exact: true }).click();
+  await page.waitForTimeout(700);
+  const positions = await page.locator(".react-flow__node").evaluateAll(els => els.map(el => {
+    const match = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec((el as HTMLElement).style.transform);
+    return match ? [Number(match[1]), Number(match[2])] : null;
+  }));
+  expect(positions.length).toBe(3);
+  for (const position of positions) {
+    expect(position).not.toBeNull();
+    for (const value of position!) expect(Math.abs(value / 84 - Math.round(value / 84))).toBeLessThan(0.01);
+  }
+  await page.screenshot({ path: "../../your_files/soundthing-grid-snapped.png" });
+});
