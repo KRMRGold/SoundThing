@@ -56,10 +56,10 @@ test("wheel zooms hovering a card, WASD pans, Arrange groups by named color", as
   await page.getByRole("button", { name: "Card color pink", exact: true }).click();
 
   await page.getByRole("button", { name: "Arrange", exact: true }).click();
-  await expect(page.getByText(/Arranged by color\/groups: Drums/)).toBeVisible();
+  await expect(page.getByText(/Arranged: Drums/)).toBeVisible();
   const oneBox = (await one.boundingBox())!;
   const twoBox = (await two.boundingBox())!;
-  expect(Math.abs(oneBox.x - twoBox.x)).toBeGreaterThan(100);
+  expect(Math.abs(oneBox.y - twoBox.y)).toBeGreaterThan(100);
   await page.screenshot({ path: "../../your_files/soundthing-arrange-groups.png" });
 
   // Group name persists across reload (autosave).

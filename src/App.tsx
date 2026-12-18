@@ -3692,26 +3692,62 @@ function Canvas() {
   const menuSource = parameterMenu && nodes.find(({ data }) => data.modulationTargets?.some((entry) =>
     modulationTargetKey(entry) === modulationTargetKey(parameterMenu.target)));
 
-  // Arrange by color/groups: one column per color (named groups first in
-  // palette order), uncolored cards last, stacked by measured height.
+  // Arrange layout: sound cards grouped by named color on the left
+  // (stable palette order, one row-band per group), modulators in a
+  // column to the right, effects in a row below everything.
+  // Pattern/Sequencer/New Sound live in the sound zone.
   const arrangeCards = useCallback(() => {
     if (operationInProgress.current || !nodesRef.current.length) return;
-    const order: (CardColor | undefined)[] = [...cardColors, undefined];
-    const columns = order.map(color => nodesRef.current.filter(node => node.data.color === color)).filter(column => column.length);
+    const all = nodesRef.current;
+    const widthOf = (node: SoundThingNode) => node.measured?.width ?? defaultCardWidth;
+    const heightOf = (node: SoundThingNode) => node.measured?.height ?? 460;
+    const gap = 56, zoneGap = 140, maxRowWidth = 1900;
+    const sounds = all.filter(node => !node.data.effect && !node.data.modulator);
+    const modulators = all.filter(node => node.data.modulator);
+    const effects = all.filter(node => node.data.effect);
     const positions = new Map<string, { x: number; y: number }>();
-    columns.forEach((column, columnIndex) => {
-      let y = 0;
-      for (const node of column) {
-        positions.set(node.id, { x: columnIndex * (defaultCardWidth + 70), y });
-        y += (node.measured?.height ?? 460) + 56;
+    // Left: one band per color group, cards left-to-right, wrapping.
+    const order: (CardColor | undefined)[] = [...cardColors, undefined];
+    const groups = order.map(color => sounds.filter(node => node.data.color === color)).filter(group => group.length);
+    let leftWidth = 0, y = 0;
+    for (const group of groups) {
+      let x = 0, rowHeight = 0;
+      for (const node of group) {
+        const w = widthOf(node);
+        if (x > 0 && x + w > maxRowWidth) { x = 0; y += rowHeight + gap; rowHeight = 0; }
+        positions.set(node.id, { x, y });
+        x += w + gap;
+        rowHeight = Math.max(rowHeight, heightOf(node));
+        leftWidth = Math.max(leftWidth, x - gap);
       }
-    });
+      y += rowHeight + gap;
+    }
+    const leftHeight = groups.length ? y - gap : 0;
+    // Right: modulators stacked in one column.
+    const modX = leftWidth ? leftWidth + zoneGap : 0;
+    let modY = 0, modWidth = 0;
+    for (const node of modulators) {
+      positions.set(node.id, { x: modX, y: modY });
+      modY += heightOf(node) + gap;
+      modWidth = Math.max(modWidth, widthOf(node));
+    }
+    const modHeight = modulators.length ? modY - gap : 0;
+    // Below: effects left-to-right, wrapping across the full width.
+    const totalWidth = Math.max(leftWidth, modulators.length ? modX + modWidth : 0, maxRowWidth);
+    let fx = 0, fy = Math.max(leftHeight, modHeight) + (effects.length && (leftHeight || modHeight) ? zoneGap : 0), fxRowHeight = 0;
+    for (const node of effects) {
+      const w = widthOf(node);
+      if (fx > 0 && fx + w > totalWidth) { fx = 0; fy += fxRowHeight + gap; fxRowHeight = 0; }
+      positions.set(node.id, { x: fx, y: fy });
+      fx += w + gap;
+      fxRowHeight = Math.max(fxRowHeight, heightOf(node));
+    }
     editNodes(current => current.map(node => positions.has(node.id) ? { ...node, position: positions.get(node.id)! } : node));
-    const names = columns.map(column => {
-      const color = column[0].data.color;
+    const names = groups.map(group => {
+      const color = group[0].data.color;
       return color ? (colorGroupsRef.current?.[color] ?? color) : "uncolored";
     });
-    setMessage(`Arranged by color/groups: ${names.join(" · ")}.`);
+    setMessage(`Arranged: ${names.join(" · ")}${modulators.length ? " · modulators right" : ""}${effects.length ? " · effects below" : ""}.`);
     window.setTimeout(() => void fitView({ maxZoom: 1.2, padding: 0.08 }), 60);
   }, [editNodes, fitView]);
 
@@ -3903,7 +3939,7 @@ function Canvas() {
           </div>
           <div className="toolbar-group" role="group" aria-label="View">
             <span className="toolbar-group-label" aria-hidden="true">View</span>
-            <button type="button" className="toolbar-button" title="Arrange cards into columns by color/group"
+            <button type="button" className="toolbar-button" title="Arrange: sounds by color group left, modulators right, effects below"
               disabled={busy !== null || !nodes.length} onClick={arrangeCards}>Arrange</button>
             <button type="button" className="toolbar-button" aria-pressed={performanceMode}
               title="Hide detailed editing controls while performing" onClick={() => setPerformanceMode(value => !value)}>Perform</button>
