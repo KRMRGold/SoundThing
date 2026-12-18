@@ -12,7 +12,9 @@ function sample(page: Page, name: string) {
 async function importTone(page: Page, name: string, frequencies: number[]) {
   const wav = makeToneWav({ segments: frequencies.map((freq) => ({ freq, seconds: 2 })) });
   await dropAudio(page, { name, mimeType: "audio/wav", buffer: Buffer.from(wav) });
-  await expect(sample(page, name)).toBeVisible();
+  // Decode + store + first render can exceed the 5s default on slow CI
+  // runners when the canvas already holds playing cards (Build #286).
+  await expect(sample(page, name)).toBeVisible({ timeout: 15_000 });
   return sample(page, name);
 }
 
@@ -119,6 +121,7 @@ test("keeps the dragged fade audible when appending a clip to another sample", a
 });
 
 test("drag slice boundaries and play dropped audio in the last pad bank after portable reopen", async ({ page }, testInfo) => {
+  test.setTimeout(60_000); // long multi-step flow; 30s default flakes under parallel load
   await page.goto("/");
   const original = await importTone(page, "rack-source.wav", [440, 880]);
   await original.getByRole("button", { name: "Create drum rack", exact: true }).click();

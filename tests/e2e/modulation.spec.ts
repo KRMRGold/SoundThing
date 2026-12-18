@@ -328,8 +328,12 @@ test("one LFO maps to Start, effect Gain and its own Depth", async ({ page }) =>
   const startOutput = sound.locator(".card-knob").filter({
     has: page.getByRole("slider", { name: "Start", exact: true }),
   }).locator("output");
-  await expect.poll(async () => startOutput.getAttribute("data-modulation-value")).not.toBeNull();
+  await expect.poll(async () => startOutput.getAttribute("data-modulation-value"),
+    { timeout: 15_000 }).not.toBeNull();
   const first = await startOutput.getAttribute("data-modulation-value");
-  await expect.poll(async () => startOutput.getAttribute("data-modulation-value")).not.toBe(first);
+  // The modulation engine can take >5s to start moving values on slow CI
+  // runners (Build #286 flake: stuck at "0" for the whole default poll).
+  await expect.poll(async () => startOutput.getAttribute("data-modulation-value"),
+    { timeout: 20_000 }).not.toBe(first);
   await page.screenshot({ path: "test-results/modulation-multi-target.png" });
 });

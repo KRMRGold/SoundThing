@@ -2747,6 +2747,26 @@ function Canvas() {
     } finally { finishOperation(); }
   }, [beginOperation, finishOperation, editNodes]);
 
+  // Virtualized rendering means a card placed off-screen does not exist
+  // in the DOM; bring a just-added card into view when placement (or
+  // overlap avoidance) landed it outside the viewport.
+  const revealCard = useCallback((id: string, onlyIfCulled = false) => {
+    const node = nodesRef.current.find((candidate) => candidate.id === id);
+    if (!node) return;
+    const top = flowToScreenPosition(node.position);
+    const bottom = flowToScreenPosition({
+      x: node.position.x + (node.measured?.width ?? defaultCardWidth),
+      y: node.position.y + (node.measured?.height ?? 460),
+    });
+    if (top.x >= 0 && top.y >= 0 && bottom.x <= window.innerWidth && bottom.y <= window.innerHeight) return;
+    // Imports/Make-spawns keep the user's viewport unless the card landed
+    // entirely off-screen, where virtualization culls it from the DOM.
+    if (onlyIfCulled && bottom.x > 0 && top.x < window.innerWidth
+      && bottom.y > 0 && top.y < window.innerHeight) return;
+    void setCenter(node.position.x + defaultCardWidth / 2, node.position.y + 230,
+      { zoom: getZoom(), duration: 0 });
+  }, [flowToScreenPosition, getZoom, setCenter]);
+
   // Make sample card spawns a separate sample card beside the creation
   // card, which stays put (drawing/tool/knobs intact) so Alex can keep
   // playing around and make more. Creation knobs carry into the sample:
@@ -2766,7 +2786,8 @@ function Canvas() {
         solo: undefined, patternCells: undefined, playing: false, paused: false },
     };
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), copy));
-  }, [editNodes]);
+    revealCard(copy.id, true);
+  }, [editNodes, revealCard]);
 
   const writeCardAudio = useCallback(async (id: string, load: () => Promise<ManagedAudio | null>) => {
     if (captureActive.current?.cardId === id || !beginOperation("Preparing audio…")) return;
@@ -3268,13 +3289,18 @@ function Canvas() {
           setMessage(error instanceof Error ? error.message : `Could not import ${file.name}.`);
         }
       }
-      if (batch.length) editNodes((current) => batch.reduce(appendCard, current));
+      if (batch.length) {
+        editNodes((current) => batch.reduce(appendCard, current));
+        // Overlap avoidance can shift an imported card off-screen, where
+        // virtualized rendering culls it and the import looks lost.
+        revealCard(batch[0].id, true);
+      }
     } catch {
       setMessage("Couldn't read that audio file. Refresh the folder and try again.");
     } finally {
       finishOperation();
     }
-  }, [beginOperation, editNodes, finishOperation, makeEffect, makeModulator, makeNode]);
+  }, [beginOperation, editNodes, finishOperation, makeEffect, makeModulator, makeNode, revealCard]);
 
   const placeCard = useCallback(() => {
     const center = screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
@@ -3296,22 +3322,6 @@ function Canvas() {
         ));
     }) ?? { x: origin.x + 24, y: origin.y + 24 };
   }, [flowToScreenPosition, screenToFlowPosition]);
-
-  // Virtualized rendering means a card placed off-screen does not exist
-  // in the DOM; bring a just-added card into view when placement (or
-  // overlap avoidance) landed it outside the viewport.
-  const revealCard = useCallback((id: string) => {
-    const node = nodesRef.current.find((candidate) => candidate.id === id);
-    if (!node) return;
-    const top = flowToScreenPosition(node.position);
-    const bottom = flowToScreenPosition({
-      x: node.position.x + (node.measured?.width ?? defaultCardWidth),
-      y: node.position.y + (node.measured?.height ?? 460),
-    });
-    if (top.x >= 0 && top.y >= 0 && bottom.x <= window.innerWidth && bottom.y <= window.innerHeight) return;
-    void setCenter(node.position.x + defaultCardWidth / 2, node.position.y + 230,
-      { zoom: getZoom(), duration: 0 });
-  }, [flowToScreenPosition, getZoom, setCenter]);
 
   const newCard = useCallback(() => {
     if (operationInProgress.current) return;
@@ -3693,61 +3703,59 @@ function Canvas() {
     modulationTargetKey(entry) === modulationTargetKey(parameterMenu.target)));
 
   // Arrange layout: sound cards grouped by named color on the left
-  // (stable palette order, one row-band per group), modulators in a
-  // column to the right, effects in a row below everything.
-  // Pattern/Sequencer/New Sound live in the sound zone.
+  // (stable palette order), each group a grid sized by its count
+  // (2 cards = 2x1, 4 = 2x2, 6 = 3x2, sqrt columns). Right column:
+  // modulators on top, effects below them. Pattern/Sequencer/New
+  // Sound live in the sound zone.
   const arrangeCards = useCallback(() => {
     if (operationInProgress.current || !nodesRef.current.length) return;
     const all = nodesRef.current;
     const widthOf = (node: SoundThingNode) => node.measured?.width ?? defaultCardWidth;
     const heightOf = (node: SoundThingNode) => node.measured?.height ?? 460;
-    const gap = 56, zoneGap = 140, maxRowWidth = 1900;
+    const gap = 56, zoneGap = 140;
     const sounds = all.filter(node => !node.data.effect && !node.data.modulator);
     const modulators = all.filter(node => node.data.modulator);
     const effects = all.filter(node => node.data.effect);
     const positions = new Map<string, { x: number; y: number }>();
-    // Left: one band per color group, cards left-to-right, wrapping.
+    // Left: one grid per color group, groups stacked in palette order.
     const order: (CardColor | undefined)[] = [...cardColors, undefined];
     const groups = order.map(color => sounds.filter(node => node.data.color === color)).filter(group => group.length);
     let leftWidth = 0, y = 0;
     for (const group of groups) {
-      let x = 0, rowHeight = 0;
-      for (const node of group) {
-        const w = widthOf(node);
-        if (x > 0 && x + w > maxRowWidth) { x = 0; y += rowHeight + gap; rowHeight = 0; }
-        positions.set(node.id, { x, y });
-        x += w + gap;
-        rowHeight = Math.max(rowHeight, heightOf(node));
-        leftWidth = Math.max(leftWidth, x - gap);
-      }
-      y += rowHeight + gap;
+      const cols = Math.ceil(Math.sqrt(group.length));
+      const colWidths = Array.from({ length: cols }, (_, col) =>
+        Math.max(...group.filter((_, i) => i % cols === col).map(widthOf)));
+      const rows = Math.ceil(group.length / cols);
+      const rowHeights = Array.from({ length: rows }, (_, row) =>
+        Math.max(...group.slice(row * cols, row * cols + cols).map(heightOf)));
+      group.forEach((node, i) => {
+        const col = i % cols, row = Math.floor(i / cols);
+        positions.set(node.id, {
+          x: colWidths.slice(0, col).reduce((sum, w) => sum + w + gap, 0),
+          y: y + rowHeights.slice(0, row).reduce((sum, h) => sum + h + gap, 0),
+        });
+      });
+      leftWidth = Math.max(leftWidth, colWidths.reduce((sum, w) => sum + w, 0) + gap * (cols - 1));
+      y += rowHeights.reduce((sum, h) => sum + h, 0) + gap * rows;
     }
-    const leftHeight = groups.length ? y - gap : 0;
-    // Right: modulators stacked in one column.
-    const modX = leftWidth ? leftWidth + zoneGap : 0;
-    let modY = 0, modWidth = 0;
+    // Right column: modulators stacked, effects below them.
+    const rightX = leftWidth ? leftWidth + zoneGap : 0;
+    let rightY = 0;
     for (const node of modulators) {
-      positions.set(node.id, { x: modX, y: modY });
-      modY += heightOf(node) + gap;
-      modWidth = Math.max(modWidth, widthOf(node));
+      positions.set(node.id, { x: rightX, y: rightY });
+      rightY += heightOf(node) + gap;
     }
-    const modHeight = modulators.length ? modY - gap : 0;
-    // Below: effects left-to-right, wrapping across the full width.
-    const totalWidth = Math.max(leftWidth, modulators.length ? modX + modWidth : 0, maxRowWidth);
-    let fx = 0, fy = Math.max(leftHeight, modHeight) + (effects.length && (leftHeight || modHeight) ? zoneGap : 0), fxRowHeight = 0;
+    if (effects.length && modulators.length) rightY += zoneGap - gap;
     for (const node of effects) {
-      const w = widthOf(node);
-      if (fx > 0 && fx + w > totalWidth) { fx = 0; fy += fxRowHeight + gap; fxRowHeight = 0; }
-      positions.set(node.id, { x: fx, y: fy });
-      fx += w + gap;
-      fxRowHeight = Math.max(fxRowHeight, heightOf(node));
+      positions.set(node.id, { x: rightX, y: rightY });
+      rightY += heightOf(node) + gap;
     }
     editNodes(current => current.map(node => positions.has(node.id) ? { ...node, position: positions.get(node.id)! } : node));
     const names = groups.map(group => {
       const color = group[0].data.color;
       return color ? (colorGroupsRef.current?.[color] ?? color) : "uncolored";
     });
-    setMessage(`Arranged: ${names.join(" · ")}${modulators.length ? " · modulators right" : ""}${effects.length ? " · effects below" : ""}.`);
+    setMessage(`Arranged: ${names.join(" · ")}${modulators.length ? " · modulators right" : ""}${effects.length ? " · effects below modulators" : ""}.`);
     window.setTimeout(() => void fitView({ maxZoom: 1.2, padding: 0.08 }), 60);
   }, [editNodes, fitView]);
 
