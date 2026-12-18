@@ -14,9 +14,13 @@ const maximumSeconds = 120;
 export type LoopCaptureSettings =
   | (BlankLoopSettings & { countIn?: number })
   | { source: "mic" | "otherCards"; overdubId: string }
-  | { source: "card"; overdubId: string; sourceCardId: string };
+  | { source: "card"; overdubId: string; sourceCardId: string }
+  // Manual take onto one drum pad (filled or empty); rackId is excluded
+  // from other-cards capture so the rack never records itself.
+  | { source: "mic" | "otherCards"; padIndex: number; rackId: string }
+  | { source: "card"; padIndex: number; rackId: string; sourceCardId: string };
 export type LoopTake =
-  | { blob: Blob; tempo?: SampleTempo }
+  | { blob: Blob; tempo?: SampleTempo; padIndex?: number }
   | { channels: Float32Array[]; valid: () => boolean };
 type Message = { type: "started" | "finished" } | { type: "samples"; channels: Float32Array[] };
 
@@ -50,7 +54,9 @@ export async function startLoopCapture(settings: LoopCaptureSettings, signal: Ab
     signal.throwIfAborted();
 
     const schedule = "overdubId" in settings
-      ? scheduleOverdub(settings.overdubId, maximumSeconds) : scheduleLoopCapture(settings.bars, maximumSeconds, settings.countIn);
+      ? scheduleOverdub(settings.overdubId, maximumSeconds)
+      : "padIndex" in settings ? scheduleLoopCapture(0, maximumSeconds)
+      : scheduleLoopCapture(settings.bars, maximumSeconds, settings.countIn);
     const { start, end } = schedule;
     const microphone = stream ? context.createMediaStreamSource(stream) : undefined;
     const recorder = tone.createAudioWorkletNode("soundthing-loop-capture", {
@@ -58,11 +64,12 @@ export async function startLoopCapture(settings: LoopCaptureSettings, signal: Ab
       processorOptions: { start, end },
     });
     if (settings.source === "otherCards" || settings.source === "card") {
-      tap = captureCards(settings.overdubId, settings.source === "card" ? settings.sourceCardId : undefined);
+      const excluded = "overdubId" in settings ? settings.overdubId : settings.rackId;
+      tap = captureCards(excluded, settings.source === "card" ? settings.sourceCardId : undefined);
     }
     const source = microphone ?? tap?.input ?? Tone.getDestination();
     const meter = monitor = createRecordingMonitor(context);
-    const duration = ("overdubId" in settings || settings.bars > 0) ? (end - start) / context.sampleRate : undefined;
+    const duration = ("overdubId" in settings || ("bars" in settings && settings.bars > 0)) ? (end - start) / context.sampleRate : undefined;
     const startedAt = start / context.sampleRate;
     if ("countInTimes" in schedule && schedule.countInTimes.length) cancelClicks = monitorCountIn(schedule.countInTimes, startedAt);
 
@@ -115,7 +122,8 @@ export async function startLoopCapture(settings: LoopCaptureSettings, signal: Ab
             offset += channels[0].length;
           }
           resolve(overdub ? { channels: audio, valid: () => !signal.aborted && schedule.valid() }
-            : { blob: encodeWave(audio, context.sampleRate), tempo: schedule.tempo });
+            : { blob: encodeWave(audio, context.sampleRate), tempo: "tempo" in schedule ? schedule.tempo : undefined,
+                ...("padIndex" in settings && { padIndex: settings.padIndex }) });
         } catch (error) {
           reject(error);
         }

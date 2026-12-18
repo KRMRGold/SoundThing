@@ -1650,6 +1650,31 @@ function Canvas() {
         finishOperation();
       }
     }
+    if (take.padIndex !== undefined) {
+      if (!beginOperation("Saving recorded pad…")) return false;
+      try {
+        const audio = await manageAudio(take.blob, `Pad ${take.padIndex + 1}.wav`);
+        if (!audio) return false;
+        const slot = take.padIndex;
+        let saved = false;
+        editNodes((current) => current.map((node) => {
+          if (node.id !== id || !node.data.rack || slot >= rackPadCount(node.data.rack)) return node;
+          saved = true;
+          const rack = node.data.rack;
+          const pad = rack.samples?.[slot] ?? rackSlice(rack, slot, node.data.sampleEnd);
+          return { ...node, data: { ...node.data, rack: { ...rack, samples: { ...rack.samples, [slot]: {
+            sourceId: audio.sourceId, name: audio.sourceName, start: 0, end: audio.duration,
+            ...padVoiceSettings(pad), volumeDb: pad?.volumeDb ?? 0, choke: pad?.choke ?? 0,
+          } } } } };
+        }));
+        return saved ? `Recorded pad ${slot + 1}.` : false;
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : "Could not save the recorded pad.");
+        return false;
+      } finally {
+        finishOperation();
+      }
+    }
     if (!beginOperation("Saving recorded loop…")) return false;
     let stored: { audio: ManagedAudio; settings: PlaybackSettings } | undefined;
     try {
@@ -1690,12 +1715,12 @@ function Canvas() {
     if (operationInProgress.current || captureActive.current) return;
     if (settings.source === "card" && !nodesRef.current.some((node) =>
       node.id === settings.sourceCardId && node.id !== id && node.data.sourceId)) {
-      setMessage("Choose an available card as the overdub input.");
+      setMessage("Choose an available card as the recording input.");
       return;
     }
     cancelMidiLearning();
     setMessage("");
-    await startLoopCapture(id, "overdubId" in settings ? settings : { ...settings, countIn: countInRef.current });
+    await startLoopCapture(id, "overdubId" in settings || "padIndex" in settings ? settings : { ...settings, countIn: countInRef.current });
   }, [cancelMidiLearning, captureActive, startLoopCapture]);
 
   const overdub = useCallback((id: string) => {

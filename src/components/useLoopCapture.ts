@@ -3,7 +3,7 @@ import { startLoopCapture, type LoopCaptureSettings, type LoopTake } from "../au
 import type { RecordingPreviewSource } from "../audio/recordingMonitor";
 
 type Phase = "preparing" | "waiting" | "recording" | "finishing" | "retry";
-export type CaptureStatus = { cardId: string; phase: Phase; fixed: boolean; overdub: boolean; countIn?: number; preview?: RecordingPreviewSource };
+export type CaptureStatus = { cardId: string; phase: Phase; fixed: boolean; overdub: boolean; padIndex?: number; countIn?: number; preview?: RecordingPreviewSource };
 
 type Capture = Omit<CaptureStatus, "phase"> & {
   controller: AbortController;
@@ -13,8 +13,8 @@ type Capture = Omit<CaptureStatus, "phase"> & {
   take?: LoopTake;
 };
 
-function captureStatus({ cardId, fixed, overdub, countIn, preview }: Capture, phase: Phase): CaptureStatus {
-  return { cardId, fixed, overdub, countIn, phase, ...(phase === "recording" && { preview }) };
+function captureStatus({ cardId, fixed, overdub, padIndex, countIn, preview }: Capture, phase: Phase): CaptureStatus {
+  return { cardId, fixed, overdub, padIndex, countIn, phase, ...(phase === "recording" && { preview }) };
 }
 
 export function useLoopCapture(
@@ -56,8 +56,10 @@ export function useLoopCapture(
   const start = useCallback(async (cardId: string, settings: LoopCaptureSettings) => {
     if (active.current) return;
     const overdub = "overdubId" in settings;
+    const padIndex = "padIndex" in settings ? settings.padIndex : undefined;
     const capture: Capture = {
-      cardId, overdub, fixed: overdub || settings.bars > 0, countIn: overdub ? undefined : settings.countIn, controller: new AbortController(),
+      cardId, overdub, padIndex, fixed: overdub || ("bars" in settings && settings.bars > 0),
+      countIn: "countIn" in settings ? settings.countIn : undefined, controller: new AbortController(),
       sourceCardId: settings.source === "card" ? settings.sourceCardId : undefined,
     };
     active.current = capture;

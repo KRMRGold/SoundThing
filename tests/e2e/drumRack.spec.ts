@@ -48,6 +48,27 @@ async function addRack(page: Page, wav = makeToneWav({ segments: [440, 880].map(
   expect(mute.y).toBeLessThan(solo.y);
   expect(padMute.x).toBeLessThan(pan.x);
   expect(mute.x).toBeGreaterThan(width.x);
+  // Pad knob order: Pad level, Pitch, Gate, then Pan/Width/Rack level.
+  const pitchBox = await boxOf("Pad pitch", "slider");
+  const gateBox = await boxOf("Gate", "slider");
+  expect(padLevel.x).toBeLessThan(pitchBox.x);
+  expect(pitchBox.x).toBeLessThan(gateBox.x);
+  expect(gateBox.x).toBeLessThan(pan.x);
+  for (const box of [pitchBox, gateBox]) expect(Math.abs(box.y - padLevel.y)).toBeLessThan(40);
+  // Pad start/end beside Fade In/Out in the same row.
+  const fadeIn = await boxOf("Fade In", "slider");
+  const fadeOut = await boxOf("Fade Out", "slider");
+  const padStart = await boxOf("Pad start", "slider");
+  const padEnd = await boxOf("Pad end", "slider");
+  expect(fadeIn.x).toBeLessThan(fadeOut.x);
+  expect(fadeOut.x).toBeLessThan(padStart.x);
+  expect(padStart.x).toBeLessThan(padEnd.x);
+  for (const box of [fadeOut, padStart, padEnd]) expect(Math.abs(box.y - fadeIn.y)).toBeLessThan(40);
+  // Sensitivity beside Slice by, labels aligned, slider row level with select.
+  const sliceBy = (await rack.getByRole("combobox", { name: "Slice by" }).boundingBox())!;
+  const sensitivity = (await rack.getByRole("slider", { name: "Sensitivity", exact: true }).boundingBox())!;
+  expect(sensitivity.x).toBeGreaterThan(sliceBy.x + sliceBy.width);
+  expect(Math.abs((sensitivity.y + sensitivity.height / 2) - (sliceBy.y + sliceBy.height / 2))).toBeLessThan(14);
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
   await rack.getByRole("button", { name: "Slice", exact: true }).click();
@@ -770,4 +791,51 @@ test("A1 layout: pads left, ADSR and pad controls right, groove strip bottom ful
   const after = await box(".rack-body");
   expect(Math.abs(after.width - before.width)).toBeLessThan(1);
   expect(Math.abs(after.height - before.height)).toBeLessThan(1);
+});
+
+test("record onto an empty pad and over a filled pad from other cards", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/");
+  const backingWav = makeToneWav({ segments: [{ freq: 440, seconds: 2 }] });
+  await dropAudio(page, { name: "backing.wav", mimeType: "audio/wav", buffer: Buffer.from(backingWav) });
+  const backing = page.getByRole("article", { name: "backing.wav", exact: true });
+  await backing.getByRole("combobox", { name: "Mode" }).selectOption("loop");
+  await backing.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(backing.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  const hits = makeToneWav({ segments: [660, 990].map((freq) => ({ freq, seconds: 1 })) });
+  await dropAudio(page, { name: "two-hits.wav", mimeType: "audio/wav", buffer: Buffer.from(hits) });
+  const source = page.getByRole("article", { name: "two-hits.wav", exact: true });
+  await source.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await page.getByRole("button", { name: /fit view/i }).click();
+  const rack = page.getByRole("article", { name: "Drum rack two-hits.wav" });
+  await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
+  await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
+  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+
+  // Empty pad 5 records from the other playing card and becomes filled.
+  const pad5 = rack.getByRole("button", { name: /^Pad 5,/ });
+  await expect(pad5).toHaveAttribute("data-empty", "true");
+  await pad5.click();
+  await rack.getByRole("combobox", { name: "Record pad from" }).selectOption("otherCards");
+  await rack.getByRole("button", { name: "Record pad 5", exact: true }).click();
+  await expect(rack.getByText("Recording pad 5…", { exact: true })).toBeVisible();
+  await page.waitForTimeout(700);
+  await rack.getByRole("button", { name: "Stop and save pad", exact: true }).click();
+  await expect(rack.getByText("Recorded pad 5.", { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(pad5).toHaveAttribute("data-empty", "false");
+  await expect(pad5).toContainText("Pad 5.wav");
+
+  // Filled pad 1 can be recorded over the same way.
+  await rack.getByRole("button", { name: /^Pad 1,/ }).click();
+  await rack.getByRole("button", { name: "Record pad 1", exact: true }).click();
+  await expect(rack.getByText("Recording pad 1…", { exact: true })).toBeVisible();
+  await page.waitForTimeout(500);
+  await rack.getByRole("button", { name: "Stop and save pad", exact: true }).click();
+  await expect(rack.getByText("Recorded pad 1.", { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(rack.getByRole("button", { name: /^Pad 1,/ })).toContainText("Pad 1.wav");
+
+  // The recorded empty pad actually sounds.
+  await backing.getByRole("button", { name: "Stop", exact: true }).press("Enter");
+  await pad5.click();
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeGreaterThan(0.01);
 });

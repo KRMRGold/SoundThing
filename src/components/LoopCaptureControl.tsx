@@ -1,4 +1,4 @@
-import { useContext, useId } from "react";
+import { useContext, useId, useState } from "react";
 import { loopCaptureContext } from "./loopCaptureContext";
 import type { CaptureStatus } from "./useLoopCapture";
 import { isOverdubSource, type OverdubSource } from "../audio/overdub";
@@ -9,7 +9,12 @@ import RecordingPreview from "./RecordingPreview";
 
 function ActiveLoopCapture({ capture }: { capture: CaptureStatus }) {
   const { cancel, stop, retry } = useContext(loopCaptureContext);
-  const labels = capture.overdub
+  const labels = capture.padIndex !== undefined
+    ? {
+        preparing: "Preparing input…", waiting: "Waiting…", recording: `Recording pad ${capture.padIndex + 1}…`,
+        finishing: "Saving pad…", retry: "Pad take ready",
+      }
+    : capture.overdub
     ? {
         preparing: "Preparing input…", waiting: "Armed · starts on the next loop", recording: "Recording layer · one loop",
         finishing: "Adding layer…", retry: "Layer ready to save",
@@ -21,7 +26,8 @@ function ActiveLoopCapture({ capture }: { capture: CaptureStatus }) {
   return <div className="loop-capture-row" data-phase={capture.phase}>
       <span role="status">{labels[capture.phase]}</span>
       {capture.phase === "recording" && !capture.fixed &&
-        <button type="button" className="card-action loop-record-active" onClick={stop}>Stop and loop</button>}
+        <button type="button" className="card-action loop-record-active" onClick={stop}>
+          {capture.padIndex !== undefined ? "Stop and save pad" : "Stop and loop"}</button>}
       {capture.phase === "retry" && <button type="button" className="card-action" onClick={retry}>Keep take</button>}
       {capture.phase !== "finishing" &&
         <button type="button" className="card-action" onClick={cancel}>Cancel take</button>}
@@ -112,5 +118,37 @@ export function OverdubControl({ id, loop, playing, layerCount, source = "otherC
       </span>}
     </div>
     {capture && <ActiveLoopCapture capture={capture} />}
+  </div>;
+}
+
+// Per-pad recording: every pad, empty ones included. Manual start/stop;
+// the take replaces the selected pad's sound (voice settings kept).
+export function PadRecordControl({ id, padIndex, filled }: { id: string; padIndex: number; filled: boolean }) {
+  const { status, start, inputs, notice } = useContext(loopCaptureContext);
+  const [source, setSource] = useState<OverdubSource>("mic");
+  const choices = inputs.filter((input) => input.id !== id);
+  const inputMissing = source.startsWith("card:") && !choices.some((input) => source === `card:${input.id}`);
+  const capture = status?.cardId === id ? status : null;
+  return <div className="pad-record nodrag nopan nowheel" role="group" aria-label={`Record pad ${padIndex + 1}`}>
+    <button type="button" className="card-action transport-rec" aria-label={`Record pad ${padIndex + 1}`}
+      title={filled ? "Record over this pad" : "Record onto this empty pad"}
+      disabled={status !== null || inputMissing}
+      onClick={() => void start(id, source.startsWith("card:")
+        ? { source: "card", padIndex, rackId: id, sourceCardId: source.slice(5) }
+        : { source: source === "mic" ? "mic" : "otherCards", padIndex, rackId: id })}>● Rec pad {padIndex + 1}</button>
+    <label className="overdub-source">From
+      <select aria-label="Record pad from" disabled={status !== null} value={source} onChange={(event) => {
+        if (isOverdubSource(event.target.value)) setSource(event.target.value);
+      }}>
+        {inputMissing && <option value={source} disabled>Input removed</option>}
+        <option value="mic">Mic / audio input</option>
+        <option value="otherCards">Other cards</option>
+        {choices.length > 0 && <optgroup label="Choose a card">
+          {choices.map((input) => <option key={input.id} value={`card:${input.id}`}>{input.label}</option>)}
+        </optgroup>}
+      </select>
+    </label>
+    {capture && <ActiveLoopCapture capture={capture} />}
+    {!capture && notice?.cardId === id && <small role="status">{notice.text}</small>}
   </div>;
 }
