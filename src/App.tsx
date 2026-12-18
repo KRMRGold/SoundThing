@@ -140,7 +140,8 @@ import {
 } from "./storage/workspace";
 import { createProjectFile, readProjectFile } from "./storage/projectFile";
 import { canOpenProjectFile, chooseProjectToOpen, chooseProjectToSave,
-  projectBaseName, requestProjectWriteAccess, suggestedProjectName } from "./storage/projectLocation";
+  projectBaseName, requestProjectReadAccess, requestProjectWriteAccess, suggestedProjectName } from "./storage/projectLocation";
+import { clearRecentProjects, loadRecentProjects, recordRecentProject, type RecentProject } from "./storage/recentProjects";
 import { cardPresetExtension, downloadFile, exportName, isAudioFile, isCardPreset, writeFile, type FileExport } from "./storage/fileAccess";
 import { openWorkspaceAccess } from "./storage/workspaceAccess";
 import { referencedSourceIds, remapRoutingSources, remapSources } from "./storage/sourceReferences";
@@ -1086,6 +1087,16 @@ function Canvas() {
   const canvasBackgroundRef = useRef(canvasBackground);
   canvasBackgroundRef.current = canvasBackground;
   const [filesOpen, setFilesOpen] = useState(false);
+  const [recentProjects, setRecentProjects] = useState<RecentProject[]>([]);
+  useEffect(() => {
+    if (!filesOpen && !settingsOpen) return;
+    let active = true;
+    void loadRecentProjects().then((entries) => { if (active) setRecentProjects(entries); });
+    return () => { active = false; };
+  }, [filesOpen, settingsOpen]);
+  const rememberProject = useCallback((name: string, handle?: FileSystemFileHandle) => {
+    void recordRecentProject({ name, at: Date.now(), handle }).then(setRecentProjects);
+  }, []);
   const filesButton = useRef<HTMLButtonElement>(null);
   const folderDrag = useRef<{ id: string; read: () => Promise<File> } | null>(null);
   const wireMenu = useRef<HTMLDetailsElement>(null);
@@ -3530,6 +3541,7 @@ function Canvas() {
         lastAutosavedKey.current = snapshotKey(snapshot);
       } catch (error) {
         if (!handle) throw error;
+        rememberProject(handle.name, handle);
         setMessage(`Saved ${handle.name}. Browser workspace recovery could not be updated.`);
         return;
       }
@@ -3538,12 +3550,13 @@ function Canvas() {
         currentProject.current = location;
         lastSavedWorkspace.current = snapshotKey(snapshot);
       }
+      rememberProject(handle?.name ?? filename, handle);
       setMessage(handle ? `Saved ${handle.name}.` : `Saved and downloaded a project containing ${soundThings.length} sound thing(s).`);
     } catch (error) {
       setMessage(error instanceof DOMException && error.name === "AbortError" ? "Save canceled."
         : error instanceof Error ? error.message : "Project could not be saved.");
     } finally { finishOperation(); }
-  }, [beginOperation, finishOperation, readWorkspace]);
+  }, [beginOperation, finishOperation, readWorkspace, rememberProject]);
 
   useEffect(() => {
     function onSaveKey(event: KeyboardEvent) {
@@ -3597,10 +3610,10 @@ function Canvas() {
     finally { finishOperation(); }
   }, [beginOperation, finishOperation, audioProtection, captureActive]);
 
-  const openProject = useCallback(async (selectedFile?: File) => {
+  const openProject = useCallback(async (selectedFile?: File, selectedHandle?: FileSystemFileHandle) => {
     if (captureActive.current || !beginOperation("Opening project…")) return;
     try {
-      const projectHandle = selectedFile ? undefined : await chooseProjectToOpen();
+      const projectHandle = selectedHandle ?? (selectedFile ? undefined : await chooseProjectToOpen());
       const file = selectedFile ?? await projectHandle?.getFile();
       if (!file) return;
       const project = await readProjectFile(file);
@@ -3650,6 +3663,7 @@ function Canvas() {
         masterBpm: project.masterBpm, masterLimiter: project.masterLimiter, masterEq: project.masterEq, routing, colorGroups: project.colorGroups, projectHandle, downloadName: projectHandle ? undefined : file.name }, previous, importedSources);
       const resolvedAudio = new Map(Array.from(audio, ([id, source]) => [result.remappedIds.get(id)!, source]));
       applyWorkspace(result.current, resolvedAudio);
+      rememberProject(file.name, projectHandle);
       setSettingsOpen(false);
       setHasPreviousWorkspace(true);
       setMessage(`Opened ${file.name}: ${importedThings.length} sound thing(s) and ${resolvedAudio.size} audio source(s).`);
@@ -3659,7 +3673,35 @@ function Canvas() {
     } finally {
       finishOperation();
     }
-  }, [applyWorkspace, beginOperation, captureActive, finishOperation, readWorkspace]);
+  }, [applyWorkspace, beginOperation, captureActive, finishOperation, readWorkspace, rememberProject]);
+
+  const openRecentProject = useCallback(async (entry: RecentProject) => {
+    if (entry.handle) {
+      try {
+        if (await requestProjectReadAccess(entry.handle)) {
+          await openProject(undefined, entry.handle);
+          return;
+        }
+      } catch {
+        // Fall through to asking for the file.
+      }
+      setMessage(`Couldn't reopen ${entry.name} directly. Choose the file to open it.`);
+    } else {
+      setMessage(`Choose ${entry.name} to open it.`);
+    }
+    if (canOpenProjectFile) void openProject();
+    else projectInput.current?.click();
+  }, [openProject]);
+
+  const clearRecent = useCallback(() => {
+    setRecentProjects([]);
+    void clearRecentProjects();
+  }, []);
+
+  const selectCanvasSound = useCallback((id: string) => {
+    setNodes((current) => current.map((node) => ({ ...node, selected: node.id === id })));
+    void fitView({ nodes: [{ id }], padding: 0.15, maxZoom: 1.6, duration: 220 });
+  }, [fitView, setNodes]);
 
   const restorePreviousWorkspace = useCallback(async () => {
     if (captureActive.current || !beginOperation("Restoring previous workspace…")) return;
@@ -4085,6 +4127,15 @@ function Canvas() {
         exportSelection={(id, transfer) => selectionExport(nodesRef.current.find((node) => node.id === id)?.data, transfer)}
         exportCard={cardExport}
         onClose={() => { setFilesOpen(false); filesButton.current?.focus(); }}
+        canvasSounds={nodes
+          .filter((node) => !node.data.effect && !node.data.modulator && !node.data.pattern && !node.data.sequencer)
+          .map((node) => ({ id: node.id, name: node.data.sourceName,
+            color: node.data.color ? cardColorHex[node.data.color] : undefined, selected: node.selected }))}
+        onSelectCanvasSound={selectCanvasSound}
+        recentProjects={recentProjects}
+        onOpenRecent={(entry) => void openRecentProject(entry)}
+        onClearRecent={clearRecent}
+        onImportFiles={(files) => void addFiles(files, placeCard())}
         onImport={(read) => void addFiles(read, placeCard())}
         onDragFile={(transfer, read) => {
           const id = crypto.randomUUID();
@@ -4269,6 +4320,19 @@ function Canvas() {
               </button>
             )}
           </div>
+          <div className="files-section-head recent-head"><strong>Recent projects</strong>
+            {recentProjects.length > 0 && <button type="button" className="files-clear" disabled={busy !== null}
+              onClick={clearRecent}>Clear</button>}
+          </div>
+          {recentProjects.length ? <ul className="files-list files-recent-list" aria-label="Recent projects">
+            {recentProjects.map((entry) => <li key={entry.name}>
+              <button type="button" className="files-entry" disabled={busy !== null || capturing}
+                title={entry.handle ? `Open ${entry.name}` : `Choose ${entry.name} to open it`}
+                onClick={() => void openRecentProject(entry)}>
+                <span className="files-entry-icon" aria-hidden="true">▣</span><span>{entry.name}</span>
+              </button>
+            </li>)}
+          </ul> : <p>No recent projects yet.</p>}
           <StorageStatus storage={storageProtection} />
         </section>
         <ThemeEditor />

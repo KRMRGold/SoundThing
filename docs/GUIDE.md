@@ -68,7 +68,8 @@ Add a **Sequencer** card from the toolbar. Each row is a drum rack or instrument
 
 ## Browse and save samples
 
-- Open **Files** and click **Choose folder…**, or drop a folder from your file manager into the panel. **↑** moves up one level. At the top of the folder you opened, it opens the chooser so you can select its parent. Use **Filter this folder** to narrow the list. Closing Files gives the canvas its space back and keeps your place.
+- **Files** is a Renoise-style browser: **Recent projects** at the top (click to reopen; projects saved/opened through a file picker reopen directly, downloads ask you to choose the file again; **Clear** empties the list), then **In canvas** sounds (click one to select and zoom to it), then **---**, then your sample folder below. Recent projects also live in Settings → Project.
+- Open **Files** and click **Choose folder…** (or **Add files…** to pick several sound files at once), or drop a folder from your file manager into the panel. **↑** moves up one level. At the top of the folder you opened, it opens the chooser so you can select its parent. Use **Filter this folder** to narrow the list. Closing Files gives the canvas its space back and keeps your place.
 - Use the play button on a row to preview that sample. Drag the sample onto the canvas to place it where you drop it. Click the filename or press Enter on it to add the sample near the center.
 - Drag a waveform selection or a populated drum pad into Files to save that audio as a WAV with its fades. For a selected sample or instrument card, **Save selection…** in Files does the same thing.
 - Select a single card and click **Save card…** to save an editable `.soundthing-card` preset with its audio. Open it from Files or drop it onto the canvas to add a separate card. A preset saves the individual card's settings and assets. Use a project save to keep connections between cards and MIDI assignments.

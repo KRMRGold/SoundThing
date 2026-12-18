@@ -41,6 +41,16 @@ export async function chooseProjectToSave(suggestedName: string) {
   }
 }
 
+export async function requestProjectReadAccess(handle: FileSystemFileHandle) {
+  const file = handle as FileSystemFileHandle & {
+    queryPermission?: (options: { mode: "read" }) => Promise<PermissionState>;
+    requestPermission?: (options: { mode: "read" }) => Promise<PermissionState>;
+  };
+  if (file.queryPermission && await file.queryPermission({ mode: "read" }) === "granted") return true;
+  if (!file.requestPermission) return true;
+  return await file.requestPermission({ mode: "read" }) === "granted";
+}
+
 export async function requestProjectWriteAccess(handle: FileSystemFileHandle) {
   const file = handle as FileSystemFileHandle & {
     requestPermission?: (options: { mode: "readwrite" }) => Promise<PermissionState>;

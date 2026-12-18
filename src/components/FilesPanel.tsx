@@ -4,6 +4,9 @@ import { cardAudioType } from "./audioDrop";
 import { canChooseExportFile, chooseExportFile, downloadFile, isCardPreset, writeFile, type FileExport } from "../storage/fileAccess";
 import { allowFolderWrites, canChooseSampleFolder, canWriteFolder, chooseSampleFolder, readChosenFolder, readDroppedFolder,
   writeFolderExport, type FolderEntry, type SampleFolder } from "../storage/sampleFolders";
+import type { RecentProject } from "../storage/recentProjects";
+
+export type CanvasSound = { id: string; name: string; color?: string; selected?: boolean };
 
 type DirectoryView = { trail: SampleFolder[]; entries: FolderEntry[] };
 type PendingExport = { file: FileExport; folder?: SampleFolder; chooseDestination?: boolean; useDownload?: boolean };
@@ -13,7 +16,7 @@ const entryName = (entry: FolderEntry) => entry.kind === "file" ? entry.name : e
 export const folderAudioType = "application/x-soundthing-folder-file";
 
 export default function FilesPanel({ open, disabled, onClose, onImport, onDragFile, onDragEnd, selected,
-  exportSelection, exportCard }: {
+  exportSelection, exportCard, canvasSounds, onSelectCanvasSound, recentProjects, onOpenRecent, onClearRecent, onImportFiles }: {
   open: boolean;
   disabled: boolean;
   onClose: () => void;
@@ -23,6 +26,12 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
   selected?: { id: string; canExportSelection: boolean };
   exportSelection: (cardId: string, transfer?: DataTransfer) => FileExport | undefined;
   exportCard: (id: string) => FileExport | undefined;
+  canvasSounds: CanvasSound[];
+  onSelectCanvasSound: (id: string) => void;
+  recentProjects: RecentProject[];
+  onOpenRecent: (entry: RecentProject) => void;
+  onClearRecent: () => void;
+  onImportFiles: (files: File[]) => void;
 }) {
   const [view, setView] = useState<DirectoryView>({ trail: [], entries: [] });
   const [filter, setFilter] = useState("");
@@ -32,6 +41,7 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
   const [pickerBlocked, setPickerBlocked] = useState(false);
   const [queued, setQueued] = useState<PendingExport>();
   const folderInput = useRef<HTMLInputElement>(null);
+  const filesInput = useRef<HTMLInputElement>(null);
   const working = useRef(false);
   const audition = useRef<{ audio?: HTMLAudioElement; url?: string } | null>(null);
   const [auditionName, setAuditionName] = useState<string>();
@@ -230,8 +240,46 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
         if (selected) void run(() => show([selected]), "Couldn't open that folder.");
         else setMessage("No files found in that folder.");
       }} />
+    <input ref={filesInput} type="file" className="hidden-input" multiple
+      accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.aif,.aiff,.soundthing-card"
+      aria-label="Add sound files"
+      onChange={(event) => {
+        const files = Array.from(event.currentTarget.files ?? []);
+        event.currentTarget.value = "";
+        if (files.length) onImportFiles(files);
+      }} />
+    <section className="files-section" aria-label="Recent projects">
+      <div className="files-section-head"><strong>Recent projects</strong>
+        {recentProjects.length > 0 && <button type="button" className="files-clear" disabled={disabled}
+          onClick={onClearRecent}>Clear</button>}
+      </div>
+      {recentProjects.length ? <ul className="files-list files-recent-list" aria-label="Recent project list">
+        {recentProjects.map((entry) => <li key={entry.name}>
+          <button type="button" className="files-entry" disabled={disabled}
+            title={entry.handle ? `Open ${entry.name}` : `Choose ${entry.name} to open it`}
+            onClick={() => onOpenRecent(entry)}>
+            <span className="files-entry-icon" aria-hidden="true">▣</span><span>{entry.name}</span>
+          </button>
+        </li>)}
+      </ul> : <p className="files-empty">No recent projects yet.</p>}
+    </section>
+    <section className="files-section" aria-label="In canvas">
+      <div className="files-section-head"><strong>In canvas</strong></div>
+      {canvasSounds.length ? <ul className="files-list files-canvas-list" aria-label="Sounds in canvas">
+        {canvasSounds.map((sound) => <li key={sound.id}>
+          <button type="button" className="files-entry" aria-current={sound.selected || undefined}
+            title={`Select ${sound.name}`} onClick={() => onSelectCanvasSound(sound.id)}>
+            <span className="files-entry-icon files-sound-dot" aria-hidden="true"
+              style={sound.color ? { color: sound.color } : undefined}>●</span><span>{sound.name}</span>
+          </button>
+        </li>)}
+      </ul> : <p className="files-empty">No sounds in canvas.</p>}
+    </section>
+    <div className="files-separator" role="separator" aria-label="Folder sounds">---</div>
     <div className="files-actions">
       <button type="button" className="toolbar-button" disabled={pending} onClick={choose}>Choose folder…</button>
+      <button type="button" className="toolbar-button" disabled={pending || disabled}
+        onClick={() => filesInput.current?.click()}>Add files…</button>
       {folder && <button type="button" className="toolbar-button" aria-label="Parent folder"
         title={view.trail.length > 1 ? "Parent folder" : "Choose the parent folder"}
         disabled={pending}
