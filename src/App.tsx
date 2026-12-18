@@ -1236,7 +1236,7 @@ function Canvas() {
   const parameterMenuRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (parameterMenu) parameterMenuRef.current?.querySelector("button")?.focus(); }, [parameterMenu]);
   const [workspaceNeedsFit, setWorkspaceNeedsFit] = useState(false);
-  const firstImport = useRef(false);
+  const firstImport = useRef<string | null>(null);
   const [busy, setBusy] = useState<string | null>("Restoring workspace…");
   const [hasPreviousWorkspace, setHasPreviousWorkspace] = useState(false);
   const [armedId, setArmedId] = useState<string | null>(null);
@@ -1315,14 +1315,22 @@ function Canvas() {
   const autosaveWarned = useRef(false);
   const currentProject = useRef<Pick<WorkspaceSnapshot, "projectHandle" | "downloadName">>({});
   const projectInput = useRef<HTMLInputElement>(null);
-  const { screenToFlowPosition, flowToScreenPosition, getZoom, fitView, setCenter, getViewport, setViewport } = useReactFlow();
+  const { screenToFlowPosition, flowToScreenPosition, getZoom, fitView, getViewport, setViewport } = useReactFlow();
   const nodesMeasured = useNodesInitialized();
   useEffect(() => {
     if (!workspaceNeedsFit || !nodesMeasured) return;
     let active = true;
     const frame = requestAnimationFrame(() => {
-      void fitView({ maxZoom: firstImport.current ? 1 : 1.6 }).finally(() => {
-        firstImport.current = false;
+      const first = firstImport.current;
+      // A first-import fit that lands after more cards were added must not
+      // refit (and possibly overview-hide) the whole canvas mid-work.
+      if (first && nodesRef.current.length > 1) {
+        firstImport.current = null;
+        if (active) setWorkspaceNeedsFit(false);
+        return;
+      }
+      void fitView(first ? { nodes: [{ id: first }], maxZoom: 1 } : { maxZoom: 1.6 }).finally(() => {
+        firstImport.current = null;
         if (active) setWorkspaceNeedsFit(false);
       });
     });
@@ -2888,9 +2896,16 @@ function Canvas() {
     // entirely off-screen, where virtualization culls it from the DOM.
     if (onlyIfCulled && bottom.x > 0 && top.x < window.innerWidth
       && bottom.y > 0 && top.y < window.innerHeight) return;
-    void setCenter(node.position.x + defaultCardWidth / 2, node.position.y + 230,
-      { zoom: getZoom(), duration: 0 });
-  }, [flowToScreenPosition, getZoom, setCenter]);
+    // Pan the minimum needed to bring the card on screen. Centering it
+    // pushes the cards the user was working with off-screen, where
+    // virtualization culls them.
+    const viewport = getViewport();
+    const shiftX = top.x < 12 ? 12 - top.x
+      : bottom.x > window.innerWidth - 12 ? window.innerWidth - 12 - bottom.x : 0;
+    const shiftY = bottom.y - top.y > window.innerHeight - 156 || top.y < 112 ? 112 - top.y
+      : bottom.y > window.innerHeight - 44 ? window.innerHeight - 44 - bottom.y : 0;
+    void setViewport({ x: viewport.x + shiftX, y: viewport.y + shiftY, zoom: viewport.zoom }, { duration: 0 });
+  }, [flowToScreenPosition, getViewport, setViewport]);
 
   // Make sample card spawns a separate sample card beside the creation
   // card, which stays put (drawing/tool/knobs intact) so Alex can keep
@@ -3429,7 +3444,7 @@ function Canvas() {
         // A drop anchors the top left. Fit a first sample after measurement so
         // its lower controls stay clear of the footer, even on short screens.
         if (!nodesRef.current.length && batch.length === 1) {
-          firstImport.current = true;
+          firstImport.current = batch[0].id;
           setWorkspaceNeedsFit(true);
         }
         editNodes((current) => batch.reduce(appendCard, current));
@@ -3470,7 +3485,7 @@ function Canvas() {
     const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: "Blank sound", duration: 0,
       waveform: [], ...normalizePlaybackSettings({}, 0), mode: "empty", position: placeCard() });
     editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
-    revealCard(node.id);
+    revealCard(node.id, true);
   }, [makeNode, placeCard, editNodes, revealCard]);
 
   const addPattern = useCallback(() => {
@@ -3481,7 +3496,7 @@ function Canvas() {
     const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: `Pattern ${index}`, duration: 0,
       waveform: [], ...normalizePlaybackSettings({}, 0), mode: "pattern", pattern: { columns: [] }, position: placeCard() });
     editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
-    revealCard(node.id);
+    revealCard(node.id, true);
   }, [makeNode, placeCard, editNodes, revealCard]);
 
   const addSequencer = useCallback(() => {
@@ -3492,7 +3507,7 @@ function Canvas() {
     const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: `Sequencer ${index}`, duration: 0,
       waveform: [], ...normalizePlaybackSettings({}, 0), mode: "sequencer", sequencer: { rows: [], length: 16 }, position: placeCard() });
     editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
-    revealCard(node.id);
+    revealCard(node.id, true);
   }, [makeNode, placeCard, editNodes, revealCard]);
 
   const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter") => {
@@ -3504,7 +3519,7 @@ function Canvas() {
       Distortion: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter };
     const card = makeEffect({ id: crypto.randomUUID(), name: `${kind} ${index}`, position: placeCard(), settings: settings[kind] });
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), { ...card, selected: true }));
-    revealCard(card.id);
+    revealCard(card.id, true);
   }, [editNodes, makeEffect, placeCard, revealCard]);
 
   const addModulator = useCallback((type: ModulatorSettings["type"], target?: ModulationTarget) => {
@@ -3523,7 +3538,7 @@ function Canvas() {
     editNodes((current) => target
       ? appendCard(current, { ...node, data: { ...node.data, modulationTargets: [target] } })
       : appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
-    revealCard(node.id);
+    revealCard(node.id, true);
   }, [editNodes, makeModulator, placeCard, revealCard]);
 
   const addRecording = useCallback(async (file: File) => {
@@ -3533,7 +3548,7 @@ function Canvas() {
       if (!audio) return false;
       const node = makeNode({ id: crypto.randomUUID(), ...wholeAudio(audio), position: placeCard() });
       editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
-      revealCard(node.id);
+      revealCard(node.id, true);
       return true;
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "The recording could not be added.");

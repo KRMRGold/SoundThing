@@ -4,9 +4,11 @@ import type { SoundThingData } from "../App";
 import { cardColorHex } from "../audio/cardPresentation";
 
 // Subscribe to the threshold only. Pan and wheel frames shouldn't render every card.
+// 0.40 keeps a Fit View of three or four tall cards (zoom ~0.42-0.44)
+// operable; overview is for larger canvases / deliberate zoom-out.
 export const OverviewContext = createContext(false);
 export function useOverview() {
-  return useStore(state => state.transform[2] < 0.48 && !!state.domNode?.closest(".canvas-wrap"));
+  return useStore(state => state.transform[2] < 0.40 && !!state.domNode?.closest(".canvas-wrap"));
 }
 
 export default function CardOverview({ id, data }: { id: string; data: SoundThingData }) {

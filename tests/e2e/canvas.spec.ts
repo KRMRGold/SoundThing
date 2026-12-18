@@ -331,8 +331,13 @@ test("multiple imports and expanded cards leave a clear space between cards", as
       a.right <= b.left + 0.1 || b.right <= a.left + 0.1 || a.bottom <= b.top + 0.1 || b.bottom <= a.top + 0.1));
   });
   await expect.poll(nonOverlapping).toBe(true);
-  await nodes.nth(3).getByRole("button", { name: "Expand waveform" }).click();
-  await expect(nodes.nth(3).getByRole("button", { name: "Expand waveform" })).toHaveAttribute("aria-pressed", "true");
+  // Six cards fit at overview zoom, where full controls are hidden;
+  // zoom to the card (the overview name button) before expanding it.
+  await page.getByRole("button", { name: "Zoom to a.wav" }).click();
+  const expanded = page.getByRole("article", { name: "a.wav", exact: true });
+  await expanded.getByRole("button", { name: "Expand waveform" }).click();
+  await expect(expanded.getByRole("button", { name: "Expand waveform" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Fit View" }).click();
   await expect.poll(nonOverlapping).toBe(true);
 });
 
