@@ -13,7 +13,7 @@ import SamplerWaveform from "./SamplerWaveform";
 import SilenceControls from "./SilenceControls";
 import type { DrawEdit, SilenceEdit } from "../audio/sampleEditing";
 import { BpmInput } from "./TempoControls";
-import { emptyRackSequence, resizeRackSequence, stepLengths, toggleRackStep } from "../audio/sequencer";
+import { emptyRackSequence, resizeRackSequence, setRackStep, stepLengths, toggleRackStep } from "../audio/sequencer";
 import DjSyncStrip from "./DjSyncStrip";
 
 const noPeaks: number[] = [];
@@ -50,6 +50,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
   const [showSlices, setShowSlices] = useState(false);
   const [dropTarget, setDropTarget] = useState<number>();
   const draggingPad = useRef<number | undefined>(undefined);
+  const stepPaint = useRef<boolean | undefined>(undefined);
   const pointerNotes = useRef(new Map<number, { pad: number; release?: () => void }>());
   useEffect(() => {
     const notes = pointerNotes.current;
@@ -452,8 +453,10 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
             <option value="transient">Transients</option><option value="beat">Beats</option>
             <option value="region">Equal regions</option><option value="manual">Manual</option>
           </select></label>
-          {rack.mode === "transient" && <label>Sensitivity <RangeSlider min={0} max={100} value={rack.sensitivity}
-            onChange={(event) => onChange({ ...rack, sensitivity: event.target.valueAsNumber })} /></label>}
+          {rack.mode === "transient" && <label className="sensitivity-control"><span>Sensitivity</span>
+            <RangeSlider aria-label="Sensitivity" min={0} max={100} value={rack.sensitivity}
+              onChange={(event) => onChange({ ...rack, sensitivity: event.target.valueAsNumber })} />
+            <output>{rack.sensitivity}</output></label>}
           {rack.mode === "beat" && <>
             <label>BPM <BpmInput label="Slice BPM" value={rack.bpm} onChange={(bpm) => { if (bpm !== undefined) onChange({ ...rack, bpm }); }} /></label>
             <label>Beats per slice <select value={rack.beatDivision} onChange={(event) => onChange({ ...rack, beatDivision: Number(event.target.value) })}>
@@ -473,14 +476,15 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
           <label>Pad <select aria-label="Edit pad" value={index} onChange={(event) => selectPad(Number(event.target.value))}>
             {Array.from({ length: count }, (_, padIndex) => <option value={padIndex} key={padIndex}>{padIndex + 1}</option>)}
           </select></label>
-          {pad && (["start", "end"] as const).map((edge) => <label key={edge}>{edge === "start" ? "Start" : "End"} (s)
-            <input type="number" aria-label={`Pad ${edge}`} step={0.001}
-            key={`${index}:${pad[edge]}`} defaultValue={Number(pad[edge].toFixed(6))}
-            onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
-            onBlur={(event) => {
-              const next = trimPad(edge, event.target.valueAsNumber);
-              if (next !== undefined) event.target.value = String(Number(next.toFixed(6)));
-            }} /></label>)}
+          {pad && <span className="pad-start-end" role="group" aria-label="Pad start and end">
+            {(["start", "end"] as const).map((edge) => <CardKnob key={edge}
+              label={edge === "start" ? "Pad start" : "Pad end"}
+              min={0} max={Math.max(0.01, sample ? getDecodedAudio(sample.sourceId)?.duration ?? pad.end : duration)}
+              step={0.001} fineStep={0.0001} exactValue resetValue={edge === "start" ? 0 : pad.end}
+              value={pad[edge]} display={(value) => `${value.toFixed(3)}s`}
+              valueText={`Pad ${edge} ${pad[edge].toFixed(3)} seconds`}
+              onChange={(value) => trimPad(edge, value)} />)}
+          </span>}
           <label>Mute group <select aria-label="Mute group" aria-description="Pads in the same group stop each other."
             value={pad?.choke ?? 0} disabled={!pad} onChange={(event) => updatePad({ choke: Number(event.target.value) })}>
             <option value={0}>None</option>{[1, 2, 3, 4].map((group) => <option value={group} key={group}>Group {group}</option>)}
@@ -528,7 +532,18 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
               className={`step-button${step % 4 === 0 ? " step-beat" : ""}${pads.length && !pads.includes(index) ? " step-other" : ""}${sequencePlaying && sequenceStep === step ? " step-current" : ""}`}
               aria-label={`Pad ${index + 1} step ${step + 1}`} aria-pressed={pads.includes(index)}
               title={pads.length ? `Step ${step + 1} · pads ${pads.map((pad) => pad + 1).join(", ")}` : `Step ${step + 1}`}
-              onClick={() => onChange({ ...rack, sequence: toggleRackStep(rack.sequence, step, index) })} />
+              onPointerDown={(event) => {
+                if (event.button !== 0) return;
+                const on = !pads.includes(index);
+                stepPaint.current = on;
+                onChange({ ...rack, sequence: setRackStep(rack.sequence, step, index, on) });
+              }}
+              onPointerEnter={(event) => {
+                if (stepPaint.current === undefined || !(event.buttons & 1)) return;
+                onChange({ ...rack, sequence: setRackStep(rack.sequence, step, index, stepPaint.current) });
+              }}
+              onPointerUp={() => { stepPaint.current = undefined; }}
+              onClick={(event) => { if (event.detail === 0) onChange({ ...rack, sequence: toggleRackStep(rack.sequence, step, index) }); }} />
           ))}
         </div>
       </div>

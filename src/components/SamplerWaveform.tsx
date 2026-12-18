@@ -708,33 +708,9 @@ export default function SamplerWaveform({
           style={{ left: `${startPercent}%`, width: `${endPercent - startPercent}%` }}
           onDragStart={(event) => { event.stopPropagation(); onDragRegion(event.dataTransfer); }} />}
         {(playing || paused) && <div ref={playheadRef} className="waveform-playhead" aria-hidden="true" />}
-        {beatOrigin && beatTime !== undefined && beatTime >= viewStart && beatTime <= viewEnd && <>
-          <div className="beat-origin-line" aria-hidden="true" style={{ left: `${percent(beatTime)}%` }} />
-          <button type="button" className="beat-origin-marker" aria-label="Beat 1 marker"
-            aria-description={`${timeLabel(beatTime)}. Drag or use arrow keys to move. Home resets to the trim start.`}
-            title={`Beat 1 · ${timeLabel(beatTime)} · Drag to move, double-click to reset`}
-            data-beat-origin={beatTime}
-            style={{ left: `clamp(0px, calc(${percent(beatTime)}% - 17px), calc(100% - 34px))` }}
-            onPointerDown={(event) => {
-              if (event.button !== 0) return;
-              event.stopPropagation();
-              const bounds = waveformRef.current?.getBoundingClientRect();
-              if (!bounds?.width || drag.current || panDrag.current || beatDrag.current) return;
-              beatDrag.current = { pointer: event.pointerId, clientX: event.clientX,
-                anchorX: bounds.left + percent(beatTime) * bounds.width / 100 };
-              event.currentTarget.focus({ preventScroll: true });
-              event.currentTarget.setPointerCapture(event.pointerId);
-              event.preventDefault();
-            }}
-            onDoubleClick={() => beatOrigin.onMove(undefined)}
-            onKeyDown={(event) => {
-              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home") return;
-              event.preventDefault();
-              event.stopPropagation();
-              const step = (event.ctrlKey ? 0.001 : 0.01) * (event.key === "ArrowLeft" ? -1 : 1);
-              beatOrigin.onMove(event.key === "Home" ? undefined : clampBeatOrigin(beatTime + step));
-            }}>Beat 1</button>
-        </>}
+        {beatOrigin && beatTime !== undefined && beatTime >= viewStart && beatTime <= viewEnd &&
+          <div className="beat-origin-line" aria-hidden="true" data-beat-origin={beatTime}
+            style={{ left: `${percent(beatTime)}%` }} />}
         {slices?.ranges.map(({ index, sampleStart: start }) => {
           const time = sliceDraft?.index === index ? sliceDraft.time : start;
           if (time < viewStart || time > viewEnd) return null;

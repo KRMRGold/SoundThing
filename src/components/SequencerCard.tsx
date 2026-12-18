@@ -1,8 +1,8 @@
 import { useReactFlow } from "@xyflow/react";
-import { useContext, type CSSProperties } from "react";
+import { useContext, useRef, type CSSProperties } from "react";
 import {
   addSequencerRow, maxSequencerRows, removeSequencerRow, resizeSequencer,
-  stepLengths, toggleSequencerRowMuted, toggleSequencerStep, type SequencerSettings,
+  setSequencerStep, stepLengths, toggleSequencerRowMuted, toggleSequencerStep, type SequencerSettings,
 } from "../audio/sequencer";
 import { cardColorHex } from "../audio/cardPresentation";
 import { cardAudioType, carriesAudio } from "./audioDrop";
@@ -36,6 +36,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
     .filter((source) => source.kind === "Drum rack" || source.kind === "Instrument");
   const names = new Map(sources.map((source) => [source.id, source]));
   const available = sources; // already-added cards stay pickable: duplicate rows are allowed
+  const stepPaint = useRef<boolean | undefined>(undefined);
 
   return (
     <article className={`sound-thing sequencer-card${compact ? " card-compact" : ""}`} aria-label={`Sequencer ${name}`}
@@ -96,8 +97,19 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                   <button key={step} type="button"
                     className={`step-button${step % 4 === 0 ? " step-beat" : ""}${playing && currentStep === step ? " step-current" : ""}`}
                     aria-label={`${label} step ${step + 1}`} aria-pressed={on}
-                    title={`${label} · step ${step + 1}`}
-                    onClick={() => onChange(toggleSequencerStep(settings, rowIndex, step))} />
+                    title={`${label} · step ${step + 1} · click-drag to paint`}
+                    onPointerDown={(event) => {
+                      if (event.button !== 0) return;
+                      const next = !on;
+                      stepPaint.current = next;
+                      onChange(setSequencerStep(settings, rowIndex, step, next));
+                    }}
+                    onPointerEnter={(event) => {
+                      if (stepPaint.current === undefined || !(event.buttons & 1)) return;
+                      onChange(setSequencerStep(settings, rowIndex, step, stepPaint.current));
+                    }}
+                    onPointerUp={() => { stepPaint.current = undefined; }}
+                    onClick={(event) => { if (event.detail === 0) onChange(toggleSequencerStep(settings, rowIndex, step)); }} />
                 ))}
               </div>
               <button type="button" className="card-action sequencer-row-mute"

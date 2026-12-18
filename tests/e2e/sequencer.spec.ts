@@ -75,3 +75,51 @@ test("rack groove loops, pads play live over it, sequencer row triggers and mute
     .toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".sequencer-card .sequencer-row")).toHaveCount(1);
 });
+
+test("64 steps, drag-paint steps, pad start/end knobs, sensitivity row", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  await readyCanvas(page);
+  await dropAudio(page, {
+    name: "paint.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 2 }] })),
+  });
+  await page.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await page.getByRole("button", { name: /fit view/i }).click();
+  const rack = page.getByRole("article", { name: "Drum rack paint.wav" });
+  await expect(rack.getByRole("slider", { name: "Sensitivity", exact: true })).toBeVisible();
+  await expect(rack.locator(".sensitivity-control output")).toBeVisible();
+  await expect(rack.getByRole("slider", { name: "Pad start", exact: true })).toBeVisible();
+  await expect(rack.getByRole("slider", { name: "Pad end", exact: true })).toBeVisible();
+  await rack.getByRole("combobox", { name: "Rack sequence steps" }).selectOption("64");
+  await expect(rack.locator(".rack-sequence .step-button")).toHaveCount(64);
+  // Drag-paint rack steps 2-5 on, then drag back over 3-4 to paint off.
+  const rackStep = (n: number) => rack.getByRole("button", { name: `Pad 1 step ${n}`, exact: true });
+  const dragSteps = async (from: any, to: any) => {
+    const a = (await from.boundingBox())!; const b = (await to.boundingBox())!;
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 10 });
+    await page.mouse.up();
+  };
+  await dragSteps(rackStep(2), rackStep(5));
+  for (const n of [2, 3, 4, 5]) await expect(rackStep(n)).toHaveAttribute("aria-pressed", "true");
+  await dragSteps(rackStep(3), rackStep(4));
+  for (const n of [3, 4]) await expect(rackStep(n)).toHaveAttribute("aria-pressed", "false");
+  await expect(rackStep(2)).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("button", { name: "Sequencer", exact: true }).click();
+  const sequencer = page.locator(".sequencer-card");
+  await sequencer.getByLabel("Add row").selectOption({ label: "Drum rack · paint.wav" });
+  await sequencer.getByRole("combobox", { name: "Sequencer steps" }).selectOption("64");
+  await expect(sequencer.locator(".step-button")).toHaveCount(64);
+  const seqStep = (n: number) => sequencer.getByRole("button", { name: `paint.wav step ${n}`, exact: true });
+  await dragSteps(seqStep(2), seqStep(6));
+  for (const n of [2, 3, 4, 5, 6]) await expect(seqStep(n)).toHaveAttribute("aria-pressed", "true");
+  await dragSteps(seqStep(6), seqStep(4));
+  for (const n of [4, 5, 6]) await expect(seqStep(n)).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: /fit view/i }).click();
+  if (process.env.SCREENSHOT === "1") {
+    await page.screenshot({ path: "../../your_files/soundthing-rack-sequencer-footer.png" });
+  }
+});

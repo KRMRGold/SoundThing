@@ -6,7 +6,7 @@
 import { isDjSync, normalizeDjSync, type DjSync } from "./tempo";
 export type { DjSync };
 
-export const stepLengths = [4, 8, 12, 16, 24, 32] as const;
+export const stepLengths = [4, 8, 12, 16, 24, 32, 48, 64] as const;
 export const defaultStepLength = 16;
 export const maxSequencerRows = 16;
 
@@ -55,8 +55,10 @@ export function normalizeRackSequence(value: unknown): RackSequence | undefined 
       typeof pad === "number" && Number.isInteger(pad) && pad >= 0 && pad < 512))].sort((a, b) => a - b);
   });
   const djSync = normalizeDjSync(value.djSync);
-  // An empty groove is no groove (unless DJ sync is armed on it).
-  return steps.some((pads) => pads.length) || djSync
+  // An empty groove is no groove (unless DJ sync is armed on it, or a
+  // non-default length was chosen — that choice must survive painting
+  // every step off).
+  return steps.some((pads) => pads.length) || djSync || length !== defaultStepLength
     ? { length, steps, ...(djSync && { djSync }) } : undefined;
 }
 
@@ -169,4 +171,17 @@ export function resizeSequencer(settings: SequencerSettings, length: number): Se
       steps: Array.from({ length: next }, (_, step) => row.steps[step % settings.length] ?? false),
     })),
   };
+}
+
+export function setRackStep(sequence: RackSequence | undefined, step: number, pad: number, on: boolean): RackSequence | undefined {
+  const current = sequence ?? emptyRackSequence();
+  if (step < 0 || step >= current.length || pad < 0) return sequence;
+  if (current.steps[step]?.includes(pad) === on) return sequence;
+  return toggleRackStep(sequence, step, pad);
+}
+
+export function setSequencerStep(settings: SequencerSettings, rowIndex: number, step: number, on: boolean): SequencerSettings {
+  const row = settings.rows[rowIndex];
+  if (!row || step < 0 || step >= settings.length || row.steps[step] === on) return settings;
+  return toggleSequencerStep(settings, rowIndex, step);
 }

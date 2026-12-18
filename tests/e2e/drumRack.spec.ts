@@ -275,9 +275,9 @@ test("moves the first marker both ways and plays the pad with independent fades,
   const rack = await addRack(page);
   const marker = rack.getByRole("button", { name: "Slice 1 marker", exact: true });
   await marker.press("Shift+ArrowRight");
-  await expect(rack.getByRole("spinbutton", { name: "Pad start" })).toHaveValue("0.01");
+  await expect(rack.getByRole("slider", { name: "Pad start" })).toHaveValue("0.01");
   await marker.press("Shift+ArrowLeft");
-  await expect(rack.getByRole("spinbutton", { name: "Pad start" })).toHaveValue("0");
+  await expect(rack.getByRole("slider", { name: "Pad start" })).toHaveValue("0");
   const wave = rack.getByRole("group", { name: "Drum slices" });
   const bounds = (await wave.boundingBox())!;
   const handle = (await marker.boundingBox())!;
@@ -285,7 +285,7 @@ test("moves the first marker both ways and plays the pad with independent fades,
   await page.mouse.down();
   await page.mouse.move(bounds.x + bounds.width * 0.15, handle.y + handle.height / 2, { steps: 5 });
   await page.mouse.up();
-  await expect.poll(async () => Number(await rack.getByRole("spinbutton", { name: "Pad start" }).inputValue())).toBeCloseTo(0.6, 1);
+  await expect.poll(async () => Number(await rack.getByRole("slider", { name: "Pad start" }).inputValue())).toBeCloseTo(0.6, 1);
 
   await rack.getByRole("slider", { name: "Fade In", exact: true }).press("ArrowRight");
   await rack.getByRole("slider", { name: "Pad pitch" }).press("ArrowRight");
@@ -321,8 +321,8 @@ test("pads trim independently and move or swap sounds with their settings", asyn
   test.setTimeout(60_000);
   const rack = await addRack(page);
   const edit = rack.getByRole("combobox", { name: "Edit pad" });
-  const start = rack.getByRole("spinbutton", { name: "Pad start", exact: true });
-  const end = rack.getByRole("spinbutton", { name: "Pad end", exact: true });
+  const start = rack.getByRole("slider", { name: "Pad start", exact: true });
+  const end = rack.getByRole("slider", { name: "Pad end", exact: true });
   const pad = (slot: number) => rack.getByRole("button", { name: new RegExp(`^Pad ${slot},`) });
   const wave = rack.getByRole("group", { name: "Drum slices" });
   const bounds = (await wave.boundingBox())!;
@@ -531,7 +531,7 @@ test("manual and beat slicing save rack settings and leave the rack playable aft
   await expect(wave.locator(".waveform-selection")).toHaveCSS("width", await wave.evaluate((el) => `${el.clientWidth / 2}px`));
   await wave.dblclick({ position: { x: bounds.width * 0.25, y: bounds.height / 2 } });
   await expect(rack.locator(".slice-marker")).toHaveCount(3);
-  const timing = rack.getByRole("spinbutton", { name: "Pad start" });
+  const timing = rack.getByRole("slider", { name: "Pad start" });
   await timing.fill("0.9");
   await timing.press("Enter");
   await rack.getByRole("slider", { name: "Pad level" }).press("Home");
@@ -564,7 +564,7 @@ test("manual and beat slicing save rack settings and leave the rack playable aft
     const reopened = fresh.getByRole("article", { name: "Drum rack two-hits.wav" });
     await expect(reopened.getByRole("combobox", { name: "Slice by" })).toHaveValue("manual");
     await reopened.getByRole("combobox", { name: "Edit pad" }).selectOption({ value: "2" });
-    await expect(reopened.getByRole("spinbutton", { name: "Pad start" })).toHaveValue("0.9");
+    await expect(reopened.getByRole("slider", { name: "Pad start" })).toHaveValue("0.9");
     await expect(reopened.getByRole("slider", { name: "Pad level" })).toHaveValue("-60");
   } finally {
     await context.close();
@@ -695,10 +695,10 @@ test("first selector drags from the waveform body, not only its top marker", asy
   await page.mouse.down();
   await page.mouse.move(bounds.x + bounds.width * 0.2, bounds.y + bounds.height * 0.6, { steps: 6 });
   await page.mouse.up();
-  await expect.poll(async () => Number(await rack.getByRole("spinbutton", { name: "Pad start" }).inputValue()))
+  await expect.poll(async () => Number(await rack.getByRole("slider", { name: "Pad start" }).inputValue()))
     .toBeCloseTo(0.8, 1);
   // And the end selector still drags.
-  const end = rack.getByRole("spinbutton", { name: "Pad end" });
+  const end = rack.getByRole("slider", { name: "Pad end" });
   const endHandle = (await wave.getByRole("button", { name: "Drag slice end" }).boundingBox())!;
   await page.mouse.move(endHandle.x + endHandle.width / 2, endHandle.y + endHandle.height * 0.6);
   await page.mouse.down();
@@ -739,7 +739,7 @@ test("top strip drags the nearest fade in a non-active slice, flags still drag p
   await page.mouse.down();
   await page.mouse.move(bounds.x + bounds.width * 0.55, marker.y + marker.height / 2, { steps: 6 });
   await page.mouse.up();
-  await expect.poll(async () => Number(await rack.getByRole("spinbutton", { name: "Pad start" }).inputValue()))
+  await expect.poll(async () => Number(await rack.getByRole("slider", { name: "Pad start" }).inputValue()))
     .toBeGreaterThan(2);
 });
 

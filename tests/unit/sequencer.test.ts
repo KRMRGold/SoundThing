@@ -3,7 +3,7 @@ import { strFromU8, unzipSync } from "fflate";
 import {
   addSequencerRow, isRackSequence, isSequencerSettings, normalizeRackSequence,
   normalizeSequencerSettings, removeSequencerRow, resizeRackSequence, resizeSequencer,
-  stepSeconds, swapRackSequencePads, toggleRackStep, toggleSequencerRowMuted,
+  setRackStep, setSequencerStep, stepSeconds, swapRackSequencePads, toggleRackStep, toggleSequencerRowMuted,
   toggleSequencerStep,
 } from "../../src/audio/sequencer";
 import { moveRackPad, normalizeDrumRack, sameRackVoiceSettings } from "../../src/audio/drumRack";
@@ -136,4 +136,20 @@ test("DJ sync persists on groove/sequencer/pattern at format 52", async () => {
   expect(manifest.version).toBe(52);
   const imported = await readProjectFile(new File([file], "project.soundthing"));
   expect(imported.soundThings[0].pattern?.djSync).toEqual({ quantize: "bar" });
+});
+
+test("paint setters set steps idempotently and 64-step sequences validate", () => {
+  let groove = setRackStep(undefined, 0, 0, true);
+  groove = setRackStep(groove, 1, 0, true);
+  expect(setRackStep(groove, 1, 0, true)).toBe(groove);
+  expect(setRackStep(groove, 0, 0, false)?.steps[0]).toEqual([]);
+  const long = resizeRackSequence(groove, 64);
+  expect(long?.length).toBe(64);
+  expect(isRackSequence(long)).toBe(true);
+  let settings = addSequencerRow({ rows: [], length: 64 }, "rack-1");
+  settings = setSequencerStep(settings, 0, 63, true);
+  expect(settings.rows[0].steps[63]).toBe(true);
+  expect(setSequencerStep(settings, 0, 63, true)).toBe(settings);
+  expect(isSequencerSettings(settings)).toBe(true);
+  expect(normalizeSequencerSettings(settings).length).toBe(64);
 });

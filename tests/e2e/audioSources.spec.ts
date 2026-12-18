@@ -139,7 +139,7 @@ test("drag slice boundaries and play dropped audio in the last pad bank after po
   await page.mouse.down();
   await page.mouse.move(waveBounds.x + waveBounds.width * 0.35, y, { steps: 8 });
   await page.mouse.up();
-  await expect.poll(async () => Number(await rack.getByRole("spinbutton", { name: "Pad start" }).inputValue())).toBeCloseTo(1.4, 1);
+  await expect.poll(async () => Number(await rack.getByRole("slider", { name: "Pad start" }).inputValue())).toBeCloseTo(1.4, 1);
 
   await rack.getByRole("combobox", { name: "Banks", exact: true }).selectOption("6");
   const banks = rack.getByRole("group", { name: "Pad banks", exact: true });
