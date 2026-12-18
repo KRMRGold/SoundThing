@@ -85,16 +85,53 @@ test("master BPM sits in footer left of Master and still edits", async ({ page }
   await expect(bpm).toHaveValue("90");
 });
 
-test("top bar instrument groups keep every function", async ({ page }) => {
-  await page.goto("/");
+test("Project left, Add middle, View right; transport in bottom panel", async ({ page }) => {
+  await page.goto("/?demo=1");
   await readyCanvas(page);
   const bar = page.locator("header.topbar");
-  for (const group of ["Transport", "Add", "Project", "View"])
+  for (const group of ["Add", "Project", "View"])
     await expect(bar.getByRole("group", { name: group, exact: true })).toBeVisible();
-  for (const name of ["Metronome", "Recording count-in", "Panic", "Sound", "Pattern", "LFO", "Automation", "Save", "Open", "Files", "Undo", "Redo", "Perform", "Settings", "Keyboard shortcuts"])
+  await expect(bar.getByRole("group", { name: "Transport", exact: true })).toHaveCount(0);
+  for (const name of ["Sound", "Pattern", "LFO", "Automation", "Save", "Open", "Files", "Undo", "Redo", "Perform", "Settings", "Keyboard shortcuts"])
     await expect(bar.getByRole("button", { name, exact: true })).toBeVisible();
   await expect(bar.getByLabel("Add effects or modulation")).toBeVisible();
-  await expect(bar.locator(".record-dot")).toBeVisible();
+  const boxes = await Promise.all(["Project", "Add", "View"].map(async (group) =>
+    (await bar.getByRole("group", { name: group, exact: true }).boundingBox())!));
+  expect(boxes[0].x).toBeLessThan(boxes[1].x);
+  expect(boxes[1].x + boxes[1].width).toBeLessThanOrEqual(boxes[2].x + 1);
+  const viewport = page.viewportSize()!;
+  expect(Math.abs((boxes[1].x + boxes[1].width / 2) - viewport.width / 2)).toBeLessThan(80);
+  expect(boxes[2].x + boxes[2].width).toBeGreaterThan(viewport.width - 40);
+  const footer = page.locator("footer.statusbar");
+  await expect(footer.getByRole("group", { name: "Transport", exact: true })).toBeVisible();
+  for (const name of ["Play all", "Stop all", "Metronome", "Recording count-in", "Panic", "Tap tempo"])
+    await expect(footer.getByRole("button", { name, exact: true })).toBeVisible();
+  await expect(footer.locator(".record-dot")).toBeVisible();
+  await expect(page.locator(".project-status")).toHaveCount(0);
+  const pattern = page.getByRole("article", { name: "Pattern 1" });
+  await footer.getByRole("button", { name: "Play all", exact: true }).click();
+  await expect(pattern.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  await footer.getByRole("button", { name: "Stop all", exact: true }).click();
+  await expect(pattern.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  // Panic status is a transient toast, not permanent footer text, and
+  // showing it does not shift the footer.
+  const footerBefore = await footer.boundingBox();
+  await footer.getByRole("button", { name: "Panic", exact: true }).click();
+  await expect(page.locator(".status-toast")).toContainText("Panic — all sound stopped");
+  expect((await footer.boundingBox())!.y).toBe(footerBefore!.y);
+  await expect(page.locator(".status-toast")).toHaveCount(0, { timeout: 7000 });
+  // Settings and shortcuts scrollbars match the Files panel style.
+  const scrollbar = async (selector: string) => page.locator(selector).evaluate((el) => {
+    const style = getComputedStyle(el);
+    return [style.scrollbarWidth, style.scrollbarColor];
+  });
+  await bar.getByRole("button", { name: "Files", exact: true }).click();
+  const filesScrollbar = await scrollbar(".files-panel");
+  await bar.getByRole("button", { name: "Settings", exact: true }).click();
+  expect(await scrollbar(".settings-panel")).toEqual(filesScrollbar);
+  await bar.getByRole("button", { name: "Keyboard shortcuts", exact: true }).click();
+  expect(await scrollbar(".shortcuts-panel")).toEqual(filesScrollbar);
+  await page.keyboard.press("Escape");
   await bar.getByRole("button", { name: "LFO", exact: true }).click();
-  await expect(page.getByRole("article", { name: /LFO/ })).toBeVisible();
+  await expect(page.getByRole("article", { name: "LFO 2" })).toBeVisible();
 });

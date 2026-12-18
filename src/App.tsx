@@ -2325,6 +2325,40 @@ function Canvas() {
     setMessage("Panic — all sound stopped.");
   }, [releaseAll, setNodes, stopPattern, stopRackSequence, stopSequencer]);
 
+  // Bottom transport Play/Stop: start/stop every loop, Pattern,
+  // Sequencer and rack groove (cards a Pattern/Sequencer drives are
+  // left to that card). Stop is the gentle version of Panic — effect
+  // tails and the metronome keep going.
+  const transportPlay = useCallback(() => {
+    const current = nodesRef.current;
+    const patternCards = new Set(current.flatMap((node) => node.data.pattern?.columns
+      .flatMap((column) => column.cells.map((cell) => cell.cardId)) ?? []));
+    const sequencerCards = new Set(current.flatMap((node) => node.data.sequencer?.rows.map((row) => row.cardId) ?? []));
+    for (const node of current) {
+      if (node.data.pattern?.columns.length) void playPattern(node.id);
+      else if (node.data.sequencer?.rows.length) void playSequencer(node.id);
+      else if (node.data.rack?.sequence && !sequencerCards.has(node.id)) void playRackSequence(node.id);
+      else if (node.data.sourceId && node.data.loop && !node.data.instrument && !node.data.rack
+        && !node.data.effect && !node.data.modulator && !node.data.playing && !patternCards.has(node.id))
+        void play(node.id, node.data.sourceId, node.data, node.data.tempo);
+    }
+  }, [play, playPattern, playRackSequence, playSequencer]);
+  const transportStop = useCallback(() => {
+    for (const id of [...patternRuns.current.keys()]) stopPattern(id);
+    for (const id of [...sequencerRuns.current.keys()]) stopSequencer(id);
+    for (const id of [...rackRuns.current.keys()]) stopRackSequence(id);
+    patternOwned.current.clear();
+    releaseAll();
+    for (const node of nodesRef.current) if (node.data.playing && node.data.sourceId && !node.data.pattern) stop(node.id);
+  }, [releaseAll, stop, stopPattern, stopRackSequence, stopSequencer]);
+
+  // Status text is a transient toast, not permanent footer text.
+  useEffect(() => {
+    if (!message) return;
+    const timer = window.setTimeout(() => setMessage(""), 4500);
+    return () => window.clearTimeout(timer);
+  }, [message]);
+
   // Delete/Backspace removes the selected wire (cards keep their own
   // React Flow delete handling; this only fires with a wire selected
   // and no card selected, outside text entry).
@@ -4126,20 +4160,24 @@ function Canvas() {
     }}>
       <header className="topbar">
         <div className="toolbar">
-          <div className="toolbar-group" role="group" aria-label="Transport">
-            <span className="toolbar-group-label" aria-hidden="true">Transport</span>
-            <button type="button" className="toolbar-button click-toggle" aria-label="Metronome" aria-pressed={metronome} disabled={busy !== null}
-              title="Audible master BPM click (monitor only)" onClick={() => {
-                if (metronome) { stopMetronome(); setMetronome(false); }
-                else void startMetronome().then(() => setMetronome(true), () => setMessage("Could not start metronome."));
-              }}>Metronome</button>
-            <button type="button" className="toolbar-button click-toggle" aria-label="Recording count-in" aria-pressed={countIn}
-              disabled={capturing || busy !== null} title={`${countInBars} ${countInBars === 1 ? "bar" : "bars"} before recording a new loop`} onClick={() => setCountIn(value => !value)}>Count-in</button>
-            <RecordingControl disabled={busy !== null} onRecorded={addRecording} onError={setMessage} />
-            <button type="button" className="toolbar-button panic-button" title="Stop everything now: patterns, loops, held notes and effect tails"
-              onClick={panic}>Panic</button>
+          <div className="toolbar-group toolbar-project" role="group" aria-label="Project">
+            <span className="toolbar-group-label" aria-hidden="true">Project</span>
+            <button type="button" className="toolbar-button" title="New project"
+              disabled={busy !== null || capturing} onClick={() => void newProject()}>New</button>
+            <button type="button" className="toolbar-button" title="Save (Ctrl or Command + S)"
+              disabled={busy !== null} onClick={() => void saveProject()}>Save</button>
+            <button type="button" className="toolbar-button" disabled={busy !== null || capturing}
+              onClick={() => canOpenProjectFile ? void openProject() : projectInput.current?.click()}>Open</button>
+            <button type="button" ref={filesButton} className="toolbar-button" aria-expanded={filesOpen}
+              aria-controls="files-panel" onClick={() => setFilesOpen((open) => !open)}>Files</button>
+            <div className="history-controls" role="group" aria-label="Edit history">
+              <button type="button" className="toolbar-button" title="Undo (Ctrl or Command + Z)" aria-label="Undo"
+                disabled={busy !== null || capturing || (historyControls !== "undo" && historyControls !== "both")} onClick={() => applyHistory("undo")}>↶</button>
+              <button type="button" className="toolbar-button" title="Redo (Ctrl + Y or Shift + Ctrl / Command + Z)" aria-label="Redo"
+                disabled={busy !== null || capturing || (historyControls !== "redo" && historyControls !== "both")} onClick={() => applyHistory("redo")}>↷</button>
+            </div>
           </div>
-          <div className="toolbar-group" role="group" aria-label="Add">
+          <div className="toolbar-group toolbar-add" role="group" aria-label="Add">
             <span className="toolbar-group-label" aria-hidden="true">Add</span>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={newCard}>Sound</button>
             <select className="toolbar-button" aria-label="Add effects or modulation" value="" disabled={busy !== null}
@@ -4163,24 +4201,7 @@ function Canvas() {
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={() => addModulator("lfo")}>LFO</button>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={() => addModulator("pattern")}>Automation</button>
           </div>
-          <div className="toolbar-group" role="group" aria-label="Project">
-            <span className="toolbar-group-label" aria-hidden="true">Project</span>
-            <button type="button" className="toolbar-button" title="New project"
-              disabled={busy !== null || capturing} onClick={() => void newProject()}>New</button>
-            <button type="button" className="toolbar-button" title="Save (Ctrl or Command + S)"
-              disabled={busy !== null} onClick={() => void saveProject()}>Save</button>
-            <button type="button" className="toolbar-button" disabled={busy !== null || capturing}
-              onClick={() => canOpenProjectFile ? void openProject() : projectInput.current?.click()}>Open</button>
-            <button type="button" ref={filesButton} className="toolbar-button" aria-expanded={filesOpen}
-              aria-controls="files-panel" onClick={() => setFilesOpen((open) => !open)}>Files</button>
-            <div className="history-controls" role="group" aria-label="Edit history">
-              <button type="button" className="toolbar-button" title="Undo (Ctrl or Command + Z)" aria-label="Undo"
-                disabled={busy !== null || capturing || (historyControls !== "undo" && historyControls !== "both")} onClick={() => applyHistory("undo")}>↶</button>
-              <button type="button" className="toolbar-button" title="Redo (Ctrl + Y or Shift + Ctrl / Command + Z)" aria-label="Redo"
-                disabled={busy !== null || capturing || (historyControls !== "redo" && historyControls !== "both")} onClick={() => applyHistory("redo")}>↷</button>
-            </div>
-          </div>
-          <div className="toolbar-group" role="group" aria-label="View">
+          <div className="toolbar-group toolbar-view" role="group" aria-label="View">
             <span className="toolbar-group-label" aria-hidden="true">View</span>
             <button type="button" className="toolbar-button" title="Arrange: sounds by color group left, modulators right, effects below"
               disabled={busy !== null || !nodes.length} onClick={arrangeCards}>Arrange</button>
@@ -4206,9 +4227,9 @@ function Canvas() {
               <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><rect x="2" y="3" width="7" height="14" rx="1.5"/><rect x="12" y="3" width="6" height="6" rx="1.5"/><rect x="12" y="12" width="6" height="5" rx="1.5"/></svg>
             </a>
             <button type="button" className="toolbar-button" aria-label="Settings" title="Settings" aria-expanded={settingsOpen} aria-controls="settings-panel" onClick={() => setSettingsOpen((open) => !open)}>⚙</button>
-          </div>
-          <button type="button" className="toolbar-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"
+                    <button type="button" className="toolbar-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"
             aria-expanded={shortcutsOpen} onClick={() => setShortcutsOpen((open) => !open)}>?</button>
+          </div>
           <input
             ref={projectInput}
             className="hidden-input"
@@ -4574,8 +4595,25 @@ function Canvas() {
           </div>
         </div>
       )}
+      {(busy ?? message) && <div className="status-toast" role="status">{busy ?? message}</div>}
       <footer className="statusbar">
-        <span className="project-status" role="status">{busy ?? message}</span>
+        <div className="transport-group" role="group" aria-label="Transport">
+          <span className="toolbar-group-label" aria-hidden="true">Transport</span>
+          <button type="button" className="toolbar-button transport-play" aria-label="Play all" title="Play all loops, Patterns, Sequencers and rack grooves"
+            disabled={busy !== null} onClick={transportPlay}>▶ Play</button>
+          <button type="button" className="toolbar-button" aria-label="Stop all" title="Stop loops, Patterns, Sequencers and grooves (effect tails keep ringing; Panic silences everything)"
+            onClick={transportStop}>■ Stop</button>
+          <button type="button" className="toolbar-button click-toggle" aria-label="Metronome" aria-pressed={metronome} disabled={busy !== null}
+            title="Audible master BPM click (monitor only)" onClick={() => {
+              if (metronome) { stopMetronome(); setMetronome(false); }
+              else void startMetronome().then(() => setMetronome(true), () => setMessage("Could not start metronome."));
+            }}>Metronome</button>
+          <button type="button" className="toolbar-button click-toggle" aria-label="Recording count-in" aria-pressed={countIn}
+            disabled={capturing || busy !== null} title={`${countInBars} ${countInBars === 1 ? "bar" : "bars"} before recording a new loop`} onClick={() => setCountIn(value => !value)}>Count-in</button>
+          <RecordingControl disabled={busy !== null} onRecorded={addRecording} onError={setMessage} />
+          <button type="button" className="toolbar-button panic-button" title="Stop everything now: patterns, loops, held notes and effect tails"
+            onClick={panic}>Panic</button>
+        </div>
         <span className="master-tempo"><label>BPM <BpmInput label="Master BPM" value={masterBpm} disabled={busy !== null || Boolean(loopCapture.status?.fixed || loopCapture.status?.countIn)} onChange={(bpm) => applyMasterBpm(bpm)} /></label>
           <button type="button" className="tap-tempo" aria-label="Tap tempo" data-taps={tapCount}
             title="Tap in time to set master BPM (averages taps; a pause resets)"

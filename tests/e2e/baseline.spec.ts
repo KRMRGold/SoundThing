@@ -77,7 +77,7 @@ test("saves back to the current project, including after reload, and keeps copie
   });
   await page.reload();
   const addCard = page.getByRole("button", { name: "Sound", exact: true });
-  const status = page.locator(".project-status");
+  const status = page.locator(".status-toast");
   const settings = page.getByRole("button", { name: "Settings", exact: true });
   const saveAs = page.getByRole("button", { name: "Save As", exact: true });
   const fileCount = async (name: string) => {

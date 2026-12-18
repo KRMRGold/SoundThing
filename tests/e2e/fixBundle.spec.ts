@@ -48,7 +48,7 @@ test("Panic stops playback, patterns and effect tails immediately", async ({ pag
   await expect.poll(() => masterRms(page)).toBeGreaterThan(0.01);
 
   await page.getByRole("button", { name: "Panic", exact: true }).click();
-  await expect(page.locator(".project-status")).toContainText("Panic — all sound stopped");
+  await expect(page.locator(".status-toast")).toContainText("Panic — all sound stopped");
   // Source stopped and the feedback tail flushed, not left decaying.
   await expect.poll(() => masterRms(page), { timeout: 3000 }).toBeLessThan(0.005);
   await expect(sound.getByRole("button", { name: "Play", exact: true })).toBeVisible();

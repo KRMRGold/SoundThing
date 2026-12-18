@@ -66,7 +66,7 @@ test("recent projects persist, reopen from the stored handle, and clear", async 
   await readyCanvas(page);
   await page.getByRole("button", { name: "Sound", exact: true }).click();
   await page.getByRole("button", { name: "Save", exact: true }).first().click();
-  await expect(page.locator(".project-status")).toHaveText("Saved song.soundthing.");
+  await expect(page.locator(".status-toast")).toHaveText("Saved song.soundthing.");
 
   await page.reload();
   await readyCanvas(page);
@@ -80,7 +80,7 @@ test("recent projects persist, reopen from the stored handle, and clear", async 
   const files = page.getByRole("complementary", { name: "Files", exact: true });
   const recent = files.getByRole("list", { name: "Recent project list" });
   await recent.getByRole("button", { name: "song.soundthing" }).click();
-  await expect(page.locator(".project-status")).toContainText("Opened song.soundthing");
+  await expect(page.locator(".status-toast")).toContainText("Opened song.soundthing");
 
   await files.getByRole("region", { name: "Recent projects" })
     .getByRole("button", { name: "Clear", exact: true }).click();
