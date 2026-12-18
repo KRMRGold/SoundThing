@@ -835,6 +835,23 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .pad-gate { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: #d6bda6; font-size: 10px; }
 .pad-gate select { border: 1px solid #51453a; border-radius: 4px; background: #231e1a; color: #eee8df; font: inherit; }
 .sampler-transport { margin: 6px 0 5px; }
+/* R3 transport strip: Play/Stop/Mode/Rec/From/SYNC Bar -/+ one row. */
+.transport-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.transport-strip .loop-overdub { display: contents; }
+.transport-strip .transport-button { min-width: 54px; padding: 4px 8px; }
+.transport-strip .stop-button { padding: 4px 7px; }
+.transport-strip .mode-control { margin-left: 0; }
+.transport-strip .mode-control select { max-width: 82px; padding: 4px 3px; }
+.transport-strip .transport-rec { color: #ff9a8a; font-weight: 700; white-space: nowrap; }
+.transport-strip .transport-rec:disabled { color: #8a6a62; }
+.transport-strip .overdub-source { flex: 1 1 86px; }
+.transport-strip .dj-sync { margin-top: 0; min-height: 0; gap: 3px; }
+.transport-strip .dj-sync select { padding: 3px 2px; }
+.transport-strip-note { order: 10; flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 20px; }
+.transport-strip-note .overdub-hint { flex-basis: auto; }
+.transport-strip-note .overdub-history { flex-basis: auto; justify-content: flex-end; }
+.transport-strip .loop-capture-row { order: 11; flex-basis: 100%; margin-top: 2px; }
+
 .card-performance { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 5px; padding-bottom: 8px; }
 .card-performance:has(.card-beat-offset) { gap: 7px; }
 .linked-playback-bpm { color: #d6bda6; font-size: 11px; font-variant-numeric: tabular-nums; }

@@ -75,37 +75,41 @@ export function OverdubControl({ id, loop, playing, layerCount, source = "otherC
 }) {
   const { status, inputs, notice } = useContext(loopCaptureContext);
   const hintId = useId();
-  if (!loop && layerCount === 0 && status?.cardId !== id) return null;
   const choices = inputs.filter((input) => input.id !== id);
   const selected = choices.find((input) => source === `card:${input.id}`);
   const inputMissing = source.startsWith("card:") && !selected;
 
   const capture = status?.cardId === id ? status : null;
-  const hint = inputMissing ? "Choose a recording source." : status ? "A take is in progress."
+  const hint = !loop ? "Set Mode to Loop to record layers."
+    : inputMissing ? "Choose a recording source." : status ? "A take is in progress."
     : !playing ? "Play the loop to add a layer." : notice?.cardId === id ? notice.text : "Starts on the next loop and records one pass.";
+  // R3 transport strip: Rec + From sit inline in the card transport row
+  // (display:contents via .transport-strip .loop-overdub); hint/history and
+  // active-capture rows wrap to a reserved full-width line below, so
+  // toggling Mode/SYNC or starting a take never shifts the row.
   return <div className="loop-overdub nodrag nopan nowheel" role="group" aria-label="Overdub layers">
-    <div className="loop-capture-row">
-      {loop && <>
-        <label className="overdub-source">Record from
-        <select aria-label="Record from" disabled={status !== null} value={source} onChange={(event) => {
-          if (isOverdubSource(event.target.value)) onSourceChange(event.target.value);
-        }}>
-          {inputMissing && <option value={source} disabled>Input removed</option>}
-          <option value="otherCards">Other cards</option>
-          <option value="mic">Mic / audio input</option>
-          {choices.length > 0 && <optgroup label="Choose a card">
-            {choices.map((input) => <option key={input.id} value={`card:${input.id}`}>{input.label}</option>)}
-          </optgroup>}
-        </select>
-        </label>
-        {!capture && <button type="button" className="card-action" disabled={!playing || status !== null || inputMissing}
-          aria-describedby={hintId} onClick={onRecord}>Add layer</button>}
-      </>}
-      {!capture && loop && <small id={hintId} className="overdub-hint" role={notice?.cardId === id ? "status" : undefined}>{hint}</small>}
-      {!capture && layerCount > 0 && <div className="overdub-history">
+    <button type="button" className="card-action transport-rec" aria-label="Add layer"
+      title="Record a layer over the loop (overdub)"
+      disabled={!loop || !playing || status !== null || inputMissing}
+      aria-describedby={hintId} onClick={onRecord}>● Rec</button>
+    <label className="overdub-source">From
+      <select aria-label="Record from" disabled={!loop || status !== null} value={source} onChange={(event) => {
+        if (isOverdubSource(event.target.value)) onSourceChange(event.target.value);
+      }}>
+        {inputMissing && <option value={source} disabled>Input removed</option>}
+        <option value="otherCards">Other cards</option>
+        <option value="mic">Mic / audio input</option>
+        {choices.length > 0 && <optgroup label="Choose a card">
+          {choices.map((input) => <option key={input.id} value={`card:${input.id}`}>{input.label}</option>)}
+        </optgroup>}
+      </select>
+    </label>
+    <div className="transport-strip-note">
+      <small id={hintId} className="overdub-hint" role={notice?.cardId === id ? "status" : undefined}>{hint}</small>
+      {layerCount > 0 && <span className="overdub-history">
         <span role="status">{layerCount} {layerCount === 1 ? "layer" : "layers"}</span>
         <button type="button" className="card-action" disabled={status !== null} onClick={onUndo}>Undo last layer</button>
-      </div>}
+      </span>}
     </div>
     {capture && <ActiveLoopCapture capture={capture} />}
   </div>;

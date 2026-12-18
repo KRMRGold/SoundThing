@@ -63,22 +63,40 @@ test("UI fixes: red Arm/Bypass, visible envelope, MIDI label, outside-click pick
   await page.screenshot({ path: "test-results/ui-fixes-instrument.png" });
 });
 
-test("SYNC strip below Record from, no tempo section", async ({ page }) => {
+test("R3 transport strip: Play/Rec/From/SYNC one row, no shift", async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto("/");
   await readyCanvas(page);
   await dropAudio(page, { name: "loop.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 2 }] })) });
   const card = page.locator(".sample-card").first();
+  const strip = card.locator(".transport-strip");
+  // Overdub visible even before Loop mode (disabled, nothing hidden).
+  await expect(card.getByRole("button", { name: "Add layer", exact: true })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Add layer", exact: true })).toBeDisabled();
+  await expect(card.getByRole("combobox", { name: "Record from" })).toBeVisible();
   await card.getByLabel("Mode").selectOption("loop");
   await expect(card.getByRole("button", { name: "SYNC", exact: true })).toBeVisible();
   await expect(card.getByRole("button", { name: /Nudge/ })).toHaveCount(0);
   await expect(card.locator(".sample-tempo")).toHaveCount(0);
-  await expect(card.getByRole("spinbutton", { name: "Original BPM" })).toHaveCount(0);
-  await expect(card.getByRole("spinbutton", { name: "Region length" })).toHaveCount(0);
-  const recordBox = (await card.getByRole("combobox", { name: "Record from" }).boundingBox())!;
-  const syncBox = (await card.getByRole("button", { name: "SYNC", exact: true }).boundingBox())!;
-  const bendBox = (await card.getByRole("button", { name: "Bend tempo down" }).boundingBox())!;
-  expect(syncBox.y).toBeGreaterThan(recordBox.y);
-  expect(bendBox.y).toBeGreaterThan(recordBox.y);
-  await page.screenshot({ path: "test-results/ui-fixes-sync.png" });
+  // One row: Play, Rec, From, SYNC, bend share a y band, in that x order.
+  const boxes = [];
+  for (const loc of [
+    card.getByRole("button", { name: "Play", exact: true }),
+    card.getByRole("button", { name: "Add layer", exact: true }),
+    card.getByRole("combobox", { name: "Record from" }),
+    card.getByRole("button", { name: "SYNC", exact: true }),
+    card.getByRole("combobox", { name: "Sync launch quantize" }),
+    card.getByRole("button", { name: "Bend tempo down" }),
+    card.getByRole("button", { name: "Bend tempo up" }),
+  ]) boxes.push((await loc.boundingBox())!);
+  for (let i = 1; i < boxes.length; i++) {
+    expect(Math.abs(boxes[i].y - boxes[0].y)).toBeLessThan(6);
+    expect(boxes[i].x).toBeGreaterThan(boxes[i - 1].x);
+  }
+  expect((await strip.boundingBox())!.height).toBeLessThan(70);
+  const heightBefore = (await card.boundingBox())!.height;
+  // Toggling SYNC does not shift card height.
+  await card.getByRole("button", { name: "SYNC", exact: true }).click();
+  expect(Math.abs((await card.boundingBox())!.height - heightBefore)).toBeLessThan(2);
+  await page.screenshot({ path: "test-results/transport-strip.png" });
 });

@@ -37,7 +37,7 @@ SoundThing reconnects MIDI automatically when the browser has saved permission f
 ## Sync a loop to master tempo
 
 1. Set master **BPM** in the footer and choose **Loop** on the sample card.
-2. Press **SYNC** (below **Record from**) to beatmatch to master BPM; pick **Beat** or **Bar** launch quantize, hold **− / +** to bend tempo temporarily.
+2. Press **SYNC** (in the transport strip: Play/Stop/Mode/**● Rec**/**From**/SYNC) to beatmatch to master BPM; pick **Beat** or **Bar** launch quantize, hold **− / +** to bend tempo temporarily.
 3. Press **Play**. Trim rhythmic regions to whole beats for consistent repeats.
 
 Repitch changes the loop's speed and pitch together. The card's **BPM** knob (or exact playback BPM field) is always visible; turning it while SYNC is on frees the loop, and it sets speed manually, keeping position while pitch follows speed.
@@ -60,7 +60,7 @@ For an ongoing link, drag the purple **Sync** output on a reference loop to the 
 
 ## DJ sync
 
-Every playable loop surface has a **SYNC** strip; on sample loop cards it sits beneath **Record from**. On a sample loop card (Mode = Loop), SYNC beatmatches playback to the master BPM (repitch from Original BPM), launches quantized to the next **Bar** (or **Beat**), and phase-locks to the master beatgrid (Beat 1 marker + Beat Offset). Hold **− / +** to bend tempo temporarily and release to return to beatmatch. Pattern, Sequencer, and rack-groove SYNC launch quantized to the master clock (Pattern also follows master BPM); bend shifts their next tick, Beat Offset knob sets phase. DJ sync settings save in project format 52.
+Every playable loop surface has a **SYNC** strip; on sample loop cards it is part of the one-row transport strip (Play/Stop/Mode/● Rec/From/SYNC Bar −/+, overdub hint below). On a sample loop card (Mode = Loop), SYNC beatmatches playback to the master BPM (repitch from Original BPM), launches quantized to the next **Bar** (or **Beat**), and phase-locks to the master beatgrid (Beat 1 marker + Beat Offset). Hold **− / +** to bend tempo temporarily and release to return to beatmatch. Pattern, Sequencer, and rack-groove SYNC launch quantized to the master clock (Pattern also follows master BPM); bend shifts their next tick, Beat Offset knob sets phase. DJ sync settings save in project format 52.
 
 ## Sequencer card (channel rack)
 
@@ -101,7 +101,7 @@ Once the take starts looping, the same button becomes **Overdub**. Each press ar
 
 ## Overdub a loop
 
-1. Set a sample card to **Loop** and play it. Under **Record from**, choose a named sample, instrument, or drum rack to record just that card. **Other cards** captures the rest of the canvas together. **Mic / audio input** records a connected input.
+1. Set a sample card to **Loop** and play it. In the transport strip **From** menu, choose a named sample, instrument, or drum rack to record just that card. **Other cards** captures the rest of the canvas together. **Mic / audio input** records a connected input.
 2. Click **Add layer**. The card shows when it is armed, when it is recording one loop, and when the layer is added. Card inputs capture audio before filter routing. Deleting the selected input card during the take cancels it.
 3. The loop shows how many layers you added. Click **Undo last layer** to remove the latest layer while the loop keeps playing. Repeat to step back through earlier layers. The toolbar undo and redo can also reverse those edits in the current session.
 

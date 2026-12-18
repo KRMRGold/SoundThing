@@ -591,19 +591,17 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             onError={data.onPianoError} onChange={(changes) => data.onInstrumentChange(id, changes)} level={level} />
         ) : (
           <>
-          <div className="transport nodrag nopan nowheel sampler-transport">
+          <div className="transport-strip nodrag nopan nowheel sampler-transport" role="group" aria-label="Transport">
             <button className={data.playing ? "transport-button active" : "transport-button"} onClick={() => data.playing ? data.onPause(id) : data.onPlay(id, data.sourceId, data, data.tempo)}>
               {data.playing ? "Pause" : data.paused ? "Resume" : "Play"}
             </button>
             <button className="stop-button" disabled={!data.playing && !data.paused} onClick={() => data.onStop(id)}>Stop</button>
             <label className="mode-control">
-              <span>Mode</span>
-              <select value={data.loop ? "loop" : "one-shot"} onChange={(event) => data.onSettingsChange(id, { loop: event.target.value === "loop" })}>
+              <select aria-label="Mode" title="Mode: One-Shot or Loop" value={data.loop ? "loop" : "one-shot"} onChange={(event) => data.onSettingsChange(id, { loop: event.target.value === "loop" })}>
                 <option value="one-shot">One-Shot</option>
                 <option value="loop">Loop</option>
               </select>
             </label>
-          </div>
           <OverdubControl id={id} loop={data.loop} playing={data.playing} layerCount={data.overdubs?.length ?? 0}
             source={data.overdubSource} onSourceChange={(source) => data.onOverdubSource(id, source)}
             onRecord={() => data.onOverdub(id)} onUndo={() => data.onUndoOverdub(id)} />
@@ -615,6 +613,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             onNudge={(dir) => { if (data.tempo) data.onTempoChange(id, { ...data.tempo,
               offsetBeats: Math.max(-0.5, Math.min(0.5, (data.tempo.offsetBeats ?? 0) + dir * 0.01)) || undefined }); }}
             onBend={(factor) => setLoopBend(id, factor)} />
+          </div>
           </>
         )}
         </>
