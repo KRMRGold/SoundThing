@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { cardColorHex, cardColors, type CardColor, type ColorGroups, type KnobBookmarks } from "../audio/cardPresentation";
 
-export const CardIdentity = createContext<{ color?: CardColor; bookmarks?: KnobBookmarks; setBookmarks?: (bookmarks: KnobBookmarks) => void; compact?: boolean; toggleCompact?: () => void; locked?: boolean; toggleLock?: () => void; colorGroups?: ColorGroups; renameColorGroup?: (color: CardColor, name: string) => void; rename: (name: string) => void; recolor: (color?: CardColor) => void }>({
+export const CardIdentity = createContext<{ color?: CardColor; bookmarks?: KnobBookmarks; setBookmarks?: (bookmarks: KnobBookmarks) => void; compact?: boolean; toggleCompact?: () => void; locked?: boolean; toggleLock?: () => void; randomize?: () => void; colorGroups?: ColorGroups; renameColorGroup?: (color: CardColor, name: string) => void; rename: (name: string) => void; recolor: (color?: CardColor) => void }>({
   rename: () => {}, recolor: () => {},
 });
 
@@ -13,7 +13,7 @@ export const CardIdentity = createContext<{ color?: CardColor; bookmarks?: KnobB
  */
 export default function CardHeading({ name, mode, actions, children }:
   { name: string; mode?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
-  const { color, rename, recolor, compact, toggleCompact, locked, toggleLock, colorGroups, renameColorGroup } = useContext(CardIdentity);
+  const { color, rename, recolor, compact, toggleCompact, locked, toggleLock, randomize, colorGroups, renameColorGroup } = useContext(CardIdentity);
   const [groupDraft, setGroupDraft] = useState<string>();
   const [draft, setDraft] = useState<string>();
   const [colorsOpen, setColorsOpen] = useState(false);
@@ -90,6 +90,17 @@ export default function CardHeading({ name, mode, actions, children }:
         <svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5">
           <rect x="3" y="7" width="10" height="7" rx="1.5" />
           {locked ? <path d="M5 7V5a3 3 0 0 1 6 0v2" /> : <path d="M5 7V5a3 3 0 0 1 6 0" />}
+        </svg>
+      </button>}
+      {randomize && <button type="button" className="header-glyph randomize-card nodrag nopan nowheel"
+        title="Randomize this card (one undo step)" aria-label="Randomize" onClick={randomize}>
+        <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.4">
+          <rect x="2" y="2" width="12" height="12" rx="2.5" />
+          <circle cx="5.2" cy="5.2" r="1.15" fill="currentColor" stroke="none" />
+          <circle cx="10.8" cy="5.2" r="1.15" fill="currentColor" stroke="none" />
+          <circle cx="8" cy="8" r="1.15" fill="currentColor" stroke="none" />
+          <circle cx="5.2" cy="10.8" r="1.15" fill="currentColor" stroke="none" />
+          <circle cx="10.8" cy="10.8" r="1.15" fill="currentColor" stroke="none" />
         </svg>
       </button>}
       {actions}

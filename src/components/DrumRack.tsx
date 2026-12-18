@@ -21,7 +21,7 @@ const noPeaks: number[] = [];
 const padMoveType = "application/x-soundthing-pad-move";
 const triggerLabels = { trigger: "Trigger", gate: "Gate", loop: "Loop while held" };
 
-export default function DrumRack({ id, rack, audio, waveform, duration, start, end, page, onPage, onChange, onPlay, onDropSample, onAudioEdit, onSequenceCard, level, panWidth, muteSolo, sequencePlaying, sequenceStep, onSequencePlay, onSequenceStop, onDjNudge, onDjBend }: {
+export default function DrumRack({ id, rack, audio, waveform, duration, start, end, page, onPage, onChange, onPlay, onDropSample, onAudioEdit, onSequenceCard, level, panWidth, muteSolo, sequencePlaying, sequenceStep, onSequencePlay, onSequenceStop, onDjNudge, onDjBend, onRandomizeKnobs, onRandomizePads }: {
   id: string;
   rack: DrumRackSettings;
   audio?: AudioBuffer;
@@ -45,6 +45,8 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
   onSequenceStop?: () => void;
   onDjNudge?: (direction: -1 | 1) => void;
   onDjBend?: (factor: number) => void;
+  onRandomizeKnobs?: () => void;
+  onRandomizePads?: () => void;
 }) {
   const [selected, setSelected] = useState(0);
   const [padFocus, setPadFocus] = useState(0);
@@ -289,6 +291,12 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
           title="Make a new waveform card from every audible pad in order — or drag this onto the canvas"
           onDragStart={(event) => { event.stopPropagation(); dragPadSequence(event.dataTransfer, id); }}
           onClick={onSequenceCard}>Pads to waveform</button>
+        {onRandomizeKnobs && <button type="button" className="card-action"
+          title="Randomize every pad's level, pitch, gate, fades and envelope (one undo step)"
+          onClick={onRandomizeKnobs}>Randomize knobs</button>}
+        {onRandomizePads && <button type="button" className="card-action"
+          title="Shuffle which sound sits on which pad; the groove follows each sound (one undo step)"
+          onClick={onRandomizePads}>Randomize pads</button>}
         <label>Banks <select aria-label="Banks" value={bankCount} onChange={(event) => resizeBanks(Number(event.target.value))}>
           {Array.from({ length: maxDrumBanks / 2 }, (_, index) => (index + 1) * 2).map((banks) => <option key={banks} value={banks}
             disabled={banks * padsPerPage < occupied}>{banks}</option>)}

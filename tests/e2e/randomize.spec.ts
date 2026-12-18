@@ -1,0 +1,70 @@
+import { expect, test } from "@playwright/test";
+import { makeToneWav } from "../fixtures/audio";
+import { dropAudio, readyCanvas } from "../fixtures/canvasActions";
+
+test.setTimeout(60_000);
+
+test("Randomize dice on every demo card rolls values in one undo step, no layout shift", async ({ page }) => {
+  await page.goto("/?demo=1");
+  await readyCanvas(page);
+  // Demo: bass/hats/arp samples, Pattern, Filter, Delay, LFO.
+  await expect(page.getByRole("button", { name: "Randomize", exact: true })).toHaveCount(7);
+
+  const filter = page.getByRole("article", { name: "Filter 1" });
+  const before = await filter.innerText();
+  const boxBefore = (await filter.boundingBox())!;
+  await filter.getByRole("button", { name: "Randomize", exact: true }).click();
+  await expect(page.getByText(/Randomized Filter 1/)).toBeVisible();
+  await expect.poll(() => filter.innerText()).not.toBe(before);
+  const boxAfter = (await filter.boundingBox())!;
+  expect(Math.abs(boxAfter.width - boxBefore.width)).toBeLessThan(2);
+  expect(Math.abs(boxAfter.height - boxBefore.height)).toBeLessThan(2);
+
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => filter.innerText()).toBe(before);
+  await page.screenshot({ path: "../../your_files/soundthing-randomize.png" });
+});
+
+test("Drum rack Randomize knobs and Randomize pads, each one undo step", async ({ page }) => {
+  await page.goto("/");
+  await readyCanvas(page);
+  await dropAudio(page, { name: "four-hits.wav", mimeType: "audio/wav",
+    buffer: makeToneWav({ segments: [220, 330, 440, 550].map((freq) => ({ freq, seconds: 1 })) }) });
+  await page.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await page.getByRole("button", { name: /fit view/i }).click();
+  const rack = page.getByRole("article", { name: "Drum rack four-hits.wav" });
+  await expect(rack.getByRole("button", { name: "Randomize knobs", exact: true })).toBeVisible();
+  await expect(rack.getByRole("button", { name: "Randomize pads", exact: true })).toBeVisible();
+  // Racks get the two labeled buttons instead of the header dice.
+  await expect(rack.getByRole("button", { name: "Randomize", exact: true })).toHaveCount(0);
+  await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
+  await rack.getByRole("combobox", { name: "Regions" }).selectOption("4");
+  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+
+  const padLevel = rack.getByRole("slider", { name: "Pad level", exact: true });
+  const levelBefore = await padLevel.inputValue();
+  await rack.getByRole("button", { name: "Randomize knobs", exact: true }).click();
+  await expect(page.getByText(/Randomized knobs on four-hits\.wav/)).toBeVisible();
+  await expect.poll(() => padLevel.inputValue()).not.toBe(levelBefore);
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => padLevel.inputValue()).toBe(levelBefore);
+
+  const padStarts = async () => {
+    const starts: string[] = [];
+    for (let pad = 1; pad <= 4; pad++) {
+      await rack.getByRole("button", { name: new RegExp(`^Pad ${pad},`) }).click();
+      starts.push(await rack.getByRole("slider", { name: "Pad start", exact: true }).inputValue());
+    }
+    return starts;
+  };
+  const startsBefore = await padStarts();
+  await rack.getByRole("button", { name: "Randomize pads", exact: true }).click();
+  await expect(page.getByText(/Shuffled pads on four-hits\.wav/)).toBeVisible();
+  const startsAfter = await padStarts();
+  // Same slices, different pads.
+  expect([...startsAfter].sort()).toEqual([...startsBefore].sort());
+  expect(startsAfter).not.toEqual(startsBefore);
+  await page.keyboard.press("Control+z");
+  expect(await padStarts()).toEqual(startsBefore);
+  await page.screenshot({ path: "../../your_files/soundthing-randomize-rack.png" });
+});

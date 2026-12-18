@@ -1,0 +1,291 @@
+// Randomize: one dice roll per card, in musical ranges rather than the
+// full knob travel, so a roll usually sounds like a choice instead of an
+// accident. Pure functions with an injectable rng for unit tests; the
+// caller applies the result as a single undoable edit. Identity fields
+// (card type, root note, custom impulse, cell/row references, choke and
+// mute/solo state) are kept — randomize changes how a card sounds, not
+// what it is wired to.
+import { defaultComb, defaultFormant } from "./creativeFilterSettings";
+import type { DrumRackSettings, DrumSlice, PadSample } from "./drumRack";
+import { rackSlices, withRackSlices } from "./drumRack";
+import type { EqSettings } from "./eq";
+import type { InstrumentSettings } from "./instrumentSettings";
+import { lfoDivisions, lfoShapes, patternBars, type ModulatorSettings } from "./modulation";
+import type { PatternSettings } from "./patternCard";
+import { reverbPresets } from "./reverb";
+import { delayDivisions, filterTypes, filterUsesGain, type EffectSettings } from "./routing";
+import { normalizeRackSequence, type SequencerSettings } from "./sequencer";
+import type { SampleTempo } from "./tempo";
+import { creationTools, drawingPoints, noiseShapes, toneShapes, type CreationState } from "./creationState";
+
+export type Rng = () => number;
+
+const range = (rng: Rng, min: number, max: number) => min + rng() * (max - min);
+const int = (rng: Rng, min: number, max: number) => Math.floor(range(rng, min, max + 1));
+const logRange = (rng: Rng, min: number, max: number) => min * (max / min) ** rng();
+const pick = <T,>(rng: Rng, values: readonly T[]) => values[Math.min(values.length - 1, Math.floor(rng() * values.length))];
+const round = (value: number, places = 3) => Math.round(value * 10 ** places) / 10 ** places;
+// Semitone choices weighted toward staying near the original pitch.
+const semitones = (rng: Rng) => pick(rng, [-12, -7, -5, -3, -2, 0, 0, 0, 2, 3, 5, 7, 12]);
+const outputGain = (rng: Rng) => Math.round(range(rng, -6, 3));
+
+export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random): EffectSettings {
+  const base = { outputGainDb: outputGain(rng), bypass: false };
+  switch (settings.type) {
+    case "delay":
+      return { ...settings, ...base, beats: pick(rng, delayDivisions).beats,
+        feedback: int(rng, 10, 70), mix: int(rng, 15, 60) };
+    case "reverb":
+      return { ...settings, ...base,
+        // A custom impulse is the user's own recording; presets can roll.
+        impulse: typeof settings.impulse === "string"
+          ? pick(rng, Object.keys(reverbPresets) as (keyof typeof reverbPresets)[]) : settings.impulse,
+        decay: int(rng, 40, 100), preDelayMs: int(rng, 0, 120), mix: int(rng, 15, 65),
+        ...(settings.dry !== undefined && { dry: int(rng, 70, 100) }) };
+    case "ducker":
+      return { ...settings, ...base, amount: int(rng, 30, 90), releaseMs: int(rng, 60, 600) };
+    case "distortion":
+      return { ...settings, ...base, drive: int(rng, 2, 28),
+        tone: Math.round(logRange(rng, 800, 16_000) / 100) * 100,
+        output: int(rng, -18, -2), mix: int(rng, 40, 100) };
+    case "compressor":
+      return { ...settings, ...base, threshold: int(rng, -42, -12),
+        ratio: round(range(rng, 1.5, 10), 1), attack: int(rng, 1, 80),
+        release: int(rng, 60, 600), makeup: int(rng, 0, 12) };
+    case "limiter":
+      return { ...settings, ...base, ceiling: round(range(rng, -6, -0.5), 1),
+        release: int(rng, 50, 500) };
+    case "eq": {
+      const bands = settings.bands.map((_band, index) => ({
+        frequency: Math.round(logRange(rng,
+          [40, 150, 800, 3_000][index], [400, 1_200, 5_000, 14_000][index])),
+        gainDb: round(range(rng, -1, 1) * (index === 0 || index === 3 ? 7 : 9), 1),
+        q: round(logRange(rng, 0.5, 4), 2),
+      })) as EqSettings["bands"];
+      return { ...settings, ...base, bands };
+    }
+    default: {
+      // Filter family, comb and formant included. Type rolls too, weighted
+      // toward the everyday shapes.
+      const type = pick(rng, [...filterTypes, "lowpass", "lowpass", "highpass", "bandpass"] as const);
+      return { ...settings, ...base, type,
+        cutoff: Math.round(logRange(rng, 80, 12_000)),
+        resonance: round(logRange(rng, 0.5, 8), 2),
+        gainDb: filterUsesGain(type) ? round(range(rng, -12, 12), 1) : settings.gainDb,
+        comb: type === "comb" ? { ...(settings.comb ?? defaultComb),
+          frequency: Math.round(logRange(rng, 55, 2_000)), feedback: int(rng, 40, 92),
+          damping: int(rng, 5, 70), polarity: rng() < 0.5 ? 1 : -1,
+          mode: rng() < 0.7 ? "feedback" : "feedforward", mix: int(rng, 30, 90) } : settings.comb,
+        formant: type === "formant" ? { ...(settings.formant ?? defaultFormant),
+          vowel: round(range(rng, 0, 4), 2), shift: semitones(rng),
+          focus: round(range(rng, 3, 16), 1), mix: int(rng, 50, 100) } : settings.formant };
+    }
+  }
+}
+
+export function randomizeModulator(settings: ModulatorSettings, rng: Rng = Math.random): ModulatorSettings {
+  if (settings.type === "pattern") {
+    // Random walk so neighbouring steps feel related, like a drawn curve.
+    let value = range(rng, 25, 75);
+    const steps = settings.steps.map(() => {
+      value = Math.max(0, Math.min(100, value + range(rng, -35, 35)));
+      return Math.round(value);
+    });
+    return { ...settings, bypass: false, bars: pick(rng, patternBars),
+      curve: rng() < 0.5 ? "step" : "ramp", steps };
+  }
+  return { ...settings, bypass: false, shape: pick(rng, lfoShapes),
+    rateMode: rng() < 0.65 ? "sync" : "hz", beats: pick(rng, lfoDivisions).beats,
+    hz: round(logRange(rng, 0.05, 8), 3), depth: int(rng, 15, 80) };
+}
+
+export function randomizeInstrument(settings: InstrumentSettings, rng: Rng = Math.random): InstrumentSettings {
+  const tune = semitones(rng);
+  const gateLength = int(rng, 25, 100);
+  return { ...settings,
+    hold: pick(rng, ["play-through", "play-through", "gate", "loop"] as const),
+    polyphony: int(rng, 4, 16),
+    attack: round(logRange(rng, 0.001, 0.4)),
+    decay: round(range(rng, 0.05, 1.2)),
+    sustain: round(range(rng, 0.25, 0.95)),
+    release: round(range(rng, 0.05, 1.5)),
+    velocitySensitivity: round(range(rng, 0.4, 1)),
+    tune: tune || undefined,
+    gateLength: gateLength < 100 ? gateLength : undefined };
+}
+
+export function randomizePattern(settings: PatternSettings, rng: Rng = Math.random): PatternSettings {
+  return { ...settings, columns: settings.columns.map((column) => ({
+    ...column, stopped: undefined,
+    lengthBeats: pick(rng, [3, 4, 4, 6, 8, 8, 12, 16]),
+    cells: column.cells.map((cell) => ({ ...cell,
+      beats: pick(rng, [0.5, 1, 1, 2, 2, 4]),
+      muted: rng() < 0.15 ? true : undefined })),
+  })) };
+}
+
+export function randomizeSequencer(settings: SequencerSettings, rng: Rng = Math.random): SequencerSettings {
+  const length = pick(rng, [8, 16, 16, 16, 32] as const);
+  return { ...settings, length, rows: settings.rows.map((row) => {
+    const steps = Array.from({ length }, (_, step) =>
+      rng() < (step % 4 === 0 ? 0.6 : step % 2 === 0 ? 0.4 : 0.25));
+    if (!steps.some(Boolean)) steps[int(rng, 0, length - 1)] = true;
+    return { ...row, muted: undefined, steps };
+  }) };
+}
+
+export function randomizeCreation(state: CreationState, rng: Rng = Math.random): CreationState {
+  // Musical pitches: a minor scale across two octaves from A2.
+  const note = pick(rng, [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24]);
+  let level = 0;
+  const drawing = Array.from({ length: drawingPoints }, (_, index) => {
+    level = Math.max(-1, Math.min(1, level + range(rng, -0.25, 0.25)));
+    return round(level * Math.sin(Math.PI * index / drawingPoints), 4);
+  });
+  return { ...state,
+    tool: state.staged ? state.tool : pick(rng, creationTools.filter((tool) => tool !== "file" && tool !== "record")),
+    toneShape: pick(rng, toneShapes), noiseShape: pick(rng, noiseShapes),
+    seconds: pick(rng, [0.5, 1, 1, 2, 4]),
+    frequency: round(110 * 2 ** (note / 12), 2), drawing };
+}
+
+function randomPadVoice<T extends DrumSlice>(pad: T, rng: Rng): T {
+  const length = Math.max(0.01, pad.end - pad.start);
+  const tune = semitones(rng);
+  const gateLength = int(rng, 30, 100);
+  return { ...pad,
+    volumeDb: int(rng, -14, 2),
+    tune: tune || undefined,
+    gateLength: gateLength < 100 ? gateLength : undefined,
+    fadeIn: round(range(rng, 0, Math.min(0.05, length * 0.25))),
+    fadeOut: round(range(rng, 0, Math.min(0.25, length * 0.5))),
+    envelope: { attack: round(logRange(rng, 0.001, 0.05)),
+      decay: round(range(rng, 0, 0.6)), sustain: round(range(rng, 0.4, 1)),
+      release: round(range(rng, 0.03, 0.8)) } };
+}
+
+/** Randomize knobs: every occupied pad's level/pitch/gate/fades/ADSR. */
+export function randomizeRackKnobs(rack: DrumRackSettings, end: number, rng: Rng = Math.random): DrumRackSettings {
+  const slices = Object.fromEntries(Object.entries(rackSlices(rack, end))
+    .map(([slot, slice]) => [slot, randomPadVoice(slice, rng)]));
+  const samples = rack.samples && Object.fromEntries(Object.entries(rack.samples)
+    .map(([slot, sample]) => [slot, randomPadVoice(sample as PadSample, rng)]));
+  return { ...withRackSlices(rack, slices),
+    ...(samples && { samples }),
+    sensitivity: int(rng, 30, 90) };
+}
+
+/** Randomize pads: shuffle which sound sits on which occupied pad. Empty
+ * pads stay empty and the groove follows each sound to its new pad. */
+export function randomizeRackPads(rack: DrumRackSettings, end: number, rng: Rng = Math.random): DrumRackSettings {
+  const slices = rackSlices(rack, end);
+  const occupied = [...new Set([...Object.keys(slices), ...Object.keys(rack.samples ?? {})].map(Number))]
+    .sort((a, b) => a - b);
+  if (occupied.length < 2) return rack;
+  let shuffled = occupied.slice();
+  for (let attempt = 0; attempt < 10; attempt++) {
+    shuffled = occupied.slice();
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    const moved = shuffled.filter((slot, index) => slot !== occupied[index]).length;
+    if (moved >= Math.ceil(occupied.length / 2)) break;
+  }
+  // shuffled[i] is the old slot whose sound lands on occupied[i].
+  const newSlotOf = new Map(shuffled.map((oldSlot, index) => [oldSlot, occupied[index]]));
+  const nextSlices: Record<number, DrumSlice> = {};
+  const nextSamples: Record<number, PadSample> = {};
+  for (const oldSlot of occupied) {
+    const slot = newSlotOf.get(oldSlot)!;
+    if (slices[oldSlot]) nextSlices[slot] = slices[oldSlot];
+    if (rack.samples?.[oldSlot]) nextSamples[slot] = rack.samples[oldSlot];
+  }
+  const sequence = rack.sequence && normalizeRackSequence({
+    length: rack.sequence.length, djSync: rack.sequence.djSync,
+    steps: rack.sequence.steps.map((pads) => pads.map((pad) => newSlotOf.get(pad) ?? pad)),
+  });
+  return { ...withRackSlices(rack, nextSlices),
+    samples: Object.keys(nextSamples).length ? nextSamples : undefined,
+    sequence };
+}
+
+
+export type RandomizeMode = "card" | "knobs" | "pads";
+
+/** Structural subset of a card's data that randomize reads/writes. */
+export type RandomizableCard = {
+  sourceId: string;
+  duration: number;
+  sampleStart: number;
+  sampleEnd: number;
+  loopStart: number;
+  loopEnd: number;
+  playbackRate: number;
+  volumeDb: number;
+  loop: boolean;
+  fadeIn?: number;
+  fadeOut?: number;
+  loopCrossfadeMs?: number;
+  samplePitch?: number;
+  pan?: number;
+  width?: number;
+  tempo?: SampleTempo;
+  instrument?: InstrumentSettings;
+  rack?: DrumRackSettings;
+  pattern?: PatternSettings;
+  sequencer?: SequencerSettings;
+  effect?: EffectSettings;
+  modulator?: ModulatorSettings;
+  creation?: CreationState;
+};
+
+const mix = (rng: Rng) => ({
+  volumeDb: int(rng, -16, -4),
+  pan: round(range(rng, -0.6, 0.6), 2),
+  width: int(rng, 60, 160),
+});
+
+/** One dice roll for a whole card; returns the fields to merge. Drum
+ * racks roll knobs by default and shuffle pads in "pads" mode. */
+export function randomizedCard(card: RandomizableCard, rng: Rng = Math.random,
+  mode: RandomizeMode = "card"): Partial<RandomizableCard> {
+  if (card.effect) return { effect: randomizeEffect(card.effect, rng) };
+  if (card.modulator) return { modulator: randomizeModulator(card.modulator, rng) };
+  if (card.pattern) return { pattern: randomizePattern(card.pattern, rng) };
+  if (card.sequencer) return { sequencer: randomizeSequencer(card.sequencer, rng) };
+  if (card.rack) {
+    return mode === "pads"
+      ? { rack: randomizeRackPads(card.rack, card.sampleEnd, rng) }
+      : { rack: randomizeRackKnobs(card.rack, card.sampleEnd, rng), ...mix(rng) };
+  }
+  if (!card.sourceId) {
+    const pitch = semitones(rng);
+    return { creation: randomizeCreation(card.creation ?? {
+        tool: "draw", toneShape: "Sine", noiseShape: "White noise",
+        seconds: 1, frequency: 261.63, drawing: [] }, rng),
+      samplePitch: pitch || undefined, ...mix(rng) };
+  }
+  const length = Math.max(0.01, card.sampleEnd - card.sampleStart);
+  const fades = { fadeIn: round(range(rng, 0, Math.min(0.1, length * 0.25))),
+    fadeOut: round(range(rng, 0, Math.min(0.4, length * 0.5))) };
+  if (card.instrument) {
+    return { instrument: randomizeInstrument(card.instrument, rng), ...fades, ...mix(rng) };
+  }
+  const synced = card.tempo?.sync === "repitch" || Boolean(card.tempo?.linkReferenceId);
+  // A synced loop's region is its beat length; keep it and roll the rest.
+  const fraction = synced ? 1 : pick(rng, [0.125, 0.25, 0.25, 0.5, 0.5, 0.75, 1]);
+  const regionLength = Math.max(Math.min(0.05, card.duration), card.duration * fraction);
+  const sampleStart = synced ? card.sampleStart
+    : round(range(rng, 0, Math.max(0, card.duration - regionLength)));
+  const sampleEnd = synced ? card.sampleEnd : round(sampleStart + regionLength);
+  const pitch = semitones(rng);
+  const offsetBeats = card.tempo ? round(range(rng, -0.25, 0.25), 2) : undefined;
+  return { ...mix(rng), ...fades, sampleStart, sampleEnd,
+    loopStart: sampleStart, loopEnd: sampleEnd,
+    samplePitch: pitch || undefined,
+    playbackRate: synced ? card.playbackRate
+      : pick(rng, [0.5, 2 / 3, 0.75, 1, 1, 1, 1.25, 1.5, 2]),
+    loopCrossfadeMs: card.loop ? pick(rng, [undefined, 0, 10, 30, 60, 120]) : card.loopCrossfadeMs,
+    ...(card.tempo && { tempo: { ...card.tempo, offsetBeats: offsetBeats || undefined } }) };
+}

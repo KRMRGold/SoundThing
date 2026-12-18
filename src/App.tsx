@@ -100,6 +100,7 @@ import { addPatternColumn, expandPatternColumn, normalizePatternSettings, patter
 import EmptySound from "./components/EmptySound";
 import { buildDemoWorkspace } from "./demoProject";
 import { defaultCreationState, normalizeCreationState, type CreationState } from "./audio/creationState";
+import { randomizedCard, type RandomizeMode } from "./audio/randomize";
 import { imageSoundModes, imageToSound, isImageFile, regenerateImageSound, type ImageSoundMode, type ImageSoundSettings } from "./audio/imageSound";
 import CardKnob from "./components/CardKnob";
 import FadeControls from "./components/FadeControls";
@@ -232,6 +233,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onDjBend?: (id: string, factor: number) => void;
   onLoadImpulse: (id: string, file: File) => void;
   onImageModeChange: (id: string, mode: ImageSoundMode) => void;
+  onRandomize?: (id: string, mode?: RandomizeMode) => void;
 };
 
 export type SoundThingNode = Node<SoundThingData, "soundThing">;
@@ -553,7 +555,9 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           onAudioEdit={(slot, edit) => data.onAudioEdit(id, edit, slot)} onSequenceCard={() => data.onPadsToCard?.(id)} level={level} panWidth={panWidth} muteSolo={muteSolo}
           sequencePlaying={data.sequencePlaying} sequenceStep={data.sequenceStep}
           onSequencePlay={() => data.onRackSequencePlay(id)} onSequenceStop={() => data.onRackSequenceStop(id)}
-          onDjNudge={(dir) => data.onDjNudge?.(id, dir)} onDjBend={(factor) => data.onDjBend?.(id, factor)} />
+          onDjNudge={(dir) => data.onDjNudge?.(id, dir)} onDjBend={(factor) => data.onDjBend?.(id, factor)}
+          onRandomizeKnobs={data.onRandomize ? () => data.onRandomize!(id, "knobs") : undefined}
+          onRandomizePads={data.onRandomize ? () => data.onRandomize!(id, "pads") : undefined} />
       ) : (
         <>
         <SamplerWaveform
@@ -717,6 +721,7 @@ export const CanvasCard = memo(function CanvasCard(props: NodeProps<SoundThingNo
   return <CardIdentity.Provider value={{ color: data.color, bookmarks: data.bookmarks, colorGroups, renameColorGroup,
     compact, toggleCompact: () => setCompact(value => !value),
     locked: locked.has(id), toggleLock: () => toggleLock(id),
+    randomize: data.rack || !data.onRandomize ? undefined : () => data.onRandomize!(id),
     setBookmarks: bookmarks => data.onCardChange(id, { bookmarks: Object.keys(bookmarks).length ? bookmarks : undefined }),
     rename: sourceName => data.onCardChange(id, { sourceName }),
     recolor: color => data.onCardChange(id, { color }) }}>
@@ -1320,6 +1325,17 @@ function Canvas() {
   const changeCard = useCallback((id: string, changes: Partial<CardMix & { color?: CardColor; sourceName: string; bookmarks?: KnobBookmarks }>) => {
     if (operationInProgress.current) return;
     editNodes(current => current.map(node => node.id === id ? { ...node, data: { ...node.data, ...changes } } : node));
+  }, [editNodes]);
+  const randomizeCard = useCallback((id: string, mode: RandomizeMode = "card") => {
+    if (operationInProgress.current) return;
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    if (!node) return;
+    // One editNodes call: the whole roll is a single undo step.
+    editNodes(current => current.map(entry => entry.id === id
+      ? { ...entry, data: { ...entry.data, ...randomizedCard(entry.data, Math.random, mode) } } : entry));
+    setMessage(mode === "pads" ? `Shuffled pads on ${node.data.sourceName} — Ctrl+Z to undo.`
+      : mode === "knobs" ? `Randomized knobs on ${node.data.sourceName} — Ctrl+Z to undo.`
+      : `Randomized ${node.data.sourceName} — Ctrl+Z to undo.`);
   }, [editNodes]);
   const workspaceAccess = useRef<ReturnType<typeof openWorkspaceAccess> | null>(null);
   const lastSavedWorkspace = useRef<string | null>(snapshotKey({ soundThings: [] }));
@@ -3384,10 +3400,11 @@ function Canvas() {
         onDjNudge: djNudge,
         onDjBend: djBend,
         onImageModeChange: (id: string, mode: ImageSoundMode) => void changeImageMode(id, mode),
+        onRandomize: randomizeCard,
       },
     };
   }, [appendOrEditParts, changeCard, changeLoopRecording, changePadPage, createInstrument, createRack, dropOnCard, duplicate, editSoundAudio, generateCardAudio,
-    loadImpulse, overdub, pause, play, playPad, playPattern, playRackSequence, playSequencer, setOverdubSource, stageCardFile, makeStaged, changeCreation, changeImageMode, stop, stopPattern, stopRackSequence, stopSequencer, djNudge, djBend, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSequencer, updateSettings, updateTempo]);
+    loadImpulse, overdub, pause, play, playPad, randomizeCard, playPattern, playRackSequence, playSequencer, setOverdubSource, stageCardFile, makeStaged, changeCreation, changeImageMode, stop, stopPattern, stopRackSequence, stopSequencer, djNudge, djBend, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSequencer, updateSettings, updateTempo]);
 
   // Render every audible pad in order into one editable waveform card.
   const padsToCard = useCallback(async (id: string, position?: { x: number; y: number }) => {
