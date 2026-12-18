@@ -1,0 +1,121 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { makeToneWav } from "../fixtures/audio";
+import { dropAudio, readyCanvas } from "../fixtures/canvasActions";
+
+const wav = makeToneWav({ segments: [{ freq: 440, seconds: 4 }] });
+
+async function wireMidpoint(page: Page, wire: Locator) {
+  return wire.locator(".react-flow__edge-path").evaluate((path: SVGPathElement) => {
+    const matrix = path.getScreenCTM()!;
+    for (const t of [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9]) {
+      const point = path.getPointAtLength(path.getTotalLength() * t);
+      const x = point.x * matrix.a + matrix.e, y = point.y * matrix.d + matrix.f;
+      if (document.elementFromPoint(x, y)?.closest(".react-flow__edge")) return { x, y };
+    }
+    const point = path.getPointAtLength(path.getTotalLength() / 2);
+    return { x: point.x * matrix.a + matrix.e, y: point.y * matrix.d + matrix.f };
+  });
+}
+
+test("tap tempo sets master BPM from averaged taps and resets after a pause", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  await readyCanvas(page);
+  const master = page.getByRole("spinbutton", { name: "Master BPM", exact: true });
+  await master.fill("90");
+  await master.press("Enter");
+  await expect(master).toHaveValue("90");
+
+  // Deterministic taps: 400ms apart = 150 BPM.
+  const tap = page.getByRole("button", { name: "Tap tempo", exact: true });
+  await expect(tap).toBeVisible();
+  await tap.evaluate((button: HTMLButtonElement) => {
+    const original = performance.now.bind(performance);
+    let now = 100_000;
+    performance.now = () => now;
+    try {
+      for (let index = 0; index < 5; index += 1) { button.click(); now += 400; }
+    } finally { performance.now = original; }
+  });
+  await expect(master).toHaveValue("150");
+  await expect(tap).toHaveAttribute("data-taps", "5");
+
+  // A long pause starts a fresh series: one tap alone changes nothing,
+  // then 500ms taps average to 120.
+  await tap.evaluate((button: HTMLButtonElement) => {
+    const original = performance.now.bind(performance);
+    let now = 200_000;
+    performance.now = () => now;
+    try {
+      button.click(); now += 500; button.click(); now += 500; button.click();
+    } finally { performance.now = original; }
+  });
+  await expect(master).toHaveValue("120");
+  await expect(tap).toHaveAttribute("data-taps", "3");
+});
+
+test("wire hover highlights with a fat hit area; right-click menu deletes it", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  await dropAudio(page, { name: "tap-tone.wav", mimeType: "audio/wav", buffer: Buffer.from(wav) });
+  const sound = page.getByRole("article", { name: "tap-tone.wav", exact: true });
+  await expect(sound).toBeVisible();
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Filter");
+  await page.getByRole("button", { name: "Fit View" }).click();
+  const filter = page.getByRole("article", { name: "Filter 1", exact: true });
+  const summary = sound.locator("details.card-output summary[aria-label='Audio output']");
+  await summary.click();
+  await sound.getByRole("checkbox", { name: "Filter 1", exact: true }).check();
+  await summary.click();
+  const wires = page.locator(".react-flow__edge.audio-wire");
+  await expect(wires).toHaveCount(1);
+
+  // Invisible hit area is much thicker than the drawn wire.
+  const hitWidth = await wires.locator(".react-flow__edge-interaction")
+    .evaluate((path) => Number.parseFloat(getComputedStyle(path).strokeWidth));
+  expect(hitWidth).toBeGreaterThanOrEqual(40);
+
+  const mid = await wireMidpoint(page, wires.first());
+  await page.mouse.move(mid.x, mid.y);
+  await expect(wires.first()).toHaveClass(/wire-hovered/);
+
+  // Right-click opens the wire menu; Delete removes only the wire.
+  await page.mouse.click(mid.x, mid.y, { button: "right" });
+  const menu = page.getByRole("menu", { name: "Wire menu" });
+  await expect(menu).toBeVisible();
+  await expect(menu).toContainText("Audio · tap-tone.wav → Filter 1");
+  await menu.getByRole("button", { name: /Delete wire/ }).click();
+  await expect(wires).toHaveCount(0);
+  await expect(sound).toBeVisible();
+  await expect(filter).toBeVisible();
+});
+
+test("Zoom selection button and Shift+F fit the selected card", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  await dropAudio(page, { name: "zoom-tone.wav", mimeType: "audio/wav", buffer: Buffer.from(wav) });
+  const card = page.getByRole("article", { name: "zoom-tone.wav", exact: true });
+  await expect(card).toBeVisible();
+  await card.locator("strong").first().click();
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(1);
+
+  const zoomSelection = page.getByRole("button", { name: "Zoom selection", exact: true });
+  await expect(zoomSelection).toBeEnabled();
+  // Zoom far out, then the button brings the selected card back big.
+  for (let index = 0; index < 5; index += 1) await page.getByRole("button", { name: "Zoom Out" }).click();
+  await page.waitForTimeout(350);
+  const small = await card.boundingBox();
+  await zoomSelection.click();
+  await page.waitForTimeout(450);
+  const big = await card.boundingBox();
+  expect(big!.width).toBeGreaterThan(small!.width * 1.5);
+
+  // Same via Shift+F.
+  for (let index = 0; index < 5; index += 1) await page.getByRole("button", { name: "Zoom Out" }).click();
+  await page.waitForTimeout(350);
+  const smallAgain = await card.boundingBox();
+  await page.keyboard.press("Shift+F");
+  await page.waitForTimeout(450);
+  const bigAgain = await card.boundingBox();
+  expect(bigAgain!.width).toBeGreaterThan(smallAgain!.width * 1.5);
+});

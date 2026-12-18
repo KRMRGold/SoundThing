@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { alignBeatOffset, beatOffset, bpmFromLoopLength, playbackBpmsMatch, TempoClock } from "../../src/audio/tempo";
+import { alignBeatOffset, beatOffset, bpmFromLoopLength, playbackBpmsMatch, tapTempoBpm, TempoClock } from "../../src/audio/tempo";
 
 test("derives source BPM from whole beats or 4/4 bars", () => {
   expect(bpmFromLoopLength(2.4, 4, "beats")).toBe(100);
@@ -67,4 +67,16 @@ test("two and four bar count-ins preserve the recording grid", async () => {
     expect(plan.time - plan.countInTimes[0]).toBe(bars * 2);
     expect(plan.beat % 4).toBe(0);
   }
+});
+
+test("tap tempo averages recent intervals, clamps, and rejects gaps", () => {
+  expect(tapTempoBpm([])).toBeUndefined();
+  expect(tapTempoBpm([1000])).toBeUndefined();
+  expect(tapTempoBpm([0, 500, 1000, 1500])).toBe(120);
+  expect(tapTempoBpm([0, 400, 900])).toBeCloseTo(133.3, 1);
+  expect(tapTempoBpm([0, 100, 200])).toBe(400);
+  expect(tapTempoBpm([0, 4000])).toBeUndefined();
+  // Only the last 8 intervals count: early slow taps fall off.
+  const taps = [0, 1000, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000];
+  expect(tapTempoBpm(taps)).toBe(120);
 });

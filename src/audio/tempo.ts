@@ -45,6 +45,20 @@ export function resolveBeatOrigin(tempo: Pick<SampleTempo, "beatOrigin"> | undef
   return isBeatOrigin(origin, region.sampleEnd) && origin >= region.sampleStart ? origin : region.sampleStart;
 }
 
+// Tap tempo: average the last few tap intervals (ms timestamps).
+// A pause longer than this starts a fresh series instead of
+// averaging across the gap.
+export const tapTempoResetMs = 3000;
+export function tapTempoBpm(taps: readonly number[]): number | undefined {
+  if (taps.length < 2) return undefined;
+  const intervals = taps.slice(-9).slice(1).map((tap, index, recent) =>
+    tap - (index === 0 ? taps[taps.length - recent.length - 1] : recent[index - 1]));
+  if (intervals.some((interval) => !(interval > 0) || interval > tapTempoResetMs)) return undefined;
+  const mean = intervals.reduce((sum, interval) => sum + interval, 0) / intervals.length;
+  const bpm = Math.round((60000 / mean) * 10) / 10;
+  return Math.max(minBpm, Math.min(maxBpm, bpm));
+}
+
 export function playbackBpmsMatch(first: number, second: number) {
   return Math.abs(first - second) < 0.005;
 }

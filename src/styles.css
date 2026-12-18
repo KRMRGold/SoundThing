@@ -295,6 +295,11 @@ details.card-output .output-options label { display: flex; align-items: center; 
   background: #25211e; color: #eee8df; font: inherit;
 }
 .master-tempo input { width: 66px; }
+.master-tempo label { display: inline-flex; align-items: center; gap: 5px; }
+.tap-tempo { min-width: 58px; padding: 4px 8px; border: 1px solid #51453a; border-radius: 5px; background: #25211e; color: #eee8df; font: inherit; font-size: 11px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.tap-tempo:hover:not(:disabled) { border-color: #c99a75; }
+.tap-tempo:active:not(:disabled) { background: #4a3826; }
+.tap-tempo:disabled { opacity: .5; cursor: default; }
 .sample-tempo, .loop-midi { margin-top: 8px; color: #d6bda6; font-size: 10px; }
 .loop-midi summary { cursor: pointer; }
 .sample-tempo-head { display: flex; gap: 7px; font-weight: 700; }
@@ -1014,7 +1019,8 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .card-compact.sample-card .waveform-editor:not(.waveform-expanded) { height: var(--design-waveform, 80px); }
 .wire-endpoint-highlight .sound-thing { outline: 2px solid #a6ccd8; outline-offset: 2px; }
 .react-flow__edge.inactive .react-flow__edge-interaction { pointer-events: stroke; stroke-width: 12; }
-.wire-hovered .react-flow__edge-path { stroke-width: 4; }
+.react-flow__edge .react-flow__edge-interaction { cursor: pointer; }
+.wire-hovered .react-flow__edge-path { stroke-width: 5; filter: drop-shadow(0 0 5px rgb(255 243 223 / .65)); }
 .react-flow__edge.selected .react-flow__edge-path { stroke-width: 4; filter: drop-shadow(0 0 4px rgb(255 243 223 / .55)); }
 /* Ports are fat ring targets: colored ring, dark center, colored dot. */
 .react-flow__handle:is(.audio-port,.sync-port,.control-port,.modulation-port,.note-port) {
@@ -1035,7 +1041,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
   display: grid; place-items: center; box-shadow: 0 2px 8px rgb(0 0 0 / .6); z-index: 12;
 }
 .wire-remove:hover { background: #d15a61; }
-.port-wire-menu {
+.port-wire-menu, .wire-context-menu {
   position: fixed; z-index: 40; width: 264px; display: grid; gap: 6px; padding: 10px;
   border: 1px solid #78665a; border-radius: 8px; background: #25211e; color: #e9e1d8;
   box-shadow: 0 10px 28px rgb(0 0 0 / .55); font-size: 12px;
@@ -1047,6 +1053,9 @@ details.card-output .output-options label { display: flex; align-items: center; 
   background: #3a2a26; color: #f0c9c0; font: inherit; font-size: 11px; flex: none;
 }
 .port-wire-row button:hover { background: #bc4b51; color: #fff; }
+.wire-context-menu strong { overflow-wrap: anywhere; }
+.wire-context-delete { justify-self: start; border: 1px solid #8e4a42; border-radius: 5px; padding: 4px 12px; background: #3a2a26; color: #f0c9c0; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.wire-context-delete:hover { background: #bc4b51; color: #fff; }
 .port-wire-close { justify-self: end; background: #2c251f; color: #d6bda6; }
 .toolbar .panic-button { border-color: #8e4a42; color: #f0c9c0; font-weight: 700; }
 .toolbar .panic-button:hover { background: #bc4b51; border-color: #bc4b51; color: #fff; }

@@ -83,7 +83,7 @@ import { createSilence, encodeWave, generateWave, joinWithSilence, maxParts, reb
 import { applyModulatedVoice, openInstrumentBank, useInstrumentPlayer, type InstrumentTarget } from "./audio/useInstrumentPlayer";
 import { readModulationFeedback } from "./audio/modulationEngine";
 import { useMidiInput } from "./audio/useMidiInput";
-import { defaultBpm, isBeatOrigin, playbackBpmsMatch, resolveBeatOrigin, type SampleTempo } from "./audio/tempo";
+import { defaultBpm, isBeatOrigin, playbackBpmsMatch, resolveBeatOrigin, tapTempoBpm, tapTempoResetMs, type SampleTempo } from "./audio/tempo";
 import InstrumentControls from "./components/InstrumentControls";
 import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
@@ -1136,6 +1136,7 @@ function Canvas() {
   const [wireHover, setWireHover] = useState<{ id: string; x: number; y: number } | null>(null);
   const [selectedWireId, setSelectedWireId] = useState<string | null>(null);
   const [portMenu, setPortMenu] = useState<{ x: number; y: number; nodeId: string; handleId: string } | null>(null);
+  const [wireContextMenu, setWireContextMenu] = useState<{ x: number; y: number; edgeId: string } | null>(null);
   const portPress = useRef<{ x: number; y: number; nodeId: string; handleId: string } | null>(null);
   const [fullscreen, setFullscreen] = useState(Boolean(document.fullscreenElement));
   useEffect(() => {
@@ -1155,6 +1156,8 @@ function Canvas() {
   const [hasPreviousWorkspace, setHasPreviousWorkspace] = useState(false);
   const [armedId, setArmedId] = useState<string | null>(null);
   const [masterBpm, setMasterBpm] = useState(defaultBpm);
+  const tapSeries = useRef<{ times: number[]; group: symbol; timer: number }>({ times: [], group: Symbol(), timer: 0 });
+  const [tapCount, setTapCount] = useState(0);
   const [masterLimiter, setMasterLimiterState] = useState<MasterLimiterSettings>(defaultMasterLimiter);
   const masterLimiterRef = useRef<MasterLimiterSettings>(defaultMasterLimiter);
   const [masterEq, setMasterEqState] = useState<EqSettings>(defaultMasterEq);
@@ -1242,6 +1245,12 @@ function Canvas() {
       cancelAnimationFrame(frame);
     };
   }, [fitView, nodesMeasured, workspaceNeedsFit]);
+  const zoomToSelection = useCallback(() => {
+    const selected = nodesRef.current.filter((node) => node.selected);
+    if (!selected.length) { setMessage("Select a card first, then zoom to selection."); return; }
+    void fitView({ nodes: selected.map((node) => ({ id: node.id })), padding: 0.15, maxZoom: 1.6, duration: 220 });
+  }, [fitView]);
+
   const { onMidiNote, onMidiPitchBend, releaseAll, setTarget, setTargets, padPage } = useInstrumentPlayer(operationInProgress, setMessage);
   const [learning, setLearning] = useState<{ id: string; action: LoopMidiAction } | null>(null);
   const learningRef = useRef<typeof learning>(null);
@@ -2681,6 +2690,9 @@ function Canvas() {
       if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "d") {
         event.preventDefault();
         if (!event.repeat) duplicateSelected();
+      } else if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        if (!event.repeat) zoomToSelection();
       } else if (event.key === "?" && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault();
         setShortcutsOpen((open) => !open);
@@ -2690,7 +2702,7 @@ function Canvas() {
     }
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [duplicateSelected]);
+  }, [duplicateSelected, zoomToSelection]);
 
   const createInstrument = useCallback((id: string) => {
     const original = nodesRef.current.find((node) => node.id === id);
@@ -3756,6 +3768,38 @@ function Canvas() {
   // (2 cards = 2x1, 4 = 2x2, 6 = 3x2, sqrt columns). Right column:
   // modulators on top, effects below them. Pattern/Sequencer/New
   // Sound live in the sound zone.
+  const applyMasterBpm = useCallback((bpm: number | undefined, group?: symbol) => {
+    if (bpm === undefined || bpm === masterBpmRef.current || operationInProgress.current
+      || captureActive.current?.fixed || captureActive.current?.countIn) return;
+    recordEdit(group);
+    masterBpmRef.current = bpm;
+    setMasterBpm(bpm);
+    setMasterTempo(bpm);
+    setNodes(nodesRef.current);
+  }, [recordEdit, setNodes]);
+
+  // Tap tempo: each tap averages the recent intervals into master BPM;
+  // a pause over tapTempoResetMs starts a fresh series. One undo step
+  // per series (grouped history record).
+  const tapTempo = useCallback(() => {
+    if (operationInProgress.current || captureActive.current?.fixed || captureActive.current?.countIn) return;
+    const now = performance.now();
+    const series = tapSeries.current;
+    if (!series.times.length || now - series.times[series.times.length - 1] > tapTempoResetMs) {
+      series.times = [];
+      series.group = Symbol();
+    }
+    series.times = [...series.times, now].slice(-9);
+    setTapCount(series.times.length);
+    window.clearTimeout(series.timer);
+    series.timer = window.setTimeout(() => { series.times = []; setTapCount(0); }, tapTempoResetMs);
+    const bpm = tapTempoBpm(series.times);
+    if (bpm !== undefined) {
+      applyMasterBpm(bpm, series.group);
+      setMessage(`Tap tempo ${bpm} BPM`);
+    }
+  }, [applyMasterBpm]);
+
   const arrangeCards = useCallback(() => {
     if (operationInProgress.current || !nodesRef.current.length) return;
     const all = nodesRef.current;
@@ -3995,6 +4039,8 @@ function Canvas() {
             <span className="toolbar-group-label" aria-hidden="true">View</span>
             <button type="button" className="toolbar-button" title="Arrange: sounds by color group left, modulators right, effects below"
               disabled={busy !== null || !nodes.length} onClick={arrangeCards}>Arrange</button>
+            <button type="button" className="toolbar-button" title="Zoom to selected card(s) (Shift+F)"
+              disabled={busy !== null || !nodes.some((node) => node.selected)} onClick={zoomToSelection}>Zoom selection</button>
             <button type="button" className="toolbar-button" aria-pressed={performanceMode}
               title="Hide detailed editing controls while performing" onClick={() => setPerformanceMode(value => !value)}>Perform</button>
             <details className="wire-visibility" ref={wireMenu}>
@@ -4051,6 +4097,7 @@ function Canvas() {
           const port = event.button === 0 ? portAt(event.target) : undefined;
           portPress.current = port ? { ...port, x: event.clientX, y: event.clientY } : null;
           if (!port && !(event.target instanceof Element && event.target.closest(".port-wire-menu"))) setPortMenu(null);
+          if (!(event.target instanceof Element && event.target.closest(".wire-context-menu"))) setWireContextMenu(null);
         }}
         onPointerUpCapture={(event) => {
           const press = portPress.current;
@@ -4076,8 +4123,15 @@ function Canvas() {
               deleteKeyCode={busy === null ? ["Backspace", "Delete"] : null}
               edgeTypes={{ hanging: WireEdge }}
               connectionRadius={38}
-              onEdgeClick={(_event, edge) => { setSelectedWireId(edge.id); setPortMenu(null); }}
-              onPaneClick={() => { setSelectedWireId(null); setPortMenu(null); }}
+              onEdgeClick={(_event, edge) => { setSelectedWireId(edge.id); setPortMenu(null); setWireContextMenu(null); }}
+              onEdgeContextMenu={(event, edge) => {
+                event.preventDefault();
+                setSelectedWireId(edge.id);
+                setPortMenu(null);
+                setWireHover(null);
+                setWireContextMenu({ edgeId: edge.id, x: event.clientX, y: event.clientY });
+              }}
+              onPaneClick={() => { setSelectedWireId(null); setPortMenu(null); setWireContextMenu(null); }}
               nodes={nodes.map(node => ({ ...node,
                 // Estimates let visible-only rendering cull (and the minimap
                 // place) cards before they have ever been measured on screen.
@@ -4159,6 +4213,18 @@ function Canvas() {
                     onClick={() => removeWire(edge)}>Remove</button>
                 </div>)}
                 <button type="button" className="port-wire-close" onClick={() => setPortMenu(null)}>Close</button>
+              </div>;
+            })()}
+            {wireContextMenu && (() => {
+              const edge = edges.find((candidate) => candidate.id === wireContextMenu.edgeId);
+              if (!edge) return null;
+              return <div className="wire-context-menu" role="menu" aria-label="Wire menu"
+                style={{ left: Math.max(8, Math.min(wireContextMenu.x + 8, window.innerWidth - 280)),
+                  top: Math.max(8, Math.min(wireContextMenu.y + 8, window.innerHeight - 160)) }}>
+                <strong>{edge.ariaLabel}</strong>
+                <button type="button" className="wire-context-delete" aria-label={`Delete wire ${edge.ariaLabel}`}
+                  onClick={() => { removeWire(edge); setWireContextMenu(null); }}>Delete</button>
+                <button type="button" className="port-wire-close" onClick={() => setWireContextMenu(null)}>Close</button>
               </div>;
             })()}
             {wireHover && hoveredWire && <div className="wire-tooltip" role="tooltip"
@@ -4304,6 +4370,8 @@ function Canvas() {
                 ["Ctrl/⌘ + D", "Duplicate selected card(s) with settings"],
                 ["Delete / Backspace", "Delete selected card(s) or selected wire"],
                 ["Click wire / port", "Select wire (× removes) / list port wires to remove"],
+                ["Right-click wire", "Wire menu with Delete"],
+                ["Shift + F", "Zoom to selected card(s)"],
                 ["?", "This shortcuts list"],
                 ["Esc", "Close menus and dialogs"],
                 ["Arrows / PgUp / PgDn", "Adjust focused knob or slider"],
@@ -4326,14 +4394,11 @@ function Canvas() {
       )}
       <footer className="statusbar">
         <span className="project-status" role="status">{busy ?? message}</span>
-        <label className="master-tempo">BPM <BpmInput label="Master BPM" value={masterBpm} disabled={busy !== null || Boolean(loopCapture.status?.fixed || loopCapture.status?.countIn)} onChange={(bpm) => {
-          if (bpm === undefined || bpm === masterBpmRef.current || operationInProgress.current || captureActive.current?.fixed || captureActive.current?.countIn) return;
-          recordEdit();
-          masterBpmRef.current = bpm;
-          setMasterBpm(bpm);
-          setMasterTempo(bpm);
-          setNodes(nodesRef.current);
-        }} /></label>
+        <span className="master-tempo"><label>BPM <BpmInput label="Master BPM" value={masterBpm} disabled={busy !== null || Boolean(loopCapture.status?.fixed || loopCapture.status?.countIn)} onChange={(bpm) => applyMasterBpm(bpm)} /></label>
+          <button type="button" className="tap-tempo" aria-label="Tap tempo" data-taps={tapCount}
+            title="Tap in time to set master BPM (averages taps; a pause resets)"
+            disabled={busy !== null || Boolean(loopCapture.status?.fixed || loopCapture.status?.countIn)}
+            onClick={tapTempo}>Tap{tapCount > 1 ? ` · ${tapCount}` : ""}</button></span>
         <MasterMeter selected={scopeCard && { id: scopeCard.id, name: scopeCard.data.sourceName }} limiter={masterLimiter} onLimiterChange={applyMasterLimiter} eq={masterEq} onEqChange={applyMasterEq} />
         {(autosaveFailed || storageProtection.atRisk) && (
           <button type="button" className="storage-warning" onClick={() => setSettingsOpen(true)}

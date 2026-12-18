@@ -56,7 +56,7 @@ export default function WireEdge(props: EdgeProps<WireEdgeType>) {
   const showRemove = Boolean(selected || data?.hovered);
   return (
     <>
-      <BaseEdge id={id} path={path} style={style} interactionWidth={28} />
+      <BaseEdge id={id} path={path} style={style} interactionWidth={44} />
       {showRemove && (
         <EdgeLabelRenderer>
           <button type="button" className="wire-remove nodrag nopan"

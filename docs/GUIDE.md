@@ -18,7 +18,7 @@ Detailed how-to for every feature. For the short version, see the [README](../RE
 - Use **+** to duplicate a card or **×** to delete it. Drag a box around several cards and press **Delete** or **Backspace**. One Undo brings the group and its connections back.
 - Use **Undo** and **Redo** in the toolbar or press Ctrl/Command+Z and Ctrl/Command+Shift+Z. Ctrl+Y also redoes an edit. History holds 200 edits for the open project. Reloading or switching projects starts a fresh history.
 - **New** (Project toolbar group and Settings) starts a blank project after confirming; the current canvas is kept under **Restore previous workspace** in Settings. **Save** and **Save As** are the first things in Settings. **Save** (Ctrl/Command+S) overwrites the current project — no picker when the file/name is known (download browsers re-download the same name). **Save As** (Ctrl/Command+Shift+S) makes a new named copy.
-- Mouse wheel zooms the canvas even hovering a card; over a waveform it zooms the waveform instead (inner lists still scroll). **W A S D** always pans (Shift: fast) — those keys are reserved for the canvas and never play notes or pads. **Arrange** (View) lays sound cards out grouped by named color on the left (stable color order every time), each group a grid sized by its count (2 cards = 2×1, 4 = 2×2, 6 = 3×2), modulators in a column to the right with effects below them; Pattern/Sequencer/New Sound sit in the sound zone. Name a color in the card color popover to make it a group (e.g. blue = Drums).
+- Mouse wheel zooms the canvas even hovering a card; over a waveform it zooms the waveform instead (inner lists still scroll). **W A S D** always pans (Shift: fast) — those keys are reserved for the canvas and never play notes or pads. **Arrange** (View) lays sound cards out grouped by named color on the left (stable color order every time), each group a grid sized by its count (2 cards = 2×1, 4 = 2×2, 6 = 3×2), modulators in a column to the right with effects below them; Pattern/Sequencer/New Sound sit in the sound zone. Name a color in the card color popover to make it a group (e.g. blue = Drums). **Zoom selection** (View, or **Shift+F**) fits the selected card(s) in view.
 
 ## Card names
 
@@ -36,7 +36,7 @@ SoundThing reconnects MIDI automatically when the browser has saved permission f
 
 ## Sync a loop to master tempo
 
-1. Set master **BPM** in the footer and choose **Loop** on the sample card.
+1. Set master **BPM** in the footer (type it, or press **Tap** in time — taps are averaged, a pause resets) and choose **Loop** on the sample card.
 2. Press **SYNC** (in the transport strip: Play/Stop/Mode/**● Rec**/**From**/SYNC) to beatmatch to master BPM; pick **Beat** or **Bar** launch quantize, hold **− / +** to bend tempo temporarily.
 3. Press **Play**. Trim rhythmic regions to whole beats for consistent repeats.
 
@@ -180,7 +180,7 @@ Projects that use **Loop while held** on a rack or individual pad require SoundT
 
 Double-click a card name to rename it or use the color swatch to change the border. Sound cards have Mute (M), Solo (S), Pan and Width. Width is 100% by default, 0% sums to mono, and values above 100% widen stereo. Mono audio keeps its level. Map automation or an LFO to Pan or Width using the same controls as Level. Width applies before Pan, after the single-card and overdub capture taps. Master recording follows the audible mix. Muting and soloing gate the sound's output and its sidechain feeds while playback continues.
 
-Wires hang like patch cables between the big ring ports; a wire into its own card (self-modulation, self-feedback) loops below the card. Hover a wire to see its signal type, connected cards and any mapped knobs. To remove a wire: click it and press the × that appears (or Delete), click either port and use **Remove** in the port's wire list, or drag the target end onto empty canvas. Audio returns to Master. Disconnecting a modulation wire removes all mappings between those two cards.
+Wires hang like patch cables between the big ring ports; a wire into its own card (self-modulation, self-feedback) loops below the card. Hover a wire to see its signal type, connected cards and any mapped knobs. To remove a wire: right-click it and choose **Delete**, click it and press the × that appears (or Delete), click either port and use **Remove** in the port's wire list, or drag the target end onto empty canvas. Wires have a wide invisible hit area and highlight on hover, so they are easy to grab. Audio returns to Master. Disconnecting a modulation wire removes all mappings between those two cards.
 
 Use ⧉ or Shift-click + to duplicate a sound card with settings intact. Copies start stopped and omit exclusive MIDI mappings, external tempo references and solo state. Wires hides visual connections without changing routing. **Panic** stops everything now: Pattern playback, sample loops and players, held notes and drum pads, the metronome, and delay/reverb/feedback tails ringing inside effects. **Protect local storage** in Settings (beside Save/Save As) asks the browser to keep SoundThing's local projects/samples instead of auto-clearing them, and reports the result (protected, declined, or already protected) in place. The footer only warns when storage is at risk (protection denied/unavailable, nearly full) or autosave fails; clicking the warning opens Settings.
 
