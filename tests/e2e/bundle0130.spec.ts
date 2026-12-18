@@ -30,7 +30,9 @@ test("wheel zooms hovering a card, WASD pans, Arrange groups by named color", as
     (el) => (el as HTMLElement).style.transform);
   const before = await transform();
   const box = (await one.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + 120);
+  // Hover the card heading: the waveform keeps its own wheel zoom, so
+  // canvas wheel-zoom applies to the rest of the card.
+  await page.mouse.move(box.x + box.width / 2, box.y + 14);
   await page.mouse.wheel(0, -600);
   await expect.poll(transform).not.toBe(before);
 

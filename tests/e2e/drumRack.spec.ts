@@ -207,7 +207,7 @@ test("slice fades stay aligned during a live marker drag, on commit and after Un
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 + bounds.width / 8, box.y + box.height / 2, { steps: 6 });
   await page.mouse.up();
-  const guide = wave.locator(".waveform-fade.in");
+  const guide = wave.locator(".waveform-fade-line.in");
   const selection = wave.locator(".waveform-selection");
   const marker = (await wave.getByRole("button", { name: "Slice 1 marker", exact: true }).boundingBox())!;
   const before = (await guide.boundingBox())!;
@@ -291,7 +291,7 @@ test("moves the first marker both ways and plays the pad with independent fades,
   await rack.getByRole("slider", { name: "Pad pitch" }).press("ArrowRight");
   await rack.getByRole("slider", { name: "Pad release" }).press("Home");
   await rack.getByRole("combobox", { name: "Pad trigger mode" }).selectOption("gate");
-  await expect(wave.locator(".waveform-fade.in")).toBeVisible();
+  await expect(wave.locator(".waveform-fade-line.in")).toBeVisible();
   await rack.getByRole("button", { name: "Arm", exact: true }).press("Enter");
 
   const pad = rack.getByRole("button", { name: /^Pad 1,/ });
@@ -729,7 +729,7 @@ test("top strip drags the nearest fade in a non-active slice, flags still drag p
   await expect(wave.getByRole("button", { name: "Slice 2 marker", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect.poll(async () => Number(await rack.getByRole("slider", { name: "Fade Out", exact: true }).inputValue()))
     .toBeGreaterThan(0.3);
-  await expect(wave.locator(".waveform-fade.out")).toHaveCount(1);
+  await expect(wave.locator(".waveform-fade-line.out")).toHaveCount(1);
   // Slice 1 untouched.
   await rack.getByRole("button", { name: /^Pad 1,/ }).click();
   await expect(rack.getByRole("slider", { name: "Fade Out", exact: true })).toHaveValue("0");

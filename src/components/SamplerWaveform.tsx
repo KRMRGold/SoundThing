@@ -630,7 +630,7 @@ export default function SamplerWaveform({
       const x = i / 40;
       return `${x * 100},${100 * (1 - fadeGain(incoming ? x : 1 - x, curve))}`;
     }).join(" ");
-    return <svg key={`line-${ctx.sliceIndex ?? "region"}-${side}`} className="waveform-fade-line" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"
+    return <svg key={`line-${ctx.sliceIndex ?? "region"}-${side}`} className={`waveform-fade-line ${incoming ? "in" : "out"}`} aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"
       style={{ left: `${percent(incoming ? ctx.start : ctx.end - seconds)}%`, width: `${100 * seconds / viewLength}%` }}>
       <polyline points={points} fill="none" vectorEffect="non-scaling-stroke" />
     </svg>;

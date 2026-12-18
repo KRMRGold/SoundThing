@@ -189,6 +189,8 @@ test("save and switch a theme from the playground and workspace settings",async(
   await page.reload();
   await page.getByRole("button",{name:"Settings",exact:true}).click();
   await expect(select.locator("option:checked")).toHaveText("My blue theme");
+  // Theme editor is closed by default since 0.130; open it for its controls.
+  await page.getByText("Theme editor",{exact:true}).click();
   await expect(page.getByRole("button",{name:"Delete my theme",exact:true})).toBeVisible();
   await page.getByLabel("Card surface",{exact:true}).fill("#556677");
   await page.getByRole("textbox",{name:"Theme name",exact:true}).fill("My second theme");

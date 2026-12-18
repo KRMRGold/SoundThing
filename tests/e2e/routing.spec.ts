@@ -1026,6 +1026,12 @@ test("EQ card graph points and knobs edit bands", async ({ page }) => {
   // Drag band 3 point up/right: gain and frequency both move.
   const point = eq.getByRole("slider", { name: "Band 3 Peak 2 point" });
   await expect(point).toHaveAttribute("aria-valuetext", /1\.6 kHz, 0 dB/);
+  // Fit first and hover the point: raw mouse coordinates bypass
+  // Playwright's hit-target check, so a card still settling (or a point
+  // under the minimap/controls on a slower runner) made the drag miss
+  // entirely in hosted CI while passing locally.
+  await fit(page);
+  await point.hover();
   const box = await point.boundingBox();
   if (!box) throw new Error("EQ point has no box");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

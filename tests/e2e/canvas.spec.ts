@@ -229,7 +229,9 @@ test("waveform, settings and transport interactions stay inside the sound card",
   const card = nodes.first();
   const bounds = (await card.boundingBox())!;
   expect(bounds.height / bounds.width).toBeGreaterThanOrEqual(0.8);
-  expect(bounds.height / bounds.width).toBeLessThanOrEqual(1.2);
+  // Tempo section is always visible since 0.129 (was a closed <details>),
+  // so the default card is taller than the old 1.2 ratio bound.
+  expect(bounds.height / bounds.width).toBeLessThanOrEqual(1.35);
   const before = await translations(nodes);
   const beforeView = await viewport(page);
   const waveform = card.getByRole("group", { name: /sample playback region/i });

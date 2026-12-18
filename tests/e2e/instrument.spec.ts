@@ -242,7 +242,11 @@ test("learned MIDI buttons play, overdub, and undo a loop alongside instrument n
   const button = (name: string) => loop.getByRole("button", { name, exact: true });
   await loop.getByRole("combobox", { name: "Mode" }).selectOption("loop");
   await loop.getByRole("combobox", { name: "Record from" }).selectOption({ label: "Instrument · tone.wav" });
-  await loop.getByText("MIDI Learn", { exact: true }).click();
+  // Mode=Loop grows the card (DJ sync strip + overdub controls), pushing
+  // MIDI Learn under the bottom-left minimap, which intercepts the click
+  // until the test times out; open it by keyboard, as elsewhere in this
+  // file. (Fit View does not help: both cards already fit the viewport.)
+  await loop.getByText("MIDI Learn", { exact: true }).press("Enter");
   await enableMidiInSettings(page, loop, true);
   await page.getByRole("combobox", { name: "MIDI channel" }).selectOption("1");
   await closeSettings(page);
@@ -414,7 +418,7 @@ test("the instrument Pitch knob retunes a held note and MIDI bend applies on top
   await expect(card.locator('[data-note="62"]')).toHaveAttribute("data-root", "true");
   await card.getByRole("combobox", { name: "Hold" }).selectOption("loop");
   await card.getByRole("slider", { name: "Fade In", exact: true }).press("ArrowRight");
-  await expect(card.locator(".waveform-fade.in")).toBeVisible();
+  await expect(card.locator(".waveform-fade-line.in")).toBeVisible();
   await enableMidiInSettings(page);
   await send(page, [0x90, 62, 127]);
   await expect(card.getByLabel("Last note")).toHaveText("MIDI · D4");

@@ -358,6 +358,8 @@ test("two simultaneous cleanup requests preserve the other tab’s sources", asy
   expect((await inventory(page)).sources).toHaveLength(2);
   // Autosave makes the other tab's canvas the shared current workspace, so
   // its source stays protected until that card is deleted there.
+  // Settings overlays the canvas since 0.129 and covers the card; close it first.
+  await other.getByRole("button", { name: "Close settings", exact: true }).click();
   await other.locator(".sound-thing").filter({ hasText: "other.wav" })
     .getByRole("button", { name: "Delete card" }).click();
   await expect(other.locator(".sound-thing")).toHaveCount(1);

@@ -40,7 +40,9 @@ test("browses subfolders, exports a faded WAV safely and reloads an editable car
   const canvas = page.locator(".canvas-wrap");
   const initialWidth = (await canvas.boundingBox())!.width;
   const files = await openFiles(page);
-  expect((await canvas.boundingBox())!.width).toBeLessThan(initialWidth);
+  // Panels overlay the canvas since 0.129 instead of shrinking it.
+  expect((await canvas.boundingBox())!.width).toBe(initialWidth);
+  await expect(files).toBeVisible();
   await files.getByRole("button", { name: "Choose folder…" }).click();
   await files.getByRole("button", { name: "Parent folder" }).click();
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem("folder-start"))).toBe("Samples");

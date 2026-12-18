@@ -438,15 +438,15 @@ test("waveform fade handles preview, commit, undo and reset on samples and instr
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + (side === "in" ? 1 : -1) * width / 6, y, { steps: 6 });
-    await expect(wave.locator(`.waveform-fade.${side}`)).toBeVisible();
+    await expect(wave.locator(`.waveform-fade-line.${side}`)).toBeVisible();
     await expect(knob).toHaveValue("0");
     await page.mouse.up();
     expect(Number(await knob.inputValue())).toBeCloseTo(0.5, 1);
     await expect(wave.locator(".waveform-playhead")).toBeVisible();
   }
   await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect(wave.locator(".waveform-fade.out")).toHaveCount(0);
-  await expect(wave.locator(".waveform-fade.in")).toBeVisible();
+  await expect(wave.locator(".waveform-fade-line.out")).toHaveCount(0);
+  await expect(wave.locator(".waveform-fade-line.in")).toBeVisible();
   await sample.getByRole("button", { name: "Create instrument" }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
   const instrument = page.getByRole("article", { name: "Instrument sampler-tones.wav" });
@@ -463,8 +463,8 @@ test("fade knobs commit with playback running and undo leaves the playhead activ
   await card.getByRole("button", { name: "Play", exact: true }).click();
   const fadeIn = card.getByRole("slider", { name: "Fade In", exact: true });
   const fadeOut = card.getByRole("slider", { name: "Fade Out", exact: true });
-  const inGuide = card.locator(".waveform-fade.in");
-  const outGuide = card.locator(".waveform-fade.out");
+  const inGuide = card.locator(".waveform-fade-line.in");
+  const outGuide = card.locator(".waveform-fade-line.out");
   const playhead = card.locator(".waveform-playhead");
   await expect(playhead).toBeVisible();
   const bounds = (await fadeIn.boundingBox())!;
