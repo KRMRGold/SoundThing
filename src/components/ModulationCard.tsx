@@ -1,4 +1,5 @@
 import { Handle, Position, useReactFlow } from "@xyflow/react";
+import { visualRefreshInterval } from "../adaptivePerformance";
 import { useContext, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from "react";
 import * as Tone from "tone";
 import { createPortal } from "react-dom";
@@ -51,9 +52,12 @@ function ModulationGraph({ settings, active, bpm, onChange }: {
     if (!active || !line || !element) return;
     let frame = 0;
     let visible = true;
-    const paint = () => {
+    let lastPaint = -Infinity;
+    const paint = (now: number) => {
       frame = 0;
       if (!visible) return;
+      if (now - lastPaint < visualRefreshInterval(0) - 1) { frame = requestAnimationFrame(paint); return; }
+      lastPaint = now;
       const time = Tone.immediate();
       const clock = settings.type === "pattern" || settings.rateMode === "sync" ? getModulationClock() : undefined;
       const beat = clock ? Math.max(0, clock.beat + (time - clock.time) * clock.bpm / 60) : 0;

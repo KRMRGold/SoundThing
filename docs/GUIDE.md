@@ -177,6 +177,8 @@ The canvas also autosaves to a local IndexedDB copy for the same browser profile
 
 Identical audio bytes share one stored copy. Each sound card keeps its own name, region, playback settings and position. If an older workspace refers to audio that was moved before SoundThing made a managed copy, first return those files to their original locations.
 
+- **Settings → Performance → Adaptive visuals** (Auto by default): under sustained heavy load SoundThing slows visual refresh — meters, playheads, spectrum, scope — in steps so audio and clicking stay smooth, then recovers when load drops. A small **Perf** indicator shows in the footer while throttled. Audio quality is never changed; set it to **Off** to always run visuals at full rate.
+
 Open **Settings → Storage** to see the stored audio used by the project, protected by saved workspaces or undo history, and eligible for cleanup. **Clean unused audio** asks before removing unused browser-stored audio. It does not save or download a project or delete your original files. Stop playing and paused sounds, and close other SoundThing tabs before cleaning.
 
 **Protect browser storage** asks the browser to keep the local copy. Clearing site data can still remove both workspace slots. Keep the downloaded `.soundthing` file somewhere safe.

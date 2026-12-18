@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { visualRefreshInterval } from "../adaptivePerformance";
 import { createLiveScope } from "../audio/liveScope";
 import { limiterReduction } from "../audio/cardMixer";
 import { observeVisibility } from "./visibility";
@@ -33,7 +34,7 @@ export default function LimiterVisual({ cardId, ceiling, bypass }: {
     let lastPaint = -Infinity;
     const tick = (now: number) => {
       request = requestAnimationFrame(tick);
-      if (!tap || now - lastPaint < refreshInterval - 1) return;
+      if (!tap || now - lastPaint < visualRefreshInterval(refreshInterval) - 1) return;
       lastPaint = now;
       const { width, height } = context.canvas;
       const center = height / 2;

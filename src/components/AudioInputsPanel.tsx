@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { visualRefreshInterval } from "../adaptivePerformance";
 import {
   loadAudioInputDevices, openAudioInputDevice, saveAudioInputDevices,
 } from "../audio/audioInput";
@@ -64,7 +65,7 @@ export default function AudioInputsPanel() {
     const samples = new Float32Array(512);
     const tick = (now: number) => {
       frame = requestAnimationFrame(tick);
-      if (now - last < 90) return;
+      if (now - last < visualRefreshInterval(90)) return;
       last = now;
       const next: Record<string, number> = {};
       analysers.forEach((analyser, deviceId) => {

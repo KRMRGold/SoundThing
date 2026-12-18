@@ -8,6 +8,7 @@ import CardKnob from "./CardKnob";
 import { maxMasterVolumeDb, minMasterVolumeDb } from "../audio/dynamics";
 import { masterEqIsDefault, type EqSettings } from "../audio/eq";
 import { EqEditor } from "./EqCard";
+import { visualRefreshInterval } from "../adaptivePerformance";
 
 export default function MasterMeter({ selected, limiter, onLimiterChange, eq, onEqChange }: {
   selected?: ScopeCard;
@@ -31,12 +32,18 @@ export default function MasterMeter({ selected, limiter, onLimiterChange, eq, on
   const [peakDb, setPeakDb] = useState(-Infinity);
   const [clipped, setClipped] = useState(false);
   const [reduction, setReduction] = useState(0);
-  useEffect(() => observeMasterPeak((peak) => {
-    const db = peak > 0 ? Math.round(200 * Math.log10(peak)) / 10 : -Infinity;
-    setPeakDb(db);
-    if (peak >= 1) setClipped(true);
-    setReduction(Math.round(masterLimiterReduction() * 10) / 10);
-  }), []);
+  useEffect(() => {
+    let lastPaint = -Infinity;
+    return observeMasterPeak((peak) => {
+      if (peak >= 1) setClipped(true);
+      const now = performance.now();
+      if (now - lastPaint < visualRefreshInterval(50)) return;
+      lastPaint = now;
+      const db = peak > 0 ? Math.round(200 * Math.log10(peak)) / 10 : -Infinity;
+      setPeakDb(db);
+      setReduction(Math.round(masterLimiterReduction() * 10) / 10);
+    });
+  }, []);
 
   const barDb = Math.max(-60, Math.min(peakDb, 0));
   const value = Number.isFinite(peakDb) ? `${peakDb > 0 ? "+" : ""}${peakDb.toFixed(1)} dBFS` : "Silence";

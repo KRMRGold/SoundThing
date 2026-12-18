@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { visualRefreshInterval } from "../adaptivePerformance";
 import {
   defaultEq, eqBandColors, eqBandLabels, eqBandTypes, eqResponseDb,
   maxEqFrequency, maxEqGainDb, maxEqQ, minEqFrequency, minEqQ, type EqSettings,
@@ -52,7 +53,7 @@ function EqGraph({ cardId, settings, selected, onSelect, onBand }: {
     let lastPaint = -Infinity;
     const tick = (now: number) => {
       request = requestAnimationFrame(tick);
-      if (!tap || now - lastPaint < 1000 / 30 - 1) return;
+      if (!tap || now - lastPaint < visualRefreshInterval(1000 / 30) - 1) return;
       lastPaint = now;
       const bins = tap.readSpectrum();
       const binHz = tap.sampleRate / 2 / bins.length;

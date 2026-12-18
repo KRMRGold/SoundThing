@@ -3,6 +3,7 @@ import { useContext } from "react";
 import { OverviewContext } from "./CardOverview";
 import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 import { drawWaveform, observeWaveformAppearance, type WaveformEnvelope } from "../audio/waveform";
+import { visualRefreshInterval } from "../adaptivePerformance";
 import { fadeCurves, fadeGain, fitSampleFades, type FadeCurve, type SampleFades } from "../audio/playback";
 
 const playheads = new Map<Element, () => void>();
@@ -10,9 +11,13 @@ const visiblePlayheads = new Set<() => void>();
 let playheadObserver: IntersectionObserver | undefined;
 let playheadFrame = 0;
 
-function drawPlayheads() {
+let lastPlayheadPaint = -Infinity;
+function drawPlayheads(now: number) {
   playheadFrame = 0;
-  for (const draw of visiblePlayheads) draw();
+  if (now - lastPlayheadPaint >= visualRefreshInterval(0) - 1) {
+    lastPlayheadPaint = now;
+    for (const draw of visiblePlayheads) draw();
+  }
   if (visiblePlayheads.size) playheadFrame = requestAnimationFrame(drawPlayheads);
 }
 

@@ -127,6 +127,7 @@ import { cardAudioType, carriesAudio, carriesPadSequence, dragCardAudio, readDra
 import { BeatOffsetControl, BpmInput, PlaybackTempoControl, type BeatReference } from "./components/TempoControls";
 import SamplerWaveform from "./components/SamplerWaveform";
 import StorageStatus, { useStorageProtection } from "./components/StorageStatus";
+import { setAdaptiveMode, startAdaptivePerformance, tierLabels, useAdaptiveMode, usePerformanceTier } from "./adaptivePerformance";
 import {
   backfillSourceHashes,
   findAudioSourceByHash,
@@ -1144,6 +1145,9 @@ function Canvas() {
     for (const sourceId of selectedSourceKey.split(",")) prefetchAudioSource(sourceId);
   }, [selectedSourceKey]);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const perfTier = usePerformanceTier();
+  const adaptiveMode = useAdaptiveMode();
+  useEffect(() => { startAdaptivePerformance(); }, []);
   const storageProtection = useStorageProtection();
   const [autosaveFailed, setAutosaveFailed] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -4445,6 +4449,15 @@ function Canvas() {
           </select></label>
         </section>
         <AudioInputsPanel />
+        <section aria-label="Performance">
+          <h2>Performance</h2>
+          <label>Adaptive visuals <select aria-label="Adaptive performance" value={adaptiveMode}
+            onChange={event => setAdaptiveMode(event.currentTarget.value === "off" ? "off" : "auto")}>
+            <option value="auto">Auto</option>
+            <option value="off">Off</option>
+          </select></label>
+          <p role="status">Visual refresh: {tierLabels[perfTier]}{perfTier > 0 ? " (throttled under load; audio unaffected)" : ""}</p>
+        </section>
         <section className="midi-controls" aria-label="MIDI">
           <h2>MIDI</h2>
           {!midi.enabled ? (
@@ -4552,6 +4565,9 @@ function Canvas() {
             title="Tap in time to set master BPM (averages taps; a pause resets)"
             disabled={busy !== null || Boolean(loopCapture.status?.fixed || loopCapture.status?.countIn)}
             onClick={tapTempo}>Tap{tapCount > 1 ? ` · ${tapCount}` : ""}</button></span>
+        {perfTier > 0 && <span className="perf-indicator" role="status" data-perf-tier={perfTier}
+          title="Adaptive performance: visual refresh throttled under load; audio unaffected. Settings → Performance to turn off.">
+          Perf · {tierLabels[perfTier]}</span>}
         <MasterMeter selected={scopeCard && { id: scopeCard.id, name: scopeCard.data.sourceName }} limiter={masterLimiter} onLimiterChange={applyMasterLimiter} eq={masterEq} onEqChange={applyMasterEq} />
         {(autosaveFailed || storageProtection.atRisk) && (
           <button type="button" className="storage-warning" onClick={() => setSettingsOpen(true)}

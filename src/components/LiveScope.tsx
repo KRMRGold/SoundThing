@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createLiveScope } from "../audio/liveScope";
 import { observeVisibility } from "./visibility";
+import { visualRefreshInterval } from "../adaptivePerformance";
 
 export type ScopeCard = { id: string; name: string };
 
@@ -49,7 +50,7 @@ function ScopeTrace({ cardId }: { cardId: string | null | undefined }) {
     let request = 0;
     let lastPaint = -Infinity;
     const tick = (now: number) => {
-      if (tap && now - lastPaint >= refreshInterval - 1) {
+      if (tap && now - lastPaint >= visualRefreshInterval(refreshInterval) - 1) {
         drawScope(context, tap.read());
         lastPaint = now;
       }
