@@ -16,6 +16,12 @@ export function hasFadeCurves(value: { fadeInCurve?: unknown; fadeOutCurve?: unk
 
 export const minPlaybackRate = 0.05;
 export const maxPlaybackRate = 4;
+// Speed range of the sample-card BPM knob on cards without loop tempo:
+// the half-to-double range the Rate knob it replaced always had. Loop
+// cards with tempo (manual or SYNC) keep the wider engine range above,
+// as their BPM knob did before it became always visible.
+export const minCardRate = 0.5;
+export const maxCardRate = 2;
 export const maxLoopCrossfadeMs = 250;
 
 export function validLoopCrossfade(value: unknown): value is number {

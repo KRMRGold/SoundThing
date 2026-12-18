@@ -4,9 +4,9 @@ import { expectRecordingSignal } from "../fixtures/recordingPreview";
 import { dropAudio, projectAction, readyCanvas } from "../fixtures/canvasActions";
 
 function sample(page: Page, name: string) {
-  return page.locator(".sound-thing").filter({
-    has: page.getByText(name, { exact: true }),
-  });
+  // Article role, not card text: every card's Record-from select also
+  // lists this name as an option once a second card exists (0.140).
+  return page.getByRole("article", { name, exact: true });
 }
 
 async function importTone(page: Page, name: string, frequencies: number[]) {
@@ -448,7 +448,7 @@ test("record audio already playing and play the take back", async ({ page }) => 
   await expect(stop).toBeVisible();
   await expectRecordingSignal(page, 0.4);
   await stop.click();
-  const take = page.locator(".sound-thing").filter({ hasText: /Recording\.(webm|ogg|m4a)/ });
+  const take = page.getByRole("article", { name: /Recording\.(webm|ogg|m4a)/ });
   await expect(take).toBeVisible();
   await expect(page.getByRole("group", { name: "Recording preview", exact: true })).toHaveCount(0);
   await fit(page);
@@ -484,7 +484,7 @@ test("New Sound card shows all tools, tone carries knobs, file stages until Make
   await second.getByRole("button", { name: "Open file", exact: true }).click();
   await (await chooser).setFiles({ name: "staged.wav", mimeType: "audio/wav", buffer: Buffer.from(wav) });
   await expect(second.getByText("staged.wav", { exact: true })).toBeVisible();
-  await expect(sample(page, "staged.wav")).toHaveCount(1); // still the blank card showing the name
+  await expect(sample(page, "staged.wav")).toHaveCount(0); // staged on the blank card, no sample card yet
   await second.getByRole("button", { name: "Make sample card →", exact: true }).click();
-  await expect(sample(page, "staged.wav").last().getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  await expect(sample(page, "staged.wav").getByRole("button", { name: "Play", exact: true })).toBeVisible();
 });

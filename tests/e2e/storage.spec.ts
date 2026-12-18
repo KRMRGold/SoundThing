@@ -38,7 +38,9 @@ async function importAudio(page: Page, audio: AudioSourceRecord) {
   await dropAudio(page, {
     name: audio.name, mimeType: audio.mimeType, buffer: Buffer.from(await audio.blob.arrayBuffer()),
   });
-  await expect(page.locator(".sound-thing").getByText(audio.name, { exact: true })).toBeVisible();
+  // Article role, not card text: every card's Record-from select also
+  // lists this name as an option once a second card exists (0.140).
+  await expect(page.getByRole("article", { name: audio.name, exact: true })).toBeVisible();
   await readyCanvas(page);
 }
 
@@ -278,8 +280,11 @@ test("a long stereo file can be declined before SoundThing stores it", async ({ 
 });
 
 async function removeCard(page: Page, name: string) {
-  const node = page.locator(".react-flow__node").filter({ hasText: name });
-  await node.getByText(name, { exact: true }).click();
+  // By article role: other cards' Record-from selects list this name as
+  // an option too (0.140), so text matching finds every node.
+  const card = page.getByRole("article", { name, exact: true });
+  const node = page.locator(".react-flow__node", { has: card });
+  await card.getByText(name, { exact: true }).click();
   await expect(node).toHaveClass(/\bselected\b/);
   await page.keyboard.press("Backspace");
   await expect(node).toHaveCount(0);
@@ -317,9 +322,9 @@ test("cleanup keeps shared and recovery audio and removes only a confirmed unuse
   await expect(page.getByText(/There is no unused audio to remove/)).toBeVisible();
   expect((await inventory(page)).sources).toHaveLength(3);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect(page.getByText("unused.wav", { exact: true })).toBeVisible();
+  await expect(page.getByRole("article", { name: "unused.wav", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Redo", exact: true }).click();
-  await expect(page.getByText("unused.wav", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("article", { name: "unused.wav", exact: true })).toHaveCount(0);
   await save(page);
   await page.reload();
   await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
@@ -344,7 +349,7 @@ test("cleanup keeps shared and recovery audio and removes only a confirmed unuse
 
   await projectAction(page, "Restore previous workspace");
   await expect(page.getByText("Restored the previous workspace.", { exact: true })).toBeVisible();
-  const recovered = page.locator(".sound-thing").filter({ hasText: "recovery-only.wav" });
+  const recovered = page.getByRole("article", { name: "recovery-only.wav", exact: true });
   await recovered.getByRole("button", { name: "Play", exact: true }).press("Enter");
   await expect(recovered.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
 });
@@ -365,7 +370,7 @@ test("two simultaneous cleanup requests preserve the other tab’s sources", asy
   // its source stays protected until that card is deleted there.
   // Settings overlays the canvas since 0.129 and covers the card; close it first.
   await other.getByRole("button", { name: "Close settings", exact: true }).click();
-  await other.locator(".sound-thing").filter({ hasText: "other.wav" })
+  await other.getByRole("article", { name: "other.wav", exact: true })
     .getByRole("button", { name: "Delete card" }).click();
   await expect(other.locator(".sound-thing")).toHaveCount(1);
   await expect.poll(async () => (await inventory(page)).current!.soundThings

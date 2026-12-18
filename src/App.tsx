@@ -60,7 +60,7 @@ import {
   type PreparedAudioSource,
 } from "./audio/engine";
 import { largeAudioSize } from "./audio/importSize";
-import { maxLoopCrossfadeMs, maxPlaybackRate, minPlaybackRate, normalizeSampleFades, type SampleFades } from "./audio/playback";
+import { maxCardRate, maxLoopCrossfadeMs, maxPlaybackRate, minCardRate, minPlaybackRate, normalizeSampleFades, type SampleFades } from "./audio/playback";
 import { prepareLoopBuffer } from "./audio/loopBuffer";
 import { maxOverdubs, renderOverdub, type OverdubSource, type OverdubVersion } from "./audio/overdub";
 import { allLoopMidiActions, loopMidiActions, midiTriggerKey, recordMidiActions, type LoopMidiAction, type LoopMidiBindings, type MidiTrigger } from "./audio/loopMidi";
@@ -624,6 +624,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           {Number((loopTempo.originalBpm * data.playbackRate).toFixed(2))} BPM
         </output> : <PlaybackTempoControl originalBpm={bpmOriginal}
           rate={followsTempo ? masterBpm / bpmOriginal : data.playbackRate}
+          {...(!loopTempo && { minRate: minCardRate, maxRate: maxCardRate })}
           onRateChange={changePlaybackRate} />}
         <CardKnob label="Pitch" min={-maxSamplePitch} max={maxSamplePitch} step={1} resetValue={0}
           value={data.samplePitch ?? 0} display={value => `${value > 0 ? "+" : ""}${value} st`}
@@ -2091,15 +2092,22 @@ function Canvas() {
     const current = nodesRef.current.find((node) => node.id === id)?.data;
     if (!current) return;
     const sameClock = sameTempoClock(current.tempo, tempo);
+    // Seeding a free tempo (first BPM/Beat Offset turn on a card without
+    // one, 0.139) or removing it again is not an audible clock change:
+    // the loop was already playing free at its playback rate, so keep it
+    // playing instead of stopping it like a SYNC on/off transition.
+    const keepsPlaying = sameClock
+      || (!current.tempo && tempo?.sync === "off")
+      || (current.tempo?.sync === "off" && !tempo);
     const changedPlacement = changedBeatPlacement(current.tempo, tempo);
     const changedLink = current.tempo?.linkReferenceId !== tempo?.linkReferenceId;
     if (sameClock && !changedPlacement && !changedLink) return;
     cancelOverdub(id);
-    if (sameClock && tempo && changedPlacement && !changedLink) updateSoundThingBeatTiming(id, current, current.tempo, tempo);
-    if (!sameClock) stopSoundThing(id);
+    if (keepsPlaying && tempo && changedPlacement && !changedLink) updateSoundThingBeatTiming(id, current, current.tempo, tempo);
+    if (!keepsPlaying) stopSoundThing(id);
     const playbackRate = changedLink && !tempo?.linkReferenceId ? getFreeLoopPlaybackRate(id) ?? current.playbackRate : current.playbackRate;
     editNodes((current) => current.map((node) => node.id === id
-      ? { ...node, data: { ...node.data, tempo, playbackRate, ...(!sameClock && { playing: false, paused: false }) } } : node));
+      ? { ...node, data: { ...node.data, tempo, playbackRate, ...(!keepsPlaying && { playing: false, paused: false }) } } : node));
   }, [cancelOverdub, editNodes]);
 
   const alignBeats = useCallback((targetId: string, referenceId: string) => {

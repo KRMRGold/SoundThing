@@ -40,17 +40,19 @@ export function BpmInput({ label, value, onChange, optional = false, disabled = 
   />;
 }
 
-export function PlaybackTempoControl({ originalBpm, rate, onRateChange }: {
+export function PlaybackTempoControl({ originalBpm, rate, minRate = minPlaybackRate, maxRate = maxPlaybackRate, onRateChange }: {
   originalBpm: number;
   rate: number;
+  minRate?: number;
+  maxRate?: number;
   onRateChange: (rate: number) => void;
 }) {
   const bpmAtRate = (speed: number) => Number((originalBpm * speed).toPrecision(12));
-  const min = bpmAtRate(minPlaybackRate);
-  const max = bpmAtRate(maxPlaybackRate);
+  const min = bpmAtRate(minRate);
+  const max = bpmAtRate(maxRate);
   const bpm = bpmAtRate(rate);
   const changeBpm = (next: number | undefined) => {
-    if (next !== undefined && next !== bpm) onRateChange(Math.max(minPlaybackRate, Math.min(maxPlaybackRate, next / originalBpm)));
+    if (next !== undefined && next !== bpm) onRateChange(Math.max(minRate, Math.min(maxRate, next / originalBpm)));
   };
   return <div className="card-playback-tempo">
     <CardKnob label="BPM" resetValue={originalBpm} min={min} max={max} step={1} value={bpm} dragRange={originalBpm} exactValue commitOnRelease

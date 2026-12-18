@@ -18,6 +18,10 @@ test("DJ sync: sample SYNC strip, quantized sequencer launch, no beat dots, pers
   const bpmKnob = card.getByRole("slider", { name: "BPM", exact: true });
   await expect(bpmKnob).toBeVisible();
   await expect(card.getByRole("spinbutton", { name: "Playback BPM", exact: true })).toHaveValue("120");
+  // No loop tempo yet: the BPM knob keeps the old Rate knob's
+  // half-to-double range around the seeded original (120 -> 60..240).
+  await expect(bpmKnob).toHaveAttribute("min", "60");
+  await expect(bpmKnob).toHaveAttribute("max", "240");
   const beforeBox = (await bpmKnob.boundingBox())!;
   const beforeCard = (await card.boundingBox())!;
   await sync.click();
