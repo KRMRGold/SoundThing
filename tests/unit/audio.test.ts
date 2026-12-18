@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { fixtureSampleRate, makeClickWav, makeToneWav } from "../fixtures/audio";
-import { joinWithSilence, rebaseAudioParts, renderNormalizedAudio, splitSequenceForSilence } from "../../src/audio/sampleEditing";
+import { joinWithSilence, rebaseAudioParts, renderDrawnAudio, renderNormalizedAudio, splitSequenceForSilence } from "../../src/audio/sampleEditing";
 
 test("writes deterministic mono PCM tone data with the expected length", () => {
   const options = { sampleRate: 24_000, segments: [{ freq: 440, seconds: 0.1 }, { freq: 880, seconds: 0.2 }] };
@@ -86,4 +86,22 @@ test("peak normalization shares one stereo gain and preserves the original sourc
   const pad = renderNormalizedAudio(audio, 2 / 48_000, audio.duration, 2 / 48_000, audio.duration)!;
   expect(new DataView(await pad.arrayBuffer()).getUint32(40, true)).toBe(2 * 2 * 4);
   expect(renderNormalizedAudio({ ...audio, getChannelData: () => new Float32Array(4) }, 0, audio.duration)).toBeNull();
+});
+
+test("drawn stroke replaces samples between its points and leaves the rest intact", async () => {
+  const channels = [new Float32Array([0.1, 0.2, 0.3, 0.4, 0.5]), new Float32Array([-0.1, -0.2, -0.3, -0.4, -0.5])];
+  const audio = {
+    duration: 5 / 48_000, sampleRate: 48_000, length: 5, numberOfChannels: 2,
+    getChannelData: (index: number) => channels[index],
+  } as AudioBuffer;
+  const output = renderDrawnAudio(audio, [
+    { time: 1 / 48_000, value: 1 }, { time: 3 / 48_000, value: -1 },
+  ]);
+  const frames = new DataView(await output.arrayBuffer());
+  const sample = (frame: number, channel: number) => frames.getFloat32(44 + (frame * 2 + channel) * 4, true);
+  expect(sample(0, 0)).toBeCloseTo(0.1);
+  expect(sample(1, 0)).toBeCloseTo(1);
+  expect(sample(2, 1)).toBeCloseTo(0);
+  expect(sample(3, 0)).toBeCloseTo(-1);
+  expect(sample(4, 1)).toBeCloseTo(-0.5);
 });

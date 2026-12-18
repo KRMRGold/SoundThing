@@ -11,7 +11,7 @@ import EnvelopeControls from "./EnvelopeControls";
 import FadeControls from "./FadeControls";
 import SamplerWaveform from "./SamplerWaveform";
 import SilenceControls from "./SilenceControls";
-import type { SilenceEdit } from "../audio/sampleEditing";
+import type { DrawEdit, SilenceEdit } from "../audio/sampleEditing";
 import { BpmInput } from "./TempoControls";
 import { emptyRackSequence, resizeRackSequence, stepLengths, toggleRackStep } from "../audio/sequencer";
 import DjSyncStrip from "./DjSyncStrip";
@@ -33,7 +33,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
   onChange: (value: DrumRackSettings, bookmarksOnly?: boolean) => void;
   onPlay: (index: number) => Promise<(() => void) | undefined>;
   onDropSample: (index: number, transfer: DataTransfer) => void;
-  onAudioEdit: (index: number, edit: SilenceEdit | "reverse" | "normalize" | "trim-silence") => void;
+  onAudioEdit: (index: number, edit: SilenceEdit | DrawEdit | "reverse" | "normalize" | "trim-silence") => void;
   onSequenceCard: () => void;
   level: ReactNode;
   panWidth: ReactNode;
@@ -249,6 +249,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
           onDragRegion={(transfer) => dragCardAudio(transfer, id, previewIndex)} readOnly={previewIndex !== index} minimumRegion={minimumSlice}
           active={playing.has(previewIndex)} viewSwitch={{ label: "Slices", onClick: () => setShowSlices(true) }}
           playing={playing.has(previewIndex)} paused={false} readPlayhead={readPreviewPlayhead}
+          onDrawAudio={previewIndex === index ? (points) => onAudioEdit(index, { drawPoints: points }) : undefined}
           onRegionChange={({ sampleStart: start, sampleEnd: end }) => {
             if (previewIndex === index && (preview.start !== start || preview.end !== end)) updatePad({ start, end });
           }} /> :
@@ -256,6 +257,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
         fades={selectedSlice} onFadesChange={selectedSlice && !sample ? updatePad : undefined}
         onDragRegion={slice && !sample ? (transfer) => dragCardAudio(transfer, id, index) : undefined}
         playing={playingSlices.length > 0} paused={false} readPlayhead={readSlicePlayhead} minimumRegion={minimumSlice}
+        onDrawAudio={selectedSlice && !sample ? (points) => onAudioEdit(index, { drawPoints: points }) : undefined}
         onRegionChange={({ sampleEnd }) => {
           if (selectedSlice && sampleEnd !== selectedSlice.end) {
             onChange(withRackSlices(rack, { ...slices, [index]: { ...selectedSlice, end: sampleEnd } }));

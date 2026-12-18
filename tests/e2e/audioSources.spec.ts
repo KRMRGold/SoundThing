@@ -209,7 +209,7 @@ test("draw audio on a blank card and combine selected regions on a single card",
   await expect(matches.getByRole("slider", { name: "Start", exact: true })).toHaveValue("2");
   await newCard.click();
   await fit(page);
-  await copyRegion(page, matches, blank);
+  await copyRegion(page, matches, page.getByRole("article", { name: "Blank sound", exact: true }).last());
   await expect(sample(page, "two-tones.wav")).toHaveCount(2);
   await copyRegion(page, drawn, sample(page, "two-tones.wav").last());
   await fit(page);
@@ -222,17 +222,18 @@ test("draw audio on a blank card and combine selected regions on a single card",
   await combined.getByText("3 clips", { exact: true }).press("Enter");
   await expect(combined.getByText("Silence · 125 ms", { exact: true })).toBeVisible();
   await expect(combined.getByRole("button", { name: "Move clip 2 earlier" })).toBeEnabled();
-  await combined.getByRole("button", { name: "Play", exact: true }).click();
+  // Extra creation card shifts Fit View; Play can sit under the minimap.
+  await combined.getByRole("button", { name: "Play", exact: true }).press("Enter");
   await hear(page, 880);
 
   const other = await saveAndOpen(page, testInfo);
   try {
     const restored = other.locator(".sound-thing").filter({ hasText: "3 clips" });
-    await restored.getByRole("button", { name: "Play", exact: true }).click();
+    await restored.getByRole("button", { name: "Play", exact: true }).press("Enter");
     await hear(other, 880);
-    await restored.getByText("3 clips", { exact: true }).click();
+    await restored.getByText("3 clips", { exact: true }).press("Enter");
     await expect(restored.getByText("Silence · 125 ms", { exact: true })).toBeVisible();
-    await restored.getByRole("button", { name: "Remove clip 2" }).click();
+    await restored.getByRole("button", { name: "Remove clip 2" }).press("Enter");
     await expect(restored).toHaveCount(0);
     await expect(other.getByText("2 clips", { exact: true })).toBeVisible();
     await expect(other.getByText("Silence · 125 ms", { exact: true })).toHaveCount(0);
@@ -473,7 +474,7 @@ test("New Sound card shows all tools, tone carries knobs, file stages until Make
 
   // File tool stages the chosen file; nothing converts until Make.
   await page.getByRole("button", { name: "Sound", exact: true }).click();
-  const second = page.getByRole("article", { name: "Blank sound", exact: true });
+  const second = page.getByRole("article", { name: "Blank sound", exact: true }).last();
   await second.getByRole("button", { name: "File", exact: true }).click();
   const wav = makeToneWav({ segments: [{ freq: 330, seconds: 1 }] });
   const chooser = page.waitForEvent("filechooser");
@@ -482,5 +483,5 @@ test("New Sound card shows all tools, tone carries knobs, file stages until Make
   await expect(second.getByText("staged.wav", { exact: true })).toBeVisible();
   await expect(sample(page, "staged.wav")).toHaveCount(1); // still the blank card showing the name
   await second.getByRole("button", { name: "Make sample card →", exact: true }).click();
-  await expect(sample(page, "staged.wav").getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  await expect(sample(page, "staged.wav").last().getByRole("button", { name: "Play", exact: true })).toBeVisible();
 });

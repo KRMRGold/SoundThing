@@ -13,7 +13,9 @@ export const maxParts = 64;
 export const maxSilenceMs = 10_000;
 export type SilenceInsertion = { lengthMs: number; smoothEdges: boolean } & ({ at: number } | { afterRegion: number });
 export type SilenceEdit = SilenceInsertion | { silenceSelection: true; smoothEdges: boolean };
-export type AudioEdit = SilenceEdit | "keep-selection" | "reverse" | "normalize" | "trim-silence";
+export type DrawPoint = { time: number; value: number };
+export type DrawEdit = { drawPoints: DrawPoint[] };
+export type AudioEdit = SilenceEdit | DrawEdit | "keep-selection" | "reverse" | "normalize" | "trim-silence";
 const renderRate = 48_000;
 
 // Preserve the selected material, including a gap inserted at either selection edge.
@@ -121,6 +123,31 @@ export function renderSilencedAudio(audio: AudioBuffer, start: number, end: numb
     }
     return samples;
   });
+  return encodeWave(channels, rate, true);
+}
+
+// Alt-drag drawing on a waveform: the stroke replaces the samples between
+// its first and last point (linear interpolation, same value every channel);
+// audio outside the stroke and outside the clip range is untouched.
+export function renderDrawnAudio(audio: AudioBuffer, points: DrawPoint[], clipStart = 0, clipEnd = audio.duration) {
+  const rate = audio.sampleRate;
+  const from = Math.max(0, Math.round(clipStart * rate));
+  const to = Math.min(audio.length, Math.round(clipEnd * rate));
+  if (from >= to) throw new Error("The selected audio is too short to draw on.");
+  const stroke = points
+    .filter((point) => Number.isFinite(point.time) && Number.isFinite(point.value))
+    .map((point) => ({ frame: Math.round(point.time * rate), value: Math.max(-1, Math.min(1, point.value)) }))
+    .sort((a, b) => a.frame - b.frame);
+  if (!stroke.length) throw new Error("Draw across the waveform to edit it.");
+  const channels = Array.from({ length: audio.numberOfChannels }, (_, index) => audio.getChannelData(index).slice(from, to));
+  let segment = 0;
+  for (let frame = Math.max(from, stroke[0].frame); frame <= Math.min(to - 1, stroke[stroke.length - 1].frame); frame++) {
+    while (segment < stroke.length - 2 && stroke[segment + 1].frame < frame) segment++;
+    const a = stroke[segment];
+    const b = stroke[Math.min(segment + 1, stroke.length - 1)];
+    const value = b.frame > a.frame ? a.value + (b.value - a.value) * (frame - a.frame) / (b.frame - a.frame) : b.value;
+    for (const samples of channels) samples[frame - from] = value;
+  }
   return encodeWave(channels, rate, true);
 }
 

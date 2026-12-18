@@ -134,10 +134,12 @@ export default function EmptySound({ onStageFile, onMakeStaged, onGenerate, prev
       if (chosen) onStageFile(chosen);
       event.target.value = "";
     }} />
-    <svg role="img" aria-label="Draw waveform" className={`wave-drawing creation-canvas${tool === "draw" ? " drawable" : ""}`}
+    <svg role="img" aria-label="Draw waveform" className="wave-drawing creation-canvas drawable"
       viewBox="0 0 511 100" preserveAspectRatio="none"
       onPointerDown={(event) => {
-        if (tool !== "draw" || event.button !== 0) return;
+        // Dragging the waveform always draws — no need to press Draw first.
+        if (event.button !== 0) return;
+        if (tool !== "draw") setTool("draw");
         event.currentTarget.setPointerCapture(event.pointerId);
         draw(event);
       }} onPointerMove={(event) => { if (stroke.current?.pointer === event.pointerId) draw(event); }}

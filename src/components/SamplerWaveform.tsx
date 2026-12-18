@@ -75,6 +75,7 @@ type SamplerWaveformProps = {
   viewSwitch?: { label: string; onClick: () => void };
   readPlayhead: () => number | null;
   onRegionChange: (region: Region) => void;
+  onDrawAudio?: (points: { time: number; value: number }[]) => void;
   onDragRegion?: (transfer: DataTransfer) => void;
   readOnly?: boolean;
   regionLabel?: string;
@@ -110,6 +111,7 @@ export default function SamplerWaveform({
   viewSwitch,
   readPlayhead,
   onRegionChange,
+  onDrawAudio,
   onDragRegion,
   readOnly,
   regionLabel,
@@ -131,6 +133,8 @@ export default function SamplerWaveform({
   const beatDrag = useRef<{ pointer: number; clientX: number; anchorX: number } | null>(null);
   const [beatDraft, setBeatDraft] = useState<number | null>(null);
   const fadeDrag = useRef<FadeDrag | null>(null);
+  const drawDrag = useRef<{ pointer: number; points: { time: number; value: number }[] } | null>(null);
+  const [drawDraft, setDrawDraft] = useState<{ time: number; value: number }[] | null>(null);
   const [fadeDraft, setFadeDraft] = useState<{ sliceIndex?: number; fades: SampleFades } | null>(null);
   const region = draft ?? {
     sampleStart: sliceDraft && sliceDraft.index === slices?.active ? sliceDraft.time : sampleStart,
@@ -219,33 +223,8 @@ export default function SamplerWaveform({
     };
   }, [audio, duration, viewLength, viewStart, waveform, envelopeKey]);
 
-  useLayoutEffect(() => {
-    const element = waveformRef.current;
-    if (!element) return;
-    const onWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      if (drag.current || sliceDrag.current || panDrag.current || beatDrag.current || fadeDrag.current || !audio) return;
-      const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 300 : 1;
-      if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
-        const delta = (event.deltaX || event.deltaY) * scale;
-        setView((previous) => {
-          if (!previous || previous.length >= duration) return previous;
-          return {
-            length: previous.length,
-            start: Math.max(0, Math.min(duration - previous.length, previous.start + delta * previous.length / 300)),
-          };
-        });
-        return;
-      }
-      const bounds = element.getBoundingClientRect();
-      if (!bounds.width || event.deltaY === 0) return;
-      const anchor = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
-      const factor = Math.exp(Math.max(-1.5, Math.min(1.5, event.deltaY * scale / 240)));
-      changeZoom(factor, anchor);
-    };
-    element.addEventListener("wheel", onWheel, { passive: false });
-    return () => element.removeEventListener("wheel", onWheel);
-  }, [audio, changeZoom, duration]);
+  // Scrolling over a waveform zooms the canvas (handled at canvas level),
+  // not the waveform view; waveform zoom is the +/- buttons below.
 
   useLayoutEffect(() => {
     const marker = playheadRef.current;
@@ -309,6 +288,23 @@ export default function SamplerWaveform({
     return Math.max(sampleStart, Math.min(lastSample, time));
   }
 
+  // Alt/Option-drag draws directly on any waveform, rewriting the samples
+  // under the stroke. Plain drag keeps region select / slice / fade work.
+  function drawPointAt(event: PointerEvent<HTMLDivElement>) {
+    const bounds = waveformRef.current?.getBoundingClientRect();
+    const value = bounds?.height ? Math.max(-1, Math.min(1, 1 - 2 * (event.clientY - bounds.top) / bounds.height)) : 0;
+    return { time: positionAt(event.clientX), value };
+  }
+  function handleDrawPointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (!event.altKey || event.button !== 0 || !onDrawAudio || readOnly || duration <= 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const point = drawPointAt(event);
+    drawDrag.current = { pointer: event.pointerId, points: [point] };
+    setDrawDraft([point]);
+    waveformRef.current?.setPointerCapture(event.pointerId);
+  }
+
   function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
     if (beatDrag.current || fadeDrag.current) return;
     if (event.button === 1) {
@@ -357,6 +353,12 @@ export default function SamplerWaveform({
   }
 
   function handlePointerMove(event: PointerEvent<HTMLDivElement>) {
+    const drawing = drawDrag.current;
+    if (drawing?.pointer === event.pointerId) {
+      drawing.points.push(drawPointAt(event));
+      setDrawDraft([...drawing.points]);
+      return;
+    }
     const fade = fadeDrag.current;
     if (fade?.pointer === event.pointerId) {
       setFadeDraft({ sliceIndex: fade.ctx.sliceIndex, fades: dragFadeAt(fade, event.clientX, event.clientY) });
@@ -385,6 +387,14 @@ export default function SamplerWaveform({
   }
 
   function finishPointer(event: PointerEvent<HTMLDivElement>) {
+    const drawing = drawDrag.current;
+    if (drawing?.pointer === event.pointerId) {
+      drawDrag.current = null;
+      setDrawDraft(null);
+      drawing.points.push(drawPointAt(event));
+      onDrawAudio?.(drawing.points);
+      return;
+    }
     const fade = fadeDrag.current;
     if (fade?.pointer === event.pointerId) {
       fadeDrag.current = null;
@@ -422,6 +432,8 @@ export default function SamplerWaveform({
   }
 
   function cancelPointer() {
+    drawDrag.current = null;
+    setDrawDraft(null);
     fadeDrag.current = null;
     setFadeDraft(null);
     beatDrag.current = null;
@@ -635,17 +647,18 @@ export default function SamplerWaveform({
   }
 
   return (
-    <div className="waveform-panel nodrag nopan nowheel">
+    <div className="waveform-panel nodrag nopan">
       <div
         ref={waveformRef}
         className={`waveform-editor${expanded ? " waveform-expanded" : ""}${slices ? " slice-editor" : ""}`}
         role="group"
         aria-label={regionLabel ?? (slices ? "Drum slices" : "Sample playback region. Drag across the waveform to select a region, or drag either boundary.")}
-        aria-description={slices?.onInsert ? "Double-click to add a slice." : undefined}
+        aria-description={[slices?.onInsert ? "Double-click to add a slice." : "", onDrawAudio && !readOnly ? "Alt-drag to draw on the waveform." : ""].filter(Boolean).join(" ") || undefined}
         onDoubleClick={slices?.onInsert ? (event) => slices.onInsert?.(positionAt(event.clientX)) : undefined}
         data-panning={panning || undefined}
         data-playing={activity.length > 0 || undefined}
         data-waveform-envelope={envelopeKey}
+        onPointerDownCapture={handleDrawPointerDown}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={finishPointer}
@@ -653,6 +666,10 @@ export default function SamplerWaveform({
         onLostPointerCapture={cancelPointer}
       >
         <canvas ref={canvasRef} className="waveform-samples" aria-hidden="true" />
+        {drawDraft && drawDraft.length > 1 && <svg className="waveform-draw-stroke" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <polyline points={drawDraft.map((point) => `${percent(point.time)},${50 - point.value * 50}`).join(" ")}
+            fill="none" vectorEffect="non-scaling-stroke" />
+        </svg>}
         {hasSelection && <>
           <div className="waveform-outside left" style={{ width: `${startPercent}%` }} />
           <div className="waveform-selection"

@@ -159,20 +159,16 @@ test("waveform zoom reveals raw samples while region handles, playhead and panni
   const pan = card.getByRole("slider", { name: "Pan waveform" });
   const canvas = wave.locator("canvas");
   const bounds = (await wave.boundingBox())!;
-  const point = { x: bounds.x + bounds.width * 0.25, y: bounds.y + bounds.height / 2 };
-  await page.mouse.move(point.x, point.y);
-  await page.mouse.wheel(0, -160);
+  // Scroll zooms the canvas, not the waveform; waveform zoom is buttons.
+  await card.getByRole("button", { name: "Zoom waveform in" }).click();
+  await card.getByRole("button", { name: "Zoom waveform in" }).click();
   await expect(pan).toBeVisible();
   const visible = async () => (await ruler.allTextContents()).map((value) => Number.parseFloat(value));
   const [start, end] = await pan.evaluate((input: HTMLInputElement) => [input.valueAsNumber, input.valueAsNumber + 3 - Number(input.max)]);
-  expect(Math.abs(start + 0.25 * (end - start) - 0.75)).toBeLessThan(3 / bounds.width);
-  await page.keyboard.down("Shift");
-  await page.mouse.wheel(0, 55);
-  await page.keyboard.up("Shift");
+  expect(end - start).toBeCloseTo(0.75, 2);
+  await pan.press("ArrowRight");
   await expect.poll(async () => (await visible())[0]).toBeGreaterThan(start);
-  await page.keyboard.down("Shift");
-  await page.mouse.wheel(0, -55);
-  await page.keyboard.up("Shift");
+  await pan.press("ArrowLeft");
   await expect.poll(async () => (await visible())[0]).toBeCloseTo(start, 2);
 
   await dragRegion(page, card, 0.3, 0.7);

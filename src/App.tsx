@@ -78,7 +78,7 @@ import { EditHistory, type HistoryDirection } from "./editHistory";
 import { defaultInstrument, normalizeInstrumentSettings, type InstrumentSettings } from "./audio/instrumentSettings";
 import { normalizeDrumRack, padsPerPage, padVoiceSettings, rackPadCount, rackPadSequence, rackSlice, sameRackVoiceSettings, sliceRack, type DrumRackSettings } from "./audio/drumRack";
 import { createSilence, encodeWave, generateWave, joinWithSilence, maxParts, rebaseAudioParts, renderAudioRange, renderParts,
-  renderNormalizedAudio, renderSequence, renderSilencedAudio, rangeAfterGap, splitSequenceForSilence, trimSilenceRange,
+  renderNormalizedAudio, renderSequence, renderDrawnAudio, renderSilencedAudio, rangeAfterGap, splitSequenceForSilence, trimSilenceRange,
   type AudioEdit, type AudioRegion, type WaveShape } from "./audio/sampleEditing";
 import { applyModulatedVoice, openInstrumentBank, useInstrumentPlayer, type InstrumentTarget } from "./audio/useInstrumentPlayer";
 import { readModulationFeedback } from "./audio/modulationEngine";
@@ -553,6 +553,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           active={data.playing || instrumentPlaying}
           readPlayhead={readPlayhead}
           onRegionChange={updateRegion}
+          onDrawAudio={(points) => data.onAudioEdit(id, { drawPoints: points })}
           beatOrigin={loopTempo && {
             time: resolveBeatOrigin(loopTempo, data),
             onMove: (time) => data.onTempoChange(id, { ...loopTempo, beatOrigin: time === data.sampleStart ? undefined : time }),
@@ -2746,22 +2747,36 @@ function Canvas() {
     } finally { finishOperation(); }
   }, [beginOperation, finishOperation, editNodes]);
 
+  // Make sample card spawns a separate sample card beside the creation
+  // card, which stays put (drawing/tool/knobs intact) so Alex can keep
+  // playing around and make more. Creation knobs carry into the sample:
+  // Level overrides the whole-audio default; Pitch/Pan/Width already live
+  // on the node data and are copied with it.
+  const spawnSampleCard = useCallback((id: string, audio: ManagedAudio) => {
+    const original = nodesRef.current.find((node) => node.id === id);
+    if (!original || original.data.sourceId || original.data.pattern || original.data.sequencer) return;
+    const copy: SoundThingNode = {
+      ...original,
+      id: crypto.randomUUID(),
+      selected: true,
+      dragging: false,
+      position: { x: original.position.x + (original.measured?.width ?? defaultCardWidth * 1.2) + 40, y: original.position.y + 45 },
+      data: { ...original.data, ...wholeAudio(audio), volumeDb: original.data.volumeDb,
+        creation: undefined, midiBindings: undefined, loopRecording: undefined,
+        solo: undefined, patternCells: undefined, playing: false, paused: false },
+    };
+    editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), copy));
+  }, [editNodes]);
+
   const writeCardAudio = useCallback(async (id: string, load: () => Promise<ManagedAudio | null>) => {
     if (captureActive.current?.cardId === id || !beginOperation("Preparing audio…")) return;
-    cancelMidiLearning(id);
     try {
       const audio = await load();
-      if (!audio) return;
-      editNodes((current) => current.map((node) => node.id === id && !node.data.sourceId && !node.data.pattern && !node.data.sequencer ? {
-        // Creation-card knobs carry into the sample card: Level overrides the
-        // whole-audio default; Pitch/Pan/Width already live on the node data.
-        ...node, data: { ...node.data, ...wholeAudio(audio), volumeDb: node.data.volumeDb,
-          creation: undefined, midiBindings: undefined, loopRecording: undefined },
-      } : node));
+      if (audio) spawnSampleCard(id, audio);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not load the sound.");
     } finally { finishOperation(); }
-  }, [beginOperation, cancelMidiLearning, captureActive, finishOperation, editNodes]);
+  }, [beginOperation, captureActive, finishOperation, spawnSampleCard]);
 
   // Creation edits update nodes directly (no undo entry per brush stroke);
   // autosave still captures them, and other edits snapshot the result.
@@ -2785,13 +2800,8 @@ function Canvas() {
     const node = nodesRef.current.find((entry) => entry.id === id);
     const staged = node?.data.creation?.staged;
     if (!node || !staged || operationInProgress.current) return;
-    cancelMidiLearning(id);
-    editNodes((current) => current.map((entry) => entry.id === id ? {
-      ...entry, data: { ...entry.data,
-        ...wholeAudio({ sourceId: staged.sourceId, sourceName: staged.name, duration: staged.duration, waveform: staged.waveform }),
-        volumeDb: entry.data.volumeDb, creation: undefined, midiBindings: undefined, loopRecording: undefined },
-    } : entry));
-  }, [cancelMidiLearning, editNodes]);
+    spawnSampleCard(id, { sourceId: staged.sourceId, sourceName: staged.name, duration: staged.duration, waveform: staged.waveform });
+  }, [spawnSampleCard]);
   const loadImpulse = useCallback(async (id: string, input: File | Exclude<ReverbImpulse, string>) => {
     if (!beginOperation("Loading impulse…")) return;
     try {
@@ -2874,7 +2884,7 @@ function Canvas() {
     const { rack, instrument } = data;
     const sample = slot === undefined ? undefined : rack?.samples?.[slot];
     const pad = slot === undefined || !rack ? undefined : sample ?? rackSlice(rack, slot, data.sampleEnd);
-    const status = edit === "normalize" ? "Normalizing audio…" : edit === "reverse" ? "Reversing audio…" : edit === "trim-silence" ? "Trimming silence…" : edit === "keep-selection" ? "Keeping selection…"
+    const status = typeof edit === "object" && "drawPoints" in edit ? "Drawing audio…" : edit === "normalize" ? "Normalizing audio…" : edit === "reverse" ? "Reversing audio…" : edit === "trim-silence" ? "Trimming silence…" : edit === "keep-selection" ? "Keeping selection…"
       : "silenceSelection" in edit ? "Silencing audio…" : "Adding a gap…";
     if ((rack && (!pad || edit === "keep-selection")) || !beginOperation(status)) return;
     cancelOverdub(id);
@@ -2952,6 +2962,15 @@ function Canvas() {
         const nextOrigin = origin === undefined ? undefined
           : reverse ? Math.max(0, audio.duration - origin - 1 / original.sampleRate) : origin - range.start;
         applyAudio(audio, parts, normalizePlaybackSettings({ ...data, ...region }, audio.duration), nextOrigin);
+        return;
+      }
+
+      if ("drawPoints" in edit) {
+        const wav = renderDrawnAudio(original, edit.drawPoints, full.start, full.end);
+        const edited = await manageAudio(wav, originalName);
+        if (!edited) return;
+        const parts = data.parts && rebaseAudioParts(data.parts, edited.sourceId, 0, edited.duration, false, original.sampleRate);
+        applyAudio(edited, parts);
         return;
       }
 
@@ -3727,25 +3746,71 @@ function Canvas() {
     void setViewport({ x: px - (px - viewport.x) * scale, y: py - (py - viewport.y) * scale, zoom });
   }, [getViewport, setViewport]);
 
-  // WASD pans the canvas. Instrument/pad keys win when a playable card is
-  // armed or selected (A/W/S/D are notes/pads there); typing always wins.
+  // WASD pans the canvas with continuous velocity: held keys accelerate
+  // on rAF (no per-repeat step jitter), release glides to a stop.
+  // Instrument/pad keys win when a playable card is armed or selected
+  // (A/W/S/D are notes/pads there); typing always wins.
   useEffect(() => {
-    function onWasd(event: KeyboardEvent) {
+    const held = new Set<string>();
+    let velocity = { x: 0, y: 0 };
+    let frame = 0;
+    let last = 0;
+    let fast = false;
+    const playableWins = () => nodesRef.current.some(node =>
+      (node.selected || node.id === armedId) && (node.data.instrument || node.data.rack));
+    function tick(now: number) {
+      frame = 0;
+      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+      last = now;
+      if (playableWins()) held.clear();
+      // Target velocity from held keys (diagonals normalized); Shift is fast.
+      let tx = (held.has("a") ? 1 : 0) - (held.has("d") ? 1 : 0);
+      let ty = (held.has("w") ? 1 : 0) - (held.has("s") ? 1 : 0);
+      const magnitude = Math.hypot(tx, ty);
+      const speed = fast ? 2200 : 900;
+      if (magnitude) { tx = tx / magnitude * speed; ty = ty / magnitude * speed; }
+      // Exponential approach: snappy acceleration, smooth glide-out.
+      const blend = 1 - Math.exp(-dt * (magnitude ? 14 : 9));
+      velocity = { x: velocity.x + (tx - velocity.x) * blend, y: velocity.y + (ty - velocity.y) * blend };
+      if (Math.hypot(velocity.x, velocity.y) < 4 && !magnitude) { velocity = { x: 0, y: 0 }; return; }
+      const viewport = getViewport();
+      void setViewport({ ...viewport, x: viewport.x + velocity.x * dt, y: viewport.y + velocity.y * dt });
+      frame = requestAnimationFrame(tick);
+    }
+    function start() {
+      if (!frame) { last = performance.now(); frame = requestAnimationFrame(tick); }
+    }
+    function onKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
       const key = event.key.toLowerCase();
       if (!["w", "a", "s", "d"].includes(key)) return;
       if (event.target instanceof Element
         && event.target.closest("input, select, textarea, [contenteditable]")) return;
-      if (nodesRef.current.some(node => (node.selected || node.id === armedId) && (node.data.instrument || node.data.rack))) return;
+      if (playableWins()) return;
       event.preventDefault();
-      const step = event.shiftKey ? 240 : 90;
-      const viewport = getViewport();
-      const dx = key === "a" ? step : key === "d" ? -step : 0;
-      const dy = key === "w" ? step : key === "s" ? -step : 0;
-      void setViewport({ ...viewport, x: viewport.x + dx, y: viewport.y + dy });
+      fast = event.shiftKey;
+      if (!held.has(key) && !event.repeat) {
+        // Tap impulse so a quick press still moves before first frame.
+        velocity = { x: velocity.x + (key === "a" ? 300 : key === "d" ? -300 : 0),
+          y: velocity.y + (key === "w" ? 300 : key === "s" ? -300 : 0) };
+      }
+      held.add(key);
+      start();
     }
-    window.addEventListener("keydown", onWasd);
-    return () => window.removeEventListener("keydown", onWasd);
+    function onKeyUp(event: KeyboardEvent) {
+      held.delete(event.key.toLowerCase());
+      if (event.key === "Shift") fast = false;
+    }
+    function onBlur() { held.clear(); fast = false; }
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+      if (frame) cancelAnimationFrame(frame);
+    };
   }, [armedId, getViewport, setViewport]);
 
   const filesSelection = filesOpen ? nodes.filter((node) => node.selected) : [];
