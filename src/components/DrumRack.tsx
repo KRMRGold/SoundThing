@@ -466,12 +466,6 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
             <option value="transient">Transients</option><option value="beat">Beats</option>
             <option value="region">Equal regions</option><option value="manual">Manual</option>
           </select></label>
-          {rack.mode === "transient" && <label className="sensitivity-control"><span>Sensitivity</span>
-            <span className="sensitivity-row">
-              <RangeSlider aria-label="Sensitivity" min={0} max={100} value={rack.sensitivity}
-                onChange={(event) => onChange({ ...rack, sensitivity: event.target.valueAsNumber })} />
-              <output>{rack.sensitivity}</output>
-            </span></label>}
           {rack.mode === "beat" && <>
             <label>BPM <BpmInput label="Slice BPM" value={rack.bpm} onChange={(bpm) => { if (bpm !== undefined) onChange({ ...rack, bpm }); }} /></label>
             <label>Beats per slice <select value={rack.beatDivision} onChange={(event) => onChange({ ...rack, beatDivision: Number(event.target.value) })}>
@@ -487,6 +481,12 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
             : <button type="button" className="card-action" disabled={rack.mode === "transient" && !audio}
               onClick={() => { onChange(sliceRack(rack, start, end, audio)); select(0); }}>Slice</button>}
         </div>
+        {rack.mode === "transient" && <label className="envelope-control sensitivity-control">
+          <span>Sensitivity</span>
+          <RangeSlider aria-label="Sensitivity" min={0} max={100} value={rack.sensitivity}
+            onChange={(event) => onChange({ ...rack, sensitivity: event.target.valueAsNumber })} />
+          <output>{rack.sensitivity}</output>
+        </label>}
         <div className="drum-options">
           <label>Pad <select aria-label="Edit pad" value={index} onChange={(event) => selectPad(Number(event.target.value))}>
             {Array.from({ length: count }, (_, padIndex) => <option value={padIndex} key={padIndex}>{padIndex + 1}</option>)}

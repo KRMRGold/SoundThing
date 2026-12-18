@@ -453,10 +453,9 @@ details.card-output .output-options label { display: flex; align-items: center; 
 }
 .drum-options input[type="number"] { width: 62px; }
 .drum-options input[type="range"] { width: 85px; accent-color: var(--accent); }
-.drum-options label.sensitivity-control { display: grid; gap: 3px; }
-.sensitivity-row { display: flex; align-items: center; gap: 7px; min-height: var(--card-control-height, 26px); }
-.sensitivity-control .range-slider { width: 120px; flex-shrink: 0; }
-.sensitivity-control output { min-width: 24px; text-align: right; font-variant-numeric: tabular-nums; }
+/* Sensitivity uses the ADSR fill-bar row (.envelope-control): label left,
+   full-width fill bar, value right, on its own row under Slice by. */
+.drum-settings .sensitivity-control { margin-top: 7px; }
 .pad-start-end { display: inline-flex; align-items: end; gap: 16px; padding: 0 4px; }
 .drum-options .delete-card { border-color: transparent; background: transparent; color: #a99a8c; }
 .delete-card:hover, .delete-card:focus-visible { border-color: #8a594a; background: #402b24; color: #f0b29b; }
