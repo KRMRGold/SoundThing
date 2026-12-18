@@ -2,6 +2,14 @@
 
 Detailed how-to for every feature. For the short version, see the [README](../README.md).
 
+## Play from the canvas
+
+Drop a single sample onto a blank canvas and the whole card comes into view. Later drops keep your current view unless the new card lands off screen.
+
+Zoom out below 48% to see large names, source waveform previews and transport buttons. Click **Play** on a sample, Pattern or Sequencer, or **Play groove** on a drum rack. Click **Stop** on that card to end playback. A blank Pattern or Sequencer needs a column or row first.
+
+Click a card's **name** in this overview to zoom in and edit while the music keeps playing. Use **Fit View** to see the patch again. The overview follows the zoom level automatically. **Perform** still hides detailed controls when you zoom back in.
+
 ## First prototype
 
 - Add samples from **Files** or drop audio files straight onto the canvas.

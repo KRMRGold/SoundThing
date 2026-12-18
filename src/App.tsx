@@ -1,4 +1,5 @@
 import ThemeEditor from "./components/ThemeEditor";
+import CardOverview, { OverviewContext, useOverview } from "./components/CardOverview";
 import RangeSlider from "./components/RangeSlider";
 import {
   applyNodeChanges,
@@ -690,6 +691,7 @@ export const cardViewContext = createContext<{ locked: ReadonlySet<string>; togg
 export const CanvasCard = memo(function CanvasCard(props: NodeProps<SoundThingNode>) {
   const { id, data } = props;
   const [compact, setCompact] = useState(false);
+  const overview = useOverview();
   const { locked, toggleLock, colorGroups, renameColorGroup } = useContext(cardViewContext);
   return <CardIdentity.Provider value={{ color: data.color, bookmarks: data.bookmarks, colorGroups, renameColorGroup,
     compact, toggleCompact: () => setCompact(value => !value),
@@ -697,7 +699,8 @@ export const CanvasCard = memo(function CanvasCard(props: NodeProps<SoundThingNo
     setBookmarks: bookmarks => data.onCardChange(id, { bookmarks: Object.keys(bookmarks).length ? bookmarks : undefined }),
     rename: sourceName => data.onCardChange(id, { sourceName }),
     recolor: color => data.onCardChange(id, { color }) }}>
-    <CanvasCardBody {...props} />
+    <OverviewContext.Provider value={overview}><CanvasCardBody {...props} /></OverviewContext.Provider>
+    {overview && <CardOverview id={id} data={data} />}
   </CardIdentity.Provider>;
 });
 
@@ -1164,6 +1167,7 @@ function Canvas() {
   const parameterMenuRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (parameterMenu) parameterMenuRef.current?.querySelector("button")?.focus(); }, [parameterMenu]);
   const [workspaceNeedsFit, setWorkspaceNeedsFit] = useState(false);
+  const firstImport = useRef(false);
   const [busy, setBusy] = useState<string | null>("Restoring workspace…");
   const [hasPreviousWorkspace, setHasPreviousWorkspace] = useState(false);
   const [armedId, setArmedId] = useState<string | null>(null);
@@ -1248,7 +1252,8 @@ function Canvas() {
     if (!workspaceNeedsFit || !nodesMeasured) return;
     let active = true;
     const frame = requestAnimationFrame(() => {
-      void fitView({ maxZoom: 1.6 }).finally(() => {
+      void fitView({ maxZoom: firstImport.current ? 1 : 1.6 }).finally(() => {
+        firstImport.current = false;
         if (active) setWorkspaceNeedsFit(false);
       });
     });
@@ -2423,10 +2428,17 @@ function Canvas() {
   const onNodesChange = useCallback((incoming: NodeChange<SoundThingNode>[]) => {
     const changes = incoming.filter(change => change.type !== "position" || !lockedCardsRef.current.has(change.id));
     const moving = new Set(changes.flatMap((change) => change.type === "position" && change.position ? [change.id] : []));
-    const measured = new Set(changes.flatMap((change) => change.type === "dimensions" && change.dimensions ? [change.id] : []));
-    for (const id of measured) if (restoredUnmeasured.current.delete(id)) measured.delete(id);
-    const snapDistance = Math.min(42, 22 / getZoom());
     const current = nodesRef.current;
+    // React Flow remeasures handles on mount and on re-entry into the view.
+    // A repeated measurement must not rearrange a saved patch or dirty it.
+    const measured = new Set<string>();
+    for (const change of changes) {
+      if (change.type !== "dimensions" || !change.dimensions) continue;
+      const prior = current.find(node => node.id === change.id)?.measured;
+      if (restoredUnmeasured.current.delete(change.id) || workspaceNeedsFit) continue;
+      if (prior?.width !== change.dimensions.width || prior?.height !== change.dimensions.height) measured.add(change.id);
+    }
+    const snapDistance = Math.min(42, 22 / getZoom());
     let next = applyNodeChanges(changes, current);
     if (moving.size && canvasBackgroundRef.current !== "none") next = snapCardsToGrid(next, moving);
     if (moving.size) next = constrainCardMoves(current, next, moving, snapDistance);
@@ -2476,7 +2488,7 @@ function Canvas() {
         setNodes((current) => separateMeasuredCards(current, resized));
       });
     }
-  }, [getZoom, recordEdit, setNodes]);
+  }, [getZoom, recordEdit, setNodes, workspaceNeedsFit]);
 
   const applyHistory = useCallback((direction: HistoryDirection) => {
     if (operationInProgress.current || captureActive.current || cardGesture.current || rangeGesture.current) return;
@@ -3333,6 +3345,12 @@ function Canvas() {
         }
       }
       if (batch.length) {
+        // A drop anchors the top left. Fit a first sample after measurement so
+        // its lower controls stay clear of the footer, even on short screens.
+        if (!nodesRef.current.length && batch.length === 1) {
+          firstImport.current = true;
+          setWorkspaceNeedsFit(true);
+        }
         editNodes((current) => batch.reduce(appendCard, current));
         // Overlap avoidance can shift an imported card off-screen, where
         // virtualized rendering culls it and the import looks lost.

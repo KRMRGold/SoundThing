@@ -9,6 +9,7 @@ import { defaultLfo, lfoDivisions, lfoShapes, lfoSeed, lfoWave, maxLfoHz, minLfo
 import CardKnob from "./CardKnob";
 import RangeSlider from "./RangeSlider";
 import CardHeading, { CardIdentity } from "./CardHeading";
+import { OverviewContext } from "./CardOverview";
 
 export type ModulationDestination = { id: string; name: string; parameters: ParameterId[] };
 const shapeLabels = { sine: "Sine", triangle: "Triangle", square: "Square", saw: "Saw", random: "Smooth random", sampleHold: "Sample & hold" };
@@ -143,6 +144,7 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
 }) {
   const { deleteElements, fitView } = useReactFlow();
   const { compact } = useContext(CardIdentity);
+  const overview = useContext(OverviewContext);
   const available = useSyncExternalStore(subscribeModulationAvailability, isModulationAvailable);
   const picker = useRef<HTMLSelectElement>(null);
   useEffect(() => {
@@ -211,7 +213,7 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
         actions={<button type="button" className="header-glyph delete-card nodrag nopan nowheel" title="Delete card" aria-label="Delete card"
           onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>} />
     </div>
-    <ModulationGraph settings={settings} bpm={bpm} active={available && !settings.bypass && mappings.length > 0} onChange={onChange} />
+    <ModulationGraph settings={settings} bpm={bpm} active={!overview && available && !settings.bypass && mappings.length > 0} onChange={onChange} />
     {settings.type === "lfo" ? <>
       <div className="modulation-options">
         <label className="effect-option nodrag nopan nowheel">Shape

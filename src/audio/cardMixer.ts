@@ -388,7 +388,7 @@ class CardMixer {
   private readonly captures = new Map<GainNode, (id: string) => boolean>();
   private readonly controlConnections = new Map<string, { sourceId: string; output: GainNode; input: GainNode }>();
   private soundIds = new Set<string>();
-  private routes: readonly AudioRoute[] = [];
+  private readonly destinations = new Map<string, Map<string, boolean>>();
   private masterSends = new Set<string>();
   private readonly modulation: ModulationEngine;
   private modulationPlan?: ModulationPlan;
@@ -420,6 +420,9 @@ class CardMixer {
     const dcBlock = this.context.createBiquadFilter();
     dcBlock.type = "highpass";
     dcBlock.frequency.value = 15;
+    // High-pass Q is in dB. The default +1 dB resonates near cutoff and
+    // can sustain a subsonic tone through a 20 Hz low-pass return.
+    dcBlock.Q.value = -3.0103; // Butterworth, no resonant peak
     const clip = this.context.createWaveShaper();
     const curve = new Float32Array(257);
     for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(i / 128 - 1);
@@ -452,13 +455,7 @@ class CardMixer {
   }
 
   private desiredDestinations(id: string): Map<string, boolean> {
-    const feedback = feedbackRoutes(this.routes);
-    const desired = new Map<string, boolean>();
-    for (const route of this.routes) {
-      if (route.soundId === id && this.effects.has(route.filterId)) {
-        desired.set(route.filterId, feedback.has(routeKey(route.soundId, route.filterId)));
-      }
-    }
+    const desired = this.destinations.get(id) ?? new Map<string, boolean>();
     if (!desired.size || this.masterSends.has(id)) desired.set("master", false);
     return desired;
   }
@@ -599,9 +596,18 @@ class CardMixer {
       channel.pan.pan.setTargetAtTime(value?.pan ?? 0, this.context.currentTime, 0.01);
       channel.gate.gain.setTargetAtTime(value?.muted || (this.soloActive && !value?.solo) ? 0 : 1, this.context.currentTime, 0.01);
     }
-    this.routes = routes;
     this.masterSends = new Set(masterSends);
     const activeEffects = new Set(effects.map(({ id }) => id));
+    // Compute cycle membership once per graph update, including for voices
+    // first played after this update.
+    const feedback = feedbackRoutes(routes);
+    this.destinations.clear();
+    for (const { soundId, filterId } of routes) {
+      if (!activeEffects.has(filterId)) continue;
+      const outputs = this.destinations.get(soundId) ?? new Map<string, boolean>();
+      outputs.set(filterId, feedback.has(routeKey(soundId, filterId)));
+      this.destinations.set(soundId, outputs);
+    }
     for (const { id, settings } of effects) {
       const effect = this.effects.get(id);
       if (effect) effect.update(settings, bpm, readSource);

@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 import { createServer } from "vite";
 
 const viewport = { width: 1440, height: 1000 };
-const repeats = 3;
+const repeats = process.argv.includes("--quick") ? 1 : 3;
 const server = await createServer({
   define: { "import.meta.env.VITE_TEST_HOOKS": JSON.stringify("1") },
   server: { host: "127.0.0.1", port: 0, hmr: false },
@@ -26,10 +26,20 @@ async function makeProject(page, count, distinct) {
         id: `waveform-${index}`, sourceId: source.id, sourceName: `Tone ${index + 1}`,
         waveform: source.waveform, duration, playbackRate: 1, volumeDb: -39, loop: true,
         sampleStart: 0, sampleEnd: duration, loopStart: 0, loopEnd: duration,
-        position: { x: (index % 5) * 350, y: Math.floor(index / 5) * 470 },
+        position: { x: (index % 10) * 640, y: Math.floor(index / 10) * 850 },
       };
     });
-    const archive = await createProjectFile(cards, sources);
+    const { defaultLfo } = await import("/src/audio/modulation.ts");
+    const { defaultDelay } = await import("/src/audio/routing.ts");
+    const routing = count === 50 && distinct ? {
+      filters: [],
+      delays: [{ id: "echo", name: "Delay", position: { x: 1280, y: 4250 }, settings: { ...defaultDelay, feedback: 0 } }],
+      routes: [...cards.map(({ id }) => ({ soundId: id, filterId: "echo" })), { soundId: "echo", filterId: "echo" }],
+      masterSends: ["echo"],
+      modulators: [{ id: "motion", name: "LFO", position: { x: 1920, y: 4250 }, settings: defaultLfo }],
+      modulations: cards.map(({ id }) => ({ sourceId: "motion", targetId: id, parameter: "pan" })),
+    } : undefined;
+    const archive = await createProjectFile(cards, sources, 120, routing);
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result.split(",")[1]);
@@ -43,7 +53,16 @@ async function makeProject(page, count, distinct) {
 async function waitForCanvas(page, count, distinct) {
   await page.waitForFunction(({ count, distinct }) =>
     document.querySelectorAll(".waveform-samples").length === count &&
-    window.__soundthingTest?.inspectEngine().sources.length === (distinct ? count : 1), { count, distinct });
+    window.__soundthingTest?.inspectEngine().sources.length === (distinct ? count : 1), { count, distinct }, { timeout: 15000 })
+    .catch(async error => {
+      console.error(await page.evaluate(() => ({
+        mounted: document.querySelectorAll(".waveform-samples").length,
+        sources: window.__soundthingTest?.inspectEngine().sources.length,
+        transform: document.querySelector(".react-flow__viewport")?.style.transform,
+        overview: document.querySelectorAll(".card-overview").length,
+      })));
+      throw error;
+    });
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
@@ -118,7 +137,7 @@ async function installMeasurements(page) {
         cancelAnimationFrame(frame);
         const audio = monitorAudio ? await new Promise((resolve) => {
           monitor.port.onmessage = ({ data }) => resolve(data);
-          monitor.port.postMessage("finish");
+        monitor.port.postMessage("finish");
         }) : null;
         return { intervals, paints, audio, transformed: beforeTransform !== transform() };
       },
@@ -147,6 +166,16 @@ async function exerciseCanvas(page, playing) {
   }
   await page.mouse.up({ button: "middle" });
   for (let i = 0; i < 3; i += 1) await page.getByRole("button", { name: "Zoom In", exact: true }).click();
+  const names = page.locator(".sample-card + .card-overview .overview-name");
+  const index = await names.evaluateAll(buttons => buttons.findIndex(button => {
+    const box = button.getBoundingClientRect();
+    return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === button;
+  }));
+  if (index >= 0) {
+    await names.nth(index).click();
+    await page.locator(".card-overview").first().waitFor({ state: "detached" });
+    await page.waitForTimeout(220);
+  }
   const waveform = await page.locator(".waveform-samples").evaluateAll((canvases) => {
     const visible = canvases.map((canvas) => canvas.getBoundingClientRect()).find((box) =>
       box.left > 300 && box.right < innerWidth - 100 && box.top > 140 && box.bottom < innerHeight - 150);
@@ -191,8 +220,8 @@ try {
     args: ["--autoplay-policy=no-user-gesture-required", "--disable-blink-features=FileSystemAccessLocal"],
   });
   const scenarios = [];
-  for (const count of [20, 50]) {
-    for (const distinct of [false, true]) {
+  for (const count of [50, 20]) {
+    for (const distinct of [true, false]) {
       const context = await browser.newContext({ viewport });
       try {
         const page = await context.newPage();
@@ -200,7 +229,7 @@ try {
         const buffer = await makeProject(page, count, distinct);
         const picker = page.waitForEvent("filechooser");
         await page.getByRole("button", { name: "Settings", exact: true }).click();
-        await page.getByRole("button", { name: "Open project", exact: true }).click();
+        await page.getByRole("complementary", { name: "Settings" }).getByRole("button", { name: "Open project", exact: true }).click();
         const importStart = performance.now();
         await (await picker).setFiles({ name: "waveforms.soundthing", mimeType: "application/zip", buffer });
         await waitForCanvas(page, count, distinct);
@@ -223,19 +252,26 @@ try {
         const idle = [];
         const playing = [];
         for (let repeat = 0; repeat < repeats; repeat += 1) {
+          console.error(`Measuring ${count} cards, ${distinct ? count : 1} sources, pass ${repeat + 1}: idle`);
           idle.push(await exerciseCanvas(page, false));
-          await page.locator(".sampler-transport .transport-button").evaluateAll((buttons) => buttons.forEach((button) => button.click()));
+          // Fit before bulk actions so virtualization mounts every card.
+          await page.getByRole("button", { name: "Fit View" }).click();
+          await waitForCanvas(page, count, distinct);
+          await page.locator(".card-overview .overview-toggle").evaluateAll((buttons) => buttons.forEach((button) => button.click()));
           await page.waitForFunction((count) => window.__soundthingTest.inspectEngine().playing.length === count
             && window.__soundthingTest.rms() > 0.001, count);
+          console.error(`Playing ${count} loops`);
           playing.push(await exerciseCanvas(page, true));
           if (await page.evaluate(() => window.__soundthingTest.inspectEngine().playing.length) !== count) {
             throw new Error("A looping card stopped during the benchmark.");
           }
-          await page.locator(".sampler-transport .stop-button").evaluateAll((buttons) => buttons.forEach((button) => button.click()));
+          await page.getByRole("button", { name: "Fit View" }).click();
+          await waitForCanvas(page, count, distinct);
+          await page.locator(".card-overview .overview-toggle").evaluateAll((buttons) => buttons.forEach((button) => button.click()));
           await page.waitForFunction(() => window.__soundthingTest.inspectEngine().playing.length === 0);
         }
         console.error(`Measured ${count} cards with ${distinct ? count : "one"} source${distinct ? "s" : ""}.`);
-        scenarios.push({ count, sources: distinct ? count : 1, openMs, restoreMs, ...memory,
+        scenarios.push({ count, sources: distinct ? count : 1, modulatedFeedback: count === 50 && distinct, openMs, restoreMs, ...memory,
           idle: medianRuns(idle), playing: { ...medianRuns(playing), worstQuietMs: Math.max(...playing.map((run) => run.longestQuietMs)) } });
       } finally {
         await context.close();

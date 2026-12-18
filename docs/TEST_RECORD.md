@@ -1,5 +1,26 @@
 # SoundThing test record
 
+## Candidate 0.150.0 — playable overview and feedback checks
+
+Local Windows checkout based on `5b01aca`, 2026-12-18. TypeScript, 144 Vitest tests and the production Vite build passed. Vite warned about the 1.12 MB minified main chunk. Twelve focused Playwright checks passed in headless Brave. The dev server also logged ResizeObserver notifications and a React Flow attribution warning.
+
+- Both sequencer tests previously timed out clicking Create drum rack. They now pass with ordinary clicks, including groove playback, live pads, mute, restore, drag painting and pad controls. A new 1366 × 768 regression checks that the entire action fits on the first drop.
+- The demo overview test checks audible Pattern output via the master analyser, zoom to the Pattern, Stop, return to Fit View and unchanged node geometry. Also passed demo clear/reload, waveform zoom, offscreen playhead recovery and simultaneous playheads.
+- Passed live LFO level, multi-target/self-modulation, delay self-feedback decay and the two-filter feedback chain with bypass, undo and save/reopen. Earlier runs found a peak near 18 Hz and a 61 px filter move on restore. The feedback high-pass now uses a non-resonant response. Duplicate measurements no longer trigger layout changes. No confirmation bypass was added.
+
+### Waveform stress run
+
+Ran `node tests/bench/waveforms.mjs --quick` with PLAYWRIGHT_CHROMIUM_EXECUTABLE pointing at Brave. One pass per case at 1440 × 1000. The default three-pass run stalled on an earlier build and was stopped. Build or test work overlapped parts of the quick run. These are observations, not a controlled comparison.
+
+| Loops | Sources | Open / restore (ms) | Decoded MiB | Playing p95 frame (ms) | Monitored mix (ms) | Longest quiet block (ms) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 50 | 50 | 5950 / 6023 | 54.93 | 12.2 | 4168 | 0 |
+| 50 | 1 | 2428 / 3693 | 1.10 | 12.3 | 2101 | 0 |
+| 20 | 20 | 2219 / 2637 | 21.97 | 6.2 | 1389 | 0 |
+| 20 | 1 | 1843 / 4950 | 1.10 | 12.2 | 1971 | 0 |
+
+The 50-source case routes all loops through a self-connected delay with a master send and maps one LFO to all 50 pans. A scrolling destination list keeps Fit View usable. The benchmark pans and zooms, checks active voice counts and measures the master signal in an AudioWorklet. It cannot detect every individual voice dropout, device underrun or audible artifact. Full browser suite, hosted CI, extended live sessions, physical MIDI, microphone and listening checks remain unverified.
+
 ## Candidate 0.72.0 — themes and shared controls
 
 0.71.0 [CI 49468383724](https://github.com/KRMRGold/SoundThing/actions/runs/49468383724) passed typecheck/unit/build but failed four browser cases (166 passed). New candidate code/test commit `2a5dc82` [CI 49475775629](https://github.com/KRMRGold/SoundThing/actions/runs/49475775629) passed typecheck/unit/build; browser suite running at inspection. Added tests for local theme persistence, creation in both surfaces, theme switching, individual reset, waveform background, knob gradient and trim/fade bookmark recall; corrected prior live filter locator. Final guard/version changes after this commit require exact CI. No local tests or manual visual review performed. Previous canvas and sampler browser regressions remain unverified.

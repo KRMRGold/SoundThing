@@ -218,7 +218,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 }
 .automation-steps label { display: grid; justify-items: center; gap: 4px; color: #bac8ca; font-size: 10px; }
 .automation-steps input { writing-mode: vertical-lr; direction: rtl; width: 18px; height: 65px; margin: 0; accent-color: #9fc8d3; }
-.modulation-maps { display: grid; gap: 3px; padding: 0; margin: 8px 0 0; list-style: none; }
+.modulation-maps { display: grid; gap: 3px; padding: 0; margin: 8px 0 0; list-style: none; max-height: 280px; overflow-y: auto; scrollbar-width: thin; }
 .modulation-maps li { display: flex; align-items: center; justify-content: space-between; gap: 5px; color: #bac8ca; font-size: 11px; }
 .modulation-maps span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sound-thing-top { display: flex; align-items: center; }
@@ -687,6 +687,27 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .react-flow__minimap { background-color: #28221d !important; border: 1px solid #514338; border-radius: 8px; }
 .react-flow__selection { background: rgba(201, 154, 117, .16); border: 1px solid rgba(217, 173, 137, .9); }
 .react-flow__node { border-radius: 11px; }
+/* Keep measurements and wire anchors stable while switching detail levels. */
+.react-flow__node:has(> .card-overview) .sound-thing > :not(.react-flow__handle) { visibility: hidden; }
+.card-overview {
+  position: absolute; inset: 4% 5%; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 6%; container-type: size; overflow: hidden;
+}
+.card-overview span { text-transform: uppercase; font: bold min(6cqw, 14cqh) monospace; letter-spacing: .12em; }
+.card-overview button { max-width: 100%; color: var(--design-text); cursor: pointer; border: none; }
+.card-overview .overview-name {
+  background: transparent; font: bold min(9cqw, 22cqh) system-ui; overflow: hidden;
+  white-space: nowrap; text-overflow: ellipsis; padding: 0 8px;
+}
+.overview-name:hover { text-decoration: underline; }
+.card-overview svg { width: 92%; height: 22%; pointer-events: none; }
+.card-overview .overview-toggle {
+  background: var(--design-panel); border: 3px solid currentColor; border-radius: 18px;
+  font: 600 min(8cqw, 16cqh) system-ui; padding: 2cqh 10cqw;
+}
+.card-overview[data-running] .overview-toggle, .card-overview .overview-toggle:hover {
+  background: var(--design-accent); color: var(--design-canvas);
+}
 /* Selected ring takes the card's own color; uncolored cards keep the theme accent. Ring is shadow-only, so geometry never shifts. */
 .react-flow__node.selected .sound-thing { border-color: var(--card-tint, var(--design-selectedCard,#c99a75)); box-shadow: 0 0 0 1px var(--card-tint, var(--design-selectedCard,#c99a75)), 0 12px 35px rgb(0 0 0 / var(--design-shadowAlpha, .35)); }
 .react-flow__node .sound-thing[data-capture-phase="recording"] {

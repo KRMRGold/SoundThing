@@ -1,4 +1,6 @@
 import RangeSlider from "./RangeSlider";
+import { useContext } from "react";
+import { OverviewContext } from "./CardOverview";
 import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 import { drawWaveform, observeWaveformAppearance, type WaveformEnvelope } from "../audio/waveform";
 import { fadeCurves, fadeGain, fitSampleFades, type FadeCurve, type SampleFades } from "../audio/playback";
@@ -123,6 +125,7 @@ export default function SamplerWaveform({
   const drag = useRef<DragState | null>(null);
   const waveformRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const overview = useContext(OverviewContext);
   const playheadRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -204,7 +207,7 @@ export default function SamplerWaveform({
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (overview || !canvas) return;
     const paint = () => drawWaveform(canvas, audio, waveform, viewStart, viewLength, duration, JSON.parse(envelopeKey) as WaveformEnvelope[]);
     let frame = requestAnimationFrame(paint);
     const observer = new ResizeObserver(() => {
@@ -221,7 +224,7 @@ export default function SamplerWaveform({
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [audio, duration, viewLength, viewStart, waveform, envelopeKey]);
+  }, [overview, audio, duration, viewLength, viewStart, waveform, envelopeKey]);
 
   // Scrolling over a waveform zooms the waveform view around the pointer.
   // The canvas wheel handler ignores .waveform-editor, so no double zoom.
@@ -238,7 +241,7 @@ export default function SamplerWaveform({
   useLayoutEffect(() => {
     const marker = playheadRef.current;
     const waveform = waveformRef.current;
-    if (!marker || !waveform || duration <= 0) return;
+    if (overview || !marker || !waveform || duration <= 0) return;
     let width = waveform.clientWidth;
     let previousX: number | undefined;
 
@@ -265,7 +268,7 @@ export default function SamplerWaveform({
       resize.disconnect();
       stop?.();
     };
-  }, [duration, playing, paused, readPlayhead, sampleStart, sampleEnd, viewEnd, viewLength, viewStart]);
+  }, [overview, duration, playing, paused, readPlayhead, sampleStart, sampleEnd, viewEnd, viewLength, viewStart]);
 
   function positionAt(clientX: number, snapSourceEdges = false): number {
     const editor = waveformRef.current;

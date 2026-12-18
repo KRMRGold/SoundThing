@@ -4,6 +4,7 @@ import { CardIdentity } from "./CardHeading";
 
 import { modulationTargetKey, parameterRegistry, type ParameterId } from "../audio/modulation";
 import { readModulationFeedback, subscribeModulationFeedback } from "../audio/modulationEngine";
+import { OverviewContext } from "./CardOverview";
 
 const keySteps = new Map([["ArrowLeft", -1], ["ArrowDown", -1], ["ArrowRight", 1], ["ArrowUp", 1], ["PageDown", -10], ["PageUp", 10]]);
 
@@ -47,7 +48,8 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
   const valueAngle = -135 + position * 270;
   const arcD = bipolar ? arcPath(0, valueAngle) : arcPath(-135, valueAngle);
   const nodeId = useNodeId();
-  const feedbackKey = nodeId && modulationParameter ? modulationTargetKey({ targetId: nodeId, parameter: modulationParameter }) : undefined;
+  const overview = useContext(OverviewContext);
+  const feedbackKey = !overview && nodeId && modulationParameter ? modulationTargetKey({ targetId: nodeId, parameter: modulationParameter }) : undefined;
   const subscribe = useCallback((listener: () => void) => feedbackKey ? subscribeModulationFeedback(feedbackKey, listener) : () => {}, [feedbackKey]);
   const read = useCallback(() => feedbackKey ? readModulationFeedback(feedbackKey) : undefined, [feedbackKey]);
   const live = useSyncExternalStore(subscribe, read);
