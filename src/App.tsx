@@ -87,7 +87,7 @@ import { defaultBpm, isBeatOrigin, playbackBpmsMatch, resolveBeatOrigin, type Sa
 import InstrumentControls from "./components/InstrumentControls";
 import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
-import DjSyncStrip, { BeatDots } from "./components/DjSyncStrip";
+import DjSyncStrip from "./components/DjSyncStrip";
 import SequencerCard from "./components/SequencerCard";
 import { normalizeSequencerSettings, stepSeconds, type SequencerSettings } from "./audio/sequencer";
 import { addPatternColumn, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, patternStructure, type PatternSettings } from "./audio/patternCard";
@@ -4232,7 +4232,6 @@ function Canvas() {
         </div>
       )}
       <footer className="statusbar">
-        <span>{nodes.length} sound thing{nodes.length === 1 ? "" : "s"}</span>
         <span className="project-status" role="status">{busy ?? message}</span>
         <label className="master-tempo">BPM <BpmInput label="Master BPM" value={masterBpm} disabled={busy !== null || Boolean(loopCapture.status?.fixed || loopCapture.status?.countIn)} onChange={(bpm) => {
           if (bpm === undefined || bpm === masterBpmRef.current || operationInProgress.current || captureActive.current?.fixed || captureActive.current?.countIn) return;
@@ -4242,7 +4241,6 @@ function Canvas() {
           setMasterTempo(bpm);
           setNodes(nodesRef.current);
         }} /></label>
-        <BeatDots />
         <MasterMeter selected={scopeCard && { id: scopeCard.id, name: scopeCard.data.sourceName }} limiter={masterLimiter} onLimiterChange={applyMasterLimiter} />
         <StorageStatus />
       </footer>

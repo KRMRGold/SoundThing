@@ -496,10 +496,6 @@ details.card-output .output-options label { display: flex; align-items: center; 
   background: var(--pg-panel, var(--design-panel, #25211e)); color: var(--pg-text, var(--design-text, #eee8df)); font: inherit; font-size: 11px; }
 .dj-sync-toggle { font-weight: 700; letter-spacing: .06em; }
 .dj-sync-on { background: #2e5c46; border-color: #57a87e; color: #e6fff1; }
-.beat-dots { display: inline-flex; gap: 4px; margin-left: auto; align-items: center; }
-.beat-dot { width: 8px; height: 8px; border-radius: 50%; background: #4a4238; }
-.beat-dot-down { width: 10px; height: 10px; }
-.beat-dot-on { background: #57a87e; box-shadow: 0 0 6px #57a87e; }
 /* Tracker columns: squarish cells, tight grid, theme tokens only. */
 .pattern-columns { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; margin-top: 10px; }
 .pattern-column {

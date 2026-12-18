@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { makeToneWav } from "../fixtures/audio";
 import { dropAudio, readyCanvas } from "../fixtures/canvasActions";
 
-test("DJ sync: sample SYNC strip, quantized sequencer launch, beat dots, persistence", async ({ page }) => {
+test("DJ sync: sample SYNC strip, quantized sequencer launch, no beat dots, persistence", async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto("/");
   await expect.poll(() => page.evaluate(() => Boolean(window.__soundthingTest))).toBe(true);
@@ -26,8 +26,8 @@ test("DJ sync: sample SYNC strip, quantized sequencer launch, beat dots, persist
   await bend.dispatchEvent("pointerdown");
   await page.waitForTimeout(150);
   await bend.dispatchEvent("pointerup");
-  await expect(page.locator("footer .beat-dots")).toBeVisible();
-  await expect(card.locator(".beat-dots")).toBeVisible();
+  await expect(page.locator(".beat-dots")).toHaveCount(0);
+  await expect(page.locator("footer")).not.toContainText(/\d+ sound things?/);
 
   // Sequencer SYNC: quantized launch still starts and steps.
   await page.getByRole("button", { name: "Sequencer", exact: true }).click();

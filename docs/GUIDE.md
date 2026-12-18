@@ -66,7 +66,7 @@ For an ongoing link, set **Sync** to **Off** on the follower and start both loop
 
 ## DJ sync
 
-Every playable loop surface has a **SYNC** strip. On a sample loop card (Mode = Loop), SYNC beatmatches playback to the master BPM (repitch from Original BPM), launches quantized to the next **Bar** (or **Beat**), and phase-locks to the master beatgrid (Beat 1 marker + Beat Offset). Hold **− / +** to bend tempo temporarily and release to return to beatmatch. Pattern, Sequencer, and rack-groove SYNC launch quantized to the master clock (Pattern also follows master BPM); bend shifts their next tick, Beat Offset knob sets phase. Beat dots on the strip and in the footer show master phase (big dot = downbeat). DJ sync settings save in project format 52.
+Every playable loop surface has a **SYNC** strip. On a sample loop card (Mode = Loop), SYNC beatmatches playback to the master BPM (repitch from Original BPM), launches quantized to the next **Bar** (or **Beat**), and phase-locks to the master beatgrid (Beat 1 marker + Beat Offset). Hold **− / +** to bend tempo temporarily and release to return to beatmatch. Pattern, Sequencer, and rack-groove SYNC launch quantized to the master clock (Pattern also follows master BPM); bend shifts their next tick, Beat Offset knob sets phase. DJ sync settings save in project format 52.
 
 ## Sequencer card (channel rack)
 
