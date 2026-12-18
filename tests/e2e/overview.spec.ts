@@ -55,6 +55,24 @@ test("overview rack tile arms red and hysteresis holds tiles in the zoom band", 
   await expect(tile).toBeVisible();
   const arm = tile.getByRole("button", { name: "Arm", exact: true });
   await expect(tile.getByRole("button", { name: "Play groove" })).toBeVisible();
+  // Rack Arm/Play groove match other tiles' buttons (sample Play) at the
+  // same zoom: same height, font and padding, Play groove on one line.
+  const buttonMetrics = (locator: ReturnType<typeof page.locator>) => locator.evaluate(el => {
+    const style = getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    return { height: rect.height, fontSize: style.fontSize,
+      padding: `${style.paddingTop} ${style.paddingRight}` };
+  });
+  const samplePlay = page.locator(".card-overview").filter({ hasText: "Sample" })
+    .getByRole("button", { name: "Play", exact: true });
+  const [sampleMetrics, armMetrics, grooveMetrics] = await Promise.all([
+    buttonMetrics(samplePlay), buttonMetrics(arm),
+    buttonMetrics(tile.getByRole("button", { name: "Play groove" }))]);
+  for (const metrics of [armMetrics, grooveMetrics]) {
+    expect(Math.abs(metrics.height - sampleMetrics.height)).toBeLessThanOrEqual(1);
+    expect(metrics.fontSize).toBe(sampleMetrics.fontSize);
+    expect(metrics.padding).toBe(sampleMetrics.padding);
+  }
   await arm.click();
   await expect(arm).toHaveAttribute("aria-pressed", "true");
   await expect.poll(() => arm.evaluate(el => getComputedStyle(el).backgroundColor)).toBe("rgb(192, 57, 43)");

@@ -701,14 +701,16 @@ details.card-output .output-options label { display: flex; align-items: center; 
 }
 .overview-name:hover { text-decoration: underline; }
 .card-overview svg { width: 92%; height: 22%; pointer-events: none; }
+/* Fixed card-space sizing, not container units: a wide/tall rack tile must
+   not get bigger buttons than a sample tile at the same zoom. */
 .card-overview .overview-toggle {
   background: var(--design-panel); border: 3px solid currentColor; border-radius: 18px;
-  font: 600 min(8cqw, 16cqh) system-ui; padding: 2cqh 10cqw;
+  font: 600 36px/1.1 system-ui; padding: 14px 44px; white-space: nowrap;
 }
 .card-overview[data-running] .overview-toggle, .card-overview .overview-toggle:hover {
   background: var(--design-accent); color: var(--design-canvas);
 }
-.overview-actions { display: flex; gap: 4cqw; align-items: center; justify-content: center; max-width: 100%; }
+.overview-actions { display: flex; gap: 18px; align-items: center; justify-content: center; max-width: 100%; }
 .card-overview .overview-arm[aria-pressed="true"] {
   background: #c0392b; color: #fff; border-color: #e74c3c;
 }
