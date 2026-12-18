@@ -206,7 +206,7 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
       aria-label={`Modulation input for ${name}`} title="Connect an LFO or automation pattern (including this one) to Rate/Depth" />}
     <div className="sound-thing-top">
       <CardHeading name={name}
-        mode={<button type="button" className="header-glyph header-mode nodrag nopan nowheel" aria-pressed={settings.bypass}
+        mode={<button type="button" className="header-glyph header-mode bypass-button nodrag nopan nowheel" aria-pressed={settings.bypass}
           onClick={() => onChange({ ...settings, bypass: !settings.bypass })}>Bypass</button>}
         actions={<button type="button" className="header-glyph delete-card nodrag nopan nowheel" title="Delete card" aria-label="Delete card"
           onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>} />

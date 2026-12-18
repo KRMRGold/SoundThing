@@ -3,12 +3,34 @@ import { masterBeatPhase } from "../audio/engine";
 import { defaultDjSync, type DjSync } from "../audio/tempo";
 
 /** Master clock beat dots: 4 beats, downbeat first. */
+const beatListeners = new Set<(beat: number) => void>();
+let beatTimer: number | undefined;
+let lastBeat = -1;
+function subscribeBeat(listener: (beat: number) => void) {
+  beatListeners.add(listener);
+  if (beatTimer === undefined) {
+    // One shared ticker for every strip/footer; notify only when the
+    // beat actually changes so 16 cards do not rerender 20x/second.
+    beatTimer = window.setInterval(() => {
+      const beat = Math.floor(masterBeatPhase().beat);
+      if (beat === lastBeat) return;
+      lastBeat = beat;
+      beatListeners.forEach((entry) => entry(beat));
+    }, 50);
+  }
+  return () => {
+    beatListeners.delete(listener);
+    if (!beatListeners.size && beatTimer !== undefined) {
+      window.clearInterval(beatTimer);
+      beatTimer = undefined;
+      lastBeat = -1;
+    }
+  };
+}
+
 export function BeatDots({ label = "Master beat" }: { label?: string }) {
-  const [beat, setBeat] = useState(0);
-  useEffect(() => {
-    const timer = window.setInterval(() => setBeat(masterBeatPhase().beat), 50);
-    return () => window.clearInterval(timer);
-  }, []);
+  const [beat, setBeat] = useState(() => Math.floor(masterBeatPhase().beat));
+  useEffect(() => subscribeBeat(setBeat), []);
   const current = ((Math.floor(beat) % 4) + 4) % 4;
   return <span className="beat-dots" role="img" aria-label={`${label} ${current + 1} of 4`} data-beat={current + 1}>
     {[0, 1, 2, 3].map((index) => <span key={index}
@@ -18,10 +40,11 @@ export function BeatDots({ label = "Master beat" }: { label?: string }) {
 
 /**
  * DJ sync strip (D4): SYNC toggle, quantized launch (beat/bar, bar
- * default), nudge ◀▶ phase shift, hold-to-bend −/+, beat phase dots.
+ * default), hold-to-bend −/+, beat phase dots. Beat offset knob
+ * covers phase nudge.
  * Always visible, fixed height — nothing hidden, no layout shift.
  */
-export default function DjSyncStrip({ sync, onChange, onNudge, onBend, disabled, title }: {
+export default function DjSyncStrip({ sync, onChange, onBend, disabled, title }: {
   sync?: DjSync;
   onChange: (sync: DjSync | undefined) => void;
   onNudge?: (direction: -1 | 1) => void;
@@ -46,10 +69,6 @@ export default function DjSyncStrip({ sync, onChange, onNudge, onBend, disabled,
       <option value="beat">Beat</option>
       <option value="bar">Bar</option>
     </select>
-    <button type="button" className="card-action" aria-label="Nudge earlier" disabled={!sync || !onNudge}
-      title="Nudge phase earlier" onClick={() => onNudge?.(-1)}>◀</button>
-    <button type="button" className="card-action" aria-label="Nudge later" disabled={!sync || !onNudge}
-      title="Nudge phase later" onClick={() => onNudge?.(1)}>▶</button>
     <button type="button" className="card-action" aria-label="Bend tempo down" disabled={!sync || !onBend}
       title="Hold to bend tempo down" {...bend(0.98)}>−</button>
     <button type="button" className="card-action" aria-label="Bend tempo up" disabled={!sync || !onBend}

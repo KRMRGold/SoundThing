@@ -496,7 +496,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           mode={instrument || rack ? (
             <>
               <span className={`instrument-receiver${receiverId === id ? " active" : ""}`} title={rack ? "Receives MIDI notes from 36 and keys in the selected pad bank" : "Receives MIDI and computer keys A–K"}>{midiInput ? "MIDI" : "Keys"}</span>
-              <button className="header-glyph header-mode nodrag nopan nowheel" aria-pressed={armedId === id} title="Arm MIDI / keys for this card" onClick={() => data.onArm(id)}>Arm</button>
+              <button className="header-glyph header-mode arm-button nodrag nopan nowheel" aria-pressed={armedId === id} title="Arm MIDI / keys for this card" onClick={() => data.onArm(id)}>Arm</button>
             </>
           ) : !empty ? (
             <button className="header-glyph header-mode nodrag nopan nowheel" aria-label="Create instrument" onClick={() => data.onCreateInstrument(id)}>Instrument</button>
@@ -1089,6 +1089,12 @@ function Canvas() {
     function dismiss(event: DocumentEventMap["pointerdown"]) {
       const menu = wireMenu.current;
       if (menu?.open && event.target instanceof globalThis.Node && !menu.contains(event.target)) menu.open = false;
+      // Notes/Output pickers close on any click outside them.
+      if (event.target instanceof globalThis.Node) {
+        document.querySelectorAll<HTMLDetailsElement>("details.card-output[open]").forEach((picker) => {
+          if (!picker.contains(event.target as globalThis.Node)) picker.open = false;
+        });
+      }
     }
     function escape(event: DocumentEventMap["keydown"]) {
       if (event.key === "Escape" && wireMenu.current?.open) wireMenu.current.open = false;

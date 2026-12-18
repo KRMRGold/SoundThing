@@ -518,7 +518,6 @@ test("restores instrument settings across reload and portable reopen", async ({ 
   await card.getByRole("combobox", { name: "Hold" }).selectOption("loop");
   await card.getByRole("slider", { name: "Pitch", exact: true }).press("ArrowLeft");
   await card.getByRole("slider", { name: "Fade Out", exact: true }).press("ArrowRight");
-  await card.getByText("Envelope & velocity").click();
   await expect(card.getByRole("img", { name: /Envelope graph: attack 5 milliseconds/ })).toBeVisible();
   await card.getByRole("slider", { name: "Decay" }).press("End");
   await card.getByRole("slider", { name: "Sustain" }).press("Home");
@@ -537,7 +536,6 @@ test("restores instrument settings across reload and portable reopen", async ({ 
   await expect(card.getByRole("combobox", { name: "Hold" })).toHaveValue("loop");
   await expect(card.getByRole("slider", { name: "Pitch", exact: true })).toHaveValue("-1");
   await expect(card.getByRole("slider", { name: "Fade Out", exact: true })).toHaveValue("0.005");
-  await card.getByText("Envelope & velocity").click();
   await expect(card.getByRole("slider", { name: "Decay" })).toHaveValue("2000");
   await expect(card.getByRole("slider", { name: "Sustain" })).toHaveValue("0");
   await expect(card.getByRole("slider", { name: "Velocity sensitivity" })).toHaveValue("0");
@@ -566,7 +564,6 @@ test("MIDI velocity changes the level and sensitivity zero gives a fixed level",
   expect(await rms()).toBeLessThan(0.025);
   await send(page, [0x80, 60, 0]);
   await voices(page, 0);
-  await card.getByText("Envelope & velocity").click();
   await card.getByRole("slider", { name: "Velocity sensitivity" }).press("Home");
   await send(page, [0x90, 60, 20]);
   await expect.poll(rms).toBeGreaterThan(0.045);

@@ -19,7 +19,6 @@ test("calculates Original BPM from the selected loop in beats or bars", async ({
   await expect(start).toHaveValue("0.1");
   await expect(end).toHaveValue("2.5");
   await card.getByRole("combobox", { name: "Mode", exact: true }).selectOption("loop");
-  await card.locator(".sample-tempo summary").press("Enter");
 
   const original = card.getByRole("spinbutton", { name: "Original BPM", exact: true });
   const count = card.getByRole("spinbutton", { name: "Region length", exact: true });
@@ -61,10 +60,7 @@ test("Link Sync tracks a reference's tempo and phase, restores a saved pair, and
   ]);
   const lead = page.getByRole("article", { name: "lead-loop.wav", exact: true });
   const follower = page.getByRole("article", { name: "linked-loop.wav", exact: true });
-  const openTempo = async (card: Locator) => {
-    const details = card.locator(".sample-tempo");
-    if (!(await details.evaluate((element: HTMLDetailsElement) => element.open))) await details.locator("summary").press("Enter");
-  };
+  const openTempo = async (_card: Locator) => {}; // tempo section always visible
   await expect(follower).toBeVisible();
   await page.getByRole("button", { name: /fit view/i }).click();
   for (const [card, bpm] of [[lead, "120"], [follower, "100"]] as const) {
@@ -173,10 +169,7 @@ test("several loops share a Link Sync reference and can leave independently", as
   await expect(hats).toBeVisible();
   await page.getByRole("button", { name: /fit view/i }).click();
 
-  const openTempo = async (card: Locator) => {
-    const details = card.locator(".sample-tempo");
-    if (!(await details.evaluate((element: HTMLDetailsElement) => element.open))) await details.locator("summary").press("Enter");
-  };
+  const openTempo = async (_card: Locator) => {}; // tempo section always visible
   for (const [index, card] of cards.entries()) {
     await card.getByRole("combobox", { name: "Mode" }).selectOption("loop");
     await openTempo(card);
@@ -273,7 +266,6 @@ test("Align Beats lines up a playing loop once and leaves its reference and BPM 
   await page.getByRole("button", { name: /fit view/i }).click();
   for (const [card, bpm] of [[reference, "120"], [target, "100"], [other, "110"]] as const) {
     await card.getByRole("combobox", { name: "Mode" }).selectOption("loop");
-    await card.locator(".sample-tempo summary").press("Enter");
     await fillBpm(card.getByRole("spinbutton", { name: "Original BPM" }), bpm);
     if (card === reference) await card.getByRole("combobox", { name: "Tempo sync" }).selectOption("repitch");
     if (card === target) {
@@ -352,9 +344,7 @@ test("Beat Offset nudges one playing loop, supports Ctrl-drag and saves with the
   await page.getByRole("button", { name: /fit view/i }).click();
   for (const card of [reference, nudge]) {
     await card.getByRole("combobox", { name: "Mode" }).selectOption("loop");
-    await card.locator(".sample-tempo summary").press("Enter");
     await fillBpm(card.getByRole("spinbutton", { name: "Original BPM" }), "120");
-    await card.locator(".sample-tempo summary").press("Enter");
     await card.getByRole("button", { name: "Play", exact: true }).press("Enter");
   }
 
@@ -434,9 +424,7 @@ test("playback BPM changes one running loop and survives portable reopen", async
   await page.getByRole("button", { name: /fit view/i }).click();
   for (const [card, bpm] of [[drums, "120"], [bass, "100"]] as const) {
     await card.getByRole("combobox", { name: "Mode" }).selectOption("loop");
-    await card.locator(".sample-tempo summary").press("Enter");
     await fillBpm(card.getByRole("spinbutton", { name: "Original BPM" }), bpm);
-    await card.locator(".sample-tempo summary").press("Enter");
     await card.getByRole("button", { name: "Play", exact: true }).press("Enter");
   }
 
@@ -481,7 +469,6 @@ test("loop controls follow master BPM and preserve the original tempo on reload 
   await dropAudio(page, { name: "tone-loop.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 2 }] })) });
   const card = page.locator(".sound-thing");
   await card.getByRole("combobox", { name: "Mode" }).selectOption("loop");
-  await card.locator(".sample-tempo summary").click();
   await fillBpm(card.getByRole("spinbutton", { name: "Original BPM" }), "120");
   await card.getByRole("combobox", { name: "Tempo sync" }).selectOption("repitch");
   await expect(card.getByRole("spinbutton", { name: "Playback BPM", exact: true })).toHaveCount(0);
@@ -489,7 +476,7 @@ test("loop controls follow master BPM and preserve the original tempo on reload 
   const master = page.getByRole("spinbutton", { name: "Master BPM" });
   await fillBpm(master, "90");
   await expect(card.locator('input[aria-label="Original BPM"]')).toHaveValue("120");
-  await expect(card.locator(".sample-tempo summary").getByText("90 BPM", { exact: true })).toBeVisible();
+  await expect(card.locator(".sample-tempo-head").getByText("90 BPM", { exact: true })).toBeVisible();
   await card.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().synced[0]?.rate)).toBe(0.75);
   async function checkTone(pitch: number) {
@@ -503,7 +490,7 @@ test("loop controls follow master BPM and preserve the original tempo on reload 
   await fillBpm(master, "150");
   await checkTone(550);
   await expect(card.locator('input[aria-label="Original BPM"]')).toHaveValue("120");
-  await expect(card.locator(".sample-tempo summary").getByText("150 BPM", { exact: true })).toBeVisible();
+  await expect(card.locator(".sample-tempo-head").getByText("150 BPM", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => window.__soundthingTest!.inspectEngine().synced[0].startedAt)).toBe(startTime);
 
   const beatOffset = card.getByRole("slider", { name: "Beat Offset", exact: true });
@@ -565,7 +552,6 @@ test("loop controls follow master BPM and preserve the original tempo on reload 
   await expect(fresh.getByRole("spinbutton", { name: "Master BPM" })).toHaveValue("150");
   const imported = fresh.locator(".sound-thing");
   await expect(imported.getByRole("slider", { name: "Beat Offset", exact: true })).toHaveValue("0.5");
-  await imported.locator(".sample-tempo summary").click();
   await expect(imported.getByRole("combobox", { name: "Quantized start" })).toHaveValue("beat");
 });
 

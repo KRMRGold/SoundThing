@@ -84,7 +84,7 @@ export default function EffectCard({ id, name, outputIds, masterOutput, destinat
       aria-label={`Modulation input for ${name}`} title="Connect an LFO or automation pattern" />}
     <div className="sound-thing-top">
       <CardHeading name={name}
-        mode={<button type="button" className="header-glyph header-mode nodrag nopan nowheel" aria-pressed={bypass} onClick={onBypass}>Bypass</button>}
+        mode={<button type="button" className="header-glyph header-mode bypass-button nodrag nopan nowheel" aria-pressed={bypass} onClick={onBypass}>Bypass</button>}
         actions={<button type="button" className="header-glyph delete-card nodrag nopan nowheel" title="Delete card" aria-label="Delete card"
           onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>} />
     </div>

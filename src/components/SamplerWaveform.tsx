@@ -487,19 +487,6 @@ export default function SamplerWaveform({
     ctx.commit({ ...ctx.base, [key]: next === "smooth" ? undefined : next });
   }
 
-  function fadePolygon(curve: FadeCurve | undefined, incoming: boolean) {
-    const top = Array.from({ length: 25 }, (_, i) => {
-      const x = i / 24;
-      return `${x * 100}% ${50 * (1 - fadeGain(incoming ? x : 1 - x, curve))}%`;
-    });
-    const bottom = Array.from({ length: 25 }, (_, i) => {
-      const x = 1 - i / 24;
-      return `${x * 100}% ${50 + 50 * fadeGain(incoming ? x : 1 - x, curve)}%`;
-    });
-    // Shade outside the amplitude envelope, using the same gain as playback.
-    return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${top.join(", ")}, ${bottom.join(", ")}, ${top[0]}, 0 0)`;
-  }
-
   function beginFadeDrag(event: PointerEvent<HTMLElement>, ctx: FadeContext, side: FadeSide) {
     const width = waveformRef.current?.getBoundingClientRect().width;
     if (!width || drag.current || panDrag.current || sliceDrag.current || beatDrag.current || fadeDrag.current) return false;
@@ -613,15 +600,6 @@ export default function SamplerWaveform({
       }} />;
   }
 
-  function fadeShade(ctx: FadeContext, side: FadeSide) {
-    const incoming = side === "fadeIn";
-    const seconds = ctx.fitted[side];
-    if (seconds <= 0) return null;
-    return <div key={`shade-${ctx.sliceIndex ?? "region"}-${side}`} className={`waveform-fade ${incoming ? "in" : "out"}`} aria-hidden="true"
-      style={{ left: `${percent(incoming ? ctx.start : ctx.end - seconds)}%`, width: `${100 * seconds / viewLength}%`,
-        clipPath: fadePolygon(visibleCurve(ctx, side), incoming) }} />;
-  }
-
   function fadeLine(ctx: FadeContext, side: FadeSide) {
     const incoming = side === "fadeIn";
     const seconds = ctx.fitted[side];
@@ -688,7 +666,6 @@ export default function SamplerWaveform({
           return <div key={index ?? "region"} className="waveform-activity" aria-hidden="true"
             data-playing-slice={index === undefined ? undefined : index + 1} style={{ left: `${left}%`, width: `${right - left}%` }} />;
         })}
-        {fadeContexts.flatMap((ctx) => [fadeShade(ctx, "fadeIn"), fadeShade(ctx, "fadeOut")])}
         {envelopes.map((envelope, index) => {
           const gate = envelope.gateLength ?? 100;
           if (gate >= 100) return null;

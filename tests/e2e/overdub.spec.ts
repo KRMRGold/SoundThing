@@ -137,7 +137,6 @@ test("input overdub follows a repitched loop and retains last-pass undo when reo
   });
   await page.goto("/");
   const loop = await importTone(page, "repitch.wav", 440, 1.5);
-  await loop.locator(".sample-tempo summary").press("Enter");
   const originalBpm = loop.getByRole("spinbutton", { name: "Original BPM" });
   await originalBpm.fill("240");
   await originalBpm.press("Enter");

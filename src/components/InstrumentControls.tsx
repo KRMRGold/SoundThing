@@ -121,6 +121,7 @@ export default function InstrumentControls({ target, onError, onChange, level, p
             <option value="loop">Loop held</option>
           </select>
         </label>
+        <span className="instrument-midi" title="MIDI input plays this instrument when armed">MIDI</span>
       </div>
       <div className="instrument-keys" role="group" aria-label="Computer keyboard note map">
         {instrumentKeys.map((key, index) => {
@@ -163,12 +164,11 @@ export default function InstrumentControls({ target, onError, onChange, level, p
           display={(value) => `${Math.round(value)}%`} valueText={`${settings.gateLength ?? 100}% gate length`}
           onChange={(gateLength) => onChange({ gateLength })} />
       </div>
-      <details>
-        <summary>Envelope &amp; velocity</summary>
+      <section className="instrument-envelope" aria-label="Envelope and velocity">
         <EnvelopeControls settings={settings} onChange={onChange} />
         <EnvelopeSlider label="Velocity sensitivity" percent max={1} value={settings.velocitySensitivity}
           onChange={(velocitySensitivity) => onChange({ velocitySensitivity })} />
-      </details>
+      </section>
     </div>
   );
 }

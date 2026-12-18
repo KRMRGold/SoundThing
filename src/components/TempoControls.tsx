@@ -64,9 +64,9 @@ export function PlaybackTempoControl({ originalBpm, rate, onRateChange }: {
 export function BeatOffsetControl({ value, onChange }: { value: number; onChange: (offset: number) => void }) {
   return <div className="card-beat-offset">
     <CardKnob label="Beat Offset" min={-maxBeatOffset} max={maxBeatOffset} step={0.01} fineStep={0.001} value={value}
-      display={(offset) => `${offset > 0 ? "+" : ""}${offset} beat`} exactValue commitOnRelease resetValue={0}
+      display={(offset) => `${offset > 0 ? "+" : ""}${Number(offset.toFixed(3))} beat`} exactValue commitOnRelease resetValue={0}
       title="Drag up for later or down for earlier. Ctrl-drag to fine-tune. Double-click or press 0 to reset."
-      onChange={onChange} />
+      onChange={(offset) => onChange(Number(offset.toFixed(3)))} />
   </div>;
 }
 
@@ -176,10 +176,10 @@ export default function TempoControls({ id, tempo, masterBpm, loop, playing, rat
   }
 
   return (
-    <details className="sample-tempo nodrag nopan nowheel">
-      <summary>{tempo && effective !== undefined ? (
+    <section className="sample-tempo nodrag nopan nowheel" aria-label="Tempo">
+      <div className="sample-tempo-head">{tempo && effective !== undefined ? (
         <><span>{formatBpm(effective)} BPM</span><span>{linked ? "Linked" : follows ? "Master sync" : "Free"}</span></>
-      ) : "Set BPM"}</summary>
+      ) : "Set BPM"}</div>
       <div className="tempo-options">
         <label>Original BPM <BpmInput label="Original BPM" value={tempo?.originalBpm} onChange={updateBpm} optional /></label>
         <button type="button" className="card-action" onClick={tap}>Tap</button>
@@ -210,6 +210,6 @@ export default function TempoControls({ id, tempo, masterBpm, loop, playing, rat
         <button type="button" className="card-action" onClick={onUnlink}>Unlink</button>
       </div> : loop && playing && effective !== undefined && <AlignBeatsControl id={id} bpm={effective} references={references}
         followerCount={followerCount} canFollow={tempo?.sync === "off"} onAlign={onAlign} onLink={onLink} />}
-    </details>
+    </section>
   );
 }

@@ -19,8 +19,6 @@ test("DJ sync: sample SYNC strip, quantized sequencer launch, beat dots, persist
   await expect(sync).toHaveAttribute("aria-pressed", "true");
   await expect(card.getByLabel("Sync launch quantize")).toHaveValue("bar");
   await card.getByLabel("Sync launch quantize").selectOption("beat");
-  await card.getByRole("button", { name: "Nudge later" }).click();
-  await card.getByRole("button", { name: "Nudge earlier" }).click();
   await card.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(async () => page.evaluate(() => window.__soundthingTest!.rms()))
     .toBeGreaterThan(0.01);

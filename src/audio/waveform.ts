@@ -152,8 +152,6 @@ export function drawWaveform(canvas: HTMLCanvasElement, audio: AudioBuffer | und
     }
     context.restore();
   };
-  // Original stays faint behind for editing; bright pass is what is heard.
-  if (hasWaveformEnvelope(envelopes)) drawPass(false, 0.28);
   drawPass(true, 1);
   // Gate chop marker(s).
   for (const envelope of envelopes ?? []) {

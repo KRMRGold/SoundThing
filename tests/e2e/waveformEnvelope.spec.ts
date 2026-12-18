@@ -21,7 +21,7 @@ test("waveform matches fade and gate live on an instrument", async ({ page }) =>
   await page.mouse.move(box.x + waveBox.width / 4, box.y + box.height / 2, { steps: 6 });
   await expect.poll(async () => (await envelope())[0]?.fades?.fadeIn ?? 0).toBeGreaterThan(0.2);
   await page.mouse.up();
-  await expect(wave.locator(".waveform-fade.in")).toBeVisible();
+  await expect(wave.locator(".waveform-fade")).toHaveCount(0); // no green fade shade
 
   // Gate knob chops the waveform at 50% with a visible gate line.
   const gate = card.getByRole("slider", { name: "Gate", exact: true });

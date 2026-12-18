@@ -51,7 +51,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
       }}>
       <div className="sound-thing-top">
         <CardHeading name={name} mode={
-          <button className="header-glyph header-mode nodrag nopan nowheel" aria-pressed={armed}
+          <button className="header-glyph header-mode arm-button nodrag nopan nowheel" aria-pressed={armed}
             title="Arm MIDI for this card: notes 36 and up trigger rows" onClick={onArm}>Arm</button>
         } actions={<>
           <button type="button" className="header-glyph nodrag nopan nowheel" title="Create another sequencer card"
