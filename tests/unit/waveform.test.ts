@@ -40,3 +40,20 @@ test("trim silence finds audible bounds with a guard and rejects tight or silent
   expect(trimSilenceRange([new Float32Array(rate)], rate, 0, 1)).toBeNull();
   expect(trimSilenceRange([samples], rate, 0.198, 0.602)).toBeNull();
 });
+
+test("effective waveform gain follows fade curves and chops at gate, per slice", async () => {
+  const { waveformEnvelopeGain, hasWaveformEnvelope } = await import("../../src/audio/waveform");
+  const envelopes = [
+    { start: 0, end: 2, fades: { fadeIn: 1, fadeOut: 1, fadeInCurve: "linear" as const, fadeOutCurve: "linear" as const }, gateLength: 75 },
+    { start: 2, end: 4, fades: { fadeOut: 2, fadeOutCurve: "linear" as const }, gateLength: 50 },
+  ];
+  expect(hasWaveformEnvelope(envelopes)).toBe(true);
+  expect(waveformEnvelopeGain(envelopes, 0)).toBe(0);
+  expect(waveformEnvelopeGain(envelopes, 0.5)).toBeCloseTo(0.5);
+  expect(waveformEnvelopeGain(envelopes, 1.25)).toBeCloseTo(0.75);
+  expect(waveformEnvelopeGain(envelopes, 1.5)).toBe(0); // gate chop at 75% of 2s
+  expect(waveformEnvelopeGain(envelopes, 2.5)).toBeCloseTo(0.75);
+  expect(waveformEnvelopeGain(envelopes, 3)).toBe(0); // second slice gate at 50%
+  expect(waveformEnvelopeGain(envelopes, 5)).toBe(1); // outside regions untouched
+  expect(hasWaveformEnvelope([{ start: 0, end: 1 }])).toBe(false);
+});

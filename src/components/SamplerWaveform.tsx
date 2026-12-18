@@ -1,6 +1,6 @@
 import RangeSlider from "./RangeSlider";
 import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
-import { drawWaveform, observeWaveformAppearance } from "../audio/waveform";
+import { drawWaveform, observeWaveformAppearance, type WaveformEnvelope } from "../audio/waveform";
 import { fadeCurves, fadeGain, fitSampleFades, type FadeCurve, type SampleFades } from "../audio/playback";
 
 const playheads = new Map<Element, () => void>();
@@ -65,6 +65,7 @@ type SamplerWaveformProps = {
   sampleStart: number;
   sampleEnd: number;
   fades?: SampleFades;
+  gateLength?: number;
   onFadesChange?: (fades: SampleFades) => void;
   focusRegion?: string;
   playing: boolean;
@@ -87,6 +88,7 @@ type SamplerWaveformProps = {
     onMove: (index: number, time: number) => void;
     clamp: (index: number, time: number) => number;
     fades?: Record<number, SampleFades>;
+    gateLengths?: Record<number, number | undefined>;
     onFadesChange?: (index: number, fades: SampleFades) => void;
   };
 };
@@ -98,6 +100,7 @@ export default function SamplerWaveform({
   sampleStart,
   sampleEnd,
   fades,
+  gateLength,
   onFadesChange,
   focusRegion,
   playing,
@@ -180,10 +183,25 @@ export default function SamplerWaveform({
     });
   }, [duration, minView]);
 
+  // Effective waveform: fade envelope + gate chop, per region/slice.
+  // Fade drafts are included so dragging handles/knobs redraws live.
+  const envelopes: WaveformEnvelope[] = slices?.fades
+    ? slices.ranges.map((range) => ({
+        start: sliceDraft?.index === range.index ? sliceDraft.time : range.sampleStart,
+        end: range.sampleEnd,
+        fades: fadeDraft?.sliceIndex === range.index ? fadeDraft.fades : slices.fades?.[range.index],
+        gateLength: slices.gateLengths?.[range.index],
+      }))
+    : (!slices || slices.active >= 0)
+      ? [{ start: region.sampleStart, end: region.sampleEnd,
+          fades: fadeDraft && fadeDraft.sliceIndex === undefined ? fadeDraft.fades : fades, gateLength }]
+      : [];
+  const envelopeKey = JSON.stringify(envelopes);
+
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const paint = () => drawWaveform(canvas, audio, waveform, viewStart, viewLength, duration);
+    const paint = () => drawWaveform(canvas, audio, waveform, viewStart, viewLength, duration, JSON.parse(envelopeKey) as WaveformEnvelope[]);
     let frame = requestAnimationFrame(paint);
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
@@ -199,7 +217,7 @@ export default function SamplerWaveform({
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [audio, duration, viewLength, viewStart, waveform]);
+  }, [audio, duration, viewLength, viewStart, waveform, envelopeKey]);
 
   useLayoutEffect(() => {
     const element = waveformRef.current;
@@ -649,6 +667,7 @@ export default function SamplerWaveform({
         onDoubleClick={slices?.onInsert ? (event) => slices.onInsert?.(positionAt(event.clientX)) : undefined}
         data-panning={panning || undefined}
         data-playing={activity.length > 0 || undefined}
+        data-waveform-envelope={envelopeKey}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={finishPointer}
@@ -670,6 +689,14 @@ export default function SamplerWaveform({
             data-playing-slice={index === undefined ? undefined : index + 1} style={{ left: `${left}%`, width: `${right - left}%` }} />;
         })}
         {fadeContexts.flatMap((ctx) => [fadeShade(ctx, "fadeIn"), fadeShade(ctx, "fadeOut")])}
+        {envelopes.map((envelope, index) => {
+          const gate = envelope.gateLength ?? 100;
+          if (gate >= 100) return null;
+          const gateTime = envelope.start + (envelope.end - envelope.start) * gate / 100;
+          if (gateTime < viewStart || gateTime > viewEnd) return null;
+          return <div key={`gate-${index}`} className="waveform-gate-line" aria-hidden="true"
+            data-gate-percent={gate} style={{ left: `${percent(gateTime)}%` }} />;
+        })}
         {hasSelection && onDragRegion && !draft && !sliceDraft && endPercent > startPercent && <span
           className="waveform-region-grip" draggable aria-label={slices ? "Drag selected slice" : "Drag selected audio"}
           title="Drag this selected audio to another card, pad, reverb impulse, or the canvas"

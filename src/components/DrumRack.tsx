@@ -244,7 +244,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
       {previewVisible && preview && previewAudio ?
         <SamplerWaveform focusRegion={`${padFocus}:${previewIndex}:${preview.sourceId}`} audio={previewAudio} duration={previewAudio.duration} waveform={noPeaks}
           regionLabel="Pad sample region"
-          sampleStart={preview.start} sampleEnd={Math.min(preview.end, previewAudio.duration)} fades={preview}
+          sampleStart={preview.start} sampleEnd={Math.min(preview.end, previewAudio.duration)} fades={preview} gateLength={preview.gateLength}
           onFadesChange={updatePad}
           onDragRegion={(transfer) => dragCardAudio(transfer, id, previewIndex)} readOnly={previewIndex !== index} minimumRegion={minimumSlice}
           active={playing.has(previewIndex)} viewSwitch={{ label: "Slices", onClick: () => setShowSlices(true) }}
@@ -266,6 +266,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
         slices={{ ranges: sliceRanges, active: selectedSlice ? index : -1,
           onInsert: freeSlot !== undefined ? insert : undefined, onSelect: select, onMove: move, clamp,
           fades: Object.fromEntries(sliceRanges.map(({ index: slot }) => [slot, slices[slot]])),
+          gateLengths: Object.fromEntries(sliceRanges.map(({ index: slot }) => [slot, slices[slot]?.gateLength])),
           onFadesChange: updateSliceFades }} />}
       <div className="pad-navigation nodrag nopan nowheel">
         <button type="button" className="card-action" aria-pressed={playingAll} disabled={!sequence.length && !playingAll}

@@ -545,6 +545,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           sampleStart={data.sampleStart}
           sampleEnd={data.sampleEnd}
           fades={data}
+          gateLength={instrument?.gateLength}
           onFadesChange={(fades) => data.onSettingsChange(id, fades)}
           onDragRegion={(transfer) => dragCardAudio(transfer, id)}
           playing={data.playing}

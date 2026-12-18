@@ -742,8 +742,9 @@ details.card-output .output-options label { display: flex; align-items: center; 
 }
 .waveform-fade {
   position: absolute; top: 0; bottom: 0; pointer-events: none;
-  background: color-mix(in srgb,var(--design-faderColor,#a6e0c7) 38%,transparent);
+  background: color-mix(in srgb,var(--design-faderColor,#a6e0c7) 14%,transparent);
 }
+.waveform-gate-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ff7a6b; pointer-events: none; z-index: 3; }
 .waveform-fade.in { clip-path: polygon(0 0, 100% 0, 0 50%, 100% 100%, 0 100%); }
 .waveform-fade.out { clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 100% 50%); }
 .waveform-fade-handle {
