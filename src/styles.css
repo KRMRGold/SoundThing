@@ -1282,3 +1282,13 @@ details.card-output .output-options label { display: flex; align-items: center; 
   .sound-thing.drum-rack { --card-width: 300px; }
   .rack-body { grid-template-columns: minmax(0, 1fr); min-height: 0; }
 }
+
+.audio-inputs { display: grid; gap: 6px; margin-bottom: 8px; }
+.audio-input { display: grid; gap: 5px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.audio-input.selected { border-color: #7fae7a; }
+.audio-input-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.audio-input-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.audio-input-badge { margin-left: auto; color: #a9c9a6; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
+.audio-input-meter { display: block; height: 10px; border-radius: 3px; background: rgb(0 0 0 / .35); overflow: hidden; }
+.audio-input-fill { display: block; height: 100%; background: linear-gradient(90deg, #5da85d 70%, #d8b84a 88%, #d85a4a); transition: width 90ms linear; }
+.audio-input-note { color: var(--muted); }

@@ -115,6 +115,7 @@ import ModulationCard, { type ModulationDestination } from "./components/Modulat
 import MasterMeter from "./components/MasterMeter";
 import WireEdge, { wireActions } from "./components/WireEdge";
 import RecordingControl from "./components/RecordingControl";
+import AudioInputsPanel from "./components/AudioInputsPanel";
 import SilenceControls from "./components/SilenceControls";
 import { cardAudioType, carriesAudio, carriesPadSequence, dragCardAudio, readDraggedPad } from "./components/audioDrop";
 import { BeatOffsetControl, BpmInput, PlaybackTempoControl, type BeatReference } from "./components/TempoControls";
@@ -4292,6 +4293,7 @@ function Canvas() {
             {[1, 2, 4].map(bars => <option key={bars} value={bars}>{bars} {bars === 1 ? "bar" : "bars"}</option>)}
           </select></label>
         </section>
+        <AudioInputsPanel />
         <section className="midi-controls" aria-label="MIDI">
           <h2>MIDI</h2>
           {!midi.enabled ? (

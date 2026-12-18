@@ -5,6 +5,7 @@ import type { BlankLoopSettings } from "./loopRecordingSettings";
 import { encodeWave } from "./sampleEditing";
 import { createRecordingMonitor, type RecordingPreviewSource } from "./recordingMonitor";
 import type { SampleTempo } from "./tempo";
+import { openSelectedAudioInput } from "./audioInput";
 
 const captureUrl = new URL("./loopCapture.worklet.js?no-inline", import.meta.url);
 const modules = new WeakMap<AudioContext, Promise<void>>();
@@ -31,12 +32,7 @@ export async function startLoopCapture(settings: LoopCaptureSettings, signal: Ab
   let monitor: ReturnType<typeof createRecordingMonitor> | undefined;
   let cancelClicks: (() => void) | undefined;
   try {
-    if (settings.source === "mic") {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-        video: false,
-      });
-    }
+    if (settings.source === "mic") stream = await openSelectedAudioInput();
     signal.throwIfAborted();
     let module = modules.get(context);
     if (!module) {

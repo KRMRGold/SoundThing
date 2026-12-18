@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createRecordingStream, resumeAudioEngine } from "../audio/engine";
 import type { RecordingPreviewSource } from "../audio/recordingMonitor";
 import RecordingPreview from "./RecordingPreview";
+import { openSelectedAudioInput } from "../audio/audioInput";
 
 type Input = "master" | "mic" | "share";
 
@@ -45,10 +46,7 @@ export default function RecordingControl({ disabled, onRecorded, onError }: {
       setPhase("starting");
       const resumed = resumeAudioEngine();
       void resumed.catch(() => {});
-      if (input === "mic") {
-        if (!navigator.mediaDevices?.getUserMedia) throw new Error("Audio input is unavailable in this browser.");
-        external = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      }
+      if (input === "mic") external = await openSelectedAudioInput(false);
       if (input === "share") {
         if (!navigator.mediaDevices?.getDisplayMedia) throw new Error("Shared audio is unavailable in this browser.");
         external = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
