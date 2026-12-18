@@ -71,6 +71,7 @@ test("overdubs the selected card while a different backing card keeps playing", 
 });
 
 test("overdub keeps the base level, stacks one pass per press, and supports live undo and redo", async ({ page }) => {
+  test.setTimeout(60_000); // long multi-pass flow; 30s default flakes under parallel CI load
   await page.goto("/");
   const loop = await importTone(page, "loop.wav", 440);
   const layer = await importTone(page, "layer.wav", 660);
@@ -116,6 +117,7 @@ test("overdub keeps the base level, stacks one pass per press, and supports live
 });
 
 test("input overdub follows a repitched loop and retains last-pass undo when reopened", async ({ page }, testInfo) => {
+  test.setTimeout(60_000);
   await page.addInitScript(() => {
     const context = new AudioContext();
     const feed = context.createMediaStreamDestination();

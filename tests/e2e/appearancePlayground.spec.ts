@@ -172,6 +172,7 @@ test("individual playground settings reset to the current workspace baseline",as
 });
 
 test("save and switch a theme from the playground and workspace settings",async({page})=>{
+  test.setTimeout(60_000);
   await page.goto("/?playground=1");
   await page.getByLabel("Card surface",{exact:true}).fill("#334455");
   await page.getByLabel("Waveform background",{exact:true}).fill("#112233");

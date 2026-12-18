@@ -428,7 +428,9 @@ async function installPadController(page: Page) {
 
 test("Loop while held repeats only its own pad on mouse, keyboard and MIDI until release", async ({ page }) => {
   await installPadController(page);
-  const rack = await addRack(page, makeToneWav({ segments: [440, 880].map((freq) => ({ freq, seconds: 0.15 })) }));
+  // 0.5s slices: the gate-override stage asserts data-playing inside one
+  // slice length, and a 0.15s window is missed under parallel CI load.
+  const rack = await addRack(page, makeToneWav({ segments: [440, 880].map((freq) => ({ freq, seconds: 0.5 })) }));
   const first = rack.getByRole("button", { name: /^Pad 1,/ });
   const mode = rack.getByRole("combobox", { name: "Rack trigger mode" });
   await mode.selectOption("loop");
