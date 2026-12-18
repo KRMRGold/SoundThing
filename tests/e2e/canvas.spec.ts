@@ -331,10 +331,16 @@ test("multiple imports and expanded cards leave a clear space between cards", as
       a.right <= b.left + 0.1 || b.right <= a.left + 0.1 || a.bottom <= b.top + 0.1 || b.bottom <= a.top + 0.1));
   });
   await expect.poll(nonOverlapping).toBe(true);
-  // Six cards fit at overview zoom, where full controls are hidden;
-  // zoom to the card (the overview name button) before expanding it.
-  await page.getByRole("button", { name: "Zoom to a.wav" }).click();
+  // Six cards fit at zoom ~0.40, right on the overview midpoint: local
+  // geometry fits at 0.397 (overview tiles, full controls hidden) while
+  // hosted geometry fits just above 0.40 (full cards, no tile button;
+  // CI #313-#316 timed out waiting for "Zoom to a.wav"). Either state is
+  // correct app behavior, so zoom to the card only when it is a tile.
   const expanded = page.getByRole("article", { name: "a.wav", exact: true });
+  const zoomTo = page.getByRole("button", { name: "Zoom to a.wav" });
+  const expand = expanded.getByRole("button", { name: "Expand waveform" });
+  await expect.poll(async () => await zoomTo.isVisible() || await expand.isVisible()).toBe(true);
+  if (await zoomTo.isVisible()) await zoomTo.click();
   await expanded.getByRole("button", { name: "Expand waveform" }).click();
   await expect(expanded.getByRole("button", { name: "Expand waveform" })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Fit View" }).click();

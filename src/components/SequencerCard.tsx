@@ -37,6 +37,17 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
   const names = new Map(sources.map((source) => [source.id, source]));
   const available = sources; // already-added cards stay pickable: duplicate rows are allowed
   const stepPaint = useRef<boolean | undefined>(undefined);
+  // Drag-paint can fire pointer-enter faster than React rerenders
+  // (notably Firefox): painting from the render closure would overwrite
+  // steps painted moments earlier. Paint from a synchronously updated
+  // latest-settings ref instead.
+  const latestSettings = useRef(settings);
+  latestSettings.current = settings;
+  const paintStep = (rowIndex: number, step: number, on: boolean) => {
+    const next = setSequencerStep(latestSettings.current, rowIndex, step, on);
+    latestSettings.current = next;
+    onChange(next);
+  };
 
   return (
     <article className={`sound-thing sequencer-card${compact ? " card-compact" : ""}`} aria-label={`Sequencer ${name}`}
@@ -102,11 +113,11 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                       if (event.button !== 0) return;
                       const next = !on;
                       stepPaint.current = next;
-                      onChange(setSequencerStep(settings, rowIndex, step, next));
+                      paintStep(rowIndex, step, next);
                     }}
                     onPointerEnter={(event) => {
                       if (stepPaint.current === undefined || !(event.buttons & 1)) return;
-                      onChange(setSequencerStep(settings, rowIndex, step, stepPaint.current));
+                      paintStep(rowIndex, step, stepPaint.current);
                     }}
                     onPointerUp={() => { stepPaint.current = undefined; }}
                     onClick={(event) => { if (event.detail === 0) onChange(toggleSequencerStep(settings, rowIndex, step)); }} />

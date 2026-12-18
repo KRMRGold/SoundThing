@@ -52,6 +52,15 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
   const [dropTarget, setDropTarget] = useState<number>();
   const draggingPad = useRef<number | undefined>(undefined);
   const stepPaint = useRef<boolean | undefined>(undefined);
+  // See SequencerCard: drag-paint from a synchronously updated ref so
+  // fast pointer-enter events cannot overwrite earlier painted steps.
+  const latestRack = useRef(rack);
+  latestRack.current = rack;
+  const paintRackStep = (step: number, pad: number, on: boolean) => {
+    const next = { ...latestRack.current, sequence: setRackStep(latestRack.current.sequence, step, pad, on) };
+    latestRack.current = next;
+    onChange(next);
+  };
   const pointerNotes = useRef(new Map<number, { pad: number; release?: () => void }>());
   useEffect(() => {
     const notes = pointerNotes.current;
@@ -542,11 +551,11 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
                 if (event.button !== 0) return;
                 const on = !pads.includes(index);
                 stepPaint.current = on;
-                onChange({ ...rack, sequence: setRackStep(rack.sequence, step, index, on) });
+                paintRackStep(step, index, on);
               }}
               onPointerEnter={(event) => {
                 if (stepPaint.current === undefined || !(event.buttons & 1)) return;
-                onChange({ ...rack, sequence: setRackStep(rack.sequence, step, index, stepPaint.current) });
+                paintRackStep(step, index, stepPaint.current);
               }}
               onPointerUp={() => { stepPaint.current = undefined; }}
               onClick={(event) => { if (event.detail === 0) onChange({ ...rack, sequence: toggleRackStep(rack.sequence, step, index) }); }} />

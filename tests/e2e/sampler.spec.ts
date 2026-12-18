@@ -688,7 +688,7 @@ test("simultaneous playheads follow their own regions and playback rates", async
     window.__soundthingTest!.inspectEngine().playing.map(({ settings }) => settings.playbackRate))).toEqual([2, 0.5]);
 
   const trace = await markers.evaluateAll(async (elements) => {
-    const trace: { positions: number[]; enginePositions: number[] }[] = [];
+    const trace: { positions: number[]; enginePositions: number[]; perfTier: number }[] = [];
     const start = performance.now();
     do {
       await new Promise(requestAnimationFrame);
@@ -699,6 +699,7 @@ test("simultaneous playheads follow their own regions and playback rates", async
           return (marker.x + marker.width / 2 - wave.x) / wave.width * 100;
         }),
         enginePositions: window.__soundthingTest!.inspectEngine().playing.map(({ position }) => position / 3 * 100),
+        perfTier: Number(document.documentElement.dataset.perfTier ?? 0),
       });
     } while (performance.now() - start < 1600);
     return trace;
@@ -712,9 +713,15 @@ test("simultaneous playheads follow their own regions and playback rates", async
     expect(Math.max(...positions) - Math.min(...positions)).toBeGreaterThan(8);
     if (index === 0) expect(deltas.filter((delta) => delta < 0).length).toBeGreaterThanOrEqual(2);
     // A frame can straddle a loop wrap. Measure distance along the selected loop.
+    // Adaptive performance mode intentionally paints playheads at a
+    // 50/100/200ms floor under load (tiers 1-3), so allow one paint
+    // interval of staleness at this card's rate on top of the 2% base.
+    const paintFloors = [0, 50, 100, 200];
+    const rate = index === 0 ? 2 : 0.5;
     const aligned = trace.filter((frame) => {
       const distance = Math.abs(frame.positions[index] - frame.enginePositions[index]);
-      return Math.min(distance, Math.abs(end - start - distance)) < 2;
+      const tolerance = 2 + rate / 3 * 100 * (paintFloors[frame.perfTier] ?? 0) / 1000;
+      return Math.min(distance, Math.abs(end - start - distance)) < tolerance;
     });
     expect(aligned.length / trace.length).toBeGreaterThan(0.9);
   }

@@ -225,7 +225,17 @@ export function hasAudioInUse(): boolean {
 }
 
 export function resumeAudioEngine() {
-  return Tone.start();
+  // Firefox (and any browser with no usable output device) can leave
+  // AudioContext.resume() pending forever instead of rejecting. Callers
+  // await this before starting Pattern/Sequencer/rack/sample playback,
+  // so an unbounded await hangs the transport UI in its pre-play state.
+  // Race a short timeout: scheduling proceeds, and anything started
+  // while suspended sounds once the context does resume.
+  Tone.getContext();
+  return Promise.race([
+    Tone.start(),
+    new Promise<void>((resolve) => window.setTimeout(resolve, 750)),
+  ]);
 }
 
 export function isAudioEngineRunning() {

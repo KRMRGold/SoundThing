@@ -2964,7 +2964,12 @@ function Canvas() {
         x: node.position.x + (node.measured?.width ?? defaultCardWidth),
         y: node.position.y + (node.measured?.height ?? 460),
       });
-      if (top.x >= 0 && top.y >= 0 && bottom.x <= window.innerWidth && bottom.y <= window.innerHeight) return;
+      // Measure the bars instead of assuming heights: the footer wraps
+      // taller in Firefox, and a fixed 44px bottom margin left just-added
+      // cards (Sequencer steps) underneath it.
+      const bottomLimit = window.innerHeight
+        - ((document.querySelector(".statusbar")?.getBoundingClientRect().height ?? 32) + 12);
+      if (top.x >= 0 && top.y >= 0 && bottom.x <= window.innerWidth && bottom.y <= bottomLimit) return;
       if (onlyIfCulled && bottom.x > 0 && top.x < window.innerWidth
         && bottom.y > 0 && top.y < window.innerHeight) return;
       // Pan the minimum needed to bring the card on screen. Centering it
@@ -2973,8 +2978,8 @@ function Canvas() {
       const viewport = getViewport();
       const shiftX = top.x < 12 ? 12 - top.x
         : bottom.x > window.innerWidth - 12 ? window.innerWidth - 12 - bottom.x : 0;
-      const shiftY = bottom.y - top.y > window.innerHeight - 156 || top.y < 112 ? 112 - top.y
-        : bottom.y > window.innerHeight - 44 ? window.innerHeight - 44 - bottom.y : 0;
+      const shiftY = bottom.y - top.y > bottomLimit - 112 || top.y < 112 ? 112 - top.y
+        : bottom.y > bottomLimit ? bottomLimit - bottom.y : 0;
       if (shiftX || shiftY) {
         void setViewport({ x: viewport.x + shiftX, y: viewport.y + shiftY, zoom: viewport.zoom }, { duration: 0 });
       }
