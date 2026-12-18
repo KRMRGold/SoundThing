@@ -71,15 +71,16 @@ test("wheel zooms hovering a card, WASD pans, Arrange groups by named color", as
   await expect(page.getByRole("textbox", { name: "Group name for blue" })).toHaveValue("Drums");
 });
 
-test("Settings: Save and Save As first, theme editor closed", async ({ page }) => {
+test("Settings: New, Save and Save As first, theme editor closed", async ({ page }) => {
   await page.goto("/");
   await readyCanvas(page);
   await page.getByRole("button", { name: "Sound", exact: true }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const panel = page.getByRole("complementary", { name: "Settings" });
   const buttons = panel.locator(".project-actions button");
-  await expect(buttons.nth(0)).toHaveText("Save");
-  await expect(buttons.nth(1)).toHaveText("Save As");
+  await expect(buttons.nth(0)).toHaveText("New");
+  await expect(buttons.nth(1)).toHaveText("Save");
+  await expect(buttons.nth(2)).toHaveText("Save As");
   const themeDetails = panel.locator(".theme-editor details");
   await expect(themeDetails).not.toHaveAttribute("open", "");
   // Project section is the first section in Settings.
