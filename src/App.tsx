@@ -119,7 +119,7 @@ import SilenceControls from "./components/SilenceControls";
 import { cardAudioType, carriesAudio, carriesPadSequence, dragCardAudio, readDraggedPad } from "./components/audioDrop";
 import { BeatOffsetControl, BpmInput, PlaybackTempoControl, type BeatReference } from "./components/TempoControls";
 import SamplerWaveform from "./components/SamplerWaveform";
-import StorageStatus from "./components/StorageStatus";
+import StorageStatus, { useStorageProtection } from "./components/StorageStatus";
 import {
   backfillSourceHashes,
   deleteUnusedAudioSources,
@@ -1073,6 +1073,8 @@ function Canvas() {
   }, []);
   const [message, setMessage] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const storageProtection = useStorageProtection();
+  const [autosaveFailed, setAutosaveFailed] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [demoDismissed, setDemoDismissed] = useState(false);
   const [canvasBackground, setCanvasBackground] = useState<"dots" | "grid" | "none">(() => {
@@ -2563,7 +2565,9 @@ function Canvas() {
         await saveWorkspace(snapshot);
         lastAutosavedKey.current = key;
         autosaveWarned.current = false;
+        setAutosaveFailed(false);
       } catch {
+        setAutosaveFailed(true);
         if (!autosaveWarned.current) {
           autosaveWarned.current = true;
           setMessage("Autosave could not write to browser storage (it may be full). Save a project file to keep this work.");
@@ -4161,6 +4165,7 @@ function Canvas() {
               </button>
             )}
           </div>
+          <StorageStatus storage={storageProtection} />
         </section>
         <ThemeEditor />
         <section aria-label="Canvas">
@@ -4293,7 +4298,12 @@ function Canvas() {
           setNodes(nodesRef.current);
         }} /></label>
         <MasterMeter selected={scopeCard && { id: scopeCard.id, name: scopeCard.data.sourceName }} limiter={masterLimiter} onLimiterChange={applyMasterLimiter} eq={masterEq} onEqChange={applyMasterEq} />
-        <StorageStatus />
+        {(autosaveFailed || storageProtection.atRisk) && (
+          <button type="button" className="storage-warning" onClick={() => setSettingsOpen(true)}
+            title="Open Settings to protect local storage or save a project file">
+            ⚠ {autosaveFailed ? "Autosave failed — save a project file" : "Local storage at risk"}
+          </button>
+        )}
       </footer>
     </main>
   );

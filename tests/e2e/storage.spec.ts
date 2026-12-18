@@ -237,8 +237,13 @@ for (const granted of [true, false]) {
       Object.defineProperty(navigator.storage, "persist", { value: async () => result });
     }, granted);
     await page.reload();
+    // Not in the footer; it lives in Settings beside Save/Save As.
+    await expect(page.locator(".statusbar").getByRole("button", { name: "Protect local storage" })).toHaveCount(0);
+    await showSettings(page);
     await page.getByRole("button", { name: "Protect local storage" }).click();
     await expect(page.locator(".storage-status").getByRole("status")).toContainText(granted ? "Local storage protected from auto-clear" : "Browser declined storage protection");
+    // Footer warns only when storage is at risk (denied), not when granted.
+    await expect(page.locator(".statusbar .storage-warning")).toHaveCount(granted ? 0 : 1);
   });
 }
 

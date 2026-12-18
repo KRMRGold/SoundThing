@@ -173,8 +173,16 @@ test("protect local storage visibly answers when already protected", async ({ pa
   });
   await page.goto("/");
   await readyCanvas(page);
-  const status = page.locator(".storage-status");
+  // Footer stays clean: no protect control or status text there.
+  await expect(page.locator(".statusbar .storage-status")).toHaveCount(0);
+  await expect(page.locator(".statusbar .storage-warning")).toHaveCount(0);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Settings" });
+  const status = panel.locator(".storage-status");
   await expect(status).toHaveAttribute("data-protection", "protected");
+  // Beside Save/Save As in the Project section.
+  await expect(panel.getByRole("region", { name: "Project" }).locator(".storage-status")).toHaveCount(1);
   await status.getByRole("button", { name: /Storage protected/ }).click();
   await expect(status.getByRole("status")).toContainText("Already protected");
+  await page.screenshot({ path: "../../your_files/soundthing-settings-storage.png" });
 });
