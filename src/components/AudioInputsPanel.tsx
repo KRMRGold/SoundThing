@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  loadAudioInputDevice, openAudioInputDevice, saveAudioInputDevice,
+  loadAudioInputDevices, openAudioInputDevice, saveAudioInputDevices,
 } from "../audio/audioInput";
 
 type InputDevice = { deviceId: string; label: string };
@@ -8,13 +8,14 @@ type Phase = "loading" | "needs-permission" | "ready" | "denied" | "none" | "una
 
 /**
  * I1 inputs panel: every audio input with a live level meter while the
- * panel is open, radio-select the one mic recording uses. Streams stop
- * when the panel closes (the component unmounts with Settings).
+ * panel is open. Several inputs can be enabled at once (checkboxes);
+ * mic recording mixes the enabled ones together. Streams stop when the
+ * panel closes (the component unmounts with Settings).
  */
 export default function AudioInputsPanel() {
   const [phase, setPhase] = useState<Phase>("loading");
   const [devices, setDevices] = useState<InputDevice[]>([]);
-  const [selected, setSelected] = useState(loadAudioInputDevice);
+  const [enabled, setEnabled] = useState<string[]>(loadAudioInputDevices);
   const [levels, setLevels] = useState<Record<string, number>>({});
   const [unavailable, setUnavailable] = useState<Record<string, boolean>>({});
   const cleanup = useRef<(() => void) | null>(null);
@@ -136,13 +137,14 @@ export default function AudioInputsPanel() {
     await refresh();
   }
 
-  function choose(deviceId: string) {
-    setSelected(deviceId);
-    saveAudioInputDevice(deviceId);
+  function toggle(deviceId: string, on: boolean) {
+    const next = on ? [...enabled, deviceId] : enabled.filter((id) => id !== deviceId);
+    setEnabled(next);
+    saveAudioInputDevices(next);
   }
 
-  const selectedMissing = selected && phase === "ready"
-    && !devices.some((device) => device.deviceId === selected);
+  const enabledMissing = phase === "ready"
+    && enabled.some((id) => !devices.some((device) => device.deviceId === id));
 
   return <section aria-label="Audio inputs">
     <h2>Audio inputs</h2>
@@ -158,18 +160,18 @@ export default function AudioInputsPanel() {
       <button type="button" className="toolbar-button" onClick={() => void enable()}>Enable inputs</button>
     </>}
     {(phase === "ready" || phase === "needs-permission") && devices.length > 0 && (
-      <div className="audio-inputs" role="radiogroup" aria-label="Recording input">
+      <div className="audio-inputs" role="group" aria-label="Recording inputs">
         {devices.map((device) => {
           const level = levels[device.deviceId] ?? 0;
           const percent = Math.round(level * 100);
           return <label key={device.deviceId || device.label}
-            className={`audio-input${selected === device.deviceId ? " selected" : ""}`}>
+            className={`audio-input${enabled.includes(device.deviceId) ? " selected" : ""}`}>
             <span className="audio-input-head">
-              <input type="radio" name="audio-input" value={device.deviceId}
-                checked={selected === device.deviceId}
-                onChange={() => choose(device.deviceId)} />
+              <input type="checkbox" name="audio-input" value={device.deviceId}
+                checked={enabled.includes(device.deviceId)}
+                onChange={(event) => toggle(device.deviceId, event.target.checked)} />
               <span className="audio-input-name">{device.label}</span>
-              {selected === device.deviceId && <span className="audio-input-badge">Recording</span>}
+              {enabled.includes(device.deviceId) && <span className="audio-input-badge">Recording</span>}
             </span>
             {unavailable[device.deviceId]
               ? <span className="audio-input-note">Unavailable</span>
@@ -181,7 +183,7 @@ export default function AudioInputsPanel() {
         })}
       </div>
     )}
-    {phase === "ready" && <p>The selected input is used for mic recording, overdub, and New Sound record. Meters run only while Settings is open.</p>}
-    {selectedMissing && <p role="status">The selected input is not connected; recording will use the system default until it returns.</p>}
+    {phase === "ready" && <p>Enabled inputs are mixed together for mic recording, overdub, and New Sound record. With none enabled, recording uses the system default. Meters run only while Settings is open.</p>}
+    {enabledMissing && <p role="status">An enabled input is not connected; recording uses the remaining enabled inputs, or the system default if none are connected.</p>}
   </section>;
 }

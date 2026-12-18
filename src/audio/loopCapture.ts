@@ -5,7 +5,7 @@ import type { BlankLoopSettings } from "./loopRecordingSettings";
 import { encodeWave } from "./sampleEditing";
 import { createRecordingMonitor, type RecordingPreviewSource } from "./recordingMonitor";
 import type { SampleTempo } from "./tempo";
-import { openSelectedAudioInput } from "./audioInput";
+import { openSelectedAudioInputs, type OpenAudioInputs } from "./audioInput";
 
 const captureUrl = new URL("./loopCapture.worklet.js?no-inline", import.meta.url);
 const modules = new WeakMap<AudioContext, Promise<void>>();
@@ -27,12 +27,16 @@ export async function startLoopCapture(settings: LoopCaptureSettings, signal: Ab
   if (settings.source === "mic" && !navigator.mediaDevices?.getUserMedia) throw new Error("Audio input is unavailable in this browser.");
   const resumed = Tone.start();
   void resumed.catch(() => {});
+  let input: OpenAudioInputs | undefined;
   let stream: MediaStream | undefined;
   let tap: ReturnType<typeof captureCards> | undefined;
   let monitor: ReturnType<typeof createRecordingMonitor> | undefined;
   let cancelClicks: (() => void) | undefined;
   try {
-    if (settings.source === "mic") stream = await openSelectedAudioInput();
+    if (settings.source === "mic") {
+      input = await openSelectedAudioInputs(true, context);
+      stream = input.stream;
+    }
     signal.throwIfAborted();
     let module = modules.get(context);
     if (!module) {
@@ -72,7 +76,7 @@ export async function startLoopCapture(settings: LoopCaptureSettings, signal: Ab
       recorder.disconnect();
       recorder.port.close();
       tap?.dispose();
-      stream?.getTracks().forEach((track) => track.stop());
+      input?.stop();
     }
 
     const chunks: Float32Array[][] = [];
@@ -133,7 +137,7 @@ export async function startLoopCapture(settings: LoopCaptureSettings, signal: Ab
     cancelClicks?.();
     monitor?.dispose();
     tap?.dispose();
-    stream?.getTracks().forEach((track) => track.stop());
+    input?.stop();
     throw error;
   }
 }

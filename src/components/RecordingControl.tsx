@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createRecordingStream, resumeAudioEngine } from "../audio/engine";
 import type { RecordingPreviewSource } from "../audio/recordingMonitor";
 import RecordingPreview from "./RecordingPreview";
-import { openSelectedAudioInput } from "../audio/audioInput";
+import { openSelectedAudioInputs, type OpenAudioInputs } from "../audio/audioInput";
 
 type Input = "master" | "mic" | "share";
 
@@ -41,12 +41,16 @@ export default function RecordingControl({ disabled, onRecorded, onError }: {
   async function start() {
     if (phase !== "idle" || retry) return;
     let external: MediaStream | undefined;
+    let micInput: OpenAudioInputs | undefined;
     try {
       if (typeof MediaRecorder !== "function") throw new Error("Audio recording is unavailable in this browser.");
       setPhase("starting");
       const resumed = resumeAudioEngine();
       void resumed.catch(() => {});
-      if (input === "mic") external = await openSelectedAudioInput(false);
+      if (input === "mic") {
+        micInput = await openSelectedAudioInputs(false);
+        external = micInput.stream;
+      }
       if (input === "share") {
         if (!navigator.mediaDevices?.getDisplayMedia) throw new Error("Shared audio is unavailable in this browser.");
         external = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
@@ -54,13 +58,14 @@ export default function RecordingControl({ disabled, onRecorded, onError }: {
       const tracks = external?.getAudioTracks();
       if (external && !tracks?.length) throw new Error("The shared source did not include audio. Choose a source with audio sharing enabled.");
       await resumed;
-      if (!mounted.current) { external?.getTracks().forEach((track) => track.stop()); return; }
+      if (!mounted.current) { micInput?.stop(); external?.getTracks().forEach((track) => track.stop()); return; }
       const feed = createRecordingStream(input === "master" || includeMaster, tracks ? new MediaStream(tracks) : undefined);
       let disposed = false;
       function release() {
         if (disposed) return;
         disposed = true;
         feed.dispose();
+        micInput?.stop();
         external?.getTracks().forEach((track) => track.stop());
       }
       cleanup.current = release;
@@ -98,6 +103,7 @@ export default function RecordingControl({ disabled, onRecorded, onError }: {
     } catch (error) {
       cleanup.current?.();
       cleanup.current = null;
+      micInput?.stop();
       external?.getTracks().forEach((track) => track.stop());
       if (!mounted.current) return;
       setPhase("idle");

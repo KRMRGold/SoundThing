@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { readyCanvas } from "../fixtures/canvasActions";
 
-test("inputs panel meters fake devices, persists selection, stops streams on close", async ({ page }) => {
+test("inputs panel meters fake devices, multi-enables, mixes recording, stops streams on close", async ({ page }) => {
   test.setTimeout(60_000);
   await page.addInitScript(() => {
     const context = new AudioContext();
-    const gains: Record<string, number> = { "usb-1": 0.7, "usb-2": 0.25, mic: 0 };
+    const gains: Record<string, number> = { "usb-1": 0.7, "usb-2": 0.7, mic: 0 };
+    const freqs: Record<string, number> = { "usb-1": 440, "usb-2": 880, mic: 1320 };
     const calls: unknown[] = [];
     const tracks: MediaStreamTrack[] = [];
     Object.assign(window, { __inputCalls: calls, __inputTracks: tracks });
@@ -25,7 +26,7 @@ test("inputs panel meters fake devices, persists selection, stops streams on clo
         const exact = typeof audio === "object" ? (audio.deviceId as { exact?: string } | undefined)?.exact : undefined;
         const feed = context.createMediaStreamDestination();
         const oscillator = context.createOscillator();
-        oscillator.frequency.value = 440;
+        oscillator.frequency.value = freqs[exact ?? "usb-1"] ?? 440;
         const level = context.createGain();
         level.gain.value = gains[exact ?? "usb-1"] ?? 0;
         oscillator.connect(level).connect(feed);
@@ -50,19 +51,42 @@ test("inputs panel meters fake devices, persists selection, stops streams on clo
   const silent = panel.getByRole("meter", { name: "Built-in Mic level" });
   await expect.poll(async () => Number(await silent.getAttribute("data-level"))).toBeLessThan(0.05);
 
-  await panel.getByRole("radio", { name: /USB Interface Ch 2/ }).check();
-  await expect(panel.getByText("Recording", { exact: true })).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem("soundthing-audio-input-device"))).toBe("usb-2");
+  // Multiple inputs can be enabled at the same time (checkboxes).
+  await panel.getByRole("checkbox", { name: /USB Interface Ch 1/ }).check();
+  await panel.getByRole("checkbox", { name: /USB Interface Ch 2/ }).check();
+  await expect(panel.getByText("Recording", { exact: true })).toHaveCount(2);
+  expect(await page.evaluate(() => localStorage.getItem("soundthing-audio-input-devices")))
+    .toBe(JSON.stringify(["usb-1", "usb-2"]));
 
-  // Recording opens the selected device exactly.
-  const constraint = await page.evaluate(async () => {
-    const { openSelectedAudioInput } = await import("/src/audio/audioInput.ts");
-    const stream = await openSelectedAudioInput();
-    stream.getTracks().forEach((track) => track.stop());
+  // Recording opens both enabled devices exactly and mixes them: the
+  // mixed stream carries both tones (RMS above either single input at
+  // the 1/sqrt(2) mix gain), and stop() ends the underlying tracks.
+  const mixed = await page.evaluate(async () => {
+    const { openSelectedAudioInputs } = await import("/src/audio/audioInput.ts");
+    const before = (window as unknown as { __inputCalls: unknown[] }).__inputCalls.length;
+    const input = await openSelectedAudioInputs();
+    const context = new AudioContext();
+    await context.resume();
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 4096;
+    context.createMediaStreamSource(input.stream).connect(analyser);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const samples = new Float32Array(analyser.fftSize);
+    analyser.getFloatTimeDomainData(samples);
+    const rms = Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length);
+    const spectrum = new Float32Array(analyser.frequencyBinCount);
+    analyser.getFloatFrequencyData(spectrum);
+    const bin = (hz: number) => spectrum[Math.round(hz / (context.sampleRate / analyser.fftSize))];
+    const result = { rms, low: bin(440), high: bin(880), silent: bin(1320) };
+    input.stop();
+    await context.close();
     const calls = (window as unknown as { __inputCalls: { audio: { deviceId?: { exact: string } } }[] }).__inputCalls;
-    return calls[calls.length - 1];
+    return { ...result, opened: calls.slice(before).map((call) => call.audio.deviceId?.exact) };
   });
-  expect(constraint.audio.deviceId?.exact).toBe("usb-2");
+  expect(mixed.opened).toEqual(["usb-1", "usb-2"]);
+  expect(mixed.rms).toBeGreaterThan(0.4);
+  expect(mixed.low).toBeGreaterThan(mixed.silent + 20);
+  expect(mixed.high).toBeGreaterThan(mixed.silent + 20);
 
   // Closing Settings stops every meter stream.
   await page.getByRole("button", { name: "Close settings", exact: true }).click();
@@ -70,11 +94,16 @@ test("inputs panel meters fake devices, persists selection, stops streams on clo
     (window as unknown as { __inputTracks: MediaStreamTrack[] }).__inputTracks
       .every((track) => track.readyState === "ended"))).toBe(true);
 
-  // Selection survives reload.
+  // Enabled set survives reload; unchecking one keeps the other.
   await page.reload();
   await readyCanvas(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(page.getByRole("radio", { name: /USB Interface Ch 2/ })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: /USB Interface Ch 1/ })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: /USB Interface Ch 2/ })).toBeChecked();
+  await page.getByRole("checkbox", { name: /USB Interface Ch 1/ }).uncheck();
+  await expect(page.getByRole("checkbox", { name: /USB Interface Ch 2/ })).toBeChecked();
+  expect(await page.evaluate(() => localStorage.getItem("soundthing-audio-input-devices")))
+    .toBe(JSON.stringify(["usb-2"]));
 });
 
 test("inputs panel handles denied permission and no devices", async ({ page }) => {
