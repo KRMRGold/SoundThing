@@ -129,7 +129,7 @@ export default function EmptySound({ onStageFile, onMakeStaged, onGenerate, prev
   }
 
   return <div className="empty-sound creation-card nodrag nopan nowheel">
-    <input type="file" hidden ref={picker} accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.aiff" onChange={(event) => {
+    <input type="file" hidden ref={picker} accept="audio/*,image/png,image/jpeg,image/webp,image/gif,.wav,.mp3,.ogg,.flac,.m4a,.aiff,.png,.jpg,.jpeg,.webp,.gif" onChange={(event) => {
       const chosen = event.target.files?.[0];
       if (chosen) onStageFile(chosen);
       event.target.value = "";

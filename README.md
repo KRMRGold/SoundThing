@@ -11,7 +11,7 @@ Arrange sounds like instruments on a desk, then play, edit, and combine them ind
 
 ## What you can do
 
-- **Make sounds** — drop in audio, draw a waveform, record live, or generate tones and noise on the New Sound card, then turn it into a sample card.
+- **Make sounds** — drop in audio or a picture (Spectrogram / Brightness scan / Raw bytes), draw a waveform, record live, or generate tones and noise on the New Sound card, then turn it into a sample card.
 - **Loop and edit** — select waveform regions, loop them, fade, slice, reverse, normalize, and sync loops to a master tempo.
 - **Play instruments** — turn a sample into a playable instrument or a drum rack of pads; play with computer keys or physical MIDI.
 - **Pattern + Sequencer** — Pattern launches cards in columns with independent lengths (polymeter, DJ-style); drum racks own a step groove you can play pads over, and the Sequencer card is an FL-style channel rack whose rows trigger racks/instruments.

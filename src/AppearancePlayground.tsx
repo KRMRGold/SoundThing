@@ -165,7 +165,7 @@ function Playground() {
       onCreateInstrument:id=>patch(id,{instrument:defaultInstrument,rack:undefined}),
       onCreateRack:id=>patch(id,{rack:rack(),instrument:undefined}),
       onRackChange:(id,rack)=>patch(id,{rack}),onPadPage:(id,padPage)=>patch(id,{padPage}),
-      onPadPlay:async()=>undefined,onArm:id=>setArmedId(current=>current===id?null:id),onAudioDrop:noop,onStageFile:noop,onMakeStaged:noop,onCreationChange:(id,changes)=>patch(id,d=>({creation:{tool:"draw",toneShape:"Sine",noiseShape:"White noise",seconds:1,frequency:261.63,drawing:[],...d.creation,...changes}})),onLoadImpulse:noop,
+      onPadPlay:async()=>undefined,onArm:id=>setArmedId(current=>current===id?null:id),onAudioDrop:noop,onStageFile:noop,onMakeStaged:noop,onCreationChange:(id,changes)=>patch(id,d=>({creation:{tool:"draw",toneShape:"Sine",noiseShape:"White noise",seconds:1,frequency:261.63,drawing:[],...d.creation,...changes}})),onLoadImpulse:noop,onImageModeChange:noop,
       onPatternChange:(id,pattern)=>patch(id,{pattern}),onPatternPlay:id=>patch(id,{playing:true,patternCells:[0,0]}),onPatternStop:id=>patch(id,{playing:false,patternCells:undefined}),
       onSequencerChange:(id,sequencer)=>patch(id,{sequencer}),onSequencerPlay:id=>patch(id,{sequencePlaying:true,sequenceStep:0}),onSequencerStop:id=>patch(id,{sequencePlaying:undefined,sequenceStep:undefined}),
       onRackSequencePlay:id=>patch(id,{sequencePlaying:true,sequenceStep:0}),onRackSequenceStop:id=>patch(id,{sequencePlaying:undefined,sequenceStep:undefined}),

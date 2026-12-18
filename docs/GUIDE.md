@@ -12,7 +12,7 @@ Click a card's **name** in this overview to zoom in and edit while the music kee
 
 ## First prototype
 
-- Add samples from **Files** or drop audio files straight onto the canvas.
+- Add samples from **Files** or drop audio files straight onto the canvas. Drop a picture (PNG, JPG, WebP, or GIF) to turn it into sound: the card shows a thumbnail and an **Image sound** mode picker — **Spectrogram** (rows become sine partials, default), **Brightness scan** (left to right, brightness becomes pitch/volume), or **Raw bytes** (Audacity-style glitch). Changing the mode regenerates the sound; mode and picture save with the project (format 56).
 - Drag across the waveform to select a region, or drag its Start and End handles. Playback continues while you drag. On release it keeps its place if it falls inside the new region, or picks up from the new start.
 - Scroll on the waveform to zoom around the pointer. Middle-drag the zoomed waveform to pan, or use Shift-scroll or the bar under the time range. **Zoom to selection** fits the selected region, **Full** fits the entire source while keeping the selection, and **↕** makes the waveform taller.
 - Play the selected region in One-Shot or Loop mode.

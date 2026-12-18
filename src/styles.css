@@ -878,6 +878,9 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
   position: absolute; inset: 0 auto 0 0; z-index: 2; pointer-events: none;
   border-left: 1px dashed #b2e5cf;
 }
+.image-sound-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.image-sound-thumb { width: 64px; height: 40px; object-fit: cover; border-radius: 6px; border: 1px solid var(--design-border, #51453a); }
+.image-sound-row label { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .sampler-readout {
   display: flex;
   justify-content: space-between;

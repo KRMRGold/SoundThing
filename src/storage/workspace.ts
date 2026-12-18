@@ -14,6 +14,7 @@ import { normalizeSequencerSettings, type SequencerSettings } from "../audio/seq
 import { isMasterLimiterSettings, type MasterLimiterSettings } from "../audio/dynamics";
 import { isEqSettings, type EqSettings } from "../audio/eq";
 import { normalizeCreationState, type CreationState } from "../audio/creationState";
+import { normalizeImageSound, type ImageSoundSettings } from "../audio/imageSound";
 
 const DATABASE_NAME = "soundthing-workspace";
 const DATABASE_VERSION = 1;
@@ -58,6 +59,7 @@ export type StoredSoundThing = SampleFades & CardPresentation & CardMix & {
   pattern?: PatternSettings;
   sequencer?: SequencerSettings;
   creation?: CreationState;
+  imageSound?: ImageSoundSettings;
 };
 
 export type WorkspaceSnapshot = {
@@ -81,7 +83,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
   const sampleEnd = Math.min(Math.max(Number.isFinite(value.sampleEnd) ? value.sampleEnd : duration, sampleStart + minimumRegion), duration);
   const loopStart = Math.min(Math.max(Number.isFinite(value.loopStart) ? value.loopStart : sampleStart, sampleStart), sampleEnd - minimumRegion);
   const loopEnd = Math.min(Math.max(Number.isFinite(value.loopEnd) ? value.loopEnd : sampleEnd, loopStart + minimumRegion), sampleEnd);
-  const { rack, parts, overdubs, overdubSource, midiBindings, loopRecording, pattern, sequencer, creation, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
+  const { rack, parts, overdubs, overdubSource, midiBindings, loopRecording, pattern, sequencer, creation, imageSound, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
   const sample = value.mode === undefined || value.mode === "sample";
   const blank = value.mode === "empty";
   const patternCard = value.mode === "pattern";
@@ -118,6 +120,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     ...(patternCard && { pattern: normalizePatternSettings(pattern) }),
     ...(sequencerCard && { sequencer: normalizeSequencerSettings(sequencer) }),
     ...(blank && normalizeCreationState(creation) && { creation: normalizeCreationState(creation) }),
+    ...((sample || value.mode === "instrument" || value.mode === "drumRack") && normalizeImageSound(imageSound) && { imageSound: normalizeImageSound(imageSound) }),
   };
 }
 

@@ -241,7 +241,7 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
         else setMessage("No files found in that folder.");
       }} />
     <input ref={filesInput} type="file" className="hidden-input" multiple
-      accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.aif,.aiff,.soundthing-card"
+      accept="audio/*,image/png,image/jpeg,image/webp,image/gif,.wav,.mp3,.ogg,.flac,.m4a,.aif,.aiff,.png,.jpg,.jpeg,.webp,.gif,.soundthing-card"
       aria-label="Add sound files"
       onChange={(event) => {
         const files = Array.from(event.currentTarget.files ?? []);

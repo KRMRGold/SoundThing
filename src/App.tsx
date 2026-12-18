@@ -100,6 +100,7 @@ import { addPatternColumn, expandPatternColumn, normalizePatternSettings, patter
 import EmptySound from "./components/EmptySound";
 import { buildDemoWorkspace } from "./demoProject";
 import { defaultCreationState, normalizeCreationState, type CreationState } from "./audio/creationState";
+import { imageSoundModes, imageToSound, isImageFile, regenerateImageSound, type ImageSoundMode, type ImageSoundSettings } from "./audio/imageSound";
 import CardKnob from "./components/CardKnob";
 import FadeControls from "./components/FadeControls";
 import FilesPanel, { folderAudioType } from "./components/FilesPanel";
@@ -160,6 +161,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   // Un-made New Sound state (drawing/tool/settings/staged file), saved
   // with the workspace and project until Make sample card converts it.
   creation?: CreationState;
+  imageSound?: ImageSoundSettings;
   color?: CardColor;
   bookmarks?: KnobBookmarks;
   onCardChange: (id: string, changes: Partial<CardMix & { color?: CardColor; sourceName: string; bookmarks?: KnobBookmarks }>) => void;
@@ -229,6 +231,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onDjNudge?: (id: string, direction: -1 | 1) => void;
   onDjBend?: (id: string, factor: number) => void;
   onLoadImpulse: (id: string, file: File) => void;
+  onImageModeChange: (id: string, mode: ImageSoundMode) => void;
 };
 
 export type SoundThingNode = Node<SoundThingData, "soundThing">;
@@ -576,6 +579,15 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           }}
         />
 
+        {data.imageSound && !instrument && <div className="image-sound-row nodrag nopan nowheel">
+          <img className="image-sound-thumb" src={data.imageSound.image} alt="" />
+          <label>Image sound
+            <select aria-label="Image sound mode" value={data.imageSound.mode}
+              onChange={(event) => data.onImageModeChange(id, event.target.value as ImageSoundMode)}>
+              {imageSoundModes.map((mode) => <option key={mode.value} value={mode.value}>{mode.label}</option>)}
+            </select>
+          </label>
+        </div>}
         <div className="sampler-readout nodrag">
           <span>IN {formatSampleTime(data.sampleStart)}</span>
           <span>OUT {formatSampleTime(data.sampleEnd)}</span>
@@ -870,6 +882,7 @@ function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.loopRecording && { loopRecording: node.data.loopRecording }),
     ...(!node.data.sourceId && !node.data.pattern && !node.data.sequencer && normalizeCreationState(node.data.creation)
       && { creation: normalizeCreationState(node.data.creation) }),
+    ...(node.data.imageSound && node.data.sourceId && !node.data.pattern && !node.data.sequencer && { imageSound: node.data.imageSound }),
   }));
 }
 
@@ -2991,7 +3004,7 @@ function Canvas() {
   // playing around and make more. Creation knobs carry into the sample:
   // Level overrides the whole-audio default; Pitch/Pan/Width already live
   // on the node data and are copied with it.
-  const spawnSampleCard = useCallback((id: string, audio: ManagedAudio) => {
+  const spawnSampleCard = useCallback((id: string, audio: ManagedAudio, imageSound?: ImageSoundSettings) => {
     const original = nodesRef.current.find((node) => node.id === id);
     if (!original || original.data.sourceId || original.data.pattern || original.data.sequencer) return;
     const copy: SoundThingNode = {
@@ -3000,7 +3013,7 @@ function Canvas() {
       selected: true,
       dragging: false,
       position: { x: original.position.x + (original.measured?.width ?? defaultCardWidth * 1.2) + 40, y: original.position.y + 45 },
-      data: { ...original.data, ...wholeAudio(audio), volumeDb: original.data.volumeDb,
+      data: { ...original.data, ...wholeAudio(audio), volumeDb: original.data.volumeDb, imageSound,
         creation: undefined, midiBindings: undefined, loopRecording: undefined,
         solo: undefined, patternCells: undefined, playing: false, paused: false },
     };
@@ -3028,6 +3041,12 @@ function Canvas() {
   const stageCardFile = useCallback(async (id: string, file: File) => {
     if (captureActive.current?.cardId === id || !beginOperation("Preparing audio…")) return;
     try {
+      if (isImageFile(file)) {
+        const converted = await imageToSound(file, "spectrogram");
+        const audio = await manageAudio(converted.wav, file.name.replace(/\.[^.]+$/, "") + ".wav");
+        if (audio) spawnSampleCard(id, { ...audio, sourceName: file.name }, converted.settings);
+        return;
+      }
       const audio = await manageAudio(file, file.name);
       if (!audio) return;
       changeCreation(id, { tool: "file", staged: { sourceId: audio.sourceId, name: audio.sourceName,
@@ -3035,7 +3054,7 @@ function Canvas() {
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not load the sound.");
     } finally { finishOperation(); }
-  }, [beginOperation, captureActive, changeCreation, finishOperation]);
+  }, [beginOperation, captureActive, changeCreation, finishOperation, spawnSampleCard]);
   const makeStaged = useCallback((id: string) => {
     const node = nodesRef.current.find((entry) => entry.id === id);
     const staged = node?.data.creation?.staged;
@@ -3062,6 +3081,27 @@ function Canvas() {
   const generateCardAudio = useCallback((id: string, shape: WaveShape, drawing: Float32Array, seconds: number, frequency: number) => {
     void writeCardAudio(id, async () => manageAudio(await generateWave(shape, drawing, seconds, frequency), `${shape === "Draw" ? "Drawn waveform" : shape}.wav`));
   }, [writeCardAudio]);
+
+  const changeImageMode = useCallback(async (id: string, mode: ImageSoundMode) => {
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    if (!node?.data.imageSound || node.data.imageSound.mode === mode || operationInProgress.current) return;
+    if (!beginOperation("Converting picture…")) return;
+    try {
+      stop(id);
+      const converted = await regenerateImageSound(node.data.imageSound, mode);
+      const audio = await manageAudio(converted.wav, node.data.sourceName.replace(/\.[^.]+$/, "") + ".wav");
+      if (!audio) return;
+      editNodes((current) => current.map((entry) => entry.id === id ? {
+        ...entry, data: { ...entry.data, sourceId: audio.sourceId, duration: audio.duration, waveform: audio.waveform,
+          imageSound: converted.settings, parts: undefined, overdubs: undefined,
+          ...normalizePlaybackSettings({ volumeDb: entry.data.volumeDb, loop: entry.data.loop }, audio.duration),
+          playing: false, paused: false },
+      } : entry));
+      setMessage(`Picture converted: ${imageSoundModes.find((entry) => entry.value === mode)?.label}.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not convert that picture.");
+    } finally { finishOperation(); }
+  }, [beginOperation, editNodes, finishOperation, stop]);
 
   const dropOnCard = useCallback(async (transfer: DataTransfer, id?: string, slot?: number) => {
     if (id === undefined || operationInProgress.current) return;
@@ -3301,6 +3341,7 @@ function Canvas() {
         pattern: normalized.pattern,
         sequencer: normalized.sequencer,
         creation: normalized.creation,
+        imageSound: normalized.imageSound,
         tempo: normalized.tempo,
         playing: false,
         paused: false,
@@ -3342,10 +3383,11 @@ function Canvas() {
         onRackSequenceStop: stopRackSequence,
         onDjNudge: djNudge,
         onDjBend: djBend,
+        onImageModeChange: (id: string, mode: ImageSoundMode) => void changeImageMode(id, mode),
       },
     };
   }, [appendOrEditParts, changeCard, changeLoopRecording, changePadPage, createInstrument, createRack, dropOnCard, duplicate, editSoundAudio, generateCardAudio,
-    loadImpulse, overdub, pause, play, playPad, playPattern, playRackSequence, playSequencer, setOverdubSource, stageCardFile, makeStaged, changeCreation, stop, stopPattern, stopRackSequence, stopSequencer, djNudge, djBend, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSequencer, updateSettings, updateTempo]);
+    loadImpulse, overdub, pause, play, playPad, playPattern, playRackSequence, playSequencer, setOverdubSource, stageCardFile, makeStaged, changeCreation, changeImageMode, stop, stopPattern, stopRackSequence, stopSequencer, djNudge, djBend, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSequencer, updateSettings, updateTempo]);
 
   // Render every audible pad in order into one editable waveform card.
   const padsToCard = useCallback(async (id: string, position?: { x: number; y: number }) => {
@@ -3467,9 +3509,9 @@ function Canvas() {
     if (!beginOperation("Importing audio…")) return;
     try {
       const audioFiles = Array.from(typeof files === "function" ? [await files()] : files)
-        .filter((file) => isAudioFile(file) || isCardPreset(file.name));
+        .filter((file) => isAudioFile(file) || isImageFile(file) || isCardPreset(file.name));
       if (audioFiles.length === 0) {
-        setMessage("No supported audio file found. Try WAV, MP3, OGG, FLAC, M4A, or AIFF.");
+        setMessage("No supported file found. Try WAV, MP3, OGG, FLAC, M4A, AIFF, or a picture (PNG, JPG, WebP, GIF).");
         return;
       }
       // Import a few files at a time (decode/hash overlap), keeping order.
@@ -3505,6 +3547,14 @@ function Canvas() {
             if (sound) slots[index] = makeNode({ ...remapSources(standaloneSound(sound), managed), id, position });
             else if (effect) slots[index] = makeEffect({ ...effect, id, position });
             else slots[index] = makeModulator({ ...modulators[0], id, position });
+            continue;
+          }
+          if (isImageFile(file)) {
+            const converted = await imageToSound(file, "spectrogram");
+            const audio = await manageAudio(converted.wav, file.name.replace(/\.[^.]+$/, "") + ".wav");
+            if (!audio) { setMessage(`Skipped ${file.name}.`); continue; }
+            slots[index] = makeNode({ id: crypto.randomUUID(), ...wholeAudio({ ...audio, sourceName: file.name }),
+              imageSound: converted.settings, position });
             continue;
           }
           const audio = await manageAudio(file, file.name);
