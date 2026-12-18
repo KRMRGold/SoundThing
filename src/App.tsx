@@ -2944,27 +2944,40 @@ function Canvas() {
   // in the DOM; bring a just-added card into view when placement (or
   // overlap avoidance) landed it outside the viewport.
   const revealCard = useCallback((id: string, onlyIfCulled = false) => {
-    const node = nodesRef.current.find((candidate) => candidate.id === id);
-    if (!node) return;
-    const top = flowToScreenPosition(node.position);
-    const bottom = flowToScreenPosition({
-      x: node.position.x + (node.measured?.width ?? defaultCardWidth),
-      y: node.position.y + (node.measured?.height ?? 460),
-    });
-    if (top.x >= 0 && top.y >= 0 && bottom.x <= window.innerWidth && bottom.y <= window.innerHeight) return;
-    // Imports/Make-spawns keep the user's viewport unless the card landed
-    // entirely off-screen, where virtualization culls it from the DOM.
-    if (onlyIfCulled && bottom.x > 0 && top.x < window.innerWidth
-      && bottom.y > 0 && top.y < window.innerHeight) return;
-    // Pan the minimum needed to bring the card on screen. Centering it
-    // pushes the cards the user was working with off-screen, where
-    // virtualization culls them.
-    const viewport = getViewport();
-    const shiftX = top.x < 12 ? 12 - top.x
-      : bottom.x > window.innerWidth - 12 ? window.innerWidth - 12 - bottom.x : 0;
-    const shiftY = bottom.y - top.y > window.innerHeight - 156 || top.y < 112 ? 112 - top.y
-      : bottom.y > window.innerHeight - 44 ? window.innerHeight - 44 - bottom.y : 0;
-    void setViewport({ x: viewport.x + shiftX, y: viewport.y + shiftY, zoom: viewport.zoom }, { duration: 0 });
+    // Wait two frames: a just-added card is unmeasured, and guessing its
+    // height (460) both misses short cards separated above the viewport
+    // (Sequencer/Pattern are ~204 tall, so they looked partially visible
+    // and stayed culled from the DOM, CI #308) and over-pans short cards
+    // below it, pushing the previous card's header off-screen. React Flow
+    // measures the card on its first render even off-screen, and the
+    // measured-separation pass runs in the first frame, so by the second
+    // frame position and height are real. Explicit add-card actions don't
+    // pass onlyIfCulled: the user just asked for that card, so it gets
+    // the minimum pan fully into view. Imports/Make-spawns keep the
+    // user's viewport unless the card landed entirely off-screen.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const node = nodesRef.current.find((candidate) => candidate.id === id);
+      if (!node) return;
+      const top = flowToScreenPosition(node.position);
+      const bottom = flowToScreenPosition({
+        x: node.position.x + (node.measured?.width ?? defaultCardWidth),
+        y: node.position.y + (node.measured?.height ?? 460),
+      });
+      if (top.x >= 0 && top.y >= 0 && bottom.x <= window.innerWidth && bottom.y <= window.innerHeight) return;
+      if (onlyIfCulled && bottom.x > 0 && top.x < window.innerWidth
+        && bottom.y > 0 && top.y < window.innerHeight) return;
+      // Pan the minimum needed to bring the card on screen. Centering it
+      // pushes the cards the user was working with off-screen, where
+      // virtualization culls them.
+      const viewport = getViewport();
+      const shiftX = top.x < 12 ? 12 - top.x
+        : bottom.x > window.innerWidth - 12 ? window.innerWidth - 12 - bottom.x : 0;
+      const shiftY = bottom.y - top.y > window.innerHeight - 156 || top.y < 112 ? 112 - top.y
+        : bottom.y > window.innerHeight - 44 ? window.innerHeight - 44 - bottom.y : 0;
+      if (shiftX || shiftY) {
+        void setViewport({ x: viewport.x + shiftX, y: viewport.y + shiftY, zoom: viewport.zoom }, { duration: 0 });
+      }
+    }));
   }, [flowToScreenPosition, getViewport, setViewport]);
 
   // Make sample card spawns a separate sample card beside the creation
@@ -3545,7 +3558,7 @@ function Canvas() {
     const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: "Blank sound", duration: 0,
       waveform: [], ...normalizePlaybackSettings({}, 0), mode: "empty", position: placeCard() });
     editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
-    revealCard(node.id, true);
+    revealCard(node.id);
   }, [makeNode, placeCard, editNodes, revealCard]);
 
   const addPattern = useCallback(() => {
@@ -3556,7 +3569,7 @@ function Canvas() {
     const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: `Pattern ${index}`, duration: 0,
       waveform: [], ...normalizePlaybackSettings({}, 0), mode: "pattern", pattern: { columns: [] }, position: placeCard() });
     editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
-    revealCard(node.id, true);
+    revealCard(node.id);
   }, [makeNode, placeCard, editNodes, revealCard]);
 
   const addSequencer = useCallback(() => {
@@ -3567,7 +3580,7 @@ function Canvas() {
     const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: `Sequencer ${index}`, duration: 0,
       waveform: [], ...normalizePlaybackSettings({}, 0), mode: "sequencer", sequencer: { rows: [], length: 16 }, position: placeCard() });
     editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
-    revealCard(node.id, true);
+    revealCard(node.id);
   }, [makeNode, placeCard, editNodes, revealCard]);
 
   const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter") => {
@@ -3579,7 +3592,7 @@ function Canvas() {
       Distortion: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter };
     const card = makeEffect({ id: crypto.randomUUID(), name: `${kind} ${index}`, position: placeCard(), settings: settings[kind] });
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), { ...card, selected: true }));
-    revealCard(card.id, true);
+    revealCard(card.id);
   }, [editNodes, makeEffect, placeCard, revealCard]);
 
   const addModulator = useCallback((type: ModulatorSettings["type"], target?: ModulationTarget) => {
@@ -3598,7 +3611,7 @@ function Canvas() {
     editNodes((current) => target
       ? appendCard(current, { ...node, data: { ...node.data, modulationTargets: [target] } })
       : appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
-    revealCard(node.id, true);
+    revealCard(node.id);
   }, [editNodes, makeModulator, placeCard, revealCard]);
 
   const addRecording = useCallback(async (file: File) => {
@@ -3608,7 +3621,7 @@ function Canvas() {
       if (!audio) return false;
       const node = makeNode({ id: crypto.randomUUID(), ...wholeAudio(audio), position: placeCard() });
       editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
-      revealCard(node.id, true);
+      revealCard(node.id);
       return true;
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "The recording could not be added.");
@@ -4337,7 +4350,10 @@ function Canvas() {
                 // place) cards before they have ever been measured on screen.
                 initialWidth: node.data.sourceId || node.data.effect || node.data.modulator || node.data.pattern || node.data.sequencer
                   ? defaultCardWidth : defaultCardWidth * 1.2,
-                initialHeight: node.data.effect?.type === "limiter" || node.data.effect?.type === "eq" ? 620 : 460,
+                // Empty Pattern/Sequencer cards are ~210 tall; estimating
+                // 460 culled/panned them as if much taller (CI #308).
+                initialHeight: node.data.pattern || node.data.sequencer ? 220
+                  : node.data.effect?.type === "limiter" || node.data.effect?.type === "eq" ? 620 : 460,
                 draggable: canvasInteractive && !lockedCards.has(node.id),
                 selectable: canvasInteractive,
                 connectable: canvasInteractive,

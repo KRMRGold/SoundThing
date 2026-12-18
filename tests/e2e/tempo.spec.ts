@@ -284,7 +284,10 @@ test("Beat Offset nudges one playing loop, supports Ctrl-drag and saves with the
   await expect(knob).toHaveValue("-0.5");
   await expect(reference.getByRole("slider", { name: "Beat Offset" })).toHaveValue("0");
   await nudge.getByRole("button", { name: "Play", exact: true }).press("Enter");
-  expect((await reading()).shifted!.position).toBeGreaterThanOrEqual(0.25);
+  // Playback start after a reopen is async (lazy source decode); poll for
+  // the player to exist instead of reading it synchronously (CI #308).
+  await expect.poll(async () => (await reading()).shifted?.position ?? -1)
+    .toBeGreaterThanOrEqual(0.25);
 });
 
 test("playback BPM changes one running loop and survives portable reopen", async ({ page }, testInfo) => {

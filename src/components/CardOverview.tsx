@@ -1,5 +1,5 @@
 import { useReactFlow, useStore, useStoreApi } from "@xyflow/react";
-import { createContext, memo, useEffect, useState } from "react";
+import { createContext, memo, useEffect, useSyncExternalStore } from "react";
 import type { SoundThingData } from "../App";
 import { cardColorHex } from "../audio/cardPresentation";
 
@@ -9,24 +9,45 @@ import { cardColorHex } from "../audio/cardPresentation";
 // 0.40 line no longer flickers tiles in and out. A Fit View of three or
 // four tall cards (zoom ~0.42-0.44) stays operable either way.
 export const OverviewContext = createContext(false);
-export function nextOverview(current: boolean, zoom: number): boolean {
+export function nextOverview(current: boolean, zoom: number, previousZoom?: number): boolean {
   if (zoom < 0.38) return true;
   if (zoom > 0.42) return false;
+  // A discontinuous jump into the band (Fit View, demo/workspace fit)
+  // has no meaningful "current state" to hold: resolve by the 0.40
+  // midpoint. Gradual wheel zoom holds state, which is the anti-flicker
+  // point of the band. Without this, fits landing at 0.388 (demo) or
+  // 0.397 (six cards) stayed full-card after 0.156 changed canvas size
+  // (CI #311 canvas:321, overview:18).
+  if (previousZoom !== undefined && Math.abs(zoom - previousZoom) > 0.06) return zoom < 0.40;
   return current;
+}
+// One shared overview state for every card: per-card state diverged for
+// cards mounted at different zooms (one demo tile among full cards).
+let overviewState = false;
+let previousZoom: number | undefined;
+const overviewListeners = new Set<() => void>();
+function updateOverview(zoom: number) {
+  const next = nextOverview(overviewState, zoom, previousZoom);
+  previousZoom = zoom;
+  if (next === overviewState) return;
+  overviewState = next;
+  for (const listener of overviewListeners) listener();
 }
 export function useOverview() {
   const store = useStoreApi();
-  const [overview, setOverview] = useState(() => {
-    const state = store.getState();
-    return state.transform[2] < 0.40 && !!state.domNode?.closest(".canvas-wrap");
-  });
-  // -1 overview zone, 1 full zone, 0 hysteresis band (keep current state).
-  const zone = useStore(state => !state.domNode?.closest(".canvas-wrap") ? 1
-    : state.transform[2] < 0.38 ? -1 : state.transform[2] > 0.42 ? 1 : 0);
+  const zoom = useStore(state => state.domNode?.closest(".canvas-wrap") ? state.transform[2] : null);
+  useEffect(() => { if (zoom !== null) updateOverview(zoom); }, [zoom]);
+  // Seed from the store on first mount so a card mounted already zoomed
+  // out (restored workspace) starts in overview.
   useEffect(() => {
-    if (zone !== 0) setOverview(zone < 0);
-  }, [zone]);
-  return overview;
+    const state = store.getState();
+    if (state.domNode?.closest(".canvas-wrap")) updateOverview(state.transform[2]);
+  }, [store]);
+  return useSyncExternalStore(
+    (listener) => { overviewListeners.add(listener); return () => { overviewListeners.delete(listener); }; },
+    () => overviewState,
+    () => false,
+  );
 }
 
 export default function CardOverview({ id, data, armed }: { id: string; data: SoundThingData; armed?: boolean }) {

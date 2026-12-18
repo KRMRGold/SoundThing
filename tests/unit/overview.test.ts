@@ -6,6 +6,15 @@ describe("overview zoom hysteresis", () => {
     expect(nextOverview(false, 0.37)).toBe(true);
     expect(nextOverview(true, 0.43)).toBe(false);
   });
+  it("resolves a discontinuous jump into the band by the 0.40 midpoint", () => {
+    // Fit View / demo fit landing in the band (CI #311).
+    expect(nextOverview(false, 0.388, 1)).toBe(true);
+    expect(nextOverview(false, 0.397, 0.72)).toBe(true);
+    expect(nextOverview(true, 0.41, 0.3)).toBe(false);
+    // Gradual wheel steps into the band still hold state.
+    expect(nextOverview(false, 0.39, 0.43)).toBe(false);
+    expect(nextOverview(true, 0.41, 0.37)).toBe(true);
+  });
   it("holds the current state inside the 0.38-0.42 band", () => {
     expect(nextOverview(true, 0.38)).toBe(true);
     expect(nextOverview(true, 0.40)).toBe(true);

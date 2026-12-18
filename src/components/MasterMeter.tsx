@@ -37,7 +37,10 @@ export default function MasterMeter({ selected, limiter, onLimiterChange, eq, on
     return observeMasterPeak((peak) => {
       if (peak >= 1) setClipped(true);
       const now = performance.now();
-      if (now - lastPaint < visualRefreshInterval(50)) return;
+      // Never throttle the transition to silence: the worklet sends one
+      // zero report after the last audible peak and then goes quiet, so
+      // dropping it freezes the meter at its last level (CI #308).
+      if (peak > 0 && now - lastPaint < visualRefreshInterval(50)) return;
       lastPaint = now;
       const db = peak > 0 ? Math.round(200 * Math.log10(peak)) / 10 : -Infinity;
       setPeakDb(db);
