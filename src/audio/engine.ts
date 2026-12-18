@@ -4,7 +4,7 @@ import { prepareLoopBuffer, type LoopBuffer } from "./loopBuffer";
 import { NoteVoiceBank, type NoteVoiceOptions } from "./noteVoices";
 import { maxPlaybackRate, minPlaybackRate, normalizeSampleFades, planPlayback, playheadAt, validLoopCrossfade, type PlaybackSettings } from "./playback";
 import { SyncedLoop } from "./syncedLoop";
-import { alignBeatOffset, beatOffset, defaultBpm, playbackBpmsMatch, resolveBeatOrigin, TempoClock, type SampleTempo } from "./tempo";
+import { alignBeatOffset, beatOffset, defaultBpm, playbackBpmsMatch, resolveBeatOrigin, TempoClock, type Quantize, type SampleTempo } from "./tempo";
 import { padAudible, padTriggerMode, rackPadCount, rackSlice, type DrumRackSettings } from "./drumRack";
 import { createRecordingMonitor, type RecordingPreviewSource } from "./recordingMonitor";
 import { defaultPadEnvelope } from "./instrumentSettings";
@@ -45,6 +45,24 @@ function monitorClicks() {
     clickMonitor = new ClickMonitor(context, () => tempoClock, clickVolume);
   }
   return clickMonitor;
+}
+/** Master DJ clock: anchor on first use, phase for beat dots, quantized launch delay. */
+export function masterBeatPhase(): { beat: number; bpm: number; anchored: boolean } {
+  const context = Tone.getContext().rawContext as AudioContext;
+  const anchor = tempoClock.anchor(context.currentTime);
+  return { beat: tempoClock.beatAt(context.currentTime), bpm: tempoClock.bpm, anchored: anchor.time <= context.currentTime };
+}
+export function msUntilQuantizedLaunch(quantize: Quantize): number {
+  const context = Tone.getContext().rawContext as AudioContext;
+  const launch = tempoClock.launch(context.currentTime + 0.02, quantize);
+  return Math.max(0, (launch.time - context.currentTime) * 1000);
+}
+/** Hold-to-bend a synced loop (DJ nudge/bend); factor 1 releases to beatmatch. */
+export function setLoopBend(id: string, factor: number) {
+  const voice = syncedLoops.get(id)?.voice;
+  if (!voice) return;
+  const context = Tone.getContext().rawContext as AudioContext;
+  voice.setBend(Math.max(0.9, Math.min(1.1, factor)), context.currentTime);
 }
 export async function startMetronome() { await resumeAudioEngine(); monitorClicks().start(); }
 export function stopMetronome() { clickMonitor?.stop(); }

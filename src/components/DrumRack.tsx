@@ -14,12 +14,13 @@ import SilenceControls from "./SilenceControls";
 import type { SilenceEdit } from "../audio/sampleEditing";
 import { BpmInput } from "./TempoControls";
 import { emptyRackSequence, resizeRackSequence, stepLengths, toggleRackStep } from "../audio/sequencer";
+import DjSyncStrip from "./DjSyncStrip";
 
 const noPeaks: number[] = [];
 const padMoveType = "application/x-soundthing-pad-move";
 const triggerLabels = { trigger: "Trigger", gate: "Gate", loop: "Loop while held" };
 
-export default function DrumRack({ id, rack, audio, waveform, duration, start, end, page, onPage, onChange, onPlay, onDropSample, onAudioEdit, onSequenceCard, level, panWidth, muteSolo, sequencePlaying, sequenceStep, onSequencePlay, onSequenceStop }: {
+export default function DrumRack({ id, rack, audio, waveform, duration, start, end, page, onPage, onChange, onPlay, onDropSample, onAudioEdit, onSequenceCard, level, panWidth, muteSolo, sequencePlaying, sequenceStep, onSequencePlay, onSequenceStop, onDjNudge, onDjBend }: {
   id: string;
   rack: DrumRackSettings;
   audio?: AudioBuffer;
@@ -41,6 +42,8 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
   sequenceStep?: number;
   onSequencePlay?: () => void;
   onSequenceStop?: () => void;
+  onDjNudge?: (direction: -1 | 1) => void;
+  onDjBend?: (factor: number) => void;
 }) {
   const [selected, setSelected] = useState(0);
   const [padFocus, setPadFocus] = useState(0);
@@ -514,6 +517,8 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
             {stepLengths.map((length) => <option key={length} value={length}>{length}</option>)}
           </select></label>
         </div>
+        <DjSyncStrip sync={rack.sequence?.djSync} onNudge={onDjNudge} onBend={onDjBend}
+          onChange={(djSync) => onChange({ ...rack, sequence: { ...(rack.sequence ?? emptyRackSequence()), djSync } })} />
         <div className="step-grid" role="group" aria-label={`Sequence steps for pad ${index + 1}`}>
           {(rack.sequence ?? emptyRackSequence()).steps.map((pads, step) => (
             <button key={step} type="button"

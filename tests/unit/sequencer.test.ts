@@ -109,3 +109,27 @@ test("sequencer card and rack groove persist at format 51 and round-trip", async
   const plainManifest = JSON.parse(strFromU8(unzipSync(new Uint8Array(await plain.arrayBuffer()))["manifest.json"]));
   expect(plainManifest.version).toBeLessThan(51);
 });
+
+test("DJ sync persists on groove/sequencer/pattern at format 52", async () => {
+  const groove = { ...toggleRackStep(undefined, 0, 0)!, djSync: { quantize: "bar" as const } };
+  expect(normalizeRackSequence(groove)?.djSync).toEqual({ quantize: "bar" });
+  expect(toggleRackStep(groove, 4, 1)?.djSync).toEqual({ quantize: "bar" });
+  expect(resizeRackSequence(groove, 8)?.djSync).toEqual({ quantize: "bar" });
+  expect(isRackSequence(groove)).toBe(true);
+  expect(isRackSequence({ ...groove, djSync: { quantize: "nope" } })).toBe(false);
+  const seq = { rows: [], length: 16, djSync: { quantize: "beat" as const } };
+  expect(normalizeSequencerSettings(seq).djSync).toEqual({ quantize: "beat" });
+  expect(resizeSequencer(seq, 8).djSync).toEqual({ quantize: "beat" });
+  expect(isSequencerSettings(seq)).toBe(true);
+  const wav = makeToneWav({ segments: [{ freq: 440, seconds: 1 }] });
+  const src: AudioSourceRecord = { id: "src", name: "tone.wav", mimeType: "audio/wav",
+    size: wav.byteLength, blob: new Blob([wav.buffer as ArrayBuffer], { type: "audio/wav" }),
+    duration: 1, waveform: [0.5] };
+  const pattern = card({ id: "pat-1", sourceId: "", sourceName: "Pattern 1", mode: "pattern",
+    pattern: { columns: [{ cells: [{ cardId: null, beats: 4 }], lengthBeats: 4 }], djSync: { quantize: "bar" } } });
+  const file = await createProjectFile([pattern], [src], 165);
+  const manifest = JSON.parse(strFromU8(unzipSync(new Uint8Array(await file.arrayBuffer()))["manifest.json"]));
+  expect(manifest.version).toBe(52);
+  const imported = await readProjectFile(new File([file], "project.soundthing"));
+  expect(imported.soundThings[0].pattern?.djSync).toEqual({ quantize: "bar" });
+});

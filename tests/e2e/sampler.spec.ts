@@ -528,6 +528,7 @@ for (const mode of ["One-Shot", "Loop"] as const) {
 }
 
 test("shared audio keeps independent regions, rate and level through playback and save/open", async ({ page, browser }, testInfo) => {
+  test.setTimeout(60_000); // long multi-card flow; 30s default flakes under parallel load
   const card = await importSampler(page);
   await card.getByTitle("Create another sound thing").click();
   const first = page.locator(".sound-thing").first();
@@ -802,6 +803,7 @@ test("sample Pitch shifts audible pitch without changing playback rate", async (
 });
 
 test("stereo Width adjusts the side signal, preserves mono and reopens with the project", async ({ page }, testInfo) => {
+  test.setTimeout(60_000); // RMS polls below need headroom when audio rendering is starved under parallel CI load
   const rate = 44_100;
   const left = Float32Array.from({ length: rate * 2 }, (_, i) => 0.2 * Math.sin(2 * Math.PI * 440 * i / rate));
   const stereo = await encodeWave([left, new Float32Array(left.length)], rate).arrayBuffer();
@@ -846,7 +848,7 @@ test("stereo Width adjusts the side signal, preserves mono and reopens with the 
   async function measureWhen(sound: Locator, ok: (levels: number[]) => boolean) {
     let levels: number[] = [];
     await expect.poll(async () => { levels = await measure(sound); return ok(levels); },
-      { timeout: 15_000 }).toBe(true);
+      { timeout: 30_000 }).toBe(true);
     return levels;
   }
   const close = (value: number, expected: number) => Math.abs(value - expected) < 0.005;

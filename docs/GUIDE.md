@@ -64,6 +64,10 @@ For an ongoing link, set **Sync** to **Off** on the follower and start both loop
 6. Drop an audio file or a selected waveform region onto any pad. **Clear sound** removes the dropped audio and restores the underlying slice if there is one.
 7. **Rack sequence**: select a pad, click steps in the **Sequence** strip along the bottom of the card to put that pad on those steps (16th notes, 4–32 steps), then **Play**. The groove loops at the master BPM and pads stay playable live over it, like a sampler with a loop inside. A step with another pad shows a mark underneath. Moving a pad carries its steps with it.
 
+## DJ sync
+
+Every playable loop surface has a **SYNC** strip. On a sample loop card (Mode = Loop), SYNC beatmatches playback to the master BPM (repitch from Original BPM), launches quantized to the next **Bar** (or **Beat**), and phase-locks to the master beatgrid (Beat 1 marker + Beat Offset). **◀ ▶** nudge phase earlier/later; hold **− / +** to bend tempo temporarily and release to return to beatmatch. Pattern, Sequencer, and rack-groove SYNC launch quantized to the master clock (Pattern also follows master BPM); nudge/bend shift their next tick. Beat dots on the strip and in the footer show master phase (big dot = downbeat). DJ sync settings save in project format 52.
+
 ## Sequencer card (channel rack)
 
 Add a **Sequencer** card from the toolbar. Each row is a drum rack or instrument (add with **+ Row** or drag the card in); click steps to trigger that row — a rack row restarts its groove, an instrument row plays its root note (note wires layer as usual). Steps are 16ths on the master BPM, 4–32 long; **M** mutes a row live and silences a groove it started. **Arm** the card for MIDI: note 36 triggers row 1, 37 row 2, and so on. Pattern cards stay the loop launcher — the Sequencer is the step layer, so launch sections with Pattern and chop with steps/pads. **Panic** stops sequencers and rack grooves too. Sequencer cards and rack grooves save in project format 51; older projects load unchanged.

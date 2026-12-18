@@ -3,6 +3,8 @@
 // FL-style channel rack whose rows trigger racks/instruments. Pattern
 // cards stay the DJ/multilooper launcher; this is the step layer.
 // Steps are 16th notes on the master BPM clock.
+import { isDjSync, normalizeDjSync, type DjSync } from "./tempo";
+export type { DjSync };
 
 export const stepLengths = [4, 8, 12, 16, 24, 32] as const;
 export const defaultStepLength = 16;
@@ -12,6 +14,7 @@ export const maxSequencerRows = 16;
 export type RackSequence = {
   length: number;
   steps: number[][];
+  djSync?: DjSync;
 };
 
 export type SequencerRow = {
@@ -23,6 +26,7 @@ export type SequencerRow = {
 export type SequencerSettings = {
   rows: SequencerRow[];
   length: number;
+  djSync?: DjSync;
 };
 
 export const defaultSequencerSettings: SequencerSettings = { rows: [], length: defaultStepLength };
@@ -50,14 +54,17 @@ export function normalizeRackSequence(value: unknown): RackSequence | undefined 
     return [...new Set(pads.filter((pad): pad is number =>
       typeof pad === "number" && Number.isInteger(pad) && pad >= 0 && pad < 512))].sort((a, b) => a - b);
   });
-  // An empty groove is no groove: keep archives/autosave clean.
-  return steps.some((pads) => pads.length) ? { length, steps } : undefined;
+  const djSync = normalizeDjSync(value.djSync);
+  // An empty groove is no groove (unless DJ sync is armed on it).
+  return steps.some((pads) => pads.length) || djSync
+    ? { length, steps, ...(djSync && { djSync }) } : undefined;
 }
 
 export function isRackSequence(value: unknown): value is RackSequence {
   if (!isRecord(value) || !Array.isArray(value.steps)) return false;
   if (!(stepLengths as readonly number[]).includes(value.length as number)) return false;
   if (value.steps.length !== value.length) return false;
+  if (value.djSync !== undefined && !isDjSync(value.djSync)) return false;
   return value.steps.every((pads) => Array.isArray(pads)
     && pads.every((pad) => typeof pad === "number" && Number.isInteger(pad) && pad >= 0 && pad < 512)
     && new Set(pads).size === pads.length);
@@ -73,14 +80,14 @@ export function toggleRackStep(sequence: RackSequence | undefined, step: number,
   if (step < 0 || step >= current.length || pad < 0) return sequence;
   const steps = current.steps.map((pads, index) => index !== step ? pads
     : pads.includes(pad) ? pads.filter((entry) => entry !== pad) : [...pads, pad].sort((a, b) => a - b));
-  return normalizeRackSequence({ length: current.length, steps });
+  return normalizeRackSequence({ length: current.length, steps, djSync: current.djSync });
 }
 
 export function resizeRackSequence(sequence: RackSequence | undefined, length: number): RackSequence | undefined {
   const current = sequence ?? emptyRackSequence(length);
   const next = normalizeStepLength(length);
   const steps = Array.from({ length: next }, (_, step) => current.steps[step % current.length] ?? []);
-  return normalizeRackSequence({ length: next, steps });
+  return normalizeRackSequence({ length: next, steps, djSync: current.djSync });
 }
 
 /** Pad slots swapped (pad move): the groove follows the sounds. */
@@ -90,6 +97,7 @@ export function swapRackSequencePads(sequence: RackSequence | undefined, from: n
   return normalizeRackSequence({
     length: sequence.length,
     steps: sequence.steps.map((pads) => pads.map(swap)),
+    djSync: sequence.djSync,
   });
 }
 
@@ -105,13 +113,15 @@ export function normalizeSequencerSettings(value: unknown): SequencerSettings {
       ...(row.muted === true && { muted: true }),
     }];
   }).slice(0, maxSequencerRows);
-  return { rows, length };
+  const djSync = normalizeDjSync(value.djSync);
+  return { rows, length, ...(djSync && { djSync }) };
 }
 
 export function isSequencerSettings(value: unknown): value is SequencerSettings {
   if (!isRecord(value) || !Array.isArray(value.rows)) return false;
   if (!(stepLengths as readonly number[]).includes(value.length as number)) return false;
   if (value.rows.length > maxSequencerRows) return false;
+  if (value.djSync !== undefined && !isDjSync(value.djSync)) return false;
   return value.rows.every((row) => isRecord(row)
     && typeof row.cardId === "string" && row.cardId.length > 0
     && Array.isArray(row.steps) && row.steps.length === value.length
@@ -151,6 +161,7 @@ export function resizeSequencer(settings: SequencerSettings, length: number): Se
   const next = normalizeStepLength(length);
   if (next === settings.length) return settings;
   return {
+    ...settings,
     length: next,
     rows: settings.rows.map((row) => ({
       ...row,

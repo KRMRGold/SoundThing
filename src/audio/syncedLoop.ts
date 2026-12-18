@@ -17,6 +17,7 @@ export class SyncedLoop {
   readonly region: Region;
   private readonly source: AudioBufferSourceNode;
   private readonly clock: TempoClock;
+  private bendFactor = 1;
   private readonly context: BaseAudioContext;
 
   constructor(context: BaseAudioContext, audio: AudioBuffer, region: Region, tempo: SampleTempo, clock: TempoClock,
@@ -54,7 +55,13 @@ export class SyncedLoop {
     this.source.start(time, (scheduled?.position ?? region.sampleStart + phaseAtLaunch) - offset);
   }
 
-  get playbackRate() { return this.clock.bpm / this.tempo.originalBpm; }
+  get playbackRate() { return this.clock.bpm / this.tempo.originalBpm * this.bendFactor; }
+  /** DJ tempo bend: hold to speed/slow temporarily, release returns to beatmatch. */
+  setBend(factor: number, time: number) {
+    this.bendFactor = factor;
+    this.source.playbackRate.cancelScheduledValues(time);
+    this.source.playbackRate.setTargetAtTime(this.playbackRate, time, 0.03);
+  }
 
   getPosition(time = this.context.currentTime) {
     return this.region.sampleStart + beatOffset(this.clock.beatAt(Math.max(time, this.startedAt)) + this.phaseBeats - this.gridOffset,

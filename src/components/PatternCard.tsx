@@ -11,6 +11,7 @@ import { cardColorHex, type CardColor } from "../audio/cardPresentation";
 import { cardAudioType, carriesAudio } from "./audioDrop";
 import CardHeading, { CardIdentity } from "./CardHeading";
 import { BpmInput } from "./TempoControls";
+import DjSyncStrip from "./DjSyncStrip";
 
 export type PatternSource = { id: string; name: string; kind: string; color?: CardColor };
 
@@ -35,7 +36,7 @@ function PatternNumberInput({ label, value, min, max, step, onCommit }: {
     onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />;
 }
 
-export default function PatternCard({ id, name, settings, playing, currentCells, bpm, onChange, onPlay, onStop, onDuplicate }: {
+export default function PatternCard({ id, name, settings, playing, currentCells, bpm, onChange, onPlay, onStop, onDuplicate, onDjNudge, onDjBend }: {
   id: string;
   name: string;
   settings: PatternSettings;
@@ -47,6 +48,8 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
   onPlay: () => void;
   onStop: () => void;
   onDuplicate: () => void;
+  onDjNudge?: (direction: -1 | 1) => void;
+  onDjBend?: (factor: number) => void;
 }) {
   const { deleteElements } = useReactFlow();
   const { compact } = useContext(CardIdentity);
@@ -154,6 +157,8 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
         </label>
       </div>
 
+      <DjSyncStrip sync={settings.djSync} onNudge={onDjNudge} onBend={onDjBend}
+        onChange={(djSync) => onChange({ ...settings, djSync, ...(djSync && { sync: true }) })} />
       <div className="pattern-columns nodrag nopan nowheel">
         {settings.columns.map((column, columnIndex) => {
           const cellsBeats = column.cells.reduce((sum, cell) => sum + cell.beats, 0);

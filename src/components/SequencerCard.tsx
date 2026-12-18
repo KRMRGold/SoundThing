@@ -8,13 +8,14 @@ import { cardColorHex } from "../audio/cardPresentation";
 import { cardAudioType, carriesAudio } from "./audioDrop";
 import CardHeading, { CardIdentity } from "./CardHeading";
 import { patternSourcesContext } from "./PatternCard";
+import DjSyncStrip from "./DjSyncStrip";
 
 /**
  * FL-style channel rack: each row is a drum rack or instrument, steps
  * trigger it (rack groove restart / instrument root note). Pattern
  * cards stay the loop launcher; this is the step layer.
  */
-export default function SequencerCard({ id, name, settings, playing, currentStep, armed, onChange, onPlay, onStop, onDuplicate, onArm }: {
+export default function SequencerCard({ id, name, settings, playing, currentStep, armed, onChange, onPlay, onStop, onDuplicate, onArm, onDjNudge, onDjBend }: {
   id: string;
   name: string;
   settings: SequencerSettings;
@@ -26,6 +27,8 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
   onStop: () => void;
   onDuplicate: () => void;
   onArm: () => void;
+  onDjNudge?: (direction: -1 | 1) => void;
+  onDjBend?: (factor: number) => void;
 }) {
   const { deleteElements } = useReactFlow();
   const { compact } = useContext(CardIdentity);
@@ -73,6 +76,8 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
         </label>
       </div>
 
+      <DjSyncStrip sync={settings.djSync} onNudge={onDjNudge} onBend={onDjBend}
+        onChange={(djSync) => onChange({ ...settings, djSync })} />
       <div className="sequencer-rows nodrag nopan nowheel">
         {settings.rows.map((row, rowIndex) => {
           const source = names.get(row.cardId);

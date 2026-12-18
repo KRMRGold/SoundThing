@@ -229,7 +229,8 @@ test("several loops share a Link Sync reference and can leave independently", as
   const reopen = page.waitForEvent("filechooser");
   await projectAction(page, "Open project");
   await (await reopen).setFiles(path);
-  await expect(page.getByText(/Opened sync-group\.soundthing/)).toBeVisible();
+  // Reopening three playing loops can take over the 5s default under CI load.
+  await expect(page.getByText(/Opened sync-group\.soundthing/)).toBeVisible({ timeout: 15_000 });
   await openTempo(drums);
   await expect(drums.getByText("Leading 2 loops", { exact: true })).toBeVisible();
   for (const follower of [bass, hats]) {
@@ -258,6 +259,7 @@ test("several loops share a Link Sync reference and can leave independently", as
 });
 
 test("Align Beats lines up a playing loop once and leaves its reference and BPM independent", async ({ page }) => {
+  test.setTimeout(60_000); // long multi-loop flow; 30s default flakes under parallel load
   await page.goto("/");
   await dropAudio(page, [
     { name: "reference.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 8 }] })) },

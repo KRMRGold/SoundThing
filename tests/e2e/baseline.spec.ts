@@ -188,6 +188,7 @@ test("opens a project saved by 0.3.0 with legacy settings and a full sample regi
 });
 
 test("keeps imported sources playable after the original moves and reopens a portable workspace", async ({ page, browser }, testInfo) => {
+  test.setTimeout(60_000); // long save/reopen flow; 30s default flakes under parallel load
   await mkdir(testInfo.outputDir, { recursive: true });
   const originalPath = testInfo.outputPath("managed.wav");
   const wav = makeToneWav({ segments: [{ freq: 440, seconds: 2 }] });

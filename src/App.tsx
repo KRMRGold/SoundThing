@@ -29,6 +29,8 @@ import {
   getFreeLoopPlaybackRate,
   getModulationClock,
   getSoundThingPlayhead,
+  msUntilQuantizedLaunch,
+  setLoopBend,
   hasAudioInUse,
   normalizePlaybackSettings,
   panicAudioEngine,
@@ -85,6 +87,7 @@ import { defaultBpm, isBeatOrigin, playbackBpmsMatch, resolveBeatOrigin, type Sa
 import InstrumentControls from "./components/InstrumentControls";
 import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
+import DjSyncStrip, { BeatDots } from "./components/DjSyncStrip";
 import SequencerCard from "./components/SequencerCard";
 import { normalizeSequencerSettings, stepSeconds, type SequencerSettings } from "./audio/sequencer";
 import { addPatternColumn, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, patternStructure, type PatternSettings } from "./audio/patternCard";
@@ -212,6 +215,8 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onSequencerStop: (id: string) => void;
   onRackSequencePlay: (id: string) => void;
   onRackSequenceStop: (id: string) => void;
+  onDjNudge?: (id: string, direction: -1 | 1) => void;
+  onDjBend?: (id: string, factor: number) => void;
   onLoadImpulse: (id: string, file: File) => void;
 };
 
@@ -528,7 +533,8 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           onChange={(next, bookmarksOnly) => data.onRackChange(id, next, bookmarksOnly)} onPlay={(index) => data.onPadPlay(id, index)}
           onAudioEdit={(slot, edit) => data.onAudioEdit(id, edit, slot)} onSequenceCard={() => data.onPadsToCard?.(id)} level={level} panWidth={panWidth} muteSolo={muteSolo}
           sequencePlaying={data.sequencePlaying} sequenceStep={data.sequenceStep}
-          onSequencePlay={() => data.onRackSequencePlay(id)} onSequenceStop={() => data.onRackSequenceStop(id)} />
+          onSequencePlay={() => data.onRackSequencePlay(id)} onSequenceStop={() => data.onRackSequenceStop(id)}
+          onDjNudge={(dir) => data.onDjNudge?.(id, dir)} onDjBend={(factor) => data.onDjBend?.(id, factor)} />
       ) : (
         <>
         <SamplerWaveform
@@ -591,6 +597,14 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
               </select>
             </label>
           </div>
+          <DjSyncStrip sync={data.tempo?.sync === "repitch" ? { quantize: data.tempo.quantize === "beat" ? "beat" : "bar" } : undefined}
+            disabled={!data.loop} title={data.loop ? undefined : "Set Mode to Loop for DJ sync"}
+            onChange={(djSync) => data.onTempoChange(id, djSync
+              ? { originalBpm: data.tempo?.originalBpm ?? masterBpm, sync: "repitch", quantize: djSync.quantize, beatOrigin: data.tempo?.beatOrigin, offsetBeats: data.tempo?.offsetBeats }
+              : data.tempo ? { ...data.tempo, sync: "off", quantize: "none" } : undefined)}
+            onNudge={(dir) => { if (data.tempo) data.onTempoChange(id, { ...data.tempo,
+              offsetBeats: Math.max(-0.5, Math.min(0.5, (data.tempo.offsetBeats ?? 0) + dir * 0.01)) || undefined }); }}
+            onBend={(factor) => setLoopBend(id, factor)} />
           <OverdubControl id={id} loop={data.loop} playing={data.playing} layerCount={data.overdubs?.length ?? 0}
             source={data.overdubSource} onSourceChange={(source) => data.onOverdubSource(id, source)}
             onRecord={() => data.onOverdub(id)} onUndo={() => data.onUndoOverdub(id)} />
@@ -693,7 +707,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
       currentCells={data.patternCells} bpm={bpm}
       onChange={(settings) => data.onPatternChange(id, settings)}
       onPlay={() => data.onPatternPlay(id)} onStop={() => data.onPatternStop(id)}
-      onDuplicate={() => data.onDuplicate(id)} />;
+      onDuplicate={() => data.onDuplicate(id)} onDjNudge={(dir) => data.onDjNudge?.(id, dir)} onDjBend={(factor) => data.onDjBend?.(id, factor)} />;
   }
   if (data.sequencer) {
     return <SequencerCard id={id} name={data.sourceName} settings={data.sequencer}
@@ -701,7 +715,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
       armed={armedId === id} onArm={() => data.onArm(id)}
       onChange={(settings) => data.onSequencerChange(id, settings)}
       onPlay={() => data.onSequencerPlay(id)} onStop={() => data.onSequencerStop(id)}
-      onDuplicate={() => data.onDuplicate(id)} />;
+      onDuplicate={() => data.onDuplicate(id)} onDjNudge={(dir) => data.onDjNudge?.(id, dir)} onDjBend={(factor) => data.onDjBend?.(id, factor)} />;
   }
   if (data.modulator) {
     const available = destinations.map((target) => ({ ...target,
@@ -1767,6 +1781,9 @@ function Canvas() {
       return;
     }
     if (patternRuns.current.get(id) !== run) return;
+    const djSync = nodesRef.current.find((entry) => entry.id === id)?.data.pattern?.djSync;
+    if (djSync) await new Promise((resolve) => window.setTimeout(resolve, msUntilQuantizedLaunch(djSync.quantize)));
+    if (patternRuns.current.get(id) !== run) return;
     const startedAt = performance.now();
     run.columns.forEach((columnRun, columnIndex) => {
       columnRun.nextAt = startedAt;
@@ -1894,6 +1911,9 @@ function Canvas() {
     rackRuns.current.set(id, run);
     try { await resumeAudioEngine(); } catch { stopRackSequence(id); setMessage("Could not start audio."); return; }
     if (rackRuns.current.get(id) !== run) return;
+    const djSync = owner ? undefined : nodesRef.current.find((entry) => entry.id === id)?.data.rack?.sequence?.djSync;
+    if (djSync) await new Promise((resolve) => window.setTimeout(resolve, msUntilQuantizedLaunch(djSync.quantize)));
+    if (rackRuns.current.get(id) !== run) return;
     run.nextAt = performance.now();
     const tick = () => {
       if (rackRuns.current.get(id) !== run) return;
@@ -1949,6 +1969,9 @@ function Canvas() {
     sequencerRuns.current.set(id, run);
     try { await resumeAudioEngine(); } catch { stopSequencer(id); setMessage("Could not start audio."); return; }
     if (sequencerRuns.current.get(id) !== run) return;
+    const djSync = nodesRef.current.find((entry) => entry.id === id)?.data.sequencer?.djSync;
+    if (djSync) await new Promise((resolve) => window.setTimeout(resolve, msUntilQuantizedLaunch(djSync.quantize)));
+    if (sequencerRuns.current.get(id) !== run) return;
     run.nextAt = performance.now();
     const tick = () => {
       if (sequencerRuns.current.get(id) !== run) return;
@@ -1994,6 +2017,18 @@ function Canvas() {
     editNodes((current) => current.map((entry) => entry.id === id
       ? { ...entry, data: { ...entry.data, sequencer: next } } : entry));
   }, [editNodes, stopRackSequence]);
+
+  // DJ nudge/bend for timer-driven cards: shift the next tick phase.
+  const djNudge = useCallback((id: string, direction: -1 | 1) => {
+    const shift = direction * 25;
+    patternRuns.current.get(id)?.columns.forEach((column) => { column.nextAt += shift; });
+    const seq = sequencerRuns.current.get(id); if (seq) seq.nextAt += shift;
+    const rack = rackRuns.current.get(id); if (rack) rack.nextAt += shift;
+  }, []);
+  const djBend = useCallback((id: string, factor: number) => {
+    if (factor === 1) return;
+    djNudge(id, factor > 1 ? -1 : 1);
+  }, [djNudge]);
 
   useEffect(() => () => {
     for (const run of patternRuns.current.values()) {
@@ -3028,10 +3063,12 @@ function Canvas() {
         onSequencerStop: stopSequencer,
         onRackSequencePlay: (rackId: string) => { void playRackSequence(rackId); },
         onRackSequenceStop: stopRackSequence,
+        onDjNudge: djNudge,
+        onDjBend: djBend,
       },
     };
   }, [appendOrEditParts, changeCard, changeLoopRecording, changePadPage, createInstrument, createRack, dropOnCard, duplicate, editSoundAudio, generateCardAudio,
-    loadImpulse, overdub, pause, play, playPad, playPattern, playRackSequence, playSequencer, setOverdubSource, stageCardFile, makeStaged, changeCreation, stop, stopPattern, stopRackSequence, stopSequencer, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSequencer, updateSettings, updateTempo]);
+    loadImpulse, overdub, pause, play, playPad, playPattern, playRackSequence, playSequencer, setOverdubSource, stageCardFile, makeStaged, changeCreation, stop, stopPattern, stopRackSequence, stopSequencer, djNudge, djBend, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSequencer, updateSettings, updateTempo]);
 
   // Render every audible pad in order into one editable waveform card.
   const padsToCard = useCallback(async (id: string, position?: { x: number; y: number }) => {
@@ -4035,6 +4072,7 @@ function Canvas() {
           setMasterTempo(bpm);
           setNodes(nodesRef.current);
         }} /></label>
+        <BeatDots />
         <MasterMeter selected={scopeCard && { id: scopeCard.id, name: scopeCard.data.sourceName }} limiter={masterLimiter} onLimiterChange={applyMasterLimiter} />
         <StorageStatus />
       </footer>

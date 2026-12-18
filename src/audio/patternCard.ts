@@ -15,6 +15,9 @@
 //   column j, missing slots become Pauses, every column length is the old
 //   total, so playback timing is preserved exactly.
 
+import { isDjSync, normalizeDjSync, type DjSync } from "./tempo";
+export type { DjSync };
+
 export type PatternCell = {
   /** Referenced card, or null for an explicit Pause cell. */
   cardId: string | null;
@@ -35,6 +38,7 @@ export type PatternSettings = {
   columns: PatternColumn[];
   bpm?: number;
   sync?: boolean;
+  djSync?: DjSync;
 };
 
 export const maxPatternEntries = 128;
@@ -151,7 +155,9 @@ export function normalizePatternSettings(value: unknown): PatternSettings {
     total += cells.length;
     kept.push({ ...column, cells });
   }
-  return { columns: kept, ...(bpm !== undefined && { bpm }), ...(sync !== undefined && { sync }) };
+  const djSync = normalizeDjSync(value.djSync);
+  return { columns: kept, ...(bpm !== undefined && { bpm }), ...(sync !== undefined && { sync }),
+    ...(djSync && { djSync }) };
 }
 
 function validBeats(value: unknown): boolean {
@@ -178,6 +184,7 @@ export function isPatternSettings(value: unknown): value is PatternSettings {
   if (!isRecord(value)) return false;
   if (value.bpm !== undefined && normalizePatternBpm(value.bpm) === undefined) return false;
   if (value.sync !== undefined && typeof value.sync !== "boolean") return false;
+  if (value.djSync !== undefined && !isDjSync(value.djSync)) return false;
   if (Array.isArray(value.columns)) {
     if (value.columns.length > maxPatternColumns) return false;
     let total = 0;

@@ -5,6 +5,18 @@ export const maxBeatOffset = 0.5;
 const beatsPerBar = 4;
 
 export type Quantize = "none" | "beat" | "bar";
+/** DJ sync (D4): presence = SYNC on; launch quantized to beat/bar on the master clock. */
+export type DjSync = { quantize: "beat" | "bar" };
+export const defaultDjSync: DjSync = { quantize: "bar" };
+export function normalizeDjSync(value: unknown): DjSync | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const q = (value as { quantize?: unknown }).quantize;
+  return q === "beat" || q === "bar" ? { quantize: q } : undefined;
+}
+export function isDjSync(value: unknown): value is DjSync {
+  return normalizeDjSync(value) !== undefined
+    && Object.keys(value as object).length === 1;
+}
 export type LoopLengthUnit = "beats" | "bars";
 export type SampleTempo = { originalBpm: number; sync: "off" | "repitch"; quantize: Quantize; phaseBeat?: number; offsetBeats?: number;
   linkReferenceId?: string; beatOrigin?: number };
