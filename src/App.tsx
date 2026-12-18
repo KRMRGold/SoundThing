@@ -336,7 +336,7 @@ function reconcileLinkedLoops(previous: SoundThingNode[], next: SoundThingNode[]
   });
   return { nodes, toSync };
 }
-const instrumentRouting = createContext<{ armedId: string | null; receiverId?: string; midiInput: boolean }>({
+export const instrumentRouting = createContext<{ armedId: string | null; receiverId?: string; midiInput: boolean }>({
   armedId: null, midiInput: false,
 });
 const tempoPanel = createContext<{ masterBpm: number; references: readonly BeatReference[]; labels: ReadonlyMap<string, string>;

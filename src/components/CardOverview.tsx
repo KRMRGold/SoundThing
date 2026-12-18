@@ -63,13 +63,13 @@ function updateOverview(zoom: number) {
 }
 export function useOverview() {
   const store = useStoreApi();
-  const zoom = useStore(state => state.domNode?.closest(".canvas-wrap") ? state.transform[2] : null);
+  const zoom = useStore(state => state.domNode?.closest(".canvas-wrap, .playground-canvas") ? state.transform[2] : null);
   useEffect(() => { if (zoom !== null) updateOverview(zoom); }, [zoom]);
   // Seed from the store on first mount so a card mounted already zoomed
   // out (restored workspace) starts in overview.
   useEffect(() => {
     const state = store.getState();
-    if (state.domNode?.closest(".canvas-wrap")) updateOverview(state.transform[2]);
+    if (state.domNode?.closest(".canvas-wrap, .playground-canvas")) updateOverview(state.transform[2]);
   }, [store]);
   return useSyncExternalStore(
     (listener) => { overviewListeners.add(listener); return () => { overviewListeners.delete(listener); }; },

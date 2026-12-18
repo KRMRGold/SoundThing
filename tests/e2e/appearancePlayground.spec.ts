@@ -20,6 +20,11 @@ test("appearance playground is separate from the audio workspace",async({page})=
   await preview.getByRole("button",{name:"Midnight",exact:true}).click();
   await expect(filter).toHaveCSS("color","rgb(233, 239, 249)");
   await preview.getByRole("button",{name:"Arrange",exact:true}).click();
+  // Arrange fits every card, which lands in overview-tile zoom; zoom back
+  // in past the hysteresis band so full-card controls return.
+  await expect(preview.locator(".card-overview").first()).toBeVisible();
+  for(let i=0;i<6;i++) await preview.getByRole("button",{name:"Zoom In"}).click();
+  await expect(preview.locator(".card-overview")).toHaveCount(0);
   await filter.getByRole("combobox",{name:"Filter type"}).selectOption("highpass");
   await preview.reload();
   await preview.getByRole("tab",{name:"UI",exact:true}).click();
@@ -104,12 +109,12 @@ test("playground colors and filter geometry update actual previews and persist",
 test("adding a preview card does not move existing nodes", async ({page})=>{
   await page.goto("/?playground=1");
   const nodes=page.locator(".playground-canvas .react-flow__node");
-  await expect(nodes).toHaveCount(18);
+  await expect(nodes).toHaveCount(19);
   await page.getByRole("button",{name:"Arrange",exact:true}).click();
   const positions = () => nodes.evaluateAll(elements=>Object.fromEntries(elements.map(el=>[el.getAttribute("data-id"),(el as HTMLElement).style.transform])));
   const before=await positions();
   await page.getByRole("button",{name:"Add card",exact:true}).click();
-  await expect(nodes).toHaveCount(19);
+  await expect(nodes).toHaveCount(20);
   const after=await positions();
   for(const [id,position] of Object.entries(before)) expect(after[id]).toBe(position);
 });
@@ -232,8 +237,11 @@ test("playground canvas background previews dots, grid and none with color and s
   const pattern=page.locator(".playground-canvas .react-flow__background pattern");
   await expect(pattern).toHaveCount(1);
   const spacing=page.getByLabel("Grid spacing",{exact:true});
+  const patternWidth=async()=>Number(await pattern.getAttribute("width"));
+  const beforeWidth=await patternWidth();
   await spacing.fill("84");
-  await expect.poll(async()=>Number(await pattern.getAttribute("width"))).toBeGreaterThan(56);
+  // Pattern width is grid pitch scaled by the current zoom (0.62 initially).
+  await expect.poll(patternWidth).toBeGreaterThan(beforeWidth*1.4);
   await background.selectOption("grid");
   await expect(page.locator(".playground-canvas .react-flow__background path")).not.toHaveCount(0);
   await background.selectOption("none");
@@ -291,4 +299,72 @@ test("playground selected ring uses the preview card's own color", async ({page}
   });
   expect(ring.border).toBe("rgb(120, 185, 149)"); // green #78b995
   expect(ring.outline).toBe("rgb(120, 185, 149)");
+});
+
+test("playground previews recent chrome and Theme/UI controls affect it", async ({page})=>{
+  test.setTimeout(60_000);
+  await page.goto("/?playground=1");
+  // Top bar: Project left, Add middle, View right.
+  const topbar=page.locator(".playground-topbar");
+  await expect(topbar.getByRole("group",{name:"Project"})).toBeVisible();
+  await expect(topbar.getByRole("group",{name:"Add"})).toBeVisible();
+  await expect(topbar.getByRole("group",{name:"View"})).toBeVisible();
+  await expect(topbar.getByRole("button",{name:"Sequencer",exact:true})).toBeVisible();
+  // Sequencer example card with painted steps.
+  const sequencer=page.getByRole("article",{name:"Sequencer Sequencer"});
+  await expect(sequencer).toBeAttached();
+  await expect(sequencer.getByRole("button",{name:"Drum rack step 1",exact:true})).toHaveAttribute("aria-pressed","true");
+  // Bottom transport + toast + master EQ panel.
+  const footer=page.locator(".playground-statusbar");
+  await expect(footer.getByRole("button",{name:"Play all"})).toBeVisible();
+  await footer.getByRole("button",{name:"Panic",exact:true}).click();
+  await expect(page.locator(".playground-toast")).toHaveText("Panic — all sound stopped");
+  await footer.getByRole("button",{name:"EQ",exact:true}).click();
+  const eq=page.getByRole("dialog",{name:"Master EQ"});
+  await expect(eq).toBeVisible();
+  await eq.getByRole("button",{name:"Bypass",exact:true}).click();
+  await expect(eq.getByRole("button",{name:"Bypass",exact:true})).toHaveAttribute("aria-pressed","true");
+  await page.keyboard.press("Escape");
+  // Files browser rows with --- separator.
+  await topbar.getByRole("button",{name:"Files",exact:true}).click();
+  const files=page.getByRole("complementary",{name:"Files preview"});
+  await expect(files.getByText("Recent projects")).toBeVisible();
+  await expect(files.getByText("In canvas")).toBeVisible();
+  await expect(files.locator(".files-separator")).toHaveText("---");
+  await expect(files.getByRole("button",{name:"kick.wav",exact:true})).toBeVisible();
+  await files.getByRole("button",{name:"Close Files preview"}).click();
+  // Settings audio-input meters, multi-select.
+  await topbar.getByRole("button",{name:"Settings",exact:true}).click();
+  const settings=page.getByRole("complementary",{name:"Settings preview"});
+  await expect(settings.getByRole("meter",{name:"USB Interface Ch 1 level"})).toHaveAttribute("aria-valuenow","72");
+  await settings.locator("input[name=audio-input][value=mic]").check();
+  await expect(settings.getByRole("meter",{name:"Built-in Mic level"})).toHaveAttribute("aria-valuenow","55");
+  await settings.getByRole("button",{name:"Close Settings preview"}).click();
+  // UI tab component catalog: transport strip, overview Arm, sensitivity, steps.
+  await page.getByRole("tab",{name:"UI",exact:true}).click();
+  await expect(page.getByRole("group",{name:"Transport strip example"})).toBeVisible();
+  const tile=page.getByRole("group",{name:"Overview tile example"});
+  await expect(tile.getByRole("button",{name:"Arm",exact:true})).toHaveAttribute("aria-pressed","true");
+  await expect(tile.getByRole("button",{name:"Play groove",exact:true})).toBeVisible();
+  await page.getByRole("slider",{name:"Sensitivity example"}).fill("80");
+  await expect(page.getByRole("slider",{name:"Sensitivity example"})).toHaveValue("80");
+  const step=page.getByRole("button",{name:"Example step 2",exact:true});
+  await expect(step).toHaveAttribute("aria-pressed","false");
+  await step.click();
+  await expect(step).toHaveAttribute("aria-pressed","true");
+  // Theme color drives the chrome; UI sizes drive bar padding/button height.
+  await page.getByRole("tab",{name:"Theme",exact:true}).click();
+  await page.getByLabel("Control surface",{exact:true}).fill("#123456");
+  await expect(topbar).toHaveCSS("background-color","rgb(18, 52, 86)");
+  await expect(footer).toHaveCSS("background-color","rgb(18, 52, 86)");
+  await page.getByRole("tab",{name:"UI",exact:true}).click();
+  await page.getByRole("slider",{name:"Bar padding",exact:true}).fill("14");
+  await expect(topbar).toHaveCSS("padding-top","14px");
+  await page.getByRole("slider",{name:"Button height",exact:true}).fill("40");
+  const panicBox=await footer.getByRole("button",{name:"Panic",exact:true}).boundingBox();
+  expect(panicBox!.height).toBeGreaterThanOrEqual(40);
+  // Zooming out to fit shows real overview tiles with Arm.
+  await page.getByRole("button",{name:"Fit view",exact:true}).click();
+  await expect(page.locator(".playground-canvas .card-overview").first()).toBeVisible();
+  await expect(page.locator(".playground-canvas .overview-arm[aria-pressed=true]").first()).toBeVisible();
 });

@@ -55,3 +55,19 @@ test("capture Files browser with canvas sounds and folder", async ({ page }) => 
   await page.waitForTimeout(400);
   await page.screenshot({ path: "../../your_files/soundthing-files-browser.png" });
 });
+
+test("capture appearance playground recent chrome", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto("/?playground=1");
+  await expect(page.locator(".playground-topbar")).toBeVisible();
+  await page.getByRole("button", { name: "Arrange", exact: true }).click();
+  await expect(page.locator(".playground-canvas .card-overview").first()).toBeVisible();
+  await page.getByRole("button", { name: "Files", exact: true }).click();
+  await expect(page.getByRole("complementary", { name: "Files preview" })).toBeVisible();
+  await page.locator(".playground-statusbar").getByRole("button", { name: "Panic", exact: true }).click();
+  await expect(page.locator(".playground-toast")).toBeVisible();
+  await page.locator(".playground-statusbar").getByRole("button", { name: "EQ", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Master EQ" })).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: "../../your_files/soundthing-playground.png" });
+});

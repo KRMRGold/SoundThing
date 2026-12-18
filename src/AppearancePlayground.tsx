@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Background, BackgroundVariant, Controls, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow, type Connection, type Edge, type NodeTypes } from "@xyflow/react";
-import { CanvasCard, availableTargetParameters, canvasRouting, cardViewContext, routingControls, type SoundThingData, type SoundThingNode } from "./App";
+import { CanvasCard, availableTargetParameters, canvasRouting, cardViewContext, instrumentRouting, routingControls, type SoundThingData, type SoundThingNode } from "./App";
 import { defaultFilter, defaultDelay, defaultDucker, canConnectSignal, routingEffects, signalOutputs } from "./audio/routing";
 import { defaultReverb } from "./audio/reverb";
-import { defaultDistortion, defaultCompressor, defaultLimiter } from "./audio/dynamics";
-import { defaultEq } from "./audio/eq";
+import { defaultDistortion, defaultCompressor, defaultLimiter, defaultMasterLimiter } from "./audio/dynamics";
+import MasterMeter from "./components/MasterMeter";
+import { cardColorHex } from "./audio/cardPresentation";
+import { defaultEq, type EqSettings } from "./audio/eq";
 import { defaultLfo, defaultPattern, modulationTargetKey, type ModulationTarget } from "./audio/modulation";
 import { appendCard, canvasDotSize } from "./cardLayout";
 import RangeSlider from "./components/RangeSlider";
@@ -36,12 +38,13 @@ const ranges = [
   ["padHeight","Drum pad height",28,96,2,defaultAppearance.padHeight,"px"],
   ["padGap","Drum pad gap",0,14,1,defaultAppearance.padGap,"px"],
   ["shadow","Shadow strength",0,70,5,defaultAppearance.shadow,"%"],
-  ["gridPitch","Grid spacing",28,112,4,defaultAppearance.gridPitch,"px"]
+  ["gridPitch","Grid spacing",28,112,4,defaultAppearance.gridPitch,"px"],
+  ["barPadding","Bar padding",2,16,1,6,"px"]
 ] as const;
 type ColorKey = typeof colors[number][0];
 type RangeKey = typeof ranges[number][0];
 type Appearance = Record<ColorKey,string> & Record<RangeKey,number> & { gradient: boolean; knobGradient: boolean; stacked: boolean; background: "dots" | "grid" | "none"; wires: boolean };
-const defaults: Appearance = { ...defaultAppearance, background: "dots" };
+const defaults: Appearance = { ...defaultAppearance, background: "dots", barPadding: 6 };
 const palettes: Record<string,Partial<Appearance>> = {
   Midnight: {canvas:"#10131b",surface:"#212631",panel:"#171d27",text:"#e9eff9",muted:"#9aa9bd",border:"#424d61",grid:"#3d4f78",accent:"#94b9f2",effect:"#91d5b8",modulation:"#c4acf0"},
   Plum: {canvas:"#17121b",surface:"#34273a",panel:"#241c2b",text:"#f3e8f3",muted:"#bea9c1",border:"#66516e",grid:"#7a5f82",accent:"#e1a1bf",effect:"#a9c9a6",modulation:"#bba9e4"},
@@ -70,13 +73,15 @@ function loadTab(): PlaygroundTab {
   return "theme";
 }
 const waveform = Array.from({length:512},(_,i) => (0.23+0.6*Math.abs(Math.sin(i*0.071)))*Math.exp(-((i%64)/90))*(0.75+0.25*Math.cos(i*1.8)));
-const rack = () => normalizeDrumRack({...normalizeDrumRack(undefined,0,4),mode:"manual",pads:Array.from({length:8},(_,i)=>makePad(i*0.5))},0,4);
+const rack = () => normalizeDrumRack({...normalizeDrumRack(undefined,0,4),mode:"manual",sensitivity:60,
+  sequence:{length:16,steps:Array.from({length:16},(_,step)=>step%4===0?[0]:step%4===2?[1]:step===14?[2]:[])},
+  pads:Array.from({length:8},(_,i)=>makePad(i*0.5))},0,4);
 const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
-  {id:"preview-sample",name:"Sample",data:{loop:true,fadeIn:0.12,fadeOut:0.3,outputEffectIds:["preview-filter"],tempo:{originalBpm:120,sync:"off",quantize:"none"}}},
+  {id:"preview-sample",name:"Sample",data:{color:"green",loop:true,fadeIn:0.12,fadeOut:0.3,outputEffectIds:["preview-filter"],tempo:{originalBpm:120,sync:"off",quantize:"none"}}},
   {id:"preview-filter",name:"Filter",data:{effect:defaultFilter,outputEffectIds:["preview-delay"]}},
   {id:"preview-delay",name:"Delay",data:{effect:defaultDelay}},
-  {id:"preview-instrument",name:"Instrument",data:{instrument:defaultInstrument}},
-  {id:"preview-rack",name:"Drum rack",data:{rack:rack()}},
+  {id:"preview-instrument",name:"Instrument",data:{color:"purple",instrument:defaultInstrument}},
+  {id:"preview-rack",name:"Drum rack",data:{color:"blue",rack:rack()}},
   {id:"preview-lfo",name:"LFO",data:{modulator:{...defaultLfo,bypass:true},modulationTargets:[{targetId:"preview-filter",parameter:"cutoff"}]}},
   {id:"preview-automation",name:"Automation",data:{modulator:{...defaultPattern,bypass:true}}},
   {id:"preview-reverb",name:"Reverb",data:{effect:defaultReverb}},
@@ -89,6 +94,9 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-ducker",name:"Ducker",data:{effect:defaultDucker,controlSourceId:"preview-rack"}},
   {id:"preview-sync",name:"Synced sample",data:{loop:true,tempo:{originalBpm:120,sync:"off",quantize:"none",linkReferenceId:"preview-sample"}}},
   {id:"preview-blank",name:"Blank sound",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[]}},
+  {id:"preview-sequencer",name:"Sequencer",data:{color:"amber",sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],sequencer:{length:16,rows:[
+    {cardId:"preview-rack",steps:Array.from({length:16},(_,i)=>i%4===0||i===14)},
+    {cardId:"preview-instrument",steps:Array.from({length:16},(_,i)=>i%8===4)}]}}},
   {id:"preview-pattern",name:"Pattern 1",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],pattern:{columns:[{cells:[{cardId:"preview-sample",beats:4},{cardId:"preview-rack",beats:2}],lengthBeats:6},{cells:[{cardId:"preview-instrument",beats:3},{cardId:null,beats:1}],lengthBeats:4}]}}}
 ];
 const noop = () => {};
@@ -120,6 +128,29 @@ function Playground() {
   const [locked,setLocked] = useState<ReadonlySet<string>>(new Set());
   const [example,setExample] = useState(examples[0].id);
   const [storageNotice,setStorageNotice] = useState("");
+  // Recent-chrome preview state: appearance only, mirrors the workspace
+  // top/bottom bars, toast, Files/Settings panels and master section.
+  const [armedId,setArmedId] = useState<string|null>("preview-rack");
+  const [toast,setToast] = useState("");
+  const toastTimer = useRef<number|undefined>(undefined);
+  const showToast = useCallback((message:string)=>{
+    setToast(message);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(()=>setToast(""),4500);
+  },[]);
+  const [filesOpen,setFilesOpen] = useState(false);
+  const [settingsOpen,setSettingsOpen] = useState(false);
+  const [shortcutsOpen,setShortcutsOpen] = useState(false);
+  const [transportPlaying,setTransportPlaying] = useState(false);
+  const [metronome,setMetronome] = useState(false);
+  const [countIn,setCountIn] = useState(false);
+  const [masterBpm,setMasterBpm] = useState(120);
+  const [tapCount,setTapCount] = useState(0);
+  const [limiter,setLimiter] = useState(defaultMasterLimiter);
+  const [masterEq,setMasterEq] = useState<EqSettings>({...defaultEq,bands:[{frequency:100,gainDb:5,q:0.7},{frequency:400,gainDb:-4,q:1.2},{frequency:1600,gainDb:6,q:1},{frequency:6400,gainDb:3,q:0.7}]});
+  const [enabledInputs,setEnabledInputs] = useState<ReadonlySet<string>>(new Set(["usb-1","usb-2"]));
+  const [exampleSensitivity,setExampleSensitivity] = useState(60);
+  const [exampleSteps,setExampleSteps] = useState<boolean[]>(Array.from({length:16},(_,i)=>i%4===0||i===14));
   const { fitView, getViewport } = useReactFlow<SoundThingNode>();
   const patch = useCallback((id:string,change:Partial<SoundThingData> | ((data:SoundThingData)=>Partial<SoundThingData>)) => {
     setNodes(current=>current.map(node=>node.id===id?{...node,data:{...node.data,...(typeof change==="function"?change(node.data):change)}}:node));
@@ -134,7 +165,7 @@ function Playground() {
       onCreateInstrument:id=>patch(id,{instrument:defaultInstrument,rack:undefined}),
       onCreateRack:id=>patch(id,{rack:rack(),instrument:undefined}),
       onRackChange:(id,rack)=>patch(id,{rack}),onPadPage:(id,padPage)=>patch(id,{padPage}),
-      onPadPlay:async()=>undefined,onArm:noop,onAudioDrop:noop,onStageFile:noop,onMakeStaged:noop,onCreationChange:(id,changes)=>patch(id,d=>({creation:{tool:"draw",toneShape:"Sine",noiseShape:"White noise",seconds:1,frequency:261.63,drawing:[],...d.creation,...changes}})),onLoadImpulse:noop,
+      onPadPlay:async()=>undefined,onArm:id=>setArmedId(current=>current===id?null:id),onAudioDrop:noop,onStageFile:noop,onMakeStaged:noop,onCreationChange:(id,changes)=>patch(id,d=>({creation:{tool:"draw",toneShape:"Sine",noiseShape:"White noise",seconds:1,frequency:261.63,drawing:[],...d.creation,...changes}})),onLoadImpulse:noop,
       onPatternChange:(id,pattern)=>patch(id,{pattern}),onPatternPlay:id=>patch(id,{playing:true,patternCells:[0,0]}),onPatternStop:id=>patch(id,{playing:false,patternCells:undefined}),
       onSequencerChange:(id,sequencer)=>patch(id,{sequencer}),onSequencerPlay:id=>patch(id,{sequencePlaying:true,sequenceStep:0}),onSequencerStop:id=>patch(id,{sequencePlaying:undefined,sequenceStep:undefined}),
       onRackSequencePlay:id=>patch(id,{sequencePlaying:true,sequenceStep:0}),onRackSequenceStop:id=>patch(id,{sequencePlaying:undefined,sequenceStep:undefined}),
@@ -171,6 +202,11 @@ function Playground() {
     });
     requestAnimationFrame(()=>requestAnimationFrame(()=>void fitView({padding:0.12,duration:180})));
   };
+  const addExample = (id:string) => {
+    const e=examples.find(x=>x.id===id)!;const view=getViewport();
+    setNodes(current=>placePreviewCard(current,makeNode(crypto.randomUUID(),e.name,e.data,{x:(80-view.x)/view.zoom,y:(80-view.y)/view.zoom}),appearance.width,appearance.height));
+    showToast(`${e.name} card added`);
+  };
   const routing = useMemo(()=>canvasRouting(nodes),[nodes]);
   const effects = useMemo(()=>routingEffects(routing),[routing]);
   const outputs = useMemo(()=>signalOutputs(routing),[routing]);
@@ -206,8 +242,48 @@ function Playground() {
     const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="soundthing-appearance.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   return <main className="appearance-playground" style={style} data-stacked={appearance.stacked} data-knob-gradient={appearance.knobGradient}>
-    <header className="playground-top"><div><strong>SoundThing · Playground</strong><small>Appearance only · no audio or project changes</small></div>
-      <div><a className="toolbar-button" href={window.location.pathname}>Main workspace</a></div>
+    <header className="topbar playground-topbar">
+      <div className="toolbar">
+        <div className="toolbar-group toolbar-project" role="group" aria-label="Project">
+          <span className="toolbar-group-label" aria-hidden="true">Project</span>
+          <button type="button" className="toolbar-button" title="New project" onClick={()=>showToast("New project (preview)")}>New</button>
+          <button type="button" className="toolbar-button" onClick={()=>showToast("Saved (preview)")}>Save</button>
+          <button type="button" className="toolbar-button" onClick={()=>showToast("Open project (preview)")}>Open</button>
+          <button type="button" className="toolbar-button" aria-expanded={filesOpen} aria-controls="playground-files-panel"
+            onClick={()=>setFilesOpen(open=>!open)}>Files</button>
+          <div className="history-controls" role="group" aria-label="Edit history">
+            <button type="button" className="toolbar-button" aria-label="Undo" onClick={()=>showToast("Undo (preview)")}>↶</button>
+            <button type="button" className="toolbar-button" aria-label="Redo" onClick={()=>showToast("Redo (preview)")}>↷</button>
+          </div>
+        </div>
+        <div className="toolbar-group toolbar-add" role="group" aria-label="Add">
+          <span className="toolbar-group-label" aria-hidden="true">Add</span>
+          <button type="button" className="toolbar-button" onClick={()=>addExample("preview-blank")}>Sound</button>
+          <select className="toolbar-button" aria-label="Add effects or modulation" value=""
+            onChange={event=>{const type=event.currentTarget.value;
+              const id={Filter:"preview-filter",EQ:"preview-eq",Delay:"preview-delay",Reverb:"preview-reverb",Ducker:"preview-ducker",Distortion:"preview-distortion",Compressor:"preview-compressor",Limiter:"preview-limiter"}[type];
+              if(id)addExample(id);}}>
+            <option value="" disabled hidden>Effect</option>
+            {["Filter","EQ","Delay","Reverb","Ducker","Distortion","Compressor","Limiter"].map(type=><option key={type} value={type}>{type}</option>)}
+          </select>
+          <button type="button" className="toolbar-button" onClick={()=>addExample("preview-pattern")}>Pattern</button>
+          <button type="button" className="toolbar-button" onClick={()=>addExample("preview-sequencer")}>Sequencer</button>
+          <button type="button" className="toolbar-button" onClick={()=>addExample("preview-lfo")}>LFO</button>
+          <button type="button" className="toolbar-button" onClick={()=>addExample("preview-automation")}>Automation</button>
+        </div>
+        <div className="toolbar-group toolbar-view" role="group" aria-label="View">
+          <span className="toolbar-group-label" aria-hidden="true">View</span>
+          <button type="button" className="toolbar-button" onClick={arrange}>Arrange</button>
+          <button type="button" className="toolbar-button" disabled={!nodes.some(n=>n.selected)}
+            onClick={()=>void fitView({nodes:nodes.filter(n=>n.selected).map(n=>({id:n.id})),padding:0.15,duration:180})}>Zoom selection</button>
+          <button type="button" className="toolbar-button" aria-label="Settings" title="Settings" aria-expanded={settingsOpen}
+            aria-controls="playground-settings-panel" onClick={()=>setSettingsOpen(open=>!open)}>⚙</button>
+          <button type="button" className="toolbar-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"
+            aria-expanded={shortcutsOpen} onClick={()=>setShortcutsOpen(open=>!open)}>?</button>
+          <a className="toolbar-button" href={window.location.pathname}>Main workspace</a>
+        </div>
+      </div>
+      <div className="playground-top-note"><strong>SoundThing · Playground</strong><small>Appearance only · no audio or project changes · zoom out for overview tiles</small></div>
     </header>
     <div className="playground-body">
       <aside className="playground-sidebar" aria-label="Appearance controls">
@@ -258,6 +334,48 @@ function Playground() {
               <button type="button" className="card-action" aria-pressed="true">On</button>
               <button type="button" className="transport-button">Play</button>
             </div>
+            <div className="component-row component-stack"><span>Transport strip</span>
+              <div className="transport-strip" role="group" aria-label="Transport strip example">
+                <button type="button" className="transport-button">Play</button>
+                <button type="button" className="stop-button">Stop</button>
+                <label className="mode-control"><select aria-label="Mode example" defaultValue="loop"><option value="one-shot">One-Shot</option><option value="loop">Loop</option></select></label>
+                <button type="button" className="transport-button transport-rec">● Rec</button>
+                <label className="overdub-source"><select aria-label="Record from example" defaultValue="other"><option value="other">From Other cards</option><option value="mic">From Mic</option></select></label>
+                <span className="dj-sync"><button type="button" className="card-action" aria-pressed="true">SYNC</button>
+                  <select aria-label="Quantize example" defaultValue="bar"><option value="beat">Beat</option><option value="bar">Bar</option></select>
+                  <button type="button" className="card-action" aria-label="Bend down example">−</button>
+                  <button type="button" className="card-action" aria-label="Bend up example">+</button></span>
+              </div>
+            </div>
+            <div className="component-row component-stack"><span>Overview tile</span>
+              <div className="playground-overview-tile" role="group" aria-label="Overview tile example" style={{color:cardColorHex.blue}}>
+                <span>Drum rack</span><strong>Drum rack</strong>
+                <div className="overview-actions">
+                  <button type="button" className="overview-toggle overview-arm" aria-pressed={armedId==="preview-rack"}
+                    onClick={()=>setArmedId(current=>current==="preview-rack"?null:"preview-rack")}>Arm</button>
+                  <button type="button" className="overview-toggle" onClick={()=>showToast("Play groove (preview)")}>Play groove</button>
+                </div>
+              </div>
+              <small>Zoom the preview canvas out — real tiles take over below 0.38 zoom.</small>
+            </div>
+            <div className="component-row component-stack"><span>Sensitivity</span>
+              <label className="envelope-control sensitivity-control"><span>Sensitivity</span>
+                <RangeSlider aria-label="Sensitivity example" min={0} max={100} value={exampleSensitivity}
+                  onChange={e=>setExampleSensitivity(e.currentTarget.valueAsNumber)}/><output>{exampleSensitivity}</output></label>
+            </div>
+            <div className="component-row component-stack"><span>Sequencer steps</span>
+              <div className="step-grid playground-step-grid" role="group" aria-label="Sequencer steps example">
+                {exampleSteps.map((on,step)=><button key={step} type="button" aria-label={`Example step ${step+1}`} aria-pressed={on}
+                  className={`step-button${step%4===0?" step-beat":""}${step===4?" step-current":""}`}
+                  onClick={()=>setExampleSteps(current=>current.map((v,i)=>i===step?!v:v))}/>)}
+              </div>
+            </div>
+            <div className="component-row component-stack"><span>Toast + scrollbar</span>
+              <div className="status-toast playground-toast-example" role="status">Panic — all sound stopped</div>
+              <div className="playground-scroll-example" aria-label="Scrollbar example" tabIndex={0}>
+                {["Recent projects","In canvas","---","kick.wav","snare.wav","break-loop.wav","sub.wav","pad.wav","arp.wav"].map(row=><div key={row}>{row}</div>)}
+              </div>
+            </div>
             <small>One shared style each: header buttons, knobs, sliders, fields, actions. Fix it here, it fixes everywhere.</small>
           </div>
         </section>
@@ -273,16 +391,16 @@ function Playground() {
       </aside>
       <div className="playground-main">
         <div className="playground-actions"><button className="toolbar-button" title="Use current main workspace appearance" onClick={()=>setAppearance({...baseline})}>Original</button><button className="toolbar-button" onClick={()=>setAppearance({...baseline})}>Reset appearance</button><select aria-label="Example card" value={example} onChange={e=>setExample(e.target.value)}>{examples.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select>
-          <button className="toolbar-button" onClick={()=>{const e=examples.find(x=>x.id===example)!;const view=getViewport();setNodes(current=>placePreviewCard(current,makeNode(crypto.randomUUID(),e.name,e.data,{x:(80-view.x)/view.zoom,y:(80-view.y)/view.zoom}),appearance.width,appearance.height));}}>Add card</button>
-          <button className="toolbar-button" onClick={arrange}>Arrange</button>
+          <button className="toolbar-button" onClick={()=>addExample(example)}>Add card</button>
           <button className="toolbar-button" onClick={()=>void fitView({padding:0.12,duration:180})}>Fit view</button>
           <button className="toolbar-button" onClick={resetCards}>Reset cards</button>
         </div>
         <div className="playground-canvas" aria-label="Preview canvas">
+          <instrumentRouting.Provider value={{armedId,receiverId:armedId??undefined,midiInput:false}}>
           <routingControls.Provider value={context}>
-          <patternSourcesContext.Provider value={[{id:"preview-sample",name:"Sample",kind:"Sound",color:"red"},{id:"preview-rack",name:"Drum rack",kind:"Drum rack",color:"blue"}]}>
+          <patternSourcesContext.Provider value={[{id:"preview-sample",name:"Sample",kind:"Sound",color:"green"},{id:"preview-rack",name:"Drum rack",kind:"Drum rack",color:"blue"},{id:"preview-instrument",name:"Instrument",kind:"Instrument",color:"purple"}]}>
             <cardViewContext.Provider value={{locked,toggleLock:id=>setLocked(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;})}}>
-              <ReactFlow<SoundThingNode> nodes={nodes.map(n=>({...n,draggable:!locked.has(n.id)}))} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onConnect={connect} fitView minZoom={0.1} maxZoom={2} panOnDrag={[1,2]} selectionOnDrag>
+              <ReactFlow<SoundThingNode> nodes={nodes.map(n=>({...n,draggable:!locked.has(n.id)}))} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onConnect={connect} defaultViewport={{x:24,y:24,zoom:0.62}} minZoom={0.1} maxZoom={2} panOnDrag={[1,2]} selectionOnDrag>
                 {appearance.background!=="none"&&<Background gap={appearance.gridPitch} color={appearance.grid} size={canvasDotSize} lineWidth={1.5}
                   offset={appearance.background==="dots"?-(appearance.gridPitch-canvasDotSize)/2:0}
                   variant={appearance.background==="grid"?BackgroundVariant.Lines:BackgroundVariant.Dots}/>}<Controls showInteractive={false}/>
@@ -290,7 +408,96 @@ function Playground() {
             </cardViewContext.Provider>
           </patternSourcesContext.Provider>
           </routingControls.Provider>
+          </instrumentRouting.Provider>
+          {filesOpen && <aside className="files-panel playground-files-panel" id="playground-files-panel" aria-label="Files preview">
+            <header><strong>Files</strong><button type="button" className="toolbar-button" aria-label="Close Files preview" onClick={()=>setFilesOpen(false)}>×</button></header>
+            <div className="files-section"><div className="files-section-head"><strong>Recent projects</strong><button type="button" className="files-clear" onClick={()=>showToast("Recent projects cleared (preview)")}>Clear</button></div>
+              <ul className="files-list files-recent-list" aria-label="Recent projects">
+                {["jungle-track.soundthing","demo.soundthing"].map(name=><li key={name}><button type="button" className="files-entry" onClick={()=>showToast(`Open ${name} (preview)`)}>
+                  <span className="files-entry-icon" aria-hidden="true">▣</span><span>{name}</span></button></li>)}
+              </ul></div>
+            <div className="files-section"><div className="files-section-head"><strong>In canvas</strong></div>
+              <ul className="files-list files-canvas-list" aria-label="In canvas sounds">
+                {nodes.filter(n=>!n.data.effect&&!n.data.modulator&&!n.data.pattern&&!n.data.sequencer).map(n=><li key={n.id}>
+                  <button type="button" className="files-entry" aria-current={n.selected||undefined}
+                    onClick={()=>{setNodes(current=>current.map(node=>({...node,selected:node.id===n.id})));
+                      void fitView({nodes:[{id:n.id}],padding:0.2,maxZoom:1,duration:180});}}>
+                    <span className="files-sound-dot" aria-hidden="true" style={{color:n.data.color?cardColorHex[n.data.color]:"var(--pg-muted)"}}>●</span>
+                    <span>{n.data.sourceName}</span></button></li>)}
+              </ul></div>
+            <div className="files-separator" aria-hidden="true">---</div>
+            <div className="files-actions"><button type="button" className="toolbar-button" onClick={()=>showToast("Choose folder (preview)")}>Choose folder</button>
+              <button type="button" className="toolbar-button" onClick={()=>showToast("Add files (preview)")}>Add files…</button></div>
+            <ul className="files-list playground-folder-list" aria-label="Folder sounds">
+              {["kick.wav","snare.wav","break-loop.wav","sub.wav","pad.wav","arp.wav","hats.wav","vox.wav"].map(name=><li key={name} className="files-audio-row">
+                <button type="button" className="files-entry" onClick={()=>showToast(`Add ${name} (preview)`)}>
+                  <span className="files-entry-icon" aria-hidden="true">♪</span><span>{name}</span></button>
+                <button type="button" className="files-audition" aria-label={`Preview ${name}`} onClick={()=>showToast(`Preview ${name} (preview)`)}>▶</button></li>)}
+            </ul>
+          </aside>}
+          {settingsOpen && <aside className="settings-panel playground-settings-panel" id="playground-settings-panel" aria-label="Settings preview">
+            <header><strong>Settings</strong><button type="button" className="toolbar-button" aria-label="Close Settings preview" onClick={()=>setSettingsOpen(false)}>×</button></header>
+            <section aria-label="Audio inputs"><h2>Audio inputs</h2>
+              <div className="audio-inputs" role="group" aria-label="Recording inputs">
+                {[{id:"usb-1",name:"USB Interface Ch 1",level:72},{id:"usb-2",name:"USB Interface Ch 2",level:38},
+                  {id:"mic",name:"Built-in Mic",level:55},{id:"line",name:"Line In",level:0}].map(device=>{
+                  const enabled=enabledInputs.has(device.id);
+                  return <label key={device.id} className={`audio-input${enabled?" selected":""}`}>
+                    <span className="audio-input-head">
+                      <input type="checkbox" name="audio-input" value={device.id} checked={enabled}
+                        onChange={e=>{const checked=e.currentTarget.checked;
+                          setEnabledInputs(current=>{const next=new Set(current);
+                          if(checked)next.add(device.id);else next.delete(device.id);return next;});}}/>
+                      <span className="audio-input-name">{device.name}</span>
+                      {enabled&&<span className="audio-input-badge">Recording</span>}
+                    </span>
+                    <span className="audio-input-meter" role="meter" aria-label={`${device.name} level`}
+                      aria-valuemin={0} aria-valuemax={100} aria-valuenow={enabled?device.level:0}>
+                      <span className="audio-input-fill" style={{width:`${enabled?device.level:0}%`}}/></span>
+                  </label>;})}
+              </div>
+              <p>Several inputs can record at once; meters stay live while Settings is open.</p>
+            </section>
+            <section aria-label="Performance"><h2>Performance</h2>
+              <p>Adaptive visuals throttle meters and playheads under load; audio is untouched.</p>
+              {Array.from({length:8},(_,i)=><p key={i}>Settings row {i+1} — scrollbar matches Files.</p>)}
+            </section>
+          </aside>}
+          {shortcutsOpen && <div className="shortcuts-backdrop playground-shortcuts" onClick={()=>setShortcutsOpen(false)}>
+            <div className="shortcuts-panel" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" onClick={e=>e.stopPropagation()}>
+              <div className="shortcuts-head"><h2>Keyboard shortcuts</h2>
+                <button type="button" className="toolbar-button" aria-label="Close keyboard shortcuts" onClick={()=>setShortcutsOpen(false)}>×</button></div>
+              <dl className="shortcuts-list">
+                {[["W A S D","Pan canvas (Shift: fast)"],["Shift + F","Zoom to selected card(s)"],
+                  ["Right-click wire","Wire menu with Delete"],["?","This shortcuts list"],
+                  ["Ctrl/⌘ + S","Save (Shift: Save As)"],["Ctrl/⌘ + Z","Undo"],["Esc","Close menus and dialogs"]]
+                  .map(([keys,what])=><div key={keys}><dt>{keys}</dt><dd>{what}</dd></div>)}
+              </dl>
+            </div>
+          </div>}
+          {toast && <div className="status-toast playground-toast" role="status">{toast}</div>}
         </div>
+        <footer className="statusbar playground-statusbar">
+          <div className="transport-group" role="group" aria-label="Transport">
+            <span className="toolbar-group-label" aria-hidden="true">Transport</span>
+            <button type="button" className="toolbar-button transport-play" aria-label="Play all" aria-pressed={transportPlaying}
+              onClick={()=>{setTransportPlaying(true);showToast("Playing all (preview)");}}>▶ Play</button>
+            <button type="button" className="toolbar-button" aria-label="Stop all"
+              onClick={()=>{setTransportPlaying(false);showToast("Stopped (preview)");}}>■ Stop</button>
+            <button type="button" className="toolbar-button click-toggle" aria-label="Metronome" aria-pressed={metronome}
+              onClick={()=>setMetronome(v=>!v)}>Metronome</button>
+            <button type="button" className="toolbar-button click-toggle" aria-label="Recording count-in" aria-pressed={countIn}
+              onClick={()=>setCountIn(v=>!v)}>Count-in</button>
+            <button type="button" className="toolbar-button transport-rec" onClick={()=>showToast("Record (preview)")}>● Record</button>
+            <button type="button" className="toolbar-button panic-button"
+              onClick={()=>{setTransportPlaying(false);showToast("Panic — all sound stopped");}}>Panic</button>
+          </div>
+          <span className="master-tempo"><label>BPM <input aria-label="Master BPM" type="number" min={20} max={400} value={masterBpm}
+            onChange={e=>setMasterBpm(Math.max(20,Math.min(400,e.currentTarget.valueAsNumber||120)))}/></label>
+            <button type="button" className="tap-tempo" aria-label="Tap tempo" data-taps={tapCount}
+              onClick={()=>{setTapCount(c=>c+1);showToast("Tap tempo (preview)");}}>Tap{tapCount>1?` · ${tapCount}`:""}</button></span>
+          <MasterMeter limiter={limiter} onLimiterChange={setLimiter} eq={masterEq} onEqChange={setMasterEq}/>
+        </footer>
       </div>
     </div>
   </main>;

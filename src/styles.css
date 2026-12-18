@@ -1377,3 +1377,77 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 html[data-perf-tier="3"] .sound-thing { box-shadow: none; }
 html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0 0 0 1px var(--card-tint, var(--design-selectedCard,#c99a75)); }
 .perf-indicator { white-space: nowrap; font-size: 12px; opacity: .85; }
+
+/* Playground recent chrome: top/bottom bars, toast, Files/Settings panels,
+   master EQ, overview tile, steps and input meters preview the workspace
+   UI. Theme colors (--pg-*) and UI sizes (control/font/radius/barPadding)
+   drive them, so Theme/UI tab controls visibly affect the chrome too. */
+.appearance-playground .playground-topbar { display:block; padding:var(--pg-barPadding,6px) 10px; background:var(--pg-panel); border-bottom:1px solid var(--pg-border); }
+.appearance-playground .playground-top-note { display:flex; gap:10px; align-items:baseline; margin-top:4px; }
+.appearance-playground .playground-top-note strong { font-size:calc(var(--pg-font) + 3px); }
+.appearance-playground .playground-top-note small { color:var(--pg-muted); font-size:var(--pg-font); }
+.appearance-playground :is(.toolbar-group,.transport-group) { border-color:var(--pg-border); background:color-mix(in srgb,var(--pg-surface) 55%,transparent); border-radius:min(9px,var(--pg-radius)); padding:3px 6px 3px 8px; }
+.appearance-playground .toolbar-group-label { color:var(--pg-muted); font-size:max(8px,calc(var(--pg-font) - 2px)); }
+.appearance-playground .toolbar-button { min-height:var(--pg-control); font-size:var(--pg-font); border-radius:min(7px,var(--pg-radius)); }
+.appearance-playground .toolbar-button[aria-pressed="true"] { border-color:var(--pg-accent); color:var(--pg-accent); }
+.appearance-playground .playground-canvas { position:relative; }
+.appearance-playground .playground-statusbar { background:var(--pg-panel); border-top:1px solid var(--pg-border); color:var(--pg-muted);
+  padding:var(--pg-barPadding,6px) 10px; font-size:var(--pg-font); }
+.appearance-playground .playground-statusbar :is(.scope-toggle,.master-eq-bypass,.clip-indicator) {
+  background:var(--pg-surface); border-color:var(--pg-border); color:var(--pg-text); min-height:var(--pg-control); font-size:var(--pg-font); }
+.appearance-playground .playground-statusbar :is(.master-eq-toggle,.master-limiter-toggle)[aria-pressed="true"] {
+  color:var(--pg-effect); border-color:var(--pg-effect); background:color-mix(in srgb,var(--pg-effect) 18%,var(--pg-panel)); }
+.appearance-playground .master-eq-panel { background:var(--pg-panel); border-color:var(--pg-border); color:var(--pg-text);
+  border-radius:min(12px,var(--pg-radius)); box-shadow:0 18px 48px rgb(0 0 0 / var(--pg-shadow-alpha)); }
+.appearance-playground .master-eq-bypass[aria-pressed="true"] { background:#c0392b; border-color:#e74c3c; color:#fff; }
+.appearance-playground .master-meter-track { background:var(--pg-border); }
+.appearance-playground .master-meter-track span { background:var(--pg-effect); }
+.appearance-playground .master-tempo input { width:52px; background:var(--pg-surface); color:var(--pg-text);
+  border:1px solid var(--pg-border); border-radius:min(5px,var(--pg-radius)); padding:3px 5px; font:inherit; }
+.appearance-playground .tap-tempo { min-height:var(--pg-control); background:var(--pg-surface); color:var(--pg-text);
+  border:1px solid var(--pg-border); border-radius:min(7px,var(--pg-radius)); font:inherit; cursor:pointer; }
+.appearance-playground .status-toast { background:color-mix(in srgb,var(--pg-panel) 97%,transparent); border-color:var(--pg-border);
+  color:var(--pg-text); border-radius:min(9px,var(--pg-radius)); font-size:calc(var(--pg-font) + 1px);
+  box-shadow:0 12px 35px rgb(0 0 0 / var(--pg-shadow-alpha)); }
+.appearance-playground .playground-toast { position:absolute; left:50%; bottom:14px; }
+.appearance-playground .playground-toast-example { position:static; transform:none; max-width:none; }
+.appearance-playground :is(.playground-files-panel,.playground-settings-panel) { position:absolute; top:0; bottom:0; z-index:8;
+  background:var(--pg-panel); color:var(--pg-text); font-size:calc(var(--pg-font) + 1px);
+  scrollbar-width:thin; scrollbar-color:var(--pg-muted) transparent; }
+.appearance-playground .playground-files-panel { left:0; border-right:1px solid var(--pg-border); }
+.appearance-playground .playground-settings-panel { right:0; border-left:1px solid var(--pg-border); }
+.appearance-playground :is(.files-panel,.files-list,.settings-panel,.shortcuts-panel,.playground-scroll-example) {
+  scrollbar-width:thin; scrollbar-color:var(--pg-muted) transparent; }
+.appearance-playground :is(.files-panel,.files-list,.settings-panel,.shortcuts-panel,.playground-scroll-example)::-webkit-scrollbar { width:8px; height:8px; }
+.appearance-playground :is(.files-panel,.files-list,.settings-panel,.shortcuts-panel,.playground-scroll-example)::-webkit-scrollbar-thumb { background:var(--pg-muted); border-radius:4px; }
+.appearance-playground :is(.files-panel,.files-list,.settings-panel,.shortcuts-panel,.playground-scroll-example)::-webkit-scrollbar-track { background:transparent; }
+.appearance-playground .files-entry { color:var(--pg-text); min-height:var(--pg-control); font-size:calc(var(--pg-font) + 1px); }
+.appearance-playground .files-entry:is(:hover,:focus-visible),.appearance-playground .files-entry[aria-current] {
+  background:color-mix(in srgb,var(--pg-accent) 18%,var(--pg-panel)); }
+.appearance-playground :is(.files-entry-icon,.files-separator,.files-section-head strong) { color:var(--pg-accent); }
+.appearance-playground .files-audition { background:var(--pg-surface); border-color:var(--pg-border); color:var(--pg-accent); }
+.appearance-playground .playground-folder-list { max-height:180px; }
+.appearance-playground .audio-input { border-color:var(--pg-border); background:color-mix(in srgb,var(--pg-surface) 60%,transparent); }
+.appearance-playground .audio-input.selected { border-color:var(--pg-effect); }
+.appearance-playground .audio-input-badge { color:var(--pg-effect); }
+.appearance-playground .audio-input-meter { background:color-mix(in srgb,var(--pg-canvas) 65%,transparent); }
+.appearance-playground .playground-shortcuts { position:absolute; inset:0; z-index:9; }
+.appearance-playground .shortcuts-panel { background:var(--pg-panel); color:var(--pg-text); border:1px solid var(--pg-border); }
+.appearance-playground .component-stack { display:grid; gap:6px; }
+.appearance-playground .playground-overview-tile { display:grid; justify-items:center; gap:6px; padding:12px 8px;
+  border:1px solid var(--pg-border); border-radius:min(10px,var(--pg-radius)); background:var(--pg-card-background); text-align:center; }
+.appearance-playground .playground-overview-tile > span { text-transform:uppercase; font:bold 10px monospace; letter-spacing:.12em; }
+.appearance-playground .playground-overview-tile .overview-toggle { background:var(--pg-panel); border:2px solid currentColor;
+  border-radius:min(18px,var(--pg-radius)); color:inherit; font:600 calc(var(--pg-font) + 3px)/1.1 system-ui;
+  padding:6px 16px; white-space:nowrap; cursor:pointer; min-height:var(--pg-control); }
+.appearance-playground .playground-overview-tile .overview-arm[aria-pressed="true"] { background:#c0392b; color:#fff; border-color:#e74c3c; }
+.appearance-playground .card-overview .overview-toggle { background:var(--pg-panel); color:inherit; }
+.appearance-playground .card-overview[data-running] .overview-toggle,
+.appearance-playground .card-overview .overview-toggle:hover { background:var(--pg-accent); color:var(--pg-canvas); }
+.appearance-playground .playground-step-grid { grid-template-columns:repeat(8,minmax(0,1fr)); }
+.appearance-playground .step-button { height:max(18px,calc(var(--pg-control) - 2px)); }
+.appearance-playground .sensitivity-control { color:var(--pg-muted); font-size:var(--pg-font); }
+.appearance-playground .playground-scroll-example { max-height:74px; overflow:auto; border:1px solid var(--pg-border);
+  border-radius:min(7px,var(--pg-radius)); padding:6px 8px; background:var(--pg-surface); color:var(--pg-text); }
+.appearance-playground .transport-strip :is(select,.card-action) { background:var(--pg-panel); border-color:var(--pg-border); color:var(--pg-text); }
+.appearance-playground .card-overview .overview-arm[aria-pressed="true"] { background:#c0392b; color:#fff; border-color:#e74c3c; }
