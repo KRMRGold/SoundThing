@@ -3715,12 +3715,13 @@ function Canvas() {
     window.setTimeout(() => void fitView({ maxZoom: 1.2, padding: 0.08 }), 60);
   }, [editNodes, fitView]);
 
-  // Wheel zoom anywhere on the canvas, including hovering a card. Inner
+  // Wheel zoom anywhere on the canvas, including hovering a card, except
+  // over a waveform (that zooms the waveform view). Inner
   // scrollable areas (lists, popovers, panels) keep their own scrolling
   // while they can still scroll in that direction.
   const onCanvasWheel = useCallback((event: React.WheelEvent) => {
     const target = event.target instanceof Element ? event.target : null;
-    if (!target || target.closest(".react-flow__controls, .react-flow__minimap, .settings-panel, .files-panel, select")) return;
+    if (!target || target.closest(".react-flow__controls, .react-flow__minimap, .settings-panel, .files-panel, select, .waveform-editor")) return;
     let element: Element | null = target;
     while (element && !element.classList.contains("canvas-wrap")) {
       const style = window.getComputedStyle(element);
@@ -4222,7 +4223,7 @@ function Canvas() {
                 ["Z X C V A S D F Q W E R 1 2 3 4", "Trigger drum pads in current bank"],
                 ["Hold Space / Shift", "Pan canvas / box-select cards"],
                 ["W A S D", "Pan canvas (when no instrument/rack is armed or selected)"],
-                ["Mouse wheel", "Zoom canvas, even hovering a card"],
+                ["Mouse wheel", "Zoom canvas over cards; zoom waveform over a waveform"],
               ].map(([keys, what]) => (
                 <div key={keys}><dt>{keys}</dt><dd>{what}</dd></div>
               ))}

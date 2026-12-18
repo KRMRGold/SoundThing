@@ -18,7 +18,7 @@ Detailed how-to for every feature. For the short version, see the [README](../RE
 - Use **+** to duplicate a card or **×** to delete it. Drag a box around several cards and press **Delete** or **Backspace**. One Undo brings the group and its connections back.
 - Use **Undo** and **Redo** in the toolbar or press Ctrl/Command+Z and Ctrl/Command+Shift+Z. Ctrl+Y also redoes an edit. History holds 200 edits for the open project. Reloading or switching projects starts a fresh history.
 - **Save** and **Save As** are the first things in Settings. **Save** (Ctrl/Command+S) overwrites the current project — no picker when the file/name is known (download browsers re-download the same name). **Save As** (Ctrl/Command+Shift+S) makes a new named copy.
-- Mouse wheel zooms the canvas even hovering a card (inner lists still scroll). **W A S D** pans when no instrument/rack is armed or selected. **Arrange** (View) lays cards into columns by color/group; name a color in the card color popover to make it a group (e.g. blue = Drums).
+- Mouse wheel zooms the canvas even hovering a card; over a waveform it zooms the waveform instead (inner lists still scroll). **W A S D** pans when no instrument/rack is armed or selected. **Arrange** (View) lays cards into columns by color/group; name a color in the card color popover to make it a group (e.g. blue = Drums).
 
 ## Card names
 

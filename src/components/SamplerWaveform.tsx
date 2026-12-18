@@ -1,5 +1,5 @@
 import RangeSlider from "./RangeSlider";
-import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 import { drawWaveform, observeWaveformAppearance, type WaveformEnvelope } from "../audio/waveform";
 import { fadeCurves, fadeGain, fitSampleFades, type FadeCurve, type SampleFades } from "../audio/playback";
 
@@ -223,8 +223,17 @@ export default function SamplerWaveform({
     };
   }, [audio, duration, viewLength, viewStart, waveform, envelopeKey]);
 
-  // Scrolling over a waveform zooms the canvas (handled at canvas level),
-  // not the waveform view; waveform zoom is the +/- buttons below.
+  // Scrolling over a waveform zooms the waveform view around the pointer.
+  // The canvas wheel handler ignores .waveform-editor, so no double zoom.
+  function handleWheel(event: WheelEvent<HTMLDivElement>) {
+    if (!audio || duration <= 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const anchor = bounds.width ? Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)) : 0.5;
+    const delta = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaMode === 2 ? event.deltaY * 400 : event.deltaY;
+    changeZoom(Math.exp(delta * 0.0015), anchor);
+  }
 
   useLayoutEffect(() => {
     const marker = playheadRef.current;
@@ -650,14 +659,15 @@ export default function SamplerWaveform({
     <div className="waveform-panel nodrag nopan">
       <div
         ref={waveformRef}
-        className={`waveform-editor${expanded ? " waveform-expanded" : ""}${slices ? " slice-editor" : ""}`}
+        className={`waveform-editor nowheel${expanded ? " waveform-expanded" : ""}${slices ? " slice-editor" : ""}`}
         role="group"
         aria-label={regionLabel ?? (slices ? "Drum slices" : "Sample playback region. Drag across the waveform to select a region, or drag either boundary.")}
-        aria-description={[slices?.onInsert ? "Double-click to add a slice." : "", onDrawAudio && !readOnly ? "Alt-drag to draw on the waveform." : ""].filter(Boolean).join(" ") || undefined}
+        aria-description={[slices?.onInsert ? "Double-click to add a slice." : "", onDrawAudio && !readOnly ? "Alt-drag to draw on the waveform." : "", "Scroll to zoom the waveform."].filter(Boolean).join(" ") || undefined}
         onDoubleClick={slices?.onInsert ? (event) => slices.onInsert?.(positionAt(event.clientX)) : undefined}
         data-panning={panning || undefined}
         data-playing={activity.length > 0 || undefined}
         data-waveform-envelope={envelopeKey}
+        onWheel={handleWheel}
         onPointerDownCapture={handleDrawPointerDown}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
