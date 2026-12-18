@@ -12,7 +12,7 @@ Detailed how-to for every feature. For the short version, see the [README](../RE
 - Drag from the bottom edge of a selected region or slice to copy it to the canvas, another card, or a drum pad. The copy carries its fades. When appended to another sample, the fades stay with that clip.
 - Follow each playing sound on its own waveform. The playhead wraps in Loop mode and holds on Pause.
 - Adjust playback rate and level per sound thing.
-- Drag on empty canvas space with the left mouse button to box-select sound things; drag a selected sound thing to move the selection together.
+- Drag on empty canvas space with the left mouse button to box-select sound things; drag a selected sound thing to move the selection together. A selected card's outline ring uses that card's own color; cards with no color use the theme accent.
 - Middle-drag the canvas background to pan around the canvas.
 - Drag cards near one another to snap their edges together. Cards make room when imported, opened or expanded.
 - Use **+** to duplicate a card or **×** to delete it. Drag a box around several cards and press **Delete** or **Backspace**. One Undo brings the group and its connections back.

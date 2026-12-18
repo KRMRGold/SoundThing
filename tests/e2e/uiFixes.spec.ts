@@ -100,3 +100,52 @@ test("R3 transport strip: Play/Rec/From/SYNC one row, no shift", async ({ page }
   expect(Math.abs((await card.boundingBox())!.height - heightBefore)).toBeLessThan(2);
   await page.screenshot({ path: "test-results/transport-strip.png" });
 });
+
+test("selected ring uses the card's own color, accent fallback, no geometry shift", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  await readyCanvas(page);
+  await dropAudio(page, { name: "blue.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 2 }] })) });
+  await dropAudio(page, { name: "pink.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 330, seconds: 2 }] })) });
+  await dropAudio(page, { name: "plain.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 220, seconds: 2 }] })) });
+  const blue = page.getByRole("article", { name: "blue.wav" });
+  const pink = page.getByRole("article", { name: "pink.wav" });
+  const plain = page.getByRole("article", { name: "plain.wav" });
+  await expect(plain).toBeVisible();
+  await page.getByRole("button", { name: "Fit View" }).click();
+  await page.waitForTimeout(400);
+  for (const [card, color] of [[blue, "blue"], [pink, "pink"]] as const) {
+    await card.getByRole("button", { name: "Card color", exact: true }).click();
+    await page.getByRole("button", { name: `Card color ${color}`, exact: true }).click();
+    await expect(card.locator(`[data-card-color=${color}]`)).toHaveCount(1);
+  }
+  const ring = (card: typeof blue) => card.evaluate((el) => {
+    const style = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    return { border: style.borderTopColor, shadow: style.boxShadow,
+      width: box.width, height: box.height };
+  });
+  // Deselect all, measure blue unselected, then select it alone.
+  await page.mouse.click(30, 700);
+  const unselected = await ring(blue);
+  const blueWave = (await blue.locator(".waveform-editor").boundingBox())!;
+  await page.mouse.click(blueWave.x + blueWave.width / 2, blueWave.y + blueWave.height / 2);
+  await expect(blue.locator("xpath=ancestor::*[contains(concat(' ',normalize-space(@class),' '),' react-flow__node ')]")).toHaveClass(/selected/);
+  const selected = await ring(blue);
+  expect(selected.border).toBe("rgb(124, 174, 207)"); // blue #7caecf
+  expect(selected.shadow).toContain("rgb(124, 174, 207)");
+  expect(Math.abs(selected.width - unselected.width)).toBeLessThan(1);
+  expect(Math.abs(selected.height - unselected.height)).toBeLessThan(1);
+  // Shift-click pink: both selected, each ring its own color.
+  const pinkWave = (await pink.locator(".waveform-editor").boundingBox())!;
+  await page.keyboard.down("Shift");
+  await page.mouse.click(pinkWave.x + pinkWave.width / 2, pinkWave.y + pinkWave.height / 2);
+  await page.keyboard.up("Shift");
+  expect((await ring(pink)).border).toBe("rgb(217, 154, 184)"); // pink #d99ab8
+  expect((await ring(blue)).border).toBe("rgb(124, 174, 207)");
+  await page.screenshot({ path: "../../your_files/soundthing-selected-card-color.png" });
+  // Uncolored card keeps the theme selected accent.
+  const plainWave = (await plain.locator(".waveform-editor").boundingBox())!;
+  await page.mouse.click(plainWave.x + plainWave.width / 2, plainWave.y + plainWave.height / 2);
+  expect((await ring(plain)).border).toBe("rgb(201, 154, 117)"); // #c99a75
+});

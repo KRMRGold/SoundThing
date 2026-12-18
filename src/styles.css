@@ -682,7 +682,8 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .react-flow__minimap { background-color: #28221d !important; border: 1px solid #514338; border-radius: 8px; }
 .react-flow__selection { background: rgba(201, 154, 117, .16); border: 1px solid rgba(217, 173, 137, .9); }
 .react-flow__node { border-radius: 11px; }
-.react-flow__node.selected .sound-thing { border-color: var(--design-selectedCard,#c99a75); box-shadow: 0 0 0 1px var(--design-selectedCard,#c99a75), 0 12px 35px rgb(0 0 0 / var(--design-shadowAlpha, .35)); }
+/* Selected ring takes the card's own color; uncolored cards keep the theme accent. Ring is shadow-only, so geometry never shifts. */
+.react-flow__node.selected .sound-thing { border-color: var(--card-tint, var(--design-selectedCard,#c99a75)); box-shadow: 0 0 0 1px var(--card-tint, var(--design-selectedCard,#c99a75)), 0 12px 35px rgb(0 0 0 / var(--design-shadowAlpha, .35)); }
 .react-flow__node .sound-thing[data-capture-phase="recording"] {
   border-color: #ed8877;
   box-shadow: 0 0 0 1px #ad5348, 0 12px 35px rgba(0, 0, 0, .3);
@@ -1127,7 +1128,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .playground-canvas .effect-card { --knob-accent:var(--pg-effect); border-color:var(--pg-effect); }
 .playground-canvas .modulation-card { --knob-accent:var(--pg-modulation); border-color:var(--pg-modulation); }
 .playground-canvas .sound-thing:has([data-card-color]) { border-color:var(--card-tint); }
-.playground-canvas .react-flow__node.selected .sound-thing { border-color:var(--pg-selectedCard,var(--pg-accent)); outline:1px solid var(--pg-selectedCard,var(--pg-accent)); box-shadow:0 12px 35px rgb(0 0 0 / var(--pg-shadow-alpha)); }
+.playground-canvas .react-flow__node.selected .sound-thing { border-color:var(--card-tint,var(--pg-selectedCard,var(--pg-accent))); outline:1px solid var(--card-tint,var(--pg-selectedCard,var(--pg-accent))); box-shadow:0 12px 35px rgb(0 0 0 / var(--pg-shadow-alpha)); }
 .playground-canvas .sound-thing :is(.card-knob,.card-action,.effect-option,.card-output,.sampler-readout,.waveform-ruler,.card-details,.drum-settings,.note-readout,.modulation-graph-header,.modulation-maps,.modulation-empty,.instrument-options label,.source-options,.sample-tempo,.loop-midi) { color:var(--pg-text); font-size:var(--pg-font); }
 .playground-canvas .sound-thing-heading strong { font-size:calc(var(--pg-font) + 2px); }
 .playground-canvas .sound-thing :is(small,.card-knob output,.duration) { color:var(--pg-muted); font-size:calc(var(--pg-font) - 1px); }

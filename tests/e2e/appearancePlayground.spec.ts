@@ -275,3 +275,20 @@ test("playground Theme and UI tabs separate theme saves from UI design",async({p
   await page.reload();
   await expect(page.getByRole("tab",{name:"UI",exact:true})).toHaveAttribute("aria-selected","true");
 });
+
+test("playground selected ring uses the preview card's own color", async ({page})=>{
+  await page.goto("/?playground=1");
+  const node=page.locator(".playground-canvas .react-flow__node[data-id=preview-sample]");
+  await expect(node).toBeVisible();
+  await node.getByRole("button",{name:"Card color",exact:true}).click();
+  await page.getByRole("button",{name:"Card color green",exact:true}).click();
+  const wave=(await node.locator(".waveform-editor").boundingBox())!;
+  await page.mouse.click(wave.x+wave.width/2,wave.y+wave.height/2);
+  await expect(node).toHaveClass(/selected/);
+  const ring=await node.locator(".sound-thing").evaluate(el=>{
+    const style=getComputedStyle(el);
+    return {border:style.borderTopColor,outline:style.outlineColor};
+  });
+  expect(ring.border).toBe("rgb(120, 185, 149)"); // green #78b995
+  expect(ring.outline).toBe("rgb(120, 185, 149)");
+});
