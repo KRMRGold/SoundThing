@@ -18,7 +18,7 @@ Detailed how-to for every feature. For the short version, see the [README](../RE
 - Use **+** to duplicate a card or **×** to delete it. Drag a box around several cards and press **Delete** or **Backspace**. One Undo brings the group and its connections back.
 - Use **Undo** and **Redo** in the toolbar or press Ctrl/Command+Z and Ctrl/Command+Shift+Z. Ctrl+Y also redoes an edit. History holds 200 edits for the open project. Reloading or switching projects starts a fresh history.
 - **Save** and **Save As** are the first things in Settings. **Save** (Ctrl/Command+S) overwrites the current project — no picker when the file/name is known (download browsers re-download the same name). **Save As** (Ctrl/Command+Shift+S) makes a new named copy.
-- Mouse wheel zooms the canvas even hovering a card; over a waveform it zooms the waveform instead (inner lists still scroll). **W A S D** pans when no instrument/rack is armed or selected. **Arrange** (View) lays sound cards out grouped by named color on the left (stable color order every time), each group a grid sized by its count (2 cards = 2×1, 4 = 2×2, 6 = 3×2), modulators in a column to the right with effects below them; Pattern/Sequencer/New Sound sit in the sound zone. Name a color in the card color popover to make it a group (e.g. blue = Drums).
+- Mouse wheel zooms the canvas even hovering a card; over a waveform it zooms the waveform instead (inner lists still scroll). **W A S D** always pans (Shift: fast) — those keys are reserved for the canvas and never play notes or pads. **Arrange** (View) lays sound cards out grouped by named color on the left (stable color order every time), each group a grid sized by its count (2 cards = 2×1, 4 = 2×2, 6 = 3×2), modulators in a column to the right with effects below them; Pattern/Sequencer/New Sound sit in the sound zone. Name a color in the card color popover to make it a group (e.g. blue = Drums).
 
 ## Card names
 
@@ -28,7 +28,7 @@ A **sound card** is any tile on the canvas. A **sample card** plays audio, an **
 
 1. Choose **Instrument** on a sample card to create a new card from its selected region.
 2. Select the instrument or use **Arm** to keep sending notes to it while you work on other cards.
-3. Click or tap the instrument's piano keys to play it directly. You can also use computer keys `A W S E D F T G Y H U J K` for C4 through C5, or open **Settings**, choose **Enable MIDI**, and select a connected keyboard.
+3. Click or tap the instrument's piano keys to play it directly. You can also use computer keys `E F T G Y H U J K` for D♯4 through C5 (W A S D pans the canvas instead; lower notes are on the piano strip and MIDI), or open **Settings**, choose **Enable MIDI**, and select a connected keyboard.
 
 **Root note** is marked on the keyboard strip. The **Pitch** knob transposes the instrument in semitones and saves with the card. A MIDI pitch wheel adds up to two semitones of bend. **Hold** offers Play through, Gate, or Loop held. Gate releases the note when you let go of the key. Envelope and velocity controls are always visible below the keyboard. **MIDI** sits beside Hold. The **Gate** knob caps how long a note holds, as a percent of the sample region (100% = full, default); at the gate point the envelope release stage starts, even if you keep holding. Gate can be modulated like the ADSR. The waveform itself follows the fades and gate: the bright waveform shrinks with fade in/out (curve included) and chops at the gate point (red line) — on sample/instrument regions and per drum slice.
 

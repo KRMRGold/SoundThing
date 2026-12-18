@@ -588,7 +588,7 @@ test("instrument voices and rack hits can share a filter", async ({ page }) => {
   await expect(page.locator(".react-flow__edge.audio-wire")).toHaveCount(2);
 
   await instrument.getByRole("button", { name: "Arm", exact: true }).click();
-  await page.keyboard.press("a");
+  await page.keyboard.press("k");
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().noteVoices)).toBeGreaterThan(0);
   await expect.poll(() => masterRms(page)).toBeLessThan(0.008);
   await filter.getByRole("button", { name: "Bypass" }).click();

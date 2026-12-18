@@ -5,7 +5,10 @@ import { validBookmarks } from "./cardPresentation";
 import { normalizeRackSequence, swapRackSequencePads, type RackSequence } from "./sequencer";
 
 export const firstPadNote = 36;
-export const padKeys = ["Z", "X", "C", "V", "A", "S", "D", "F", "Q", "W", "E", "R", "1", "2", "3", "4"];
+// Index = pad within its 16-pad bank. W/A/S/D are reserved for canvas
+// panning, so pads 5/6/7/10 have no computer key; other pads keep theirs.
+export const padKeys: readonly (string | undefined)[] =
+  ["Z", "X", "C", "V", undefined, undefined, undefined, "F", "Q", undefined, "E", "R", "1", "2", "3", "4"];
 export const padsPerPage = padKeys.length;
 /** Pads shown at once in the rack grid: two 16-pad banks stacked (4×8). */
 export const visibleDrumPads = padsPerPage * 2;

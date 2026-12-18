@@ -24,8 +24,9 @@ export type InstrumentTarget = SampleFades & {
   instrument: InstrumentSettings;
 };
 
-const keys = instrumentKeys.map((key) => `Key${key}`);
-const drumKeys = padKeys.map((key) => /[0-9]/.test(key) ? `Digit${key}` : `Key${key}`);
+// Undefined slots (WASD, reserved for panning) map to "" — never a code.
+const keys = instrumentKeys.map((key) => key ? `Key${key}` : "");
+const drumKeys = padKeys.map((key) => !key ? "" : /[0-9]/.test(key) ? `Digit${key}` : `Key${key}`);
 const instrumentVoiceFields = [...Object.keys(instrumentRanges), "hold", "gateLength"] as (keyof InstrumentSettings)[];
 
 export function canRetuneInstrument(previous: InstrumentTarget | DrumTarget | null, next: InstrumentTarget | DrumTarget | null): next is InstrumentTarget {

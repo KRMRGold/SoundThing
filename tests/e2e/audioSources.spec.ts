@@ -422,15 +422,15 @@ test("reverses sample audio with its trim and preserves a reversed instrument ac
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().sources.length)).toBe(4);
   await readyCanvas(page);
   await instrument.getByRole("button", { name: "Arm", exact: true }).press("Enter");
-  await page.keyboard.press("a");
-  await hear(page, 880);
+  await page.keyboard.press("k");
+  await hear(page, 1760);
   const reopened = await saveAndOpen(page, testInfo);
   try {
     const restored = reopened.getByRole("article", { name: "Instrument direction.wav" });
     await fit(reopened);
     await restored.getByRole("button", { name: "Arm", exact: true }).press("Enter");
-    await reopened.keyboard.press("a");
-    await hear(reopened, 880);
+    await reopened.keyboard.press("k");
+    await hear(reopened, 1760);
   } finally {
     await reopened.context().close();
   }

@@ -1,6 +1,9 @@
 import { useCallback, useSyncExternalStore } from "react";
 
-export const instrumentKeys = ["A", "W", "S", "E", "D", "F", "T", "G", "Y", "H", "U", "J", "K"];
+// Index = semitone above C4. W/A/S/D are reserved for canvas panning, so
+// those notes have no computer key; every other key keeps its old note.
+export const instrumentKeys: readonly (string | undefined)[] =
+  [undefined, undefined, undefined, "E", undefined, "F", "T", "G", "Y", "H", "U", "J", "K"];
 export const pitchBendRange = 2;
 const pitchNames = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 

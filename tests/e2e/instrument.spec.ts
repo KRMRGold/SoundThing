@@ -359,13 +359,13 @@ test("creates a shared-source instrument, plays it from computer keys, and keeps
   await expect(card.getByText("Keys", { exact: true })).toBeVisible();
   await expect(card.locator("details[open]")).toHaveCount(0);
   await card.getByRole("combobox", { name: "Hold" }).selectOption("loop");
-  await page.keyboard.down("a");
-  await expect(card.locator('[data-note="60"]')).toHaveAttribute("data-held", "true");
+  await page.keyboard.down("k");
+  await expect(card.locator('[data-note="72"]')).toHaveAttribute("data-held", "true");
   await expect(card.locator(".waveform-activity")).toBeVisible();
-  await expect(card.getByLabel("Last note")).toHaveText("A · C4");
-  await frequency(page, 440);
-  await page.keyboard.up("a");
-  await expect(card.locator('[data-note="60"]')).not.toHaveAttribute("data-held", "true");
+  await expect(card.getByLabel("Last note")).toHaveText("K · C5");
+  await frequency(page, 880);
+  await page.keyboard.up("k");
+  await expect(card.locator('[data-note="72"]')).not.toHaveAttribute("data-held", "true");
   await voices(page, 0);
   await expect(card.locator(".waveform-activity")).toHaveCount(0);
   expect(await page.evaluate(() => window.__soundthingTest!.inspectEngine().sources.length)).toBe(1);
@@ -374,6 +374,30 @@ test("creates a shared-source instrument, plays it from computer keys, and keeps
   await expect(sample.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await expect(sample.locator(".waveform-activity")).toBeVisible();
   await expect(page.getByText(/Audio starts only after/)).toHaveCount(0);
+});
+
+test("WASD pans the canvas even with an instrument armed and never plays it", async ({ page }) => {
+  const card = await addInstrument(page);
+  await card.getByRole("combobox", { name: "Hold" }).selectOption("loop");
+  await card.getByRole("button", { name: "Arm", exact: true }).click();
+  // Piano strip claims only the surviving computer keys.
+  const claimed = await card.locator(".instrument-keys kbd").allTextContents();
+  expect(claimed.map((key) => key.trim()).filter(Boolean)).toEqual(["E", "F", "T", "G", "Y", "H", "U", "J", "K"]);
+  const transform = () => page.locator(".react-flow__viewport").evaluate(
+    (el) => (el as HTMLElement).style.transform);
+  for (const key of ["w", "a", "s", "d"]) {
+    const before = await transform();
+    await page.keyboard.press(key);
+    await expect.poll(transform).not.toBe(before);
+    await voices(page, 0);
+    await expect(card.locator('[data-held="true"]')).toHaveCount(0);
+  }
+  // Other keys still play their old notes.
+  await page.keyboard.down("e");
+  await expect(card.locator('[data-note="63"]')).toHaveAttribute("data-held", "true");
+  await expect(card.getByLabel("Last note")).toHaveText("E · D♯4");
+  await page.keyboard.up("e");
+  await voices(page, 0);
 });
 
 test("the on-card piano plays its own instrument and releases held notes", async ({ page }) => {
@@ -551,8 +575,8 @@ test("reports unavailable MIDI and still lets a computer key play", async ({ pag
   await panel.getByRole("button", { name: "Enable MIDI" }).click();
   await expect(page.getByText("MIDI input is unavailable in this browser.")).toBeVisible();
   await closeSettings(page);
-  await page.keyboard.press("a");
-  await frequency(page, 440);
+  await page.keyboard.press("k");
+  await frequency(page, 880);
   await voices(page, 0);
 });
 
@@ -611,8 +635,8 @@ test("note wire layers two instruments from one keyboard", async ({ page }) => {
   await first.getByRole("combobox", { name: "Hold" }).selectOption("loop");
   await second.getByRole("combobox", { name: "Hold" }).selectOption("loop");
   await first.getByRole("button", { name: "Arm", exact: true }).press("Enter");
-  await page.keyboard.down("a");
+  await page.keyboard.down("k");
   await voices(page, 2);
-  await page.keyboard.up("a");
+  await page.keyboard.up("k");
   await voices(page, 0);
 });

@@ -500,7 +500,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         <CardHeading name={data.sourceName}
           mode={instrument || rack ? (
             <>
-              <span className={`instrument-receiver${receiverId === id ? " active" : ""}`} title={rack ? "Receives MIDI notes from 36 and keys in the selected pad bank" : "Receives MIDI and computer keys A–K"}>{midiInput ? "MIDI" : "Keys"}</span>
+              <span className={`instrument-receiver${receiverId === id ? " active" : ""}`} title={rack ? "Receives MIDI notes from 36 and keys in the selected pad bank" : "Receives MIDI and computer keys E F T G Y H U J K"}>{midiInput ? "MIDI" : "Keys"}</span>
               <button className="header-glyph header-mode arm-button nodrag nopan nowheel" aria-pressed={armedId === id} title="Arm MIDI / keys for this card" onClick={() => data.onArm(id)}>Arm</button>
             </>
           ) : !empty ? (
@@ -3811,22 +3811,18 @@ function Canvas() {
   }, [getViewport, setViewport]);
 
   // WASD pans the canvas with continuous velocity: held keys accelerate
-  // on rAF (no per-repeat step jitter), release glides to a stop.
-  // Instrument/pad keys win when a playable card is armed or selected
-  // (A/W/S/D are notes/pads there); typing always wins.
+  // on rAF (no per-repeat step jitter), release glides to a stop. WASD is
+  // reserved for panning (never instrument/pad keys); typing always wins.
   useEffect(() => {
     const held = new Set<string>();
     let velocity = { x: 0, y: 0 };
     let frame = 0;
     let last = 0;
     let fast = false;
-    const playableWins = () => nodesRef.current.some(node =>
-      (node.selected || node.id === armedId) && (node.data.instrument || node.data.rack));
     function tick(now: number) {
       frame = 0;
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
-      if (playableWins()) held.clear();
       // Target velocity from held keys (diagonals normalized); Shift is fast.
       let tx = (held.has("a") ? 1 : 0) - (held.has("d") ? 1 : 0);
       let ty = (held.has("w") ? 1 : 0) - (held.has("s") ? 1 : 0);
@@ -3850,7 +3846,6 @@ function Canvas() {
       if (!["w", "a", "s", "d"].includes(key)) return;
       if (event.target instanceof Element
         && event.target.closest("input, select, textarea, [contenteditable]")) return;
-      if (playableWins()) return;
       event.preventDefault();
       fast = event.shiftKey;
       if (!held.has(key) && !event.repeat) {
@@ -3875,7 +3870,7 @@ function Canvas() {
       window.removeEventListener("blur", onBlur);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [armedId, getViewport, setViewport]);
+  }, [getViewport, setViewport]);
 
   const filesSelection = filesOpen ? nodes.filter((node) => node.selected) : [];
   const filesCard = filesSelection.length === 1 ? filesSelection[0] : undefined;
@@ -4283,10 +4278,10 @@ function Canvas() {
                 ["Alt + B (knob focused)", "Save knob bookmark"],
                 ["Alt + arrows", "Move focused Pattern cell or drum pad"],
                 ["Shift + F10 / Menu key", "Parameter menu for focused knob"],
-                ["A W S E D F T G Y H U J K", "Play instrument notes (armed/selected instrument)"],
-                ["Z X C V A S D F Q W E R 1 2 3 4", "Trigger drum pads in current bank"],
+                ["E F T G Y H U J K", "Play instrument notes (armed/selected instrument)"],
+                ["Z X C V F Q E R 1 2 3 4", "Trigger drum pads in current bank"],
                 ["Hold Space / Shift", "Pan canvas / box-select cards"],
-                ["W A S D", "Pan canvas (when no instrument/rack is armed or selected)"],
+                ["W A S D", "Pan canvas (Shift: fast)"],
                 ["Mouse wheel", "Zoom canvas over cards; zoom waveform over a waveform"],
               ].map(([keys, what]) => (
                 <div key={keys}><dt>{keys}</dt><dd>{what}</dd></div>

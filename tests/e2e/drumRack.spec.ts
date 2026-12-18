@@ -478,6 +478,10 @@ test("click, keyboard and MIDI trigger slices from note 36; related pads choke e
   await rack.getByRole("combobox", { name: "Mute group" }).selectOption("1");
   const first = rack.getByRole("button", { name: "Pad 1, MIDI 36, key Z", exact: true });
   const second = rack.getByRole("button", { name: "Pad 2, MIDI 37, key X", exact: true });
+  // WASD is canvas pan only: pads 5/6/7/10 claim no computer key.
+  for (const [pad, note] of [[5, 40], [6, 41], [7, 42], [10, 45]] as const)
+    await expect(rack.getByRole("button", { name: `Pad ${pad}, MIDI ${note}`, exact: true })).toBeVisible();
+  await expect(rack.getByRole("button", { name: "Pad 8, MIDI 43, key F", exact: true })).toBeVisible();
   await first.click();
   await frequency(page, 440);
   await expect(first).toHaveAttribute("data-playing", "true");

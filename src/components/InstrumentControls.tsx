@@ -126,7 +126,7 @@ export default function InstrumentControls({ target, onError, onChange, level, p
       <div className="instrument-keys" role="group" aria-label="Computer keyboard note map">
         {instrumentKeys.map((key, index) => {
           const note = 60 + index;
-          return <button type="button" key={key} aria-label={`Play ${notes[note]}`} title={`${key} plays ${notes[note]}${settings.rootNote === note ? " · Root note" : ""}`}
+          return <button type="button" key={index} aria-label={`Play ${notes[note]}`} title={`${key ? `${key} plays ` : ""}${notes[note]}${settings.rootNote === note ? " · Root note" : ""}`}
             data-note={note} data-sharp={notes[note].includes("♯") || undefined} data-root={settings.rootNote === note || undefined}
             data-held={held.includes(note) || pianoHeld.includes(note) || undefined}
             onPointerDown={(event) => {
@@ -148,7 +148,7 @@ export default function InstrumentControls({ target, onError, onChange, level, p
               stop(`key:${note}:${event.key}`);
             }}
             onBlur={() => { stop(`key:${note}: `); stop(`key:${note}:Enter`); }}
-            onClick={(event) => { if (event.detail === 0) play(note); }}><kbd>{key}</kbd><span>{notes[note]}</span></button>;
+            onClick={(event) => { if (event.detail === 0) play(note); }}><kbd aria-hidden={!key || undefined}>{key ?? "\u00a0"}</kbd><span>{notes[note]}</span></button>;
         })}
       </div>
       <div className="card-performance">

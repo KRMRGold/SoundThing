@@ -289,7 +289,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
         </select></label>
         <output aria-label="Last pad note" className="note-readout">{last
           ? `Pad ${padForMidiNote(last.note) + 1} · ${last.key ?? midiNoteName(last.note)} · MIDI ${last.note}`
-          : `Pad ${index + 1} · ${padKeys[index % padsPerPage]} · MIDI ${midiNoteForPad(index)}`}</output>
+          : `Pad ${index + 1} · ${padKeys[index % padsPerPage] ? `${padKeys[index % padsPerPage]} · ` : ""}MIDI ${midiNoteForPad(index)}`}</output>
       </div>
       {lastPage > 0 && <div className="pad-overview nodrag nopan nowheel" role="group" aria-label="Pad banks" onKeyDown={(event) => {
         const steps = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
@@ -331,7 +331,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
           const gate = filled && padUsesGate(rack, slot);
           const note = midiNoteForPad(padIndex);
           return <button type="button" key={localIndex} draggable={filled} style={{ gridRow: 8 - Math.floor(localIndex / 4), gridColumn: localIndex % 4 + 1 }}
-            aria-label={`Pad ${padIndex + 1}, MIDI ${note}, key ${key}`}
+            aria-label={`Pad ${padIndex + 1}, MIDI ${note}${key ? `, key ${key}` : ""}`}
             aria-description={`MIDI keyboard note ${midiNoteName(note)}`}
             aria-pressed={index === padIndex} data-empty={!filled} data-playing={playing.has(padIndex) || undefined}
             data-pad-muted={slot?.muted || undefined} data-pad-solo={slot?.solo || undefined}
@@ -397,7 +397,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
                 if (release) window.setTimeout(release, 150);
               });
             }}>
-            <span>{padIndex + 1}{filled && <small>{loaded?.name ?? "Slice"}</small>}</span><span className="pad-keys"><strong className="pad-note">{midiNoteName(note)}</strong><kbd>{key}</kbd></span>
+            <span>{padIndex + 1}{filled && <small>{loaded?.name ?? "Slice"}</small>}</span><span className="pad-keys"><strong className="pad-note">{midiNoteName(note)}</strong><kbd aria-hidden={!key || undefined}>{key ?? "\u00a0"}</kbd></span>
           </button>;
         })}
       </div>
