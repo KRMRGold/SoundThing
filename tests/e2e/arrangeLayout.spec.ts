@@ -24,9 +24,10 @@ test("Arrange: sound groups grid left, modulators right, effects below modulator
   // Right column sits right of every sound card.
   expect(lfo.x).toBeGreaterThan(soundRight - 2);
   expect(filter.x).toBeGreaterThan(soundRight - 2);
-  // Effects stack below the modulators in that column.
+  // Effect grid sits below the modulator grid; 2 effects = 2x1.
   expect(filter.y).toBeGreaterThan(lfo.y + lfo.height - 2);
-  expect(delay.y).toBeGreaterThan(filter.y + filter.height - 2);
+  expect(Math.abs(delay.y - filter.y)).toBeLessThan(2);
+  expect(delay.x).toBeGreaterThan(filter.x + filter.width - 2);
   expect(Math.abs(filter.x - lfo.x)).toBeLessThan(2);
   await page.screenshot({ path: "../../your_files/soundthing-arrange-grid-actual.png" });
 });
@@ -52,4 +53,39 @@ test("Arrange: a 4-card color group becomes a 2x2 grid", async ({ page }) => {
   expect(Math.abs(boxes[2].y - boxes[3].y)).toBeLessThan(2);
   expect(boxes[2].y).toBeGreaterThan(boxes[0].y + boxes[0].height - 2);
   await page.screenshot({ path: "../../your_files/soundthing-arrange-grid-2x2.png" });
+});
+
+test("Arrange: modulators and effects follow the count-sized grid rule", async ({ page }) => {
+  await page.goto("/");
+  await readyCanvas(page);
+  for (let i = 0; i < 4; i++) {
+    await page.getByRole("button", { name: "LFO", exact: true }).click();
+    await expect(page.getByRole("article", { name: `LFO ${i + 1}` })).toBeVisible();
+  }
+  for (const kind of ["Filter", "Delay", "Reverb", "EQ", "Ducker", "Distortion"]) {
+    await page.getByLabel("Add effects or modulation").selectOption(kind);
+    await expect(page.getByRole("article", { name: `${kind} 1` })).toBeVisible();
+  }
+  await page.getByRole("button", { name: "Arrange", exact: true }).click();
+  await page.waitForTimeout(700);
+  const box = async (name: string) =>
+    (await page.getByRole("article", { name }).boundingBox())!;
+  const lfos = await Promise.all([1, 2, 3, 4].map(i => box(`LFO ${i}`)));
+  // 4 modulators = 2x2 grid.
+  expect(Math.abs(lfos[0].x - lfos[2].x)).toBeLessThan(2);
+  expect(Math.abs(lfos[1].x - lfos[3].x)).toBeLessThan(2);
+  expect(lfos[1].x).toBeGreaterThan(lfos[0].x + lfos[0].width - 2);
+  expect(Math.abs(lfos[0].y - lfos[1].y)).toBeLessThan(2);
+  expect(lfos[2].y).toBeGreaterThan(lfos[0].y + lfos[0].height - 2);
+  const effects = await Promise.all(
+    ["Filter 1", "Delay 1", "Reverb 1", "EQ 1", "Ducker 1", "Distortion 1"].map(box));
+  // 6 effects = 3x2 grid, below the modulator grid.
+  expect(effects[0].y).toBeGreaterThan(lfos[2].y + lfos[2].height - 2);
+  expect(Math.abs(effects[0].y - effects[1].y)).toBeLessThan(2);
+  expect(Math.abs(effects[0].y - effects[2].y)).toBeLessThan(2);
+  expect(effects[1].x).toBeGreaterThan(effects[0].x + effects[0].width - 2);
+  expect(effects[2].x).toBeGreaterThan(effects[1].x + effects[1].width - 2);
+  expect(Math.abs(effects[3].x - effects[0].x)).toBeLessThan(2);
+  expect(effects[3].y).toBeGreaterThan(effects[0].y + effects[0].height - 2);
+  await page.screenshot({ path: "../../your_files/soundthing-arrange-mod-effect-grid.png" });
 });

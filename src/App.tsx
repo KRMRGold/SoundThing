@@ -4038,9 +4038,10 @@ function Canvas() {
 
   // Arrange layout: sound cards grouped by named color on the left
   // (stable palette order), each group a grid sized by its count
-  // (2 cards = 2x1, 4 = 2x2, 6 = 3x2, sqrt columns). Right column:
-  // modulators on top, effects below them. Pattern/Sequencer/New
-  // Sound live in the sound zone.
+  // (2 cards = 2x1, 4 = 2x2, 6 = 3x2, sqrt columns). Right zone:
+  // modulators on top, effects below them, each following the same
+  // count-sized grid rule. Pattern/Sequencer/New Sound live in the
+  // sound zone.
   const applyMasterBpm = useCallback((bpm: number | undefined, group?: symbol) => {
     if (bpm === undefined || bpm === masterBpmRef.current || operationInProgress.current
       || captureActive.current?.fixed || captureActive.current?.countIn) return;
@@ -4083,11 +4084,10 @@ function Canvas() {
     const modulators = all.filter(node => node.data.modulator);
     const effects = all.filter(node => node.data.effect);
     const positions = new Map<string, { x: number; y: number }>();
-    // Left: one grid per color group, groups stacked in palette order.
-    const order: (CardColor | undefined)[] = [...cardColors, undefined];
-    const groups = order.map(color => sounds.filter(node => node.data.color === color)).filter(group => group.length);
-    let leftWidth = 0, y = 0;
-    for (const group of groups) {
+    // One count-sized grid (sqrt columns) for every Arrange zone:
+    // sound color groups, modulators, and effects all follow it.
+    const layoutGrid = (group: SoundThingNode[], originX: number, originY: number) => {
+      if (!group.length) return { width: 0, height: 0 };
       const cols = Math.ceil(Math.sqrt(group.length));
       const colWidths = Array.from({ length: cols }, (_, col) =>
         Math.max(...group.filter((_, i) => i % cols === col).map(widthOf)));
@@ -4097,25 +4097,28 @@ function Canvas() {
       group.forEach((node, i) => {
         const col = i % cols, row = Math.floor(i / cols);
         positions.set(node.id, {
-          x: colWidths.slice(0, col).reduce((sum, w) => sum + w + gap, 0),
-          y: y + rowHeights.slice(0, row).reduce((sum, h) => sum + h + gap, 0),
+          x: originX + colWidths.slice(0, col).reduce((sum, w) => sum + w + gap, 0),
+          y: originY + rowHeights.slice(0, row).reduce((sum, h) => sum + h + gap, 0),
         });
       });
-      leftWidth = Math.max(leftWidth, colWidths.reduce((sum, w) => sum + w, 0) + gap * (cols - 1));
-      y += rowHeights.reduce((sum, h) => sum + h, 0) + gap * rows;
+      return {
+        width: colWidths.reduce((sum, w) => sum + w, 0) + gap * (cols - 1),
+        height: rowHeights.reduce((sum, h) => sum + h, 0) + gap * (rows - 1),
+      };
+    };
+    // Left: one grid per color group, groups stacked in palette order.
+    const order: (CardColor | undefined)[] = [...cardColors, undefined];
+    const groups = order.map(color => sounds.filter(node => node.data.color === color)).filter(group => group.length);
+    let leftWidth = 0, y = 0;
+    for (const group of groups) {
+      const size = layoutGrid(group, 0, y);
+      leftWidth = Math.max(leftWidth, size.width);
+      y += size.height + gap;
     }
-    // Right column: modulators stacked, effects below them.
+    // Right zone: modulator grid on top, effect grid below it.
     const rightX = leftWidth ? leftWidth + zoneGap : 0;
-    let rightY = 0;
-    for (const node of modulators) {
-      positions.set(node.id, { x: rightX, y: rightY });
-      rightY += heightOf(node) + gap;
-    }
-    if (effects.length && modulators.length) rightY += zoneGap - gap;
-    for (const node of effects) {
-      positions.set(node.id, { x: rightX, y: rightY });
-      rightY += heightOf(node) + gap;
-    }
+    const modulatorSize = layoutGrid(modulators, rightX, 0);
+    layoutGrid(effects, rightX, modulators.length ? modulatorSize.height + zoneGap : 0);
     editNodes(current => current.map(node => positions.has(node.id) ? { ...node, position: snapToGrid(positions.get(node.id)!) } : node));
     const names = groups.map(group => {
       const color = group[0].data.color;
