@@ -225,6 +225,20 @@ export async function storeAudioSource(source: AudioSourceRecord): Promise<strin
   });
 }
 
+/** IDs only (no blob reads): cheap existence check for lazy restore. */
+export function listAudioSourceIds(): Promise<string[]> {
+  return transact(SOURCE_STORE, "readonly", async (transaction) => {
+    const keys = await readRequest(transaction.objectStore(SOURCE_STORE).getAllKeys());
+    return keys.filter((key): key is string => typeof key === "string");
+  });
+}
+
+export async function findAudioSourceByHash(contentHash: string): Promise<AudioSourceRecord | undefined> {
+  const sources = await transact(SOURCE_STORE, "readonly", (transaction) =>
+    readRequest<AudioSourceRecord[]>(transaction.objectStore(SOURCE_STORE).getAll()));
+  return sources.find((source) => source.contentHash === contentHash);
+}
+
 export function loadAudioSources(sourceIds: string[]): Promise<AudioSourceRecord[]> {
   if (sourceIds.length === 0) return Promise.resolve([]);
   return transact(SOURCE_STORE, "readonly", async (transaction) => {

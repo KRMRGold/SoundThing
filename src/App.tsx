@@ -26,6 +26,10 @@ import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffec
 import {
   describeAudio,
   disposeAudioEngine,
+  ensureAudioSource,
+  prefetchAudioSource,
+  registerLazyAudioSource,
+  subscribeToDecodedAudio,
   getDecodedAudio,
   getFreeLoopPlaybackRate,
   getModulationClock,
@@ -57,6 +61,7 @@ import {
   updateSoundThingBeatTiming,
   updateSoundThingSettings,
   type DrumTarget,
+  type LazyAudioSource,
   type PlaybackSettings,
   type PreparedAudioSource,
 } from "./audio/engine";
@@ -124,6 +129,8 @@ import SamplerWaveform from "./components/SamplerWaveform";
 import StorageStatus, { useStorageProtection } from "./components/StorageStatus";
 import {
   backfillSourceHashes,
+  findAudioSourceByHash,
+  listAudioSourceIds,
   deleteUnusedAudioSources,
   hashAudioBytes,
   listUnusedAudioSources,
@@ -901,6 +908,31 @@ async function prepareWorkspaceAudio(snapshot: WorkspaceSnapshot) {
   return audio;
 }
 
+// Lazy restore/open: cards render immediately from persisted duration +
+// waveform peaks; each source decodes on first play/select/hover/edit.
+// Existence is verified from IDs alone, without reading any audio blob.
+async function lazyWorkspaceAudio(snapshot: WorkspaceSnapshot) {
+  const referenced = [...referencedSourceIds(snapshot.soundThings, snapshot.routing)];
+  const stored = new Set(await listAudioSourceIds());
+  if (referenced.some((id) => !stored.has(id))) {
+    throw new Error("A sound thing is missing its audio source.");
+  }
+  const meta = new Map<string, { duration: number; waveform: number[] }>();
+  for (const card of snapshot.soundThings) {
+    if (card.sourceId && !meta.has(card.sourceId)) {
+      meta.set(card.sourceId, { duration: card.duration, waveform: card.waveform });
+    }
+  }
+  return new Map<string, LazyAudioSource>(referenced.map((id) => [id, {
+    duration: meta.get(id)?.duration ?? 0,
+    waveform: meta.get(id)?.waveform ?? [],
+    load: async () => {
+      const [source] = await loadAudioSources([id]);
+      return prepareAudioSource(await source.blob.arrayBuffer());
+    },
+  }]));
+}
+
 function confirmLargeAudio(name: string, source: PreparedAudioSource): boolean {
   const bytes = largeAudioSize(source.audio);
   return bytes === null || window.confirm(
@@ -912,6 +944,17 @@ async function manageAudio(blob: Blob, name: string) {
   const bytes = await blob.arrayBuffer();
   const managed = new Blob([bytes], { type: blob.type });
   const contentHash = await hashAudioBytes(bytes);
+  // Buffer sharing: identical audio already stored (duplicate import, slice
+  // render, preset) reuses its sourceId/decoded buffer — no second decode,
+  // no second copy in memory or storage.
+  const existing = await findAudioSourceByHash(contentHash).catch(() => undefined);
+  if (existing) {
+    registerLazyAudioSource(existing.id, {
+      duration: existing.duration, waveform: existing.waveform,
+      load: () => prepareAudioSource(bytes.slice(0)),
+    });
+    return { sourceId: existing.id, sourceName: name, duration: existing.duration, waveform: existing.waveform };
+  }
   const decoded = await prepareAudioSource(bytes);
   if (!confirmLargeAudio(name, decoded)) return null;
   const sourceId = await storeAudioSource({
@@ -936,7 +979,7 @@ async function silenceClips(parts: AudioRegion[], start: number, end: number, sm
       edited.push(part);
       continue;
     }
-    const original = getDecodedAudio(part.sourceId);
+    const original = await ensureAudioSource(part.sourceId);
     if (!original) throw new Error("The clip source could not be loaded.");
     const audio = await manageAudio(renderSilencedAudio(original, part.start + from, part.start + to,
       smoothEdges, part.start, part.end), part.name);
@@ -964,7 +1007,19 @@ function draggedRegion(source: SoundThingData | undefined, transfer: DataTransfe
   if (!pad) return undefined;
   const sourceId = sample?.sourceId ?? source.sourceId;
   const sound = getDecodedAudio(sourceId);
-  if (!sound) return undefined;
+  if (!sound) {
+    // Lazy source not decoded yet (drag before hover prefetch finished):
+    // the pad region is stored, so drag still works; decode in background.
+    prefetchAudioSource(sourceId);
+    if (pad.end <= pad.start) return undefined;
+    return {
+      part: { sourceId, name: sample?.name ?? source.sourceName, start: pad.start, end: pad.end },
+      fades: normalizeSampleFades(pad),
+      duration: sourceId === source.sourceId ? source.duration : pad.end,
+      waveform: sourceId === source.sourceId ? source.waveform : [],
+      playback: { playbackRate: 2 ** ((pad.tune ?? 0) / 12), volumeDb: source.volumeDb + pad.volumeDb },
+    };
+  }
   const metadata = sourceId === source.sourceId ? source : describeAudio(sound);
   const end = Math.min(sound.duration, pad.end);
   if (end <= pad.start) return undefined;
@@ -1078,6 +1133,16 @@ function Canvas() {
     return () => { for (const timer of retries.values()) window.clearTimeout(timer); retries.clear(); };
   }, []);
   const [message, setMessage] = useState("");
+  // Bumped when a lazy source finishes decoding so its card re-renders with
+  // the full waveform instead of the persisted peaks.
+  const [, setDecodedVersion] = useState(0);
+  useEffect(() => subscribeToDecodedAudio(() => setDecodedVersion((version) => version + 1)), []);
+  // Selecting a card prefetches its lazy decode (keyboard play/edit next).
+  const selectedSourceKey = nodes.filter((node) => node.selected && node.data.sourceId)
+    .map((node) => node.data.sourceId).join(",");
+  useEffect(() => {
+    for (const sourceId of selectedSourceKey.split(",")) prefetchAudioSource(sourceId);
+  }, [selectedSourceKey]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const storageProtection = useStorageProtection();
   const [autosaveFailed, setAutosaveFailed] = useState(false);
@@ -1555,6 +1620,7 @@ function Canvas() {
         const audio = await manageAudio(blob, "Overdub.wav");
         if (!audio) return false;
         const current = nodesRef.current.find((node) => node.id === id)?.data;
+        await ensureAudioSource(audio.sourceId);
         if (!current || !take.valid() || !swapLoopAudio(id, audio.sourceId, current)) {
           setMessage("The loop changed before the overdub could be added.");
           return true;
@@ -2291,11 +2357,11 @@ function Canvas() {
     return { masterBpm, references, followerCounts, labels, align: alignBeats, link: linkTempo, unlink: unlinkTempo };
   }, [alignBeats, cardContents, linkTempo, masterBpm, overdubInputs, unlinkTempo]);
 
-  const undoOverdub = useCallback((id: string) => {
+  const undoOverdub = useCallback(async (id: string) => {
     if (operationInProgress.current || captureActive.current) return;
     const data = nodesRef.current.find((node) => node.id === id)?.data;
     const last = data?.overdubs?.at(-1);
-    const original = last && getDecodedAudio(last.sourceId);
+    const original = last && await ensureAudioSource(last.sourceId);
     if (!data || !last || !original) return;
     const waveform = describeAudio(original).waveform;
     if (data.playing && data.loop) swapLoopAudio(id, last.sourceId, data);
@@ -2741,11 +2807,11 @@ function Canvas() {
     setMessage("");
   }, [editNodes]);
 
-  const createRack = useCallback((id: string) => {
+  const createRack = useCallback(async (id: string) => {
     const original = nodesRef.current.find((node) => node.id === id);
     if (!original || original.data.instrument || original.data.rack || original.data.pattern || original.data.sequencer || operationInProgress.current) return;
     const { sourceId, sampleStart, sampleEnd, tempo } = original.data;
-    const audio = getDecodedAudio(sourceId);
+    const audio = await ensureAudioSource(sourceId);
     if (!audio) { setMessage("The source audio could not be loaded."); return; }
     const range = normalizePlaybackSettings({ sampleStart, sampleEnd }, audio.duration);
     const initial = normalizeDrumRack(undefined, range.sampleStart, range.sampleEnd);
@@ -2789,6 +2855,7 @@ function Canvas() {
           parts = [base, ...parts.slice(1), added];
         } else parts = [...parts, added];
       }
+      await Promise.all(parts.map((part) => ensureAudioSource(part.sourceId)));
       const audio = await manageAudio(await renderParts(parts, getDecodedAudio), "Combined regions.wav");
       if (!audio) return;
       stopSoundThing(id);
@@ -2967,7 +3034,7 @@ function Canvas() {
       const keepParts = !rack && !instrument;
       const sourceId = sample?.sourceId ?? data.sourceId;
       const originalName = sample?.name ?? data.sourceName;
-      const original = getDecodedAudio(sourceId);
+      const original = await ensureAudioSource(sourceId);
       if (!original) throw new Error("The audio source could not be loaded.");
       const trim = selectedRegion(data);
       const padRange = pad && rack && slot !== undefined ? {
@@ -3074,6 +3141,7 @@ function Canvas() {
         if (!stored) return;
         parts = parts.map((part) => part === gap ? { ...part, sourceId: stored.sourceId, end: stored.duration } : part);
       }
+      await Promise.all(parts.map((part) => ensureAudioSource(part.sourceId)));
       const wav = await renderParts(parts, (sourceId) => sourceId === "" ? silence : getDecodedAudio(sourceId), original.sampleRate);
       const audio = await manageAudio(wav, originalName);
       if (!audio) return;
@@ -3190,6 +3258,7 @@ function Canvas() {
     if (!sequence.length) { setMessage("This rack has no audible pads to render."); return; }
     if (!beginOperation("Rendering pads in order…")) return;
     try {
+      await Promise.all(sequence.map((entry) => ensureAudioSource(entry.sourceId)));
       const wav = await renderSequence(sequence.map((entry) => ({
         sourceId: entry.sourceId, name: entry.name, start: entry.start, end: entry.end,
         gainDb: original.data.volumeDb + entry.volumeDb,
@@ -3231,7 +3300,7 @@ function Canvas() {
     return { ...node, data: { ...node.data, modulator: settings } };
   }, [makeNode]);
 
-  const applyWorkspace = useCallback((snapshot: WorkspaceSnapshot, audio: Map<string, PreparedAudioSource>) => {
+  const applyWorkspace = useCallback((snapshot: WorkspaceSnapshot, audio: Map<string, PreparedAudioSource>, lazy?: Map<string, LazyAudioSource>) => {
     for (const id of [...patternRuns.current.keys()]) stopPattern(id);
     for (const id of [...sequencerRuns.current.keys()]) stopSequencer(id);
     for (const id of [...rackRuns.current.keys()]) stopRackSequence(id);
@@ -3284,6 +3353,7 @@ function Canvas() {
     disposeAudioEngine(bpm);
     setMetronome(false);
     for (const [sourceId, source] of audio) retainAudioSource(sourceId, source);
+    for (const [sourceId, source] of lazy ?? []) registerLazyAudioSource(sourceId, source);
     currentProject.current = { projectHandle: snapshot.projectHandle, downloadName: snapshot.downloadName };
     lastSavedWorkspace.current = snapshot.hasUnsavedChanges ? null
       : snapshotKey({ masterBpm: bpm, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter, masterEq: snapshot.masterEq ?? defaultMasterEq, soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes), colorGroups: colorGroupsRef.current });
@@ -3304,9 +3374,14 @@ function Canvas() {
         setMessage("No supported audio file found. Try WAV, MP3, OGG, FLAC, M4A, or AIFF.");
         return;
       }
-      const batch: SoundThingNode[] = [];
-      for (const file of audioFiles) {
-        try {
+      // Import a few files at a time (decode/hash overlap), keeping order.
+      const slots = new Array<SoundThingNode | undefined>(audioFiles.length);
+      let nextFile = 0;
+      await Promise.all(Array.from({ length: Math.min(4, audioFiles.length) }, async () => {
+        while (nextFile < audioFiles.length) {
+          const index = nextFile++;
+          const file = audioFiles[index];
+          try {
           if (isCardPreset(file.name)) {
             const archive = await readProjectFile(file);
             const effects = routingEffects(archive.routing);
@@ -3329,9 +3404,9 @@ function Canvas() {
             const id = crypto.randomUUID();
             const [sound] = archive.soundThings;
             const [effect] = routingEffects(remapRoutingSources(archive.routing, managed));
-            if (sound) batch.push(makeNode({ ...remapSources(standaloneSound(sound), managed), id, position }));
-            else if (effect) batch.push(makeEffect({ ...effect, id, position }));
-            else batch.push(makeModulator({ ...modulators[0], id, position }));
+            if (sound) slots[index] = makeNode({ ...remapSources(standaloneSound(sound), managed), id, position });
+            else if (effect) slots[index] = makeEffect({ ...effect, id, position });
+            else slots[index] = makeModulator({ ...modulators[0], id, position });
             continue;
           }
           const audio = await manageAudio(file, file.name);
@@ -3339,11 +3414,13 @@ function Canvas() {
             setMessage(`Skipped ${file.name}.`);
             continue;
           }
-          batch.push(makeNode({ id: crypto.randomUUID(), ...wholeAudio(audio), position }));
-        } catch (error) {
-          setMessage(error instanceof Error ? error.message : `Could not import ${file.name}.`);
+          slots[index] = makeNode({ id: crypto.randomUUID(), ...wholeAudio(audio), position });
+          } catch (error) {
+            setMessage(error instanceof Error ? error.message : `Could not import ${file.name}.`);
+          }
         }
-      }
+      }));
+      const batch = slots.filter((node): node is SoundThingNode => Boolean(node));
       if (batch.length) {
         // A drop anchors the top left. Fit a first sample after measurement so
         // its lower controls stay clear of the footer, even on short screens.
@@ -3494,25 +3571,26 @@ function Canvas() {
             }
           } catch { /* fall through to the empty canvas */ }
         }
-        let audio: Map<string, PreparedAudioSource>;
+        let lazy: Map<string, LazyAudioSource>;
         try {
-          audio = await prepareWorkspaceAudio(current);
+          lazy = await lazyWorkspaceAudio(current);
         } catch (error) {
           if (!cancelled) applyWorkspace(current, new Map());
           throw error;
         }
         if (cancelled) return;
-        applyWorkspace(current, audio);
+        applyWorkspace(current, new Map(), lazy);
       } catch (error) {
         if (!cancelled) setMessage(error instanceof Error ? error.message : "Could not restore the saved workspace.");
       } finally {
         if (!cancelled) {
-          try {
-            await backfillSourceHashes();
-          } catch {
+          workspaceReady.current = true;
+          finishOperation();
+          // Indexing older sources for reuse reads every blob; keep it off
+          // the restore path so cards are usable immediately.
+          void backfillSourceHashes().catch(() => {
             if (!cancelled) setMessage("Some older audio sources could not be indexed for reuse.");
-          }
-          if (!cancelled) { workspaceReady.current = true; finishOperation(); }
+          });
         }
       }
     }
@@ -3643,48 +3721,34 @@ function Canvas() {
         return;
       }
       const sourceIdMap = new Map<string, string>();
-      const audio = new Map<string, PreparedAudioSource>();
-      const audioByHash = new Map<string, PreparedAudioSource>();
       const importedSources: AudioSourceRecord[] = [];
-
-      for (const source of project.audioSources) {
-        const newId = crypto.randomUUID();
-        const bytes = await source.blob.arrayBuffer();
-        const contentHash = await hashAudioBytes(bytes);
-        let decoded = audioByHash.get(contentHash);
-        if (!decoded) {
-          try {
-            decoded = await prepareAudioSource(bytes);
-          } catch (error) {
-            throw new Error(`Audio in "${source.name}" could not be decoded.`, { cause: error });
-          }
-          if (!confirmLargeAudio(source.name, decoded)) {
-            setMessage("Kept the current workspace.");
-            return;
-          }
-          audioByHash.set(contentHash, decoded);
+      // Lazy open: hash (for dedupe/sharing) a few at a time, but decode
+      // nothing — duration + waveform peaks are already in the project
+      // file, so cards render immediately and audio decodes on first use.
+      let nextSource = 0;
+      const hashed = new Array<AudioSourceRecord>(project.audioSources.length);
+      await Promise.all(Array.from({ length: Math.min(4, project.audioSources.length) }, async () => {
+        while (nextSource < project.audioSources.length) {
+          const index = nextSource++;
+          const source = project.audioSources[index];
+          const bytes = await source.blob.arrayBuffer();
+          hashed[index] = { ...source, id: crypto.randomUUID(), contentHash: await hashAudioBytes(bytes) };
         }
-        sourceIdMap.set(source.id, newId);
-        audio.set(newId, decoded);
-        importedSources.push({
-          ...source,
-          id: newId,
-          contentHash,
-          duration: decoded.duration,
-          waveform: decoded.waveform,
-        });
+      }));
+      for (const [index, record] of hashed.entries()) {
+        sourceIdMap.set(project.audioSources[index].id, record.id);
+        importedSources.push(record);
       }
 
       const importedThings = project.soundThings.map((thing) => remapSources(thing, sourceIdMap));
       const routing = remapRoutingSources(project.routing, sourceIdMap);
       const result = await replaceWorkspace({ soundThings: importedThings, hasUnsavedChanges: false,
         masterBpm: project.masterBpm, masterLimiter: project.masterLimiter, masterEq: project.masterEq, routing, colorGroups: project.colorGroups, projectHandle, downloadName: projectHandle ? undefined : file.name }, previous, importedSources);
-      const resolvedAudio = new Map(Array.from(audio, ([id, source]) => [result.remappedIds.get(id)!, source]));
-      applyWorkspace(result.current, resolvedAudio);
+      applyWorkspace(result.current, new Map(), await lazyWorkspaceAudio(result.current));
       rememberProject(file.name, projectHandle);
       setSettingsOpen(false);
       setHasPreviousWorkspace(true);
-      setMessage(`Opened ${file.name}: ${importedThings.length} sound thing(s) and ${resolvedAudio.size} audio source(s).`);
+      setMessage(`Opened ${file.name}: ${importedThings.length} sound thing(s) and ${new Set(result.remappedIds.values()).size} audio source(s).`);
     } catch (error) {
       setMessage(error instanceof DOMException && error.name === "AbortError" ? "Open canceled."
         : error instanceof Error ? error.message : "Project could not be opened.");
@@ -3737,9 +3801,9 @@ function Canvas() {
         setMessage("Kept the current workspace.");
         return;
       }
-      const audio = await prepareWorkspaceAudio(previous);
+      const lazy = await lazyWorkspaceAudio(previous);
       const restored = await replaceWorkspace(previous, current);
-      applyWorkspace(restored.current, audio);
+      applyWorkspace(restored.current, new Map(), lazy);
       setSettingsOpen(false);
       setMessage("Restored the previous workspace.");
     } catch (error) {
@@ -4217,6 +4281,11 @@ function Canvas() {
                 data: { ...edge.data, hovered: edge.id === hoveredWire?.id },
                 className: [edge.className, edge.id === hoveredWire?.id ? "wire-hovered" : ""].filter(Boolean).join(" "),
                 hidden: hiddenWires.has(edge.sourceHandle?.replace(/-out$/, "") ?? "") }))}
+              onNodeMouseEnter={(_event, node) => {
+                // Hover prefetches the lazy decode so Play/drag/edit are instant.
+                prefetchAudioSource(node.data.sourceId);
+                for (const sample of Object.values(node.data.rack?.samples ?? {})) prefetchAudioSource(sample.sourceId);
+              }}
               onEdgeMouseEnter={(event, edge) => setWireHover({ id: edge.id, x: event.clientX, y: event.clientY })}
               onEdgeMouseLeave={() => setWireHover(null)}
               onMoveStart={() => setWireHover(null)}

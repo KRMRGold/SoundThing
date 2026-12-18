@@ -110,7 +110,13 @@ export async function prepareAudioSource(bytes: ArrayBuffer): Promise<PreparedAu
   return { audio, ...describeAudio(audio) };
 }
 
+// Waveform peaks are cached per decoded buffer: describing the same audio
+// again (duplicate cards, slices, re-open) reuses the first calculation.
+const describedAudio = new WeakMap<AudioBuffer, DecodedSource>();
+
 export function describeAudio(audio: AudioBuffer): DecodedSource {
+  const cached = describedAudio.get(audio);
+  if (cached) return cached;
   const channel = audio.getChannelData(0);
   const bucketCount = 72;
   const bucketSize = Math.max(1, Math.floor(channel.length / bucketCount));
@@ -124,15 +130,73 @@ export function describeAudio(audio: AudioBuffer): DecodedSource {
     return peak;
   });
 
-  return { duration: audio.duration, waveform };
+  const described = { duration: audio.duration, waveform };
+  describedAudio.set(audio, described);
+  return described;
+}
+
+// Lazy sources: a restored/opened project registers every source with its
+// persisted duration + waveform peaks and a loader, but decodes nothing up
+// front. The first play/select/hover (or edit/export) decodes that one
+// source; concurrent requests share the in-flight decode, and cards that
+// share a sourceId (duplicates, slices) share the one decoded buffer.
+export type LazyAudioSource = DecodedSource & {
+  load: () => Promise<PreparedAudioSource>;
+};
+
+type LazyEntry = LazyAudioSource & { promise?: Promise<AudioBuffer | undefined> };
+const lazySources = new Map<string, LazyEntry>();
+const decodedListeners = new Set<(sourceId: string) => void>();
+
+export function subscribeToDecodedAudio(listener: (sourceId: string) => void) {
+  decodedListeners.add(listener);
+  return () => { decodedListeners.delete(listener); };
+}
+
+export function registerLazyAudioSource(sourceId: string, source: LazyAudioSource) {
+  if (!sourceId || buffers.has(sourceId) || lazySources.has(sourceId)) return;
+  lazySources.set(sourceId, { ...source });
+}
+
+export function hasLazyAudioSource(sourceId: string) {
+  return lazySources.has(sourceId) && !buffers.has(sourceId);
 }
 
 export function retainAudioSource(sourceId: string, source: PreparedAudioSource) {
-  if (!buffers.has(sourceId)) buffers.set(sourceId, new Tone.ToneAudioBuffer(source.audio));
+  if (buffers.has(sourceId)) return;
+  // Share one ToneAudioBuffer wrapper per decoded AudioBuffer, so duplicate
+  // cards/slices referencing the same audio never hold a second copy.
+  const shared = [...buffers.values()].find((buffer) => buffer.get() === source.audio);
+  buffers.set(sourceId, shared ?? new Tone.ToneAudioBuffer(source.audio));
+  decodedListeners.forEach((listener) => listener(sourceId));
 }
 
 export function getDecodedAudio(sourceId: string): AudioBuffer | undefined {
   return buffers.get(sourceId)?.get();
+}
+
+/** Decode a lazy source now (first play/edit), sharing one in-flight decode. */
+export function ensureAudioSource(sourceId: string): Promise<AudioBuffer | undefined> {
+  const decoded = getDecodedAudio(sourceId);
+  if (decoded) return Promise.resolve(decoded);
+  const entry = lazySources.get(sourceId);
+  if (!entry) return Promise.resolve(undefined);
+  entry.promise ??= entry.load().then((source) => {
+    // The workspace may have switched (dispose/release) while decoding;
+    // only retain if this registration is still the live one.
+    if (lazySources.get(sourceId) !== entry) return undefined;
+    retainAudioSource(sourceId, source);
+    return getDecodedAudio(sourceId);
+  }, (error: unknown) => {
+    entry.promise = undefined;
+    throw error;
+  });
+  return entry.promise;
+}
+
+/** Fire-and-forget decode ahead of use (hover/select), errors surface on play. */
+export function prefetchAudioSource(sourceId: string) {
+  if (sourceId && hasLazyAudioSource(sourceId)) void ensureAudioSource(sourceId).catch(() => undefined);
 }
 
 export function releaseAudioSources(sourceIds: Iterable<string>) {
@@ -144,8 +208,11 @@ export function releaseAudioSources(sourceIds: Iterable<string>) {
     if (released.has(sourceId)) bank.dispose();
   }
   for (const sourceId of released) {
-    buffers.get(sourceId)?.dispose();
+    lazySources.delete(sourceId);
+    const buffer = buffers.get(sourceId);
     buffers.delete(sourceId);
+    // A wrapper shared with a surviving sourceId must stay alive.
+    if (buffer && ![...buffers.values()].includes(buffer)) buffer.dispose();
   }
 }
 
@@ -303,13 +370,26 @@ export function subscribeToNoteActivity(id: string, listener: () => void) {
   };
 }
 
-export function triggerDrumPad({ id, sourceId, sampleEnd, volumeDb, rack }: DrumTarget, index: number, velocity: number) {
+export function triggerDrumPad(target: DrumTarget, index: number, velocity: number) {
+  const { id, sourceId, sampleEnd, volumeDb, rack } = target;
   if (index < 0 || index >= rackPadCount(rack)) return;
   const sample = rack.samples?.[index];
   const pad = sample ?? rackSlice(rack, index, sampleEnd);
   const padSourceId = sample?.sourceId ?? sourceId;
   const audio = getDecodedAudio(padSourceId);
-  if (!pad || !audio || pad.start >= audio.duration) return;
+  if (!pad) return;
+  if (!audio) {
+    // Lazy source: decode, then trigger unless the press was already
+    // released (gate/hold) in the meantime.
+    if (!hasLazyAudioSource(padSourceId)) return;
+    let cancelled = false;
+    let release: (() => void) | undefined;
+    void ensureAudioSource(padSourceId).then(() => {
+      if (!cancelled) release = triggerDrumPad(target, index, velocity);
+    }).catch(() => undefined);
+    return () => { cancelled = true; release?.(); };
+  }
+  if (pad.start >= audio.duration) return;
   let banks = rackBanks.get(id);
   if (!banks) rackBanks.set(id, banks = new Map());
   if (pad.choke && padAudible(rack, index, sampleEnd)) {
@@ -605,7 +685,9 @@ export async function playSoundThing(
   const start = { settings, tempo };
   pendingStarts.set(soundThingId, start);
   try {
-    await resumeAudioEngine();
+    // First play of a lazily-restored source decodes it here, so Play never
+    // finds a silent/missing buffer; later plays hit the decoded cache.
+    await Promise.all([resumeAudioEngine(), ensureAudioSource(sourceId)]);
     if (pendingStarts.get(soundThingId) !== start) return false;
   } finally {
     if (pendingStarts.get(soundThingId) === start) pendingStarts.delete(soundThingId);
@@ -744,13 +826,14 @@ export function disposeAudioEngine(masterBpm = defaultBpm): void {
   for (const id of syncedLoops.keys()) stopSoundThing(id);
   resetCardMixer();
   tempoClock = new TempoClock(masterBpm);
-  releaseAudioSources(buffers.keys());
+  releaseAudioSources([...buffers.keys(), ...lazySources.keys()]);
   pausedOffsets.clear();
 }
 
 export function inspectAudioEngine() {
   return {
     sources: [...buffers.keys()],
+    lazySources: [...lazySources.keys()].filter((id) => !buffers.has(id)),
     playing: [...players].map(([id, active]) => ({
       id,
       position: currentPosition(active),

@@ -1,4 +1,4 @@
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { strFromU8, strToU8, unzip, zipSync, type Zippable } from "fflate";
 import { instrumentRanges, maxTransposeSemitones, validGateLength } from "../audio/instrumentSettings";
 import { defaultBpm, isBeatOffset, isBeatOrigin, isBpm } from "../audio/tempo";
 import { hasPadVoiceSettings, isDrumSlice, isPadSample, legacyMaxDrumPads, maxDrumPads, padsPerPage, rackPadCount, visibleDrumPads, validPadVoiceSettings } from "../audio/drumRack";
@@ -24,6 +24,18 @@ import { defaultMasterEq, isEqSettings, masterEqIsDefault, type EqSettings } fro
 import { isRackSequence, isSequencerSettings } from "../audio/sequencer";
 
 const PROJECT_FORMAT = "soundthing-project";
+
+function hasAudioSignature(bytes: Uint8Array) {
+  const text = (offset: number, length: number) =>
+    String.fromCharCode(...bytes.subarray(offset, offset + length));
+  if (bytes.length < 12) return false;
+  return (text(0, 4) === "RIFF" && text(8, 4) === "WAVE")
+    || (text(0, 4) === "FORM" && ["AIFF", "AIFC"].includes(text(8, 4)))
+    || text(0, 4) === "OggS" || text(0, 4) === "fLaC" || text(4, 4) === "ftyp"
+    || text(0, 3) === "ID3"
+    || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)
+    || (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3);
+}
 const SAMPLER_VERSION = 1;
 const INSTRUMENT_VERSION = 2;
 const TEMPO_VERSION = 3;
@@ -378,7 +390,7 @@ export async function createProjectFile(
   }
 
   const audioSources: ProjectAudioSource[] = [];
-  const archive: Record<string, Uint8Array> = {};
+  const archive: Zippable = {};
 
   for (const [index, source] of sources.entries()) {
     const archivePath = `audio/source-${index + 1}.bin`;
@@ -391,7 +403,7 @@ export async function createProjectFile(
       waveform: source.waveform,
       archivePath,
     });
-    archive[archivePath] = new Uint8Array(await source.blob.arrayBuffer());
+    archive[archivePath] = [new Uint8Array(await source.blob.arrayBuffer()), { level: 0 }];
   }
 
   const hasSyncGroups = validateLoopLinks(normalized);
@@ -517,7 +529,12 @@ export async function createProjectFile(
 export async function readProjectFile(file: File): Promise<ImportedProject> {
   let archive: Record<string, Uint8Array>;
   try {
-    archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    // Async unzip decompresses entries in parallel workers where available;
+    // sync inflate of a many-source project blocked open for seconds.
+    archive = await new Promise((resolve, reject) => {
+      unzip(bytes, (error, data) => error ? reject(error) : resolve(data));
+    });
   } catch {
     throw new Error("This file is not a valid soundThing project archive.");
   }
@@ -646,6 +663,12 @@ export async function readProjectFile(file: File): Promise<ImportedProject> {
     const bytes = archive[item.archivePath];
     if (!bytes || bytes.byteLength !== item.size) {
       throw new Error(`Audio data for "${item.name}" is missing or incomplete.`);
+    }
+    // Lazy decode means open no longer proves decodability; a cheap
+    // container-signature check still rejects non-audio payloads before
+    // the workspace is replaced. Deep corruption surfaces on first play.
+    if (!hasAudioSignature(bytes)) {
+      throw new Error(`Audio in "${item.name}" could not be decoded.`);
     }
 
     return {

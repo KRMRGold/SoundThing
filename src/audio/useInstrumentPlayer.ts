@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
-import { createInstrumentVoiceBank, isAudioEngineRunning, resumeAudioEngine, stopDrumRack, triggerDrumPad, type DrumTarget } from "./engine";
+import { createInstrumentVoiceBank, ensureAudioSource, getDecodedAudio, isAudioEngineRunning, resumeAudioEngine, stopDrumRack, triggerDrumPad, type DrumTarget } from "./engine";
 import { midiNoteForPad, padForMidiNote, padKeys, padsPerPage, padUsesGate, rackPadCount, rackSlice, sameRackVoiceSettings } from "./drumRack";
 import { instrumentRanges, type InstrumentSettings } from "./instrumentSettings";
 import type { MidiNote } from "./midiMessages";
@@ -177,8 +177,12 @@ export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message:
         }
       }
     }
-    if (!running) {
-      void resumeAudioEngine().then(start, () => {
+    // First note on a lazily-restored instrument/rack decodes its source
+    // before the bank is created, instead of throwing "not loaded".
+    const lazy = playable.some((entry) => !getDecodedAudio(entry.sourceId));
+    if (!running || lazy) {
+      void Promise.all([resumeAudioEngine(),
+        ...playable.map((entry) => ensureAudioSource(entry.sourceId).catch(() => undefined))]).then(start, () => {
         if (previousGeneration === generation.current) onError("The browser could not start audio.");
       });
     } else {
