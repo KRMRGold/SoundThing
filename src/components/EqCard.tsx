@@ -21,7 +21,7 @@ const formatFrequency = (frequency: number) => frequency >= 1000
   : `${Math.round(frequency)} Hz`;
 
 function EqGraph({ cardId, settings, selected, onSelect, onBand }: {
-  cardId: string;
+  cardId?: string;
   settings: EqSettings;
   selected: number;
   onSelect: (index: number) => void;
@@ -149,9 +149,12 @@ function EqGraph({ cardId, settings, selected, onSelect, onBand }: {
   </div>;
 }
 
-export default function EqCard({ settings, onChange, ...ports }: EffectCardPorts & {
+export function EqEditor({ settings, onChange, spectrumCardId, modulation = false, showGain = false }: {
   settings: EqSettings;
   onChange: (settings: EqSettings) => void;
+  spectrumCardId?: string;
+  modulation?: boolean;
+  showGain?: boolean;
 }) {
   const [selected, setSelected] = useState(1);
   const band = settings.bands[selected];
@@ -161,10 +164,8 @@ export default function EqCard({ settings, onChange, ...ports }: EffectCardPorts
     const bands = settings.bands.map((current, i) => i === index ? { ...current, ...changes } : current) as EqSettings["bands"];
     onChange({ ...settings, bands });
   };
-  return <EffectCard {...ports} kind="eq" bypass={settings.bypass} gainDb={settings.outputGainDb}
-    onGainChange={outputGainDb => onChange({ ...settings, outputGainDb })}
-    onBypass={() => onChange({ ...settings, bypass: !settings.bypass })}>
-    <EqGraph cardId={ports.id} settings={settings} selected={selected} onSelect={setSelected} onBand={onBand} />
+  return <>
+    <EqGraph cardId={spectrumCardId} settings={settings} selected={selected} onSelect={setSelected} onBand={onBand} />
     <div className="eq-bands nodrag nopan nowheel" role="group" aria-label="EQ band">
       {eqBandLabels.map((label, index) => <button key={label} type="button" aria-pressed={selected === index}
         onClick={() => setSelected(index)}>
@@ -172,11 +173,11 @@ export default function EqCard({ settings, onChange, ...ports }: EffectCardPorts
       </button>)}
     </div>
     <div className="effect-knobs eq-knobs">
-      <CardKnob label="Frequency" modulationParameter={`eqBand${selected + 1}Frequency` as ParameterId}
+      <CardKnob label="Frequency" modulationParameter={modulation ? `eqBand${selected + 1}Frequency` as ParameterId : undefined}
         min={0} max={3} step={0.001} resetValue={Math.log10(defaults.frequency / minEqFrequency)}
         value={Math.log10(band.frequency / minEqFrequency)} display={formatFrequency(band.frequency)}
         onChange={value => onBand(selected, { frequency: Math.min(maxEqFrequency, Math.round(minEqFrequency * 10 ** value)) })} />
-      <CardKnob label="Band gain" modulationParameter={`eqBand${selected + 1}Gain` as ParameterId}
+      <CardKnob label="Band gain" modulationParameter={modulation ? `eqBand${selected + 1}Gain` as ParameterId : undefined}
         min={-maxEqGainDb} max={maxEqGainDb} step={0.5} resetValue={0} value={band.gainDb}
         display={value => `${value > 0 ? "+" : ""}${value} dB`}
         onChange={gainDb => onBand(selected, { gainDb })} />
@@ -184,6 +185,20 @@ export default function EqCard({ settings, onChange, ...ports }: EffectCardPorts
         value={peaking ? band.q : 0.7} display={peaking ? band.q.toFixed(1) : "fixed"}
         disabled={!peaking} title={peaking ? undefined : "Shelf slope is fixed by the WebAudio biquad"}
         onChange={q => onBand(selected, { q })} />
+      {showGain && <CardKnob label="Gain" min={-24} max={24} step={0.5} resetValue={0}
+        value={settings.outputGainDb ?? 0} display={value => `${value > 0 ? "+" : ""}${value} dB`}
+        onChange={outputGainDb => onChange({ ...settings, outputGainDb })} />}
     </div>
+  </>;
+}
+
+export default function EqCard({ settings, onChange, ...ports }: EffectCardPorts & {
+  settings: EqSettings;
+  onChange: (settings: EqSettings) => void;
+}) {
+  return <EffectCard {...ports} kind="eq" bypass={settings.bypass} gainDb={settings.outputGainDb}
+    onGainChange={outputGainDb => onChange({ ...settings, outputGainDb })}
+    onBypass={() => onChange({ ...settings, bypass: !settings.bypass })}>
+    <EqEditor settings={settings} onChange={onChange} spectrumCardId={ports.id} modulation />
   </EffectCard>;
 }

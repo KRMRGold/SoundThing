@@ -634,6 +634,13 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .master-limiter-ceiling .range-slider { width: 72px; }
 .master-limiter-reduction { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .master-limiter-reduction[data-active="false"] { visibility: hidden; }
+.master-eq-wrap { position: relative; display: inline-flex; flex-shrink: 0; }
+.master-eq-toggle { min-width: 40px; flex-shrink: 0; }
+.master-eq-toggle[aria-pressed="true"] { color: #c3e2cc; border-color: #66826d; background: #25342a; }
+.master-eq-panel { position: absolute; bottom: calc(100% + 10px); right: 0; width: 544px; max-width: calc(100vw - 24px); padding: 12px 16px 14px; background: var(--design-panel, #211c17); border: 1px solid var(--design-border, #423a30); border-radius: 12px; box-shadow: 0 18px 48px rgba(0,0,0,.55); z-index: 60; }
+.master-eq-head { display: flex; align-items: center; justify-content: space-between; }
+.master-eq-bypass { border: 1px solid #51453a; border-radius: 5px; padding: 4px 10px; background: #231e1a; font: inherit; font-size: 12px; cursor: pointer; }
+.master-eq-panel .eq-knobs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .master-volume { display: inline-flex; align-items: center; }
 .master-volume .card-knob { min-width: 0; grid-template-columns: auto auto 54px; align-items: center; column-gap: 5px; }
 .master-volume .card-knob-body { width: 26px; height: 26px; grid-area: 1 / 2; }

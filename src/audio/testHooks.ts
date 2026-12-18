@@ -1,5 +1,6 @@
 import * as Tone from "tone";
 import { inspectAudioEngine } from "./engine";
+import { masterLimiterNode, setMasterLimiter } from "./masterLimiter";
 
 declare global {
   interface Window {
@@ -12,7 +13,10 @@ export function installAudioTestHooks() {
   const analyser = context.createAnalyser();
   analyser.fftSize = 8192;
   analyser.smoothingTimeConstant = 0;
-  Tone.getDestination().connect(analyser);
+  // Tap after the master chain (volume -> EQ -> limiter), not at Tone's
+  // destination, so tests hear master EQ/limiter changes.
+  setMasterLimiter();
+  Tone.connect(masterLimiterNode() as never, analyser);
 
   const waveform = new Float32Array(analyser.fftSize);
   const spectrum = new Float32Array(analyser.frequencyBinCount);

@@ -36,6 +36,14 @@ function isEqBand(value: unknown): value is EqBand {
     && typeof q === "number" && q >= minEqQ && q <= maxEqQ;
 }
 
+export const defaultMasterEq: EqSettings = { ...defaultEq, bands: defaultEq.bands.map(band => ({ ...band })) as EqSettings["bands"] };
+
+export function masterEqIsDefault(settings: EqSettings) {
+  return !settings.bypass && (settings.outputGainDb ?? 0) === 0
+    && settings.bands.every((band, index) => band.frequency === defaultEq.bands[index].frequency
+      && band.gainDb === 0 && band.q === defaultEq.bands[index].q);
+}
+
 export function isEqSettings(value: unknown): value is EqSettings {
   if (!value || typeof value !== "object") return false;
   const { type, bands, outputGainDb, bypass } = value as Partial<EqSettings>;

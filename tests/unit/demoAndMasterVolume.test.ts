@@ -91,3 +91,29 @@ test("master limiter settings validate volume range", () => {
   expect(isMasterLimiterSettings({ enabled: true, ceiling: -1, volumeDb: 13 })).toBe(false);
   expect(isMasterLimiterSettings({ enabled: true, ceiling: -1, volumeDb: -61 })).toBe(false);
 });
+
+test("master EQ round-trips at format 54 and is rejected below it", async () => {
+  const { defaultMasterEq } = await import("../../src/audio/eq");
+  const eq = { ...defaultMasterEq, bypass: true, outputGainDb: 3,
+    bands: defaultMasterEq.bands.map((band, i) => i === 1 ? { ...band, gainDb: -9 } : band) as typeof defaultMasterEq.bands };
+  const archive = await createProjectFile([thing], [source], 120, undefined,
+    { enabled: true, ceiling: -1, volumeDb: 0 }, undefined, eq);
+  const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(files["manifest.json"]));
+  expect(manifest.version).toBe(54);
+  expect(manifest.masterEq.bypass).toBe(true);
+  const read = await readProjectFile(archive);
+  expect(read.masterEq?.bands[1].gainDb).toBe(-9);
+  expect(read.masterEq?.outputGainDb).toBe(3);
+
+  manifest.version = 53;
+  files["manifest.json"] = strToU8(JSON.stringify(manifest));
+  const downgraded = new Blob([zipSync(files)], { type: "application/zip" });
+  await expect(readProjectFile(downgraded)).rejects.toThrow("Master EQ requires project format 54");
+
+  const flat = await createProjectFile([thing], [source], 120, undefined,
+    { enabled: true, ceiling: -1, volumeDb: 0 }, undefined, defaultMasterEq);
+  const flatManifest = JSON.parse(strFromU8(unzipSync(new Uint8Array(await flat.arrayBuffer()))["manifest.json"]));
+  expect(flatManifest.version).toBeLessThan(54);
+  expect(flatManifest.masterEq).toBeUndefined();
+});

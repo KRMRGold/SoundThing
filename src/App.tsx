@@ -108,7 +108,7 @@ import ReverbCard from "./components/ReverbCard";
 import DuckerCard from "./components/DuckerCard";
 import DynamicsCard from "./components/DynamicsCard";
 import EqCard from "./components/EqCard";
-import { defaultEq } from "./audio/eq";
+import { defaultEq, defaultMasterEq, type EqSettings } from "./audio/eq";
 import { defaultCompressor, defaultDistortion, defaultLimiter, defaultMasterLimiter, type MasterLimiterSettings } from "./audio/dynamics";
 import { setMasterLimiter } from "./audio/masterLimiter";
 import ModulationCard, { type ModulationDestination } from "./components/ModulationCard";
@@ -814,8 +814,8 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     ...(modulationLinks.length && { modulations: modulationLinks }) };
 }
 
-function snapshotKey({ soundThings, masterBpm: bpm, masterLimiter, routing, colorGroups }: Omit<WorkspaceSnapshot, "hasUnsavedChanges">) {
-  return JSON.stringify([bpm ?? defaultBpm, masterLimiter ?? defaultMasterLimiter, soundThings, routing ?? null, colorGroups ?? null]);
+function snapshotKey({ soundThings, masterBpm: bpm, masterLimiter, masterEq, routing, colorGroups }: Omit<WorkspaceSnapshot, "hasUnsavedChanges">) {
+  return JSON.stringify([bpm ?? defaultBpm, masterLimiter ?? defaultMasterLimiter, masterEq ?? defaultMasterEq, soundThings, routing ?? null, colorGroups ?? null]);
 }
 
 function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
@@ -1155,12 +1155,19 @@ function Canvas() {
   const [masterBpm, setMasterBpm] = useState(defaultBpm);
   const [masterLimiter, setMasterLimiterState] = useState<MasterLimiterSettings>(defaultMasterLimiter);
   const masterLimiterRef = useRef<MasterLimiterSettings>(defaultMasterLimiter);
+  const [masterEq, setMasterEqState] = useState<EqSettings>(defaultMasterEq);
+  const masterEqRef = useRef<EqSettings>(defaultMasterEq);
   const applyMasterLimiter = useCallback((settings: MasterLimiterSettings) => {
     masterLimiterRef.current = settings;
     setMasterLimiterState(settings);
-    setMasterLimiter(settings);
+    setMasterLimiter(settings, masterEqRef.current);
   }, []);
-  useEffect(() => { setMasterLimiter(masterLimiterRef.current); }, []);
+  const applyMasterEq = useCallback((settings: EqSettings) => {
+    masterEqRef.current = settings;
+    setMasterEqState(settings);
+    setMasterLimiter(masterLimiterRef.current, settings);
+  }, []);
+  useEffect(() => { setMasterLimiter(masterLimiterRef.current, masterEqRef.current); }, []);
   const [metronome, setMetronome] = useState(false);
   const [countIn, setCountIn] = useState(() => {
     try { return localStorage.getItem("soundthing-count-in") === "1"; } catch { return false; }
@@ -2537,7 +2544,7 @@ function Canvas() {
 
   const readWorkspace = useCallback((): WorkspaceSnapshot => {
     const snapshot = {
-      soundThings: storedSoundThings(nodesRef.current), masterBpm: masterBpmRef.current, masterLimiter: masterLimiterRef.current, routing: canvasRouting(nodesRef.current), colorGroups: colorGroupsRef.current,
+      soundThings: storedSoundThings(nodesRef.current), masterBpm: masterBpmRef.current, masterLimiter: masterLimiterRef.current, masterEq: masterEqRef.current, routing: canvasRouting(nodesRef.current), colorGroups: colorGroupsRef.current,
     };
     return { ...snapshot, ...currentProject.current, hasUnsavedChanges: snapshotKey(snapshot) !== lastSavedWorkspace.current };
   }, []);
@@ -2570,7 +2577,7 @@ function Canvas() {
     window.clearTimeout(autosaveTimer.current);
     autosaveTimer.current = window.setTimeout(flushAutosave, 600);
     return () => window.clearTimeout(autosaveTimer.current);
-  }, [nodes, masterBpm, masterLimiter, busy, colorGroups, flushAutosave]);
+  }, [nodes, masterBpm, masterLimiter, masterEq, busy, colorGroups, flushAutosave]);
   useEffect(() => {
     const flush = () => { window.clearTimeout(autosaveTimer.current); flushAutosave(); };
     const onVisibility = () => { if (document.visibilityState === "hidden") flush(); };
@@ -3225,20 +3232,21 @@ function Canvas() {
     const bpm = snapshot.masterBpm ?? defaultBpm;
     masterBpmRef.current = bpm;
     setMasterBpm(bpm);
+    applyMasterEq(snapshot.masterEq ?? defaultMasterEq);
     applyMasterLimiter(snapshot.masterLimiter ?? defaultMasterLimiter);
     disposeAudioEngine(bpm);
     setMetronome(false);
     for (const [sourceId, source] of audio) retainAudioSource(sourceId, source);
     currentProject.current = { projectHandle: snapshot.projectHandle, downloadName: snapshot.downloadName };
     lastSavedWorkspace.current = snapshot.hasUnsavedChanges ? null
-      : snapshotKey({ masterBpm: bpm, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter, soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes), colorGroups: colorGroupsRef.current });
+      : snapshotKey({ masterBpm: bpm, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter, masterEq: snapshot.masterEq ?? defaultMasterEq, soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes), colorGroups: colorGroupsRef.current });
 
-    lastAutosavedKey.current = snapshotKey({ masterBpm: bpm, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter,
+    lastAutosavedKey.current = snapshotKey({ masterBpm: bpm, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter, masterEq: snapshot.masterEq ?? defaultMasterEq,
       soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes), colorGroups: colorGroupsRef.current });
     restoredUnmeasured.current = new Set(nextNodes.map(node => node.id));
     setNodes(nextNodes);
     setWorkspaceNeedsFit(nextNodes.length > 0);
-  }, [applyMasterLimiter, cancelLayout, cancelMapping, cancelMidiLearning, history, makeEffect, makeModulator, makeNode, refreshHistoryControls, setNodes, setTarget, stopPattern, stopRackSequence, stopSequencer]);
+  }, [applyMasterEq, applyMasterLimiter, cancelLayout, cancelMapping, cancelMidiLearning, history, makeEffect, makeModulator, makeNode, refreshHistoryControls, setNodes, setTarget, stopPattern, stopRackSequence, stopSequencer]);
 
   const addFiles = useCallback(async (files: FileList | File[] | (() => Promise<File>), position: { x: number; y: number }) => {
     if (!beginOperation("Importing audio…")) return;
@@ -3467,7 +3475,7 @@ function Canvas() {
     if (!beginOperation("Saving project…")) return;
     try {
       const snapshot = readWorkspace();
-      const { soundThings, masterBpm, masterLimiter: limiterSettings, routing } = snapshot;
+      const { soundThings, masterBpm, masterLimiter: limiterSettings, masterEq: eqSettings, routing } = snapshot;
       let handle = saveAs ? undefined : snapshot.projectHandle;
       const suggestion = suggestedProjectName(snapshot.projectHandle?.name ?? snapshot.downloadName, saveAs);
       const filename = downloadFilename ?? `${suggestion}.soundthing`;
@@ -3486,7 +3494,7 @@ function Canvas() {
       }
 
       const sources = await loadAudioSources([...referencedSourceIds(soundThings, routing)]);
-      const project = await createProjectFile(soundThings, sources, masterBpm ?? defaultBpm, routing, limiterSettings, snapshot.colorGroups);
+      const project = await createProjectFile(soundThings, sources, masterBpm ?? defaultBpm, routing, limiterSettings, snapshot.colorGroups, eqSettings ?? defaultMasterEq);
       const location = handle ? { projectHandle: handle } : { downloadName: filename };
       if (handle) {
         await writeFile(handle, project);
@@ -3494,7 +3502,7 @@ function Canvas() {
         lastSavedWorkspace.current = snapshotKey(snapshot);
       }
       try {
-        await saveWorkspace({ soundThings, masterBpm, masterLimiter: limiterSettings, routing, colorGroups: snapshot.colorGroups, ...location, hasUnsavedChanges: false });
+        await saveWorkspace({ soundThings, masterBpm, masterLimiter: limiterSettings, masterEq: eqSettings, routing, colorGroups: snapshot.colorGroups, ...location, hasUnsavedChanges: false });
         lastAutosavedKey.current = snapshotKey(snapshot);
       } catch (error) {
         if (!handle) throw error;
@@ -3615,7 +3623,7 @@ function Canvas() {
       const importedThings = project.soundThings.map((thing) => remapSources(thing, sourceIdMap));
       const routing = remapRoutingSources(project.routing, sourceIdMap);
       const result = await replaceWorkspace({ soundThings: importedThings, hasUnsavedChanges: false,
-        masterBpm: project.masterBpm, masterLimiter: project.masterLimiter, routing, colorGroups: project.colorGroups, projectHandle, downloadName: projectHandle ? undefined : file.name }, previous, importedSources);
+        masterBpm: project.masterBpm, masterLimiter: project.masterLimiter, masterEq: project.masterEq, routing, colorGroups: project.colorGroups, projectHandle, downloadName: projectHandle ? undefined : file.name }, previous, importedSources);
       const resolvedAudio = new Map(Array.from(audio, ([id, source]) => [result.remappedIds.get(id)!, source]));
       applyWorkspace(result.current, resolvedAudio);
       setSettingsOpen(false);
@@ -4285,7 +4293,7 @@ function Canvas() {
           setMasterTempo(bpm);
           setNodes(nodesRef.current);
         }} /></label>
-        <MasterMeter selected={scopeCard && { id: scopeCard.id, name: scopeCard.data.sourceName }} limiter={masterLimiter} onLimiterChange={applyMasterLimiter} />
+        <MasterMeter selected={scopeCard && { id: scopeCard.id, name: scopeCard.data.sourceName }} limiter={masterLimiter} onLimiterChange={applyMasterLimiter} eq={masterEq} onEqChange={applyMasterEq} />
         <StorageStatus />
       </footer>
     </main>

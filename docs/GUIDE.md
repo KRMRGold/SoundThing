@@ -207,6 +207,7 @@ Use the small minus/plus and lock icons by a card's name to collapse its editors
 - **Keyboard shortcuts**: press **?** or the **?** toolbar button for the full list (save/undo/redo, duplicate, delete, knob keys, instrument/pad keys).
 - **Duplicate**: select one or more cards and press **Ctrl/⌘+D** to copy them with settings; wires/pattern/modulation between copied cards point at the copies.
 - **Master volume**: the **Volume** knob in the footer (next to the limiter) trims the whole mix before the master limiter, -60..+12 dB, double-click resets to 0 dB. It saves with the workspace and project (format 47 when non-zero).
+- **Master EQ**: the **EQ** button in the footer opens the master 4-band EQ (same graph, spectrum, band knobs, and Gain as the EQ card) as an overlay panel. It sits before the master limiter, so boosts still hit the ceiling. **Bypass** is gray when off and red when bypassed. Settings save with the workspace and project (format 54 when non-default).
 
 ## Appearance playground
 

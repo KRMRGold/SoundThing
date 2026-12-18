@@ -12,6 +12,7 @@ import { normalizeSampleFades, validLoopCrossfade, type SampleFades } from "../a
 import { normalizePatternSettings, type PatternSettings } from "../audio/patternCard";
 import { normalizeSequencerSettings, type SequencerSettings } from "../audio/sequencer";
 import { isMasterLimiterSettings, type MasterLimiterSettings } from "../audio/dynamics";
+import { isEqSettings, type EqSettings } from "../audio/eq";
 import { normalizeCreationState, type CreationState } from "../audio/creationState";
 
 const DATABASE_NAME = "soundthing-workspace";
@@ -64,6 +65,7 @@ export type WorkspaceSnapshot = {
   hasUnsavedChanges: boolean;
   masterBpm?: number;
   masterLimiter?: MasterLimiterSettings;
+  masterEq?: EqSettings;
   routing?: RoutingGraph;
   projectHandle?: FileSystemFileHandle;
   downloadName?: string;
@@ -323,6 +325,7 @@ export function loadWorkspaces() {
       colorGroups: normalizeColorGroups(record.colorGroups),
       masterBpm: isBpm(record.masterBpm) ? record.masterBpm : undefined,
       ...(isMasterLimiterSettings(record.masterLimiter) && { masterLimiter: record.masterLimiter }),
+      ...(isEqSettings(record.masterEq) && { masterEq: record.masterEq }),
       ...(record.routing && {
         routing: validateRouting(record.routing, new Set(record.soundThings.filter((card) => card.sourceId).map((card) => card.id)),
           new Set(record.soundThings.map((card) => card.id)), true, true, true, true, true, true, true, true, true,
