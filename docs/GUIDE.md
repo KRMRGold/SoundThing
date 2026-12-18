@@ -40,11 +40,11 @@ SoundThing reconnects MIDI automatically when the browser has saved permission f
 2. Press **SYNC** (below **Record from**) to beatmatch to master BPM; pick **Beat** or **Bar** launch quantize, hold **− / +** to bend tempo temporarily.
 3. Press **Play**. Trim rhythmic regions to whole beats for consistent repeats.
 
-Repitch changes the loop's speed and pitch together. Turning SYNC off frees the loop: the card's **BPM** knob (or exact playback BPM field) then sets its speed manually, keeping position while pitch follows speed.
+Repitch changes the loop's speed and pitch together. The card's **BPM** knob (or exact playback BPM field) is always visible; turning it while SYNC is on frees the loop, and it sets speed manually, keeping position while pitch follows speed.
 
 Turn **Beat Offset** up to move a loop later or down to move it earlier by up to half a beat. Hold **Ctrl** while dragging for finer adjustments. Double-click the knob or press **0** while focused to reset it.
 
-Once a loop has tempo (SYNC pressed once), **Beat 1** shows on the waveform. Drag the flag to the first beat; double-click or **Home** returns to trim start. It saves with the card and is used for master sync and linked loops.
+Once a loop has tempo (SYNC pressed, or BPM/Beat Offset adjusted), **Beat 1** shows on the waveform. Drag the flag to the first beat; double-click or **Home** returns to trim start. It saves with the card and is used for master sync and linked loops.
 
 For an ongoing link, drag the purple **Sync** output on a reference loop to the purple input on a follower loop (SYNC off on the follower). Followers match its BPM and align Beat 1 markers; remove the wire to unlink at the current BPM. Projects save the group.
 
@@ -130,7 +130,7 @@ The **Master** meter in the footer shows the peak level. **Clip** lights when th
 
 On a sample card in **Loop** mode, **Loop crossfade** blends the audio around each wrap while preserving the loop length. **Auto** keeps the original automatic de-clicking. Set **0 ms** to turn seam processing off, or choose up to **250 ms**. Short loops limit the blend to half the loop on each side. Fade In and Fade Out still apply independently.
 
-Give two loops tempo (press **SYNC** once on each, then turn it off on the follower), then drag the purple **Sync** output on the reference loop to the purple input on the follower. Remove the wire to disconnect it.
+Give two loops tempo (press **SYNC** once on each, then turn it off on the follower; BPM knob is always on the card), then drag the purple **Sync** output on the reference loop to the purple input on the follower. Remove the wire to disconnect it.
 
 Choose **EQ** in **Effects & modulation** for a 4-band parametric EQ (low shelf, two peaking bands, high shelf). Drag the colored band points on the big response graph (sideways for frequency, up/down for gain), or select a band and use the Frequency / Band gain / Q knobs — Q applies to the peaking bands; shelf slope is fixed. The live spectrum behind the curve shows the signal through the card. Band frequency and gain can be modulated, and the shared Gain knob trims the output.
 

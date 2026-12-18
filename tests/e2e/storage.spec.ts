@@ -100,7 +100,7 @@ test("opening the same multi-source archive five times stores one blob per disti
 test("an unsaved canvas can be kept or recovered exactly after opening a project and reloading", async ({ page }) => {
   await importAudio(page, source("original", "original.wav", 440));
   const item = page.locator(".sound-thing");
-  await item.getByRole("slider", { name: "Rate" }).press("End");
+  await item.getByRole("slider", { name: "BPM" }).press("End");
   await item.getByRole("slider", { name: "Level" }).press("Home");
   await item.getByRole("combobox", { name: "Mode" }).selectOption("loop");
   const position = await page.locator(".react-flow__node").evaluate((node) => node.style.transform);
@@ -129,7 +129,7 @@ test("an unsaved canvas can be kept or recovered exactly after opening a project
   await projectAction(page, "Restore previous workspace");
   await expect(page.getByText("Restored the previous workspace.", { exact: true })).toBeVisible();
   await expect(item.getByText("original.wav", { exact: true })).toBeVisible();
-  await expect(item.getByRole("slider", { name: "Rate" })).toHaveValue("2");
+  await expect(item.getByRole("slider", { name: "BPM" })).toHaveValue("240");
   await expect(item.getByRole("slider", { name: "Level" })).toHaveValue("-30");
   await expect(item.getByRole("combobox", { name: "Mode" })).toHaveValue("loop");
   await expect.poll(() => page.locator(".react-flow__node").evaluate((node) => node.style.transform)).toBe(position);
@@ -208,8 +208,8 @@ test("first load upgrades legacy files in place and new matching imports reuse t
   await importAudio(page, source("matching", "renamed.wav", 440));
   const things = page.locator(".sound-thing");
   await expect(things).toHaveCount(2);
-  await things.last().getByRole("slider", { name: "Rate" }).press("End");
-  await expect(things.first().getByRole("slider", { name: "Rate" })).toHaveValue("1");
+  await things.last().getByRole("slider", { name: "BPM" }).press("End");
+  await expect(things.first().getByRole("slider", { name: "BPM" })).toHaveValue("120");
   expect((await inventory(page)).sources).toHaveLength(1);
   const downloaded = page.waitForEvent("download");
   await projectAction(page, "Save");

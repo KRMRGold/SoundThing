@@ -178,10 +178,10 @@ test("opens a project saved by 0.3.0 with legacy settings and a full sample regi
   const duplicate = page.locator(".sound-thing").last();
   await expect(original.getByRole("slider", { name: "Start" })).toHaveValue("0");
   await expect(original.getByRole("slider", { name: "End" })).toHaveValue("2");
-  await expect(original.getByRole("slider", { name: "Rate" })).toHaveValue("1.25");
+  await expect(original.getByRole("slider", { name: "BPM" })).toHaveValue("150");
   await expect(original.getByRole("slider", { name: "Level" })).toHaveValue("-9");
   await expect(original.getByRole("combobox", { name: "Mode" })).toHaveValue("loop");
-  await expect(duplicate.getByRole("slider", { name: "Rate" })).toHaveValue("1");
+  await expect(duplicate.getByRole("slider", { name: "BPM" })).toHaveValue("120");
   await expect(duplicate.getByRole("combobox", { name: "Mode" })).toHaveValue("one-shot");
   await duplicate.getByRole("button", { name: "Play", exact: true }).press("Enter");
   await expectTone(page, 440);
@@ -231,9 +231,9 @@ test("keeps imported sources playable after the original moves and reopens a por
   await expect(third.getByText("dropped.wav", { exact: true })).toBeVisible();
 
   for (const card of [first, second, third]) await card.getByRole("combobox", { name: "Mode" }).selectOption("loop");
-  await second.getByRole("slider", { name: "Rate" }).press("End");
+  await second.getByRole("slider", { name: "BPM" }).press("End");
   await second.getByRole("slider", { name: "Level" }).press("Home");
-  await expect(first.getByRole("slider", { name: "Rate" })).toHaveValue("1");
+  await expect(first.getByRole("slider", { name: "BPM" })).toHaveValue("120");
   await expect(first.getByRole("slider", { name: "Level" })).toHaveValue("-6");
 
   await first.getByRole("button", { name: "Play", exact: true }).press("Enter");
@@ -256,7 +256,7 @@ test("keeps imported sources playable after the original moves and reopens a por
     nodes.map((node) => (node as HTMLElement).style.transform));
   await page.reload();
   await expect(page.locator(".sound-thing")).toHaveCount(3);
-  await expect(second.getByRole("slider", { name: "Rate" })).toHaveValue("2");
+  await expect(second.getByRole("slider", { name: "BPM" })).toHaveValue("240");
   await expect(second.getByRole("slider", { name: "Level" })).toHaveValue("-30");
   await expect.poll(() => page.locator(".react-flow__node").evaluateAll((nodes) =>
     nodes.map((node) => (node as HTMLElement).style.transform))).toEqual(positions);
@@ -269,7 +269,7 @@ test("keeps imported sources playable after the original moves and reopens a por
     await chooseProjectFile(otherPage, project);
     await expect(otherPage.getByText(/3 sound thing\(s\) and 2 audio source\(s\)/)).toBeVisible();
     const restored = otherPage.locator(".sound-thing");
-    await expect(restored.nth(1).getByRole("slider", { name: "Rate" })).toHaveValue("2");
+    await expect(restored.nth(1).getByRole("slider", { name: "BPM" })).toHaveValue("240");
     await restored.last().getByRole("button", { name: "Play", exact: true }).press("Enter");
     await expectTone(otherPage, 660);
   } finally {

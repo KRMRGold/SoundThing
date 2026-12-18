@@ -543,12 +543,12 @@ test("shared audio keeps independent regions, rate and level through playback an
   await second.getByRole("button", { name: "Play", exact: true }).press("Enter");
   await expectFrequency(page, 880);
   const originalLevel = await page.evaluate(() => window.__soundthingTest!.rms());
-  await second.getByRole("slider", { name: "Rate" }).press("End");
+  await second.getByRole("slider", { name: "BPM" }).press("End");
   await expectFrequency(page, 1760);
   await second.getByRole("slider", { name: "Level" }).press("Home");
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeLessThan(originalLevel / 4);
   await expect(first.getByRole("slider", { name: "Level" })).toHaveValue("-6");
-  await expect(first.getByRole("slider", { name: "Rate" })).toHaveValue("1");
+  await expect(first.getByRole("slider", { name: "BPM" })).toHaveValue("120");
   await first.getByRole("button", { name: "Play", exact: true }).press("Enter");
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().playing.length)).toBe(2);
   await expectFrequency(page, 440);
@@ -561,7 +561,7 @@ test("shared audio keeps independent regions, rate and level through playback an
   const readSettings = (sampler: Locator) => Promise.all([
     regionControl(sampler, "Start").inputValue(),
     regionControl(sampler, "End").inputValue(),
-    sampler.getByRole("slider", { name: "Rate" }).inputValue(),
+    sampler.getByRole("slider", { name: "BPM" }).inputValue(),
     sampler.getByRole("slider", { name: "Level" }).inputValue(),
     sampler.getByRole("combobox", { name: "Mode" }).inputValue(),
     sampler.getByRole("slider", { name: "Fade In", exact: true }).inputValue(),
@@ -671,8 +671,8 @@ test("simultaneous playheads follow their own regions and playback rates", async
   await expect(page.locator(".sound-thing")).toHaveCount(2);
   await dragRegion(page, first, 0.1, 0.38);
   await dragRegion(page, second, 0.62, 0.84);
-  await first.getByRole("slider", { name: "Rate" }).press("End");
-  await second.getByRole("slider", { name: "Rate" }).press("Home");
+  await first.getByRole("slider", { name: "BPM" }).press("End");
+  await second.getByRole("slider", { name: "BPM" }).press("Home");
 
   const regions = [];
   for (const sound of [first, second]) {
@@ -720,14 +720,14 @@ test("simultaneous playheads follow their own regions and playback rates", async
   }
 });
 
- test("rate is a rotary control and resets to original speed", async ({ page }) => {
+ test("BPM is a rotary control and resets to original tempo", async ({ page }) => {
   const card = await importSampler(page, makeToneWav({ segments: [{ freq: 440, seconds: 2 }] }));
-  const rate = card.getByRole("slider", { name: "Rate", exact: true });
-  await expect(rate).toHaveValue("1");
+  const rate = card.getByRole("slider", { name: "BPM", exact: true });
+  await expect(rate).toHaveValue("120");
   await rate.press("ArrowRight");
-  await expect(rate).toHaveValue("1.05");
+  await expect(rate).toHaveValue("121");
   await rate.dblclick();
-  await expect(rate).toHaveValue("1");
+  await expect(rate).toHaveValue("120");
 });
 
 test("level knob keeps its position when the readout changes width", async ({ page }) => {
@@ -784,17 +784,17 @@ test("Level boosts playback and Normalize keeps the selection and supports Undo"
 test("sample Pitch shifts audible pitch without changing playback rate", async ({ page }) => {
   const card = await importSampler(page, makeToneWav({ segments: [{ freq: 440, seconds: 4 }] }));
   await card.getByRole("combobox", { name: "Mode" }).selectOption("loop");
-  const rate = card.getByRole("slider", { name: "Rate", exact: true });
+  const rate = card.getByRole("slider", { name: "BPM", exact: true });
   const pitch = card.getByRole("slider", { name: "Pitch", exact: true });
   await pitch.fill("12");
-  await expect(rate).toHaveValue("1");
+  await expect(rate).toHaveValue("120");
   await card.getByRole("button", { name: "Play", exact: true }).press("Enter");
   await expectFrequency(page, 880);
   await pitch.fill("-12");
   await expectFrequency(page, 220);
   await pitch.press("0");
   await expectFrequency(page, 440);
-  await expect(rate).toHaveValue("1");
+  await expect(rate).toHaveValue("120");
 });
 
 test("stereo Width adjusts the side signal, preserves mono and reopens with the project", async ({ page }, testInfo) => {

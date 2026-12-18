@@ -434,7 +434,12 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const loopTempo = data.loop ? data.tempo : undefined;
   const referenceId = loopTempo?.linkReferenceId;
   const followsTempo = loopTempo?.sync === "repitch";
-  const manualLoopTempo = followsTempo ? undefined : loopTempo;
+  const bpmOriginal = data.tempo?.originalBpm ?? masterBpm;
+  const changePlaybackRate = (playbackRate: number) => {
+    if (!data.tempo) data.onTempoChange(id, { originalBpm: masterBpm, sync: "off", quantize: "none" });
+    else if (followsTempo) data.onTempoChange(id, { ...data.tempo, sync: "off", quantize: "none" });
+    data.onSettingsChange(id, { playbackRate });
+  };
   const updateRegion = (region: { sampleStart: number; sampleEnd: number }) => {
     data.onSettingsChange(id, region);
   };
@@ -618,16 +623,16 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
       {!instrument && !rack && <div className="card-performance">
         {referenceId && loopTempo ? <output className="linked-playback-bpm" aria-label="Linked playback BPM">
           {Number((loopTempo.originalBpm * data.playbackRate).toFixed(2))} BPM
-        </output> : manualLoopTempo ? <PlaybackTempoControl originalBpm={manualLoopTempo.originalBpm} rate={data.playbackRate}
-          onRateChange={(playbackRate) => data.onSettingsChange(id, { playbackRate })} /> : !followsTempo && <CardKnob id={`rate-${id}`} label="Rate" min={0.5} max={2} step={0.05}
-          value={data.playbackRate} resetValue={1} display={(rate) => `${rate.toFixed(2)}×`}
-          onChange={(playbackRate) => data.onSettingsChange(id, { playbackRate })} />}
+        </output> : <PlaybackTempoControl originalBpm={bpmOriginal}
+          rate={followsTempo ? masterBpm / bpmOriginal : data.playbackRate}
+          onRateChange={changePlaybackRate} />}
         <CardKnob label="Pitch" min={-maxSamplePitch} max={maxSamplePitch} step={1} resetValue={0}
           value={data.samplePitch ?? 0} display={value => `${value > 0 ? "+" : ""}${value} st`}
           title="Shift pitch in semitones without changing Rate or BPM"
           onChange={samplePitch => data.onCardChange(id, { samplePitch: samplePitch || undefined })} />
-        {loopTempo && <BeatOffsetControl value={loopTempo.offsetBeats ?? 0}
-          onChange={(offsetBeats) => data.onTempoChange(id, { ...loopTempo, offsetBeats: offsetBeats || undefined })} />}
+        <BeatOffsetControl value={data.tempo?.offsetBeats ?? 0}
+          onChange={(offsetBeats) => data.onTempoChange(id, { ...(data.tempo ?? { originalBpm: masterBpm, sync: "off" as const, quantize: "none" as const }),
+            offsetBeats: offsetBeats || undefined })} />
         {data.loop && <CardKnob label="Loop crossfade" min={-1} max={maxLoopCrossfadeMs} step={1} resetValue={-1}
           value={data.loopCrossfadeMs ?? -1} display={value => value < 0 ? "Auto" : `${value} ms`}
           title="Blend the end and beginning at each wrap. Auto uses the original de-click. 0 ms turns it off."

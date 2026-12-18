@@ -346,7 +346,7 @@ test("loop controls follow master BPM and preserve the original tempo on reload 
   const card = page.locator(".sound-thing");
   await card.getByRole("combobox", { name: "Mode" }).selectOption("loop");
   await seedTempo(page, card, "120", true);
-  await expect(card.getByRole("spinbutton", { name: "Playback BPM", exact: true })).toHaveCount(0);
+  await expect(card.getByRole("spinbutton", { name: "Playback BPM", exact: true })).toHaveValue("120");
   await card.getByRole("combobox", { name: "Sync launch quantize" }).selectOption("beat");
   const master = page.getByRole("spinbutton", { name: "Master BPM" });
   await fillBpm(master, "90");

@@ -249,10 +249,10 @@ test("waveform, settings and transport interactions stay inside the sound card",
   await drag(page, endCenter, { x: endCenter.x, y: endCenter.y - 16 });
   expect(Number(await end.inputValue())).toBeGreaterThan(beforeEnd);
 
-  const rate = card.getByRole("slider", { name: "Rate" });
+  const rate = card.getByRole("slider", { name: "BPM" });
   const rateCenter = await center(rate);
   await drag(page, rateCenter, { x: rateCenter.x, y: rateCenter.y - 24 });
-  expect(Number(await rate.inputValue())).toBeGreaterThan(1.2);
+  expect(Number(await rate.inputValue())).toBeGreaterThan(144);
   const level = card.getByRole("slider", { name: "Level" });
   const levelCenter = await center(level);
   await drag(page, levelCenter, { x: levelCenter.x, y: levelCenter.y + 26 });
