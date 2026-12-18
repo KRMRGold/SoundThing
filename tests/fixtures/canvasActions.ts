@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 type AudioFile = { name: string; mimeType: string; buffer: Uint8Array };
-type ProjectAction = "Open project" | "Save" | "Restore previous workspace";
+type ProjectAction = "New" | "Open project" | "Save" | "Restore previous workspace";
 
 export function readyCanvas(page: Page) {
   return page.locator(".react-flow:not([inert])").waitFor();

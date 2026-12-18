@@ -486,3 +486,26 @@ test("autosave restores un-made drawing and staged tool after reload, then Make 
   await restored.getByRole("button", { name: "Make sample card →", exact: true }).click();
   await expect(page.getByRole("article", { name: "Drawn waveform.wav" })).toBeVisible();
 });
+
+test("New confirms, clears to a blank project, and keeps the old canvas recoverable", async ({ page }) => {
+  await page.getByRole("button", { name: "Sound", exact: true }).click();
+  await expect(page.getByRole("article", { name: "Blank sound", exact: true })).toBeVisible();
+  await page.waitForTimeout(1200); // autosaved, still unsaved to a project file
+  // Toolbar New, cancel: canvas kept.
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByRole("group", { name: "Project", exact: true })
+    .getByRole("button", { name: "New", exact: true }).click();
+  await expect(page.getByRole("article", { name: "Blank sound", exact: true })).toBeVisible();
+  // Settings New, confirm: blank project.
+  page.once("dialog", (dialog) => dialog.accept());
+  await projectAction(page, "New");
+  await expect(page.getByRole("heading", { name: "Make a sound thing." })).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(0);
+  // Blank survives reload (autosave replaced, not just the view).
+  await page.reload();
+  await readyCanvas(page);
+  await expect(page.getByRole("heading", { name: "Make a sound thing." })).toBeVisible();
+  // Old canvas is in the recovery slot.
+  await projectAction(page, "Restore previous workspace");
+  await expect(page.getByRole("article", { name: "Blank sound", exact: true })).toBeVisible();
+});

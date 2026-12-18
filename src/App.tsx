@@ -3676,6 +3676,36 @@ function Canvas() {
     }
   }, [applyWorkspace, beginOperation, captureActive, finishOperation, readWorkspace]);
 
+  const newProject = useCallback(async () => {
+    if (captureActive.current || !beginOperation("Starting new project…")) return;
+    try {
+      const current = readWorkspace();
+      const hasWork = current.soundThings.length > 0 || routingEffects(current.routing).length > 0
+        || (current.routing?.modulators?.length ?? 0) > 0;
+      if (!hasWork && !current.hasUnsavedChanges) {
+        setMessage("Already a blank project.");
+        return;
+      }
+      if (!window.confirm(
+        "Start a new project? The current canvas will be kept under Restore previous workspace.",
+      )) {
+        setMessage("Kept the current workspace.");
+        return;
+      }
+      const blank: WorkspaceSnapshot = { soundThings: [], hasUnsavedChanges: false,
+        masterBpm: defaultBpm, masterLimiter: defaultMasterLimiter, masterEq: defaultMasterEq };
+      const result = await replaceWorkspace(blank, current);
+      applyWorkspace(result.current, new Map());
+      setSettingsOpen(false);
+      setHasPreviousWorkspace(true);
+      setMessage("New blank project. The previous canvas is under Restore previous workspace in Settings.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "New project could not be started.");
+    } finally {
+      finishOperation();
+    }
+  }, [applyWorkspace, beginOperation, captureActive, finishOperation, readWorkspace]);
+
   const onDrop = useCallback((event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     if (operationInProgress.current) return;
@@ -3946,6 +3976,8 @@ function Canvas() {
           </div>
           <div className="toolbar-group" role="group" aria-label="Project">
             <span className="toolbar-group-label" aria-hidden="true">Project</span>
+            <button type="button" className="toolbar-button" title="New project"
+              disabled={busy !== null || capturing} onClick={() => void newProject()}>New</button>
             <button type="button" className="toolbar-button" title="Save (Ctrl or Command + S)"
               disabled={busy !== null} onClick={() => void saveProject()}>Save</button>
             <button type="button" className="toolbar-button" disabled={busy !== null || capturing}
@@ -4156,6 +4188,8 @@ function Canvas() {
           {(currentProject.current.projectHandle || currentProject.current.downloadName) &&
             <p className="project-filename">{currentProject.current.projectHandle?.name ?? currentProject.current.downloadName}</p>}
           <div className="project-actions">
+            <button className="toolbar-button" title="New project"
+              disabled={busy !== null || capturing} onClick={() => void newProject()}>New</button>
             <button className="toolbar-button primary" title="Save (Ctrl or Command + S)"
               disabled={busy !== null} onClick={() => void saveProject()}>Save</button>
             <button className="toolbar-button" disabled={busy !== null} title="Save As (Ctrl or Command + Shift + S)"
