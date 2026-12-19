@@ -4190,7 +4190,7 @@ function Canvas() {
     event.stopPropagation();
     const viewport = getViewport();
     const delta = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaMode === 2 ? event.deltaY * 400 : event.deltaY;
-    const zoom = Math.min(2, Math.max(0.15, viewport.zoom * Math.exp(-delta * 0.0015)));
+    const zoom = Math.min(2, Math.max(0.1, viewport.zoom * Math.exp(-delta * 0.0015)));
     if (zoom === viewport.zoom) return;
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const px = event.clientX - rect.left;
@@ -4506,7 +4506,7 @@ function Canvas() {
               elementsSelectable={canvasInteractive}
               selectionMode={SelectionMode.Partial}
               panOnDrag={[1]}
-              minZoom={0.15}
+              minZoom={0.1}
               maxZoom={2}
               proOptions={{ hideAttribution: true }}
             >

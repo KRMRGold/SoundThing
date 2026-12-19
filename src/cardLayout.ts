@@ -21,10 +21,10 @@ export const canvasDotOffset = -(canvasGridPitch - canvasDotSize) / 2;
 export function snapToGrid(position: Point, pitch = canvasGridPitch): Point {
   return { x: Math.round(position.x / pitch) * pitch, y: Math.round(position.y / pitch) * pitch };
 }
-// Poles background: thick round horizontal poles every 3 grid pitches.
+// Poles background: thick round horizontal poles every 4 grid pitches.
 // Cards sit ON a pole: their bottom edge snaps to a pole top (multiples of
 // canvasPolePitch), while x still snaps to the 84px grid.
-export const canvasPolePitch = canvasGridPitch * 3;
+export const canvasPolePitch = canvasGridPitch * 4;
 export const canvasPoleThickness = 34;
 export function snapToPoles(position: Point, height = defaultCardHeight): Point {
   return {

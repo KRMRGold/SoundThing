@@ -23,9 +23,9 @@ describe("grid snapping", () => {
 
 describe("pole snapping", () => {
   it("sits card bottoms on pole tops, x on the 84px grid", () => {
-    expect(canvasPolePitch).toBe(252);
-    // height 400: bottom 500 -> pole 504, top 104; x 100 -> 84
-    expect(snapToPoles({ x: 100, y: 100 }, 400)).toEqual({ x: 84, y: 104 });
+    expect(canvasPolePitch).toBe(336);
+    // height 400: bottom 500 -> pole 336, top -64; x 100 -> 84
+    expect(snapToPoles({ x: 100, y: 100 }, 400)).toEqual({ x: 84, y: -64 });
     expect(snapToPoles({ x: -50, y: -500 }, 400)).toEqual({ x: -84, y: -400 });
   });
   it("only moves dragged cards, keeping group offsets", () => {

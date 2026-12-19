@@ -531,7 +531,7 @@ test("poles background: thick round poles, arranged cards sit on pole rows", asy
   for (const card of placed) {
     expect(card).not.toBeNull();
     expect(Math.abs(card!.x / 84 - Math.round(card!.x / 84))).toBeLessThan(0.01);
-    expect(Math.abs(card!.bottom / 252 - Math.round(card!.bottom / 252))).toBeLessThan(0.02);
+    expect(Math.abs(card!.bottom / 336 - Math.round(card!.bottom / 336))).toBeLessThan(0.02);
   }
   await page.screenshot({ path: "../../your_files/soundthing-poles-mode.png" });
 });

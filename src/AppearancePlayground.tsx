@@ -404,7 +404,7 @@ function Playground() {
             <cardViewContext.Provider value={{locked,toggleLock:id=>setLocked(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;})}}>
               <ReactFlow<SoundThingNode> nodes={nodes.map(n=>({...n,draggable:!locked.has(n.id)}))} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onConnect={connect} defaultViewport={{x:24,y:24,zoom:0.62}} minZoom={0.1} maxZoom={2} panOnDrag={[1,2]} selectionOnDrag>
                 {appearance.background==="poles"
-                  ? <CanvasPoles color={appearance.grid} pitch={appearance.gridPitch*3}/>
+                  ? <CanvasPoles color={appearance.grid} pitch={appearance.gridPitch*4}/>
                   : appearance.background!=="none"&&<Background gap={appearance.gridPitch} color={appearance.grid} size={canvasDotSize} lineWidth={appearance.background==="grid"?1:1.5}
                   offset={appearance.background==="dots"?-(appearance.gridPitch-canvasDotSize)/2:0}
                   variant={appearance.background==="grid"?BackgroundVariant.Lines:BackgroundVariant.Dots}/>}<Controls showInteractive={false}/>
