@@ -276,6 +276,9 @@ function Playground() {
         <div className="toolbar-group toolbar-view" role="group" aria-label="View">
           <span className="toolbar-group-label" aria-hidden="true">View</span>
           <button type="button" className="toolbar-button" onClick={arrange}>Arrange</button>
+          <button type="button" className="toolbar-button" title="Select all cards (Ctrl or Command + A)"
+            disabled={!nodes.length || nodes.every(n=>n.selected)}
+            onClick={()=>setNodes(current=>current.map(n=>n.selected?n:{...n,selected:true}))}>Select all</button>
           <button type="button" className="toolbar-button" disabled={!nodes.some(n=>n.selected)}
             onClick={()=>void fitView({nodes:nodes.filter(n=>n.selected).map(n=>({id:n.id})),padding:0.15,duration:180})}>Zoom selection</button>
           <button type="button" className="toolbar-button" aria-label="Settings" title="Settings" aria-expanded={settingsOpen}

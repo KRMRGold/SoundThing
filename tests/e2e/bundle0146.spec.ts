@@ -119,3 +119,47 @@ test("Zoom selection button and Shift+F fit the selected card", async ({ page })
   const bigAgain = await card.boundingBox();
   expect(bigAgain!.width).toBeGreaterThan(smallAgain!.width * 1.5);
 });
+
+test("Select all button and Ctrl+A select every card, typing keeps Ctrl+A", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  await dropAudio(page, [
+    { name: "select-one.wav", mimeType: "audio/wav", buffer: Buffer.from(wav) },
+    { name: "select-two.wav", mimeType: "audio/wav", buffer: Buffer.from(wav) },
+  ]);
+  await expect(page.locator(".react-flow__node")).toHaveCount(2);
+  // Both cards in view (virtualization culls off-screen nodes from the DOM).
+  await page.getByRole("button", { name: "Fit View" }).click();
+  await expect(page.getByRole("article", { name: "select-two.wav", exact: true })).toBeVisible();
+  const selectAll = page.getByRole("button", { name: "Select all", exact: true });
+  const zoomSelection = page.getByRole("button", { name: "Zoom selection", exact: true });
+  await expect(selectAll).toBeVisible();
+  // Beside Zoom selection in the View group: left of it, same row.
+  const selectBox = await selectAll.boundingBox();
+  const zoomBox = await zoomSelection.boundingBox();
+  expect(selectBox!.x + selectBox!.width).toBeLessThanOrEqual(zoomBox!.x + 1);
+  expect(Math.abs(selectBox!.y - zoomBox!.y)).toBeLessThan(4);
+
+  // Deselect everything, then the button selects both cards.
+  await page.locator(".react-flow__pane").click({ position: { x: 30, y: 30 } });
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(0);
+  await expect(selectAll).toBeEnabled();
+  await selectAll.click();
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(2);
+  await expect(selectAll).toBeDisabled();
+  await expect(zoomSelection).toBeEnabled();
+
+  // Same via Ctrl+A after deselecting.
+  await page.locator(".react-flow__pane").click({ position: { x: 30, y: 30 } });
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(0);
+  await page.keyboard.press("Control+a");
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(2);
+
+  // Typing in a field keeps Ctrl+A for the text: cards stay deselected.
+  await page.locator(".react-flow__pane").click({ position: { x: 30, y: 30 } });
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(0);
+  const master = page.getByRole("spinbutton", { name: "Master BPM", exact: true });
+  await master.click();
+  await page.keyboard.press("Control+a");
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(0);
+});

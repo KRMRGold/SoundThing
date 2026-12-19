@@ -1367,6 +1367,11 @@ function Canvas() {
       cancelAnimationFrame(frame);
     };
   }, [fitView, nodesMeasured, workspaceNeedsFit]);
+  const selectAllCards = useCallback(() => {
+    if (!nodesRef.current.length || nodesRef.current.every((node) => node.selected)) return;
+    // Selection only: setNodes, not editNodes, so no undo step is recorded.
+    setNodes((current) => current.map((node) => node.selected ? node : { ...node, selected: true }));
+  }, [setNodes]);
   const zoomToSelection = useCallback(() => {
     const selected = nodesRef.current.filter((node) => node.selected);
     if (!selected.length) { setMessage("Select a card first, then zoom to selection."); return; }
@@ -2878,7 +2883,10 @@ function Canvas() {
     function keydown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing
         || (event.target instanceof Element && event.target.closest("input:not([type=range]), select, textarea, [contenteditable]"))) return;
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "d") {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        if (!event.repeat) selectAllCards();
+      } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "d") {
         event.preventDefault();
         if (!event.repeat) duplicateSelected();
       } else if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === "f") {
@@ -2893,7 +2901,7 @@ function Canvas() {
     }
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [duplicateSelected, zoomToSelection]);
+  }, [duplicateSelected, selectAllCards, zoomToSelection]);
 
   // Sample and instrument are one card; this legacy action now just
   // duplicates the merged card (kept for playground compatibility).
@@ -4344,6 +4352,8 @@ function Canvas() {
             <span className="toolbar-group-label" aria-hidden="true">View</span>
             <button type="button" className="toolbar-button" title="Arrange: sounds by color group left, modulators right, effects below"
               disabled={busy !== null || !nodes.length} onClick={arrangeCards}>Arrange</button>
+            <button type="button" className="toolbar-button" title="Select all cards (Ctrl or Command + A)"
+              disabled={busy !== null || !nodes.length || nodes.every((node) => node.selected)} onClick={selectAllCards}>Select all</button>
             <button type="button" className="toolbar-button" title="Zoom to selected card(s) (Shift+F)"
               disabled={busy !== null || !nodes.some((node) => node.selected)} onClick={zoomToSelection}>Zoom selection</button>
             <button type="button" className="toolbar-button" aria-pressed={performanceMode}
@@ -4719,6 +4729,7 @@ function Canvas() {
                 ["Ctrl/⌘ + S", "Save (Shift: Save As)"],
                 ["Ctrl/⌘ + Z", "Undo"],
                 ["Ctrl/⌘ + Shift + Z or Ctrl + Y", "Redo"],
+                ["Ctrl/⌘ + A", "Select all cards"],
                 ["Ctrl/⌘ + D", "Duplicate selected card(s) with settings"],
                 ["Delete / Backspace", "Delete selected card(s) or selected wire"],
                 ["Click wire / port", "Select wire (× removes) / list port wires to remove"],
