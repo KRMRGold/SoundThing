@@ -139,8 +139,11 @@ test("Select all button and Ctrl+A select every card, typing keeps Ctrl+A", asyn
   // Both cards in view (virtualization culls off-screen nodes from the DOM).
   await page.getByRole("button", { name: "Fit View" }).click();
   await expect(page.getByRole("article", { name: "select-two.wav", exact: true })).toBeVisible();
-  const selectAll = page.getByRole("button", { name: "Select all", exact: true });
-  const zoomSelection = page.getByRole("button", { name: "Zoom selection", exact: true });
+  // Scope to the View group: each sound card also has a waveform
+  // "Select all" button since 0.172.
+  const view = page.getByRole("group", { name: "View", exact: true });
+  const selectAll = view.getByRole("button", { name: "Select all", exact: true });
+  const zoomSelection = view.getByRole("button", { name: "Zoom selection", exact: true });
   await expect(selectAll).toBeVisible();
   // Beside Zoom selection in the View group: left of it, same row.
   const selectBox = await selectAll.boundingBox();

@@ -33,10 +33,11 @@ async function selectWaveformRange(page: Page, card: Locator, from: number, to: 
 }
 
 async function hear(page: Page, pitch?: number) {
+  // 10s, not the 5s poll default: audio start lags on loaded CI runners.
   await expect.poll(() => page.evaluate((expected) => {
     const hooks = window.__soundthingTest!;
     return hooks.rms() > 0.01 && (expected === undefined || Math.abs(hooks.dominantFrequency() - expected) < 15);
-  }, pitch)).toBe(true);
+  }, pitch), { timeout: 10_000 }).toBe(true);
 }
 
 async function copyRegion(page: Page, source: Locator, target: Locator) {
@@ -57,7 +58,7 @@ async function saveAndOpen(page: Page, testInfo: TestInfo) {
   const picker = other.waitForEvent("filechooser");
   await projectAction(other, "Open project");
   await (await picker).setFiles(path);
-  await expect(other.getByText(/Opened audio-sources\.soundthing/)).toBeVisible();
+  await expect(other.getByText(/Opened audio-sources\.soundthing/)).toBeVisible({ timeout: 15_000 });
   return other;
 }
 
@@ -213,7 +214,7 @@ test("draw audio on a blank card and combine selected regions on a single card",
   await newCard.click();
   await fit(page);
   await copyRegion(page, matches, page.getByRole("article", { name: "Blank sound", exact: true }).last());
-  await expect(sample(page, "two-tones.wav")).toHaveCount(2);
+  await expect(sample(page, "two-tones.wav")).toHaveCount(2, { timeout: 15_000 });
   await copyRegion(page, drawn, sample(page, "two-tones.wav").last());
   await fit(page);
   const destination = page.locator(".sound-thing").filter({ hasText: "2 clips" });

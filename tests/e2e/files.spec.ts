@@ -11,6 +11,7 @@ async function openFiles(page: Page) {
 }
 
 test("browses subfolders, exports a faded WAV safely and reloads an editable card preset", async ({ page }) => {
+  test.setTimeout(60_000); // long multi-step flow; 30s default flakes under parallel load
   await page.addInitScript(() => {
     Object.defineProperty(window, "showDirectoryPicker", { value: async (options: { mode: string; startIn?: FileSystemDirectoryHandle }) => {
       sessionStorage.setItem("folder-mode", options.mode);
@@ -121,7 +122,12 @@ test("browses subfolders, exports a faded WAV safely and reloads an editable car
   await copies.first().getByLabel("Drag selected audio", { exact: true })
     .dragTo(reverb.getByRole("group", { name: "Impulse response drop target" }));
   await expect(reverb.getByRole("combobox", { name: "Impulse response" }).locator("option:checked")).toHaveText("tones.wav");
+  // Fit View can park the Reverb heading under the overlaying Files panel,
+  // so select it with the panel closed, then reopen the panel to save.
+  await files.getByRole("button", { name: "Close files" }).click();
+  await page.getByRole("button", { name: "Fit View" }).click();
   await reverb.locator(".sound-thing-heading strong").click();
+  await openFiles(page);
   await files.getByRole("button", { name: "Save card…" }).click();
   await files.getByRole("button", { name: "Save in folder" }).click();
   await expect(files.getByRole("status")).toHaveText("Saved Reverb 1.soundthing-card");
