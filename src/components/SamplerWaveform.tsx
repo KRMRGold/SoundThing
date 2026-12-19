@@ -794,6 +794,9 @@ export default function SamplerWaveform({
         {viewSwitch && <button type="button" className="waveform-switch" onClick={viewSwitch.onClick}>{viewSwitch.label}</button>}
         <button type="button" aria-label="Zoom waveform out" title="Zoom out" onClick={() => changeZoom(2)} disabled={!zoomed}>−</button>
         <button type="button" aria-label="Zoom waveform in" title="Zoom in" onClick={() => changeZoom(0.5)} disabled={!audio || viewLength <= minView}>+</button>
+        {!slices && <button type="button" title="Select the whole waveform"
+          onClick={() => onRegionChange({ sampleStart: 0, sampleEnd: duration })}
+          disabled={readOnly || duration <= 0 || (sampleStart === 0 && sampleEnd === duration)}>Select all</button>}
         <button type="button" onClick={() => setView({ start: sampleStart, length: sampleEnd - sampleStart })}
           disabled={!audio || !hasSelection || (sampleStart === 0 && sampleEnd === duration)}>{slices ? "Zoom to slice" : "Zoom to selection"}</button>
         <button type="button" title="Fit the entire waveform and keep the selection" aria-pressed={!zoomed}

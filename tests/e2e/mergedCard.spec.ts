@@ -154,3 +154,41 @@ test("old project with separate sample and instrument cards loads both merged", 
   await expect(cards.nth(0).getByRole("combobox", { name: "Root note" })).toHaveValue("60");
   await context.close();
 });
+
+test("waveform Select all beside Zoom to selection selects the full region, undoable", async ({ page }) => {
+  await page.goto("/");
+  await readyCanvas(page);
+  await dropAudio(page, { name: "select-all.wav", mimeType: "audio/wav", buffer: Buffer.from(tone) });
+  const card = page.getByRole("article", { name: "select-all.wav", exact: true });
+  await expect(card).toHaveCount(1);
+  const selectAll = card.getByRole("button", { name: "Select all", exact: true });
+  const zoomSelection = card.getByRole("button", { name: "Zoom to selection", exact: true });
+  // Full region already: Select all disabled, sitting left of Zoom to selection.
+  await expect(selectAll).toBeDisabled();
+  const selectBox = (await selectAll.boundingBox())!;
+  const zoomBox = (await zoomSelection.boundingBox())!;
+  expect(selectBox.x + selectBox.width).toBeLessThanOrEqual(zoomBox.x + 1);
+  expect(Math.abs(selectBox.y - zoomBox.y)).toBeLessThan(4);
+  // Drag a partial region across the waveform.
+  const wave = card.getByRole("group", { name: /sample playback region/i });
+  const bounds = (await wave.boundingBox())!;
+  const y = bounds.y + bounds.height / 2;
+  await page.mouse.move(bounds.x + bounds.width * 0.25, y);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * 0.75, y, { steps: 8 });
+  await page.mouse.up();
+  const start = card.getByRole("slider", { name: "Start", exact: true });
+  const end = card.getByRole("slider", { name: "End", exact: true });
+  await expect.poll(async () => Number(await start.getAttribute("value"))).toBeCloseTo(0.5, 1);
+  await expect.poll(async () => Number(await end.getAttribute("value"))).toBeCloseTo(1.5, 1);
+  await expect(selectAll).toBeEnabled();
+  await selectAll.click();
+  await expect.poll(async () => Number(await start.getAttribute("value"))).toBe(0);
+  await expect.poll(async () => Number(await end.getAttribute("value"))).toBe(2);
+  await expect(selectAll).toBeDisabled();
+  // One undo step brings the partial region back.
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(async () => Number(await start.getAttribute("value"))).toBeCloseTo(0.5, 1);
+  await expect.poll(async () => Number(await end.getAttribute("value"))).toBeCloseTo(1.5, 1);
+  await expect(selectAll).toBeEnabled();
+});
