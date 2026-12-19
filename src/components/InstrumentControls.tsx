@@ -1,9 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isAudioEngineRunning, resumeAudioEngine } from "../audio/engine";
-import { instrumentRanges, maxTransposeSemitones, type InstrumentSettings } from "../audio/instrumentSettings";
+import { instrumentRanges, type InstrumentSettings } from "../audio/instrumentSettings";
 import { instrumentKeys, midiNoteName, useNoteInputFeedback } from "../audio/noteInputFeedback";
 import { applyModulatedVoice, canRetuneInstrument, openInstrumentBank, type InstrumentTarget } from "../audio/useInstrumentPlayer";
-import CardKnob from "./CardKnob";
 import EnvelopeControls, { EnvelopeSlider } from "./EnvelopeControls";
 
 const notes = Array.from({ length: 128 }, (_, note) => midiNoteName(note));
@@ -12,14 +11,11 @@ const voiceCounts = Array.from({ length: instrumentRanges.polyphony[1] }, (_, in
 const pianoTapTime = 0.12;
 type PianoPress = { note: number; release?: () => void };
 
-export default function InstrumentControls({ target, onError, onChange, level, previewOnly = false, merged = false }: {
+export default function InstrumentControls({ target, onError, onChange, previewOnly = false }: {
   previewOnly?: boolean;
-  /** Merged sound card: Pitch/Level knobs live in the main knob row. */
-  merged?: boolean;
   target: InstrumentTarget;
   onError: (message: string) => void;
   onChange: (changes: Partial<InstrumentSettings>) => void;
-  level: ReactNode;
 }) {
   const settings = target.instrument;
   const { last, held } = useNoteInputFeedback(target.id);
@@ -123,11 +119,15 @@ export default function InstrumentControls({ target, onError, onChange, level, p
             <option value="loop">Loop held</option>
           </select>
         </label>
-        <span className="instrument-midi" title="MIDI input plays this instrument when armed">MIDI</span>
+        <output aria-label="Last note" className="note-readout">
+          {lastPiano && lastPiano.previousInput === last ? `Piano · ${notes[lastPiano.note]}`
+            : last ? `${last.key ?? "MIDI"} · ${notes[last.note]}` : `${notes[settings.rootNote]} · Root note`}
+        </output>
       </div>
       <div className="instrument-keys" role="group" aria-label="Computer keyboard note map">
-        {instrumentKeys.map((key, index) => {
-          const note = 60 + index;
+        {Array.from({ length: 25 }, (_, index) => {
+          const note = 48 + index; // C3 to C5
+          const key = instrumentKeys[note - 60];
           return <button type="button" key={index} aria-label={`Play ${notes[note]}`} title={`${key ? `${key} plays ` : ""}${notes[note]}${settings.rootNote === note ? " · Root note" : ""}`}
             data-note={note} data-sharp={notes[note].includes("♯") || undefined} data-root={settings.rootNote === note || undefined}
             data-held={held.includes(note) || pianoHeld.includes(note) || undefined}
@@ -150,21 +150,8 @@ export default function InstrumentControls({ target, onError, onChange, level, p
               stop(`key:${note}:${event.key}`);
             }}
             onBlur={() => { stop(`key:${note}: `); stop(`key:${note}:Enter`); }}
-            onClick={(event) => { if (event.detail === 0) play(note); }}><kbd aria-hidden={!key || undefined}>{key ?? "\u00a0"}</kbd><span>{notes[note]}</span></button>;
+            onClick={(event) => { if (event.detail === 0) play(note); }}><kbd aria-hidden={!key || undefined}>{key ?? "\u00a0"}</kbd><span>{note % 12 === 0 ? notes[note] : "\u00a0"}</span></button>;
         })}
-      </div>
-      <div className="card-performance">
-        <output aria-label="Last note" className="note-readout">
-          {lastPiano && lastPiano.previousInput === last ? `Piano · ${notes[lastPiano.note]}`
-            : last ? `${last.key ?? "MIDI"} · ${notes[last.note]}` : `${notes[settings.rootNote]} · Root note`}
-        </output>
-        {!merged && <CardKnob label="Pitch" resetValue={0} min={-maxTransposeSemitones} max={maxTransposeSemitones} step={1} value={settings.tune ?? 0}
-          display={(value) => `${value > 0 ? "+" : ""}${value} st`} valueText={`${settings.tune ?? 0} semitones`}
-          onChange={(tune) => onChange({ tune })} />}
-        {!merged && level}
-        <CardKnob label="Gate" resetValue={100} min={5} max={100} step={1} value={settings.gateLength ?? 100}
-          display={(value) => `${Math.round(value)}%`} valueText={`${settings.gateLength ?? 100}% gate length`}
-          onChange={(gateLength) => onChange({ gateLength })} />
       </div>
       <section className="instrument-envelope" aria-label="Envelope and velocity">
         <EnvelopeControls settings={settings} onChange={onChange} />

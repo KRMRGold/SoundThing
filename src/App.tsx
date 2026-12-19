@@ -652,14 +652,17 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           title="Shift pitch in semitones without changing Rate or BPM"
           onChange={samplePitch => data.onCardChange(id, { samplePitch: samplePitch || undefined })} />
         {level}
+        {instrument && <CardKnob label="Gate" resetValue={100} min={5} max={100} step={1} value={instrument.gateLength ?? 100}
+          display={(value) => `${Math.round(value)}%`} valueText={`${instrument.gateLength ?? 100}% gate length`}
+          onChange={(gateLength) => data.onInstrumentChange(id, { gateLength })} />}
         {data.loop && <CardKnob label="Loop crossfade" min={-1} max={maxLoopCrossfadeMs} step={1} resetValue={-1}
           value={data.loopCrossfadeMs ?? -1} display={value => value < 0 ? "Auto" : `${value} ms`}
           title="Blend the end and beginning at each wrap. Auto uses the original de-click. 0 ms turns it off."
           commitOnRelease onChange={value => data.onSettingsChange(id, { loopCrossfadeMs: value < 0 ? undefined : value })} />}
       </div>}
-      {!rack && instrument && <InstrumentControls merged previewOnly={data.previewOnly} target={{ id, sourceId: data.sourceId, instrument, volumeDb: data.volumeDb,
+      {!rack && instrument && <InstrumentControls previewOnly={data.previewOnly} target={{ id, sourceId: data.sourceId, instrument, volumeDb: data.volumeDb,
         sampleStart: data.sampleStart, sampleEnd: data.sampleEnd, fadeIn: data.fadeIn, fadeOut: data.fadeOut, fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve }}
-        onError={data.onPianoError} onChange={(changes) => data.onInstrumentChange(id, changes)} level={level} />}
+        onError={data.onPianoError} onChange={(changes) => data.onInstrumentChange(id, changes)} />}
       {!rack && <div className="card-mix nodrag nopan nowheel">{mix}</div>}
       </div>}
       {!empty && (!rack || effects.length > 0 || hasNotePorts) && <div className="card-utilities">

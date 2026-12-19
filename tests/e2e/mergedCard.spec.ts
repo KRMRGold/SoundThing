@@ -31,7 +31,18 @@ test("one merged card loops, plays pitched keys and MIDI, and feeds Sequencer + 
   await expect(card.getByRole("button", { name: "Create instrument" })).toHaveCount(0);
   const knobNames = await card.locator(".card-performance input[type=range]")
     .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
-  expect(knobNames.slice(0, 4)).toEqual(["BPM", "Beat Offset", "Pitch", "Level"]);
+  expect(knobNames.slice(0, 5)).toEqual(["BPM", "Beat Offset", "Pitch", "Level", "Gate"]);
+  // No MIDI text beside Hold; the C4 root readout sits there instead.
+  await expect(card.locator(".instrument-midi")).toHaveCount(0);
+  await expect(card.getByLabel("Last note")).toHaveText("C4 · Root note");
+  const holdBox = await card.getByRole("combobox", { name: "Hold" }).boundingBox();
+  const readoutBox = await card.getByLabel("Last note").boundingBox();
+  expect(readoutBox!.x).toBeGreaterThan(holdBox!.x + holdBox!.width);
+  expect(Math.abs(readoutBox!.y - holdBox!.y)).toBeLessThan(24);
+  // Keyboard spans C3 to C5 (25 keys).
+  await expect(card.locator(".instrument-keys > button")).toHaveCount(25);
+  await expect(card.getByRole("button", { name: "Play C3", exact: true })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Play C5", exact: true })).toBeVisible();
   await expect(card.locator(".instrument-keys")).toBeVisible();
   for (const name of ["Attack", "Decay", "Sustain", "Release"]) {
     await expect(card.getByRole("slider", { name, exact: true })).toBeVisible();
