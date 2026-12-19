@@ -19,14 +19,14 @@ Click a card's **name** in this overview to zoom in and edit while the music kee
 - Drag anywhere along the top of a sample/instrument region — or along the top of any drum slice — to set that region's or slice's nearest fade (in or out). Every slice shows its own fade line and curve circle; the small top triangles and the **Fade In**/**Fade Out** knobs still work for the selected pad, and double-clicking a triangle resets it. Slice flags still drag slice points. The shaded area previews the fade while you drag; release to apply it in one edit. Arrow keys on a focused handle move it in 5 ms steps, or 1 ms with Ctrl.
 - Drag from the bottom edge of a selected region or slice to copy it to the canvas, another card, or a drum pad. The copy carries its fades. When appended to another sample, the fades stay with that clip.
 - Follow each playing sound on its own waveform. The playhead wraps in Loop mode and holds on Pause.
-- Adjust playback rate and level per sound thing.
+- Adjust **BPM**, **Beat Offset**, **Pitch** and **Level** with the card knobs (in that order).
 - Drag on empty canvas space with the left mouse button to box-select sound things; drag a selected sound thing to move the selection together. A selected card's outline ring uses that card's own color; cards with no color use the theme accent.
 - Middle-drag the canvas background to pan around the canvas.
 - Canvas background (Settings): **Grid** draws lines at every 84px intersection, **Dots** (default) shows dots exactly on those intersections, **Poles** draws thick round horizontal rails every 252px — cards sit on a pole like a shelf (bottom edge snaps to the pole top, x still snaps to 84px), and Arrange puts each row on a pole. **None** hides the background. Cards snap to the grid intersections when dragged or Arranged in Grid/Dots (unless None); drag cards near one another to snap their edges together. Cards make room when imported, opened or expanded.
 - Click the **dice** in a card header to **Randomize** it: settings roll in musical ranges (pitch near the original, levels tame, a synced loop keeps its region and rate), bypassed effects/modulators switch back on, and the whole roll is one **Undo** step. Drum racks instead have **Randomize knobs** (every pad's level/pitch/gate/fades/envelope) and **Randomize pads** (shuffles which sound sits on which occupied pad; empty pads stay empty and the groove follows each sound).
 - Use **+** to duplicate a card or **×** to delete it. Drag a box around several cards and press **Delete** or **Backspace**. One Undo brings the group and its connections back.
 - Use **Undo** and **Redo** in the toolbar or press Ctrl/Command+Z and Ctrl/Command+Shift+Z. Ctrl+Y also redoes an edit. History holds 200 edits for the open project. Reloading or switching projects starts a fresh history.
-- **New** (Project toolbar group and Settings) starts a blank project after confirming; the current canvas is kept under **Restore previous workspace** in Settings. **Save** and **Save As** are the first things in Settings. **Save** (Ctrl/Command+S) overwrites the current project — no picker when the file/name is known (download browsers re-download the same name). **Save As** (Ctrl/Command+Shift+S) makes a new named copy.
+- **New** (Project toolbar group and Settings) starts a blank project after confirming; the current canvas is kept under **Restore previous workspace** in Settings. Settings → Project starts with **New**, **Save**, **Save As**. **Save** (Ctrl/Command+S) overwrites the current project — no picker when the file/name is known (download browsers re-download the same name). **Save As** (Ctrl/Command+Shift+S) makes a new named copy.
 - Mouse wheel zooms the canvas even hovering a card; over a waveform it zooms the waveform instead (inner lists still scroll). **W A S D** always pans (Shift: fast) — those keys are reserved for the canvas and never play notes or pads. **Arrange** (View) lays sound cards out grouped by named color on the left (stable color order every time), each group a grid sized by its count (2 cards = 2×1, 4 = 2×2, 6 = 3×2), modulators in a count-sized grid to the right (same column/row rule) with an effects grid below them; Pattern/Sequencer/New Sound sit in the sound zone. Name a color in the card color popover to make it a group (e.g. blue = Drums). **Zoom selection** (View, or **Shift+F**) fits the selected card(s) in view.
 
 ## Card names
@@ -53,9 +53,9 @@ Repitch changes the loop's speed and pitch together. The card's **BPM** knob (or
 
 Turn **Beat Offset** up to move a loop later or down to move it earlier by up to half a beat. Hold **Ctrl** while dragging for finer adjustments. Double-click the knob or press **0** while focused to reset it.
 
-Once a loop has tempo (SYNC pressed, or BPM/Beat Offset adjusted), **Beat 1** shows on the waveform. Drag the flag to the first beat; double-click or **Home** returns to trim start. It saves with the card and is used for master sync and linked loops.
+Once a loop has tempo (SYNC pressed, or BPM/Beat Offset adjusted), a dashed beat line shows on the waveform (no Beat 1 box/flag to drag); **Beat Offset** shifts phase against the master/linked grid.
 
-For an ongoing link, drag the purple **Sync** output on a reference loop to the purple input on a follower loop (SYNC off on the follower). Followers match its BPM and align Beat 1 markers; remove the wire to unlink at the current BPM. Projects save the group.
+For an ongoing link, drag the purple **Sync** output on a reference loop to the purple input on a follower loop (SYNC off on the follower). Followers match its BPM and phase; remove the wire to unlink at the current BPM. Projects save the group.
 
 ## Turn a loop into drum pads
 
@@ -69,7 +69,7 @@ For an ongoing link, drag the purple **Sync** output on a reference loop to the 
 
 ## DJ sync
 
-Every playable loop surface has a **SYNC** strip; on sample loop cards it is part of the one-row transport strip (Play/Stop/Mode/● Rec/From/SYNC Bar −/+, overdub hint below). On a sample loop card (Mode = Loop), SYNC beatmatches playback to the master BPM (repitch from Original BPM), launches quantized to the next **Bar** (or **Beat**), and phase-locks to the master beatgrid (Beat 1 marker + Beat Offset). Hold **− / +** to bend tempo temporarily and release to return to beatmatch. Pattern, Sequencer, and rack-groove SYNC launch quantized to the master clock (Pattern also follows master BPM); bend shifts their next tick, Beat Offset knob sets phase. DJ sync settings save in project format 52.
+Every playable loop surface has a **SYNC** strip; on sample loop cards it is part of the one-row transport strip (Play/Stop/Mode/● Rec/From/SYNC Bar −/+, overdub hint below). On a sample loop card (Mode = Loop), SYNC beatmatches playback to the master BPM (repitch from Original BPM), launches quantized to the next **Bar** (or **Beat**), and phase-locks to the master beatgrid (Beat Offset sets phase). Hold **− / +** to bend tempo temporarily and release to return to beatmatch. Pattern, Sequencer, and rack-groove SYNC launch quantized to the master clock (Pattern also follows master BPM); bend shifts their next tick, Beat Offset knob sets phase. DJ sync settings save in project format 52.
 
 ## Sequencer card (channel rack)
 
@@ -88,7 +88,7 @@ Add a **Sequencer** card from the toolbar. Each row is a drum rack or instrument
 ## Make, combine and record sounds
 
 - **New sound** starts as a creation card: draw a waveform, record, make a tone or noise, or open/drop a file, set Pitch/Level/Pan/Width, then **Make sample card** spawns a separate playable sample card beside it carrying those settings; the creation card stays so you can keep playing around and make more. Dragging the creation waveform always draws, no need to press **Draw** first.
-- **Alt/Option-drag** on any sample, instrument, or drum-pad waveform to draw directly on it, rewriting the samples under the stroke (plain drag still selects regions/slices/fades). Scrolling over a waveform zooms the canvas; waveform zoom is the **−/+** buttons. Select part of a waveform and use **Zoom to selection** to focus on it. Use **Drag audio** to copy the selection onto a blank card or the canvas. Drop it onto a sample card to append it. Open the card’s clip list to reorder or remove clips. The card plays the clips in sequence.
+- **Alt/Option-drag** on any sample, instrument, or drum-pad waveform to draw directly on it, rewriting the samples under the stroke (plain drag still selects regions/slices/fades). Scrolling over a waveform zooms the waveform around the pointer (canvas zoom elsewhere); **−/+** buttons zoom it too. Select part of a waveform and use **Zoom to selection** to focus on it. Use **Drag audio** to copy the selection onto a blank card or the canvas. Drop it onto a sample card to append it. Open the card’s clip list to reorder or remove clips. The card plays the clips in sequence.
 - **Silence selection** quiets the selected audio while keeping the timing. **Keep selection** trims the card to that audio. On a loaded drum pad, **Silence pad** quiets just that pad.
 - **Add a gap** inserts silence at a time, before or after the selection, or between clips. The current selection stays selected. A gap inserted inside or at its edges extends the selection, and one inserted earlier shifts it. Waveform zoom and expansion are retained. The gap controls show insertion time, silence duration and resulting length. Undo restores the previous audio.
 - **Reverse** flips the audio on a sample or instrument and moves the selection with it. Open a drum pad's sound panel and use **Reverse pad** to flip that pad. Audio edits support Undo.
@@ -113,7 +113,7 @@ Once the take starts looping, the same button becomes **Overdub**. Each press ar
 ## Overdub a loop
 
 1. Set a sample card to **Loop** and play it. In the transport strip **From** menu, choose a named sample, instrument, or drum rack to record just that card. **Other cards** captures the rest of the canvas together. **Mic / audio input** records a connected input.
-2. Click **Add layer**. The card shows when it is armed, when it is recording one loop, and when the layer is added. Card inputs capture audio before filter routing. Deleting the selected input card during the take cancels it.
+2. Click **● Rec**. The card shows when it is armed, when it is recording one loop, and when the layer is added. Card inputs capture audio before filter routing. Deleting the selected input card during the take cancels it.
 3. The loop shows how many layers you added. Click **Undo last layer** to remove the latest layer while the loop keeps playing. Repeat to step back through earlier layers. The toolbar undo and redo can also reverse those edits in the current session.
 
 Saved projects keep the overdub history in archive format 7 or newer.
@@ -174,7 +174,7 @@ Choose a space or texture from **Impulse**, use **Load file** to pick an audio f
 
 A `.soundthing` file is a ZIP-based project archive containing a versioned JSON manifest, the workspace layout and sound-thing sampler settings, and the audio assets used by the project. It is self-contained: moving the project file to another device does not require the original audio files or the browser's existing database.
 
-The canvas also autosaves to a local IndexedDB copy for the same browser profile and site origin shortly after every change (including un-made New Sound drawings and staged files), so reloading restores it as left (cards appear immediately from saved waveform peaks; each sound decodes on first play, select, hover, or edit, so large projects open fast); saving a project file is still the way to keep or move work. Autosave failures (for example full browser storage) are reported in the status line. When you open another project, SoundThing asks before replacing unsaved changes and keeps the previous canvas in one recovery slot. **Restore previous workspace** swaps the two workspaces, even after a reload.
+The canvas also autosaves to a local IndexedDB copy for the same browser profile and site origin shortly after every change (including un-made New Sound drawings and staged files), so reloading restores it as left (cards appear immediately from saved waveform peaks; each sound decodes on first play, select, hover, or edit, so large projects open fast); saving a project file is still the way to keep or move work. Autosave failures (for example full browser storage) are reported as a toast, and the footer warns while storage is at risk. When you open another project, SoundThing asks before replacing unsaved changes and keeps the previous canvas in one recovery slot. **Restore previous workspace** swaps the two workspaces, even after a reload.
 
 Identical audio bytes share one stored copy. Each sound card keeps its own name, region, playback settings and position. If an older workspace refers to audio that was moved before SoundThing made a managed copy, first return those files to their original locations.
 
@@ -201,11 +201,11 @@ Reverb Wet/Dry become independent when either knob is edited. Legacy linked Mix 
 
 Alt-click a supported knob or press Alt+B while focused to bookmark its position (up to eight). Click a dot to recall. Shift-click or Delete removes a bookmark. Resetting the knob keeps its bookmarks. Drum pad Level, Pitch, Fade In and Fade Out each keep their own bookmarks. These follow the pad sound when you move it, and projects and card presets preserve them.
 
-Each modulation destination has a strength from 0–100% and independent inversion. At 0%, the saved target value is unchanged; at 100%, the prior full-range behavior is preserved. Inversion reverses LFO polarity or mirrors a pattern's normalized values. Archive format 28 stores nondefault mapping amounts. Use Perform to temporarily hide detailed editors without changing sound or settings. Set BPM opens source tempo setup; Use master BPM explicitly assigns the current master BPM as source metadata.
+Each modulation destination has a strength from 0–100% and independent inversion. At 0%, the saved target value is unchanged; at 100%, the prior full-range behavior is preserved. Inversion reverses LFO polarity or mirrors a pattern's normalized values. Archive format 28 stores nondefault mapping amounts. Use Perform to temporarily hide detailed editors without changing sound or settings. 
 
 Shift-click or right-click a waveform fade handle (or focus it and press C) to cycle Smooth, Linear, Slow and Fast curves. Drag the handle to change duration. Smooth is the original taper; nondefault fade curves use archive format 29.
 
-Use the small minus/plus and lock icons by a card's name to collapse its editors and prevent manual dragging. These view controls are session-only; automatic layout may still reposition a locked card to avoid overlaps. Hover a wire to highlight its endpoints, or click a mapped parameter's name to center its target card. The source BPM setup has ÷2 and ×2 correction buttons within the valid tempo range. Fullscreen is available where the browser supports it.
+Use the small minus/plus and lock icons by a card's name to collapse its editors and prevent manual dragging. These view controls are session-only; automatic layout may still reposition a locked card to avoid overlaps. Hover a wire to highlight its endpoints, or click a mapped parameter's name to center its target card. Fullscreen is available where the browser supports it.
 
 
 ## Demo, shortcuts, duplicate, master volume
