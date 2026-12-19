@@ -14,7 +14,7 @@ test("demo workspace is valid: pattern refs, routes and modulation resolve", asy
   }));
   expect(demo).not.toBeNull();
   const things = demo!.soundThings.map(normalizeStoredSoundThing);
-  expect(things.map((thing) => thing.id)).toEqual(["demo-bass", "demo-hats", "demo-arp", "demo-pattern"]);
+  expect(things.map((thing) => thing.id)).toEqual(["demo-bass", "demo-hats", "demo-arp", "demo-pluck", "demo-pattern", "demo-drums", "demo-sequencer"]);
   const pattern = things.find((thing) => thing.pattern)!;
   const referenced = pattern.pattern!.columns.flatMap((column) => column.cells.map((cell) => cell.cardId));
   expect(referenced).toContain("demo-bass");
@@ -26,6 +26,23 @@ test("demo workspace is valid: pattern refs, routes and modulation resolve", asy
   expect(routing.modulations).toEqual([
     { sourceId: "demo-lfo", targetId: "demo-filter", parameter: "cutoff", strength: 60 },
   ]);
+  const sequencer = things.find((thing) => thing.sequencer)!;
+  expect(sequencer.sequencer!.rows).toEqual([
+    { cardId: "demo-pluck", steps: expect.arrayContaining([true]) },
+    { cardId: "demo-drums", steps: [true, ...Array(15).fill(false)] },
+  ]);
+  const rack = things.find((thing) => thing.id === "demo-drums")!;
+  expect(rack.mode).toBe("drumRack");
+  expect(Object.keys(rack.rack!.slices!)).toEqual(["0", "1", "2", "3"]);
+  expect(rack.rack!.sequence!.length).toBe(16);
+  expect(rack.rack!.sequence!.steps[0]).toContain(0); // kick downbeat
+  expect(rack.rack!.sequence!.steps[4]).toContain(1); // snare
+  const pluck = things.find((thing) => thing.id === "demo-pluck")!;
+  expect(pluck.loop).toBe(false);
+  expect(pluck.instrument?.rootNote).toBe(57); // A3: keys play true pitches
+  // Poles-friendly layout: x on the 84px grid, named color groups.
+  for (const thing of things) expect(thing.position.x % 84).toBe(0);
+  expect(demo!.colorGroups).toMatchObject({ blue: "Bass", purple: "Keys" });
   expect(demo!.masterBpm).toBe(120);
   expect(demo!.hasUnsavedChanges).toBe(false);
 });

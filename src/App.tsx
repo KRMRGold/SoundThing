@@ -4459,12 +4459,15 @@ function Canvas() {
               nodes={nodes.map(node => ({ ...node,
                 // Estimates let visible-only rendering cull (and the minimap
                 // place) cards before they have ever been measured on screen.
-                initialWidth: node.data.sourceId || node.data.effect || node.data.modulator || node.data.pattern || node.data.sequencer
+                initialWidth: node.data.rack ? defaultCardWidth + 270
+                  : node.data.sourceId || node.data.effect || node.data.modulator || node.data.pattern || node.data.sequencer
                   ? defaultCardWidth : defaultCardWidth * 1.2,
                 // Empty Pattern/Sequencer cards are ~210 tall; estimating
                 // 460 culled/panned them as if much taller (CI #308).
                 initialHeight: node.data.pattern || node.data.sequencer ? 220
-                  : node.data.effect?.type === "limiter" || node.data.effect?.type === "eq" ? 620 : 460,
+                  : node.data.rack ? 920
+                  : node.data.effect?.type === "limiter" || node.data.effect?.type === "eq" ? 620
+                  : node.data.sourceId ? 770 : 460,
                 draggable: canvasInteractive && !lockedCards.has(node.id),
                 selectable: canvasInteractive,
                 connectable: canvasInteractive,
@@ -4706,7 +4709,7 @@ function Canvas() {
       </div>}
       {!demoDismissed && nodes.some((node) => node.id.startsWith("demo-")) && (
         <div className="demo-banner" role="note">
-          <span>Demo project — press Play on the Pattern card. Edit anything to make it yours.</span>
+          <span>Demo project — press ▶ Play below for loops, Pattern and Sequencer together. Arm Demo pluck and play its keys, tap the drum rack pads over its groove. Edit anything to make it yours.</span>
           <button type="button" className="toolbar-button" onClick={() => {
             editNodes((current) => current.filter((node) => !node.id.startsWith("demo-")));
             setDemoDismissed(true);

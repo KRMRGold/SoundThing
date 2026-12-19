@@ -210,7 +210,7 @@ Use the small minus/plus and lock icons by a card's name to collapse its editors
 
 ## Demo, shortcuts, duplicate, master volume
 
-- **Demo project**: the first visit (no saved workspace) loads a small demo — synthesized bass/hats/arp loops sequenced by a Pattern card through a Filter (LFO on cutoff) and Delay. Press Play on the Pattern card. Editing anything adopts the canvas as yours; **Clear demo** in the banner removes the demo cards. It never replaces saved work.
+- **Demo project**: the first visit (no saved workspace) loads a small demo — synthesized bass/hats/arp merged sound cards (loops + keys) sequenced by a Pattern polymeter, a one-shot pluck card played from its C3–C5 keys, a drum rack (kick/snare/hat/clap pads with a built-in groove) and a Sequencer whose rows trigger the pluck root and restart the rack groove each bar, through a Filter (LFO on cutoff) and Delay, laid out on the grid/pole rows with named color groups. Press ▶ Play in the bottom transport. Editing anything adopts the canvas as yours; **Clear demo** in the banner removes the demo cards. It never replaces saved work.
 - **Keyboard shortcuts**: press **?** or the **?** toolbar button for the full list (save/undo/redo, duplicate, delete, knob keys, instrument/pad keys).
 - **Duplicate**: select one or more cards and press **Ctrl/⌘+D** to copy them with settings; wires/pattern/modulation between copied cards point at the copies.
 - **Master volume**: the **Volume** knob in the footer (next to the limiter) trims the whole mix before the master limiter, -60..+12 dB, double-click resets to 0 dB. It saves with the workspace and project (format 47 when non-zero).

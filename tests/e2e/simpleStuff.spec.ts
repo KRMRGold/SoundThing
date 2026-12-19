@@ -6,10 +6,18 @@ test("demo project loads on first run, clears, and does not return", async ({ pa
   await page.goto("/?demo=1");
   await readyCanvas(page);
   await expect(page.getByRole("article", { name: "Demo bass.wav" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Demo pluck.wav" })).toBeVisible();
   await expect(page.getByRole("article", { name: "Pattern 1" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Sequencer 1" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Demo drums.wav" })).toBeVisible();
   await expect(page.getByRole("article", { name: "Filter 1" })).toBeVisible();
   await expect(page.getByRole("article", { name: "LFO 1" })).toBeVisible();
-  await expect(page.getByText("Demo project — press Play on the Pattern card.")).toBeVisible();
+  await expect(page.getByText(/Demo project — press ▶ Play below/)).toBeVisible();
+  // Bottom transport Play sounds the whole demo (loops + Pattern + Sequencer).
+  await page.getByRole("button", { name: "Play all", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms()),
+    { timeout: 8000, intervals: [100, 200] }).toBeGreaterThan(0.005);
+  await page.getByRole("button", { name: "Stop all", exact: true }).click();
 
   // Untouched demo is ephemeral: reload shows it again.
   await page.reload();

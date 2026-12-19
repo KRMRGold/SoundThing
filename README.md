@@ -33,7 +33,7 @@ Open the local URL printed by Vite. Requires Node.js 20.19+ or 22.12+.
 
 ## Basics
 
-1. First visit loads a small demo project — press **▶ Play** in the bottom transport (or Play on the Pattern card), edit anything to make it yours, or clear it from the banner. Add a **New sound** card, or drop audio files straight onto the canvas.
+1. First visit loads a small demo project — press **▶ Play** in the bottom transport for loops, Pattern and Sequencer together, arm the pluck card and play its keys, tap the drum rack pads over its groove (a Sequencer row restarts it each bar), edit anything to make it yours, or clear it from the banner. Add a **New sound** card, or drop audio files straight onto the canvas.
 2. Drag across a waveform to select a region; play it one-shot or looped.
 3. Convert samples to instruments or drum racks, add Pattern/Sequencer/effect/modulator cards from the toolbar, and wire cards together by dragging between their edges.
 4. Set the master **BPM** to sync loops; the master limiter (on by default) keeps the mix from clipping.
