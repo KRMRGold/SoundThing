@@ -929,7 +929,10 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .transport-strip-note .overdub-history { flex-basis: auto; justify-content: flex-end; }
 .transport-strip .loop-capture-row { order: 11; flex-basis: 100%; margin-top: 2px; }
 
-.card-performance { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 5px; padding-bottom: 8px; }
+.card-performance { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; padding-bottom: 8px; }
+.card-performance .card-knob { min-width: 52px; }
+.card-mute-solo { display: flex; flex-direction: column; gap: 3px; }
+.card-mute-solo .card-action { min-height: 20px; min-width: 30px; padding: 0 6px; }
 .linked-playback-bpm { color: #d6bda6; font-size: 11px; font-variant-numeric: tabular-nums; }
 .card-rate { flex: 1; grid-template-columns: 28px minmax(0, 1fr) 35px; margin-top: 0; }
 .card-playback-tempo input[type="number"] {
