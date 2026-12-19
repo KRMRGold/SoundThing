@@ -1,6 +1,7 @@
 import ThemeEditor from "./components/ThemeEditor";
 import CardOverview, { noteGestureViewportMove, noteViewportMoveEnd, noteViewportMoveStart, OverviewContext, useOverview } from "./components/CardOverview";
 import RangeSlider from "./components/RangeSlider";
+import CanvasPoles from "./components/CanvasPoles";
 import {
   applyNodeChanges,
   Background,
@@ -79,7 +80,7 @@ import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, effectPar
 import { acceptsModulation, defaultLfo, defaultPattern, modulationRouteKey, modulationTargetKey, parameterRegistry, targetParameters,
   type ModulationRoute, type ModulationTarget, type ModulatorSettings, type ParameterId, type StoredModulator } from "./audio/modulation";
 import { defaultReverb, type ReverbImpulse } from "./audio/reverb";
-import { appendCard, canvasDotOffset, canvasDotSize, canvasGridPitch, constrainCardMoves, defaultCardWidth, separateMeasuredCards, snapCardsToGrid, snapToGrid } from "./cardLayout";
+import { appendCard, canvasDotOffset, canvasDotSize, canvasGridPitch, constrainCardMoves, defaultCardWidth, separateMeasuredCards, snapCardsToGrid, snapCardsToPoles, snapToGrid, snapToPoles, canvasPolePitch } from "./cardLayout";
 import { EditHistory, type HistoryDirection } from "./editHistory";
 import { defaultInstrument, normalizeInstrumentSettings, type InstrumentSettings } from "./audio/instrumentSettings";
 import { normalizeDrumRack, padsPerPage, padVoiceSettings, rackPadCount, rackPadSequence, rackSlice, sameRackVoiceSettings, sliceRack, type DrumRackSettings } from "./audio/drumRack";
@@ -1171,9 +1172,9 @@ function Canvas() {
   const [autosaveFailed, setAutosaveFailed] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [demoDismissed, setDemoDismissed] = useState(false);
-  const [canvasBackground, setCanvasBackground] = useState<"dots" | "grid" | "none">(() => {
+  const [canvasBackground, setCanvasBackground] = useState<"dots" | "grid" | "poles" | "none">(() => {
     try { const saved = localStorage.getItem("soundthing-canvas-background");
-      return saved === "grid" || saved === "none" ? saved : "dots"; } catch { return "dots"; }
+      return saved === "grid" || saved === "poles" || saved === "none" ? saved : "dots"; } catch { return "dots"; }
   });
   const canvasBackgroundRef = useRef(canvasBackground);
   canvasBackgroundRef.current = canvasBackground;
@@ -2608,7 +2609,8 @@ function Canvas() {
     }
     const snapDistance = Math.min(42, 22 / getZoom());
     let next = applyNodeChanges(changes, current);
-    if (moving.size && canvasBackgroundRef.current !== "none") next = snapCardsToGrid(next, moving);
+    if (moving.size && canvasBackgroundRef.current === "poles") next = snapCardsToPoles(next, moving);
+    else if (moving.size && canvasBackgroundRef.current !== "none") next = snapCardsToGrid(next, moving);
     if (moving.size) next = constrainCardMoves(current, next, moving, snapDistance);
     const removed = new Set(changes.flatMap((change) => change.type === "remove" ? [change.id] : []));
     if (removed.size) {
@@ -4111,16 +4113,32 @@ function Canvas() {
       const rows = Math.ceil(group.length / cols);
       const rowHeights = Array.from({ length: rows }, (_, row) =>
         Math.max(...group.slice(row * cols, row * cols + cols).map(heightOf)));
+      // Poles mode: each grid row sits on a pole — row bottoms land on
+      // pole tops, rows pushed to the next pole when they would crowd.
+      const poles = canvasBackgroundRef.current === "poles";
+      const rowY: number[] = [];
+      let cursor = originY;
+      for (const rowHeight of rowHeights) {
+        if (poles) {
+          const bottom = Math.ceil((cursor + rowHeight) / canvasPolePitch) * canvasPolePitch;
+          rowY.push(bottom - rowHeight);
+          cursor = bottom + gap;
+        } else {
+          rowY.push(cursor);
+          cursor += rowHeight + gap;
+        }
+      }
       group.forEach((node, i) => {
         const col = i % cols, row = Math.floor(i / cols);
         positions.set(node.id, {
           x: originX + colWidths.slice(0, col).reduce((sum, w) => sum + w + gap, 0),
-          y: originY + rowHeights.slice(0, row).reduce((sum, h) => sum + h + gap, 0),
+          // Shorter cards in a pole row sit on the same pole as the tallest.
+          y: poles ? rowY[row] + rowHeights[row] - heightOf(node) : rowY[row],
         });
       });
       return {
         width: colWidths.reduce((sum, w) => sum + w, 0) + gap * (cols - 1),
-        height: rowHeights.reduce((sum, h) => sum + h, 0) + gap * (rows - 1),
+        height: cursor - gap - originY,
       };
     };
     // Left: one grid per color group, groups stacked in palette order.
@@ -4136,7 +4154,11 @@ function Canvas() {
     const rightX = leftWidth ? leftWidth + zoneGap : 0;
     const modulatorSize = layoutGrid(modulators, rightX, 0);
     layoutGrid(effects, rightX, modulators.length ? modulatorSize.height + zoneGap : 0);
-    editNodes(current => current.map(node => positions.has(node.id) ? { ...node, position: snapToGrid(positions.get(node.id)!) } : node));
+    editNodes(current => current.map(node => positions.has(node.id)
+      ? { ...node, position: canvasBackgroundRef.current === "poles"
+          ? snapToPoles(positions.get(node.id)!, heightOf(node))
+          : snapToGrid(positions.get(node.id)!) }
+      : node));
     const names = groups.map(group => {
       const color = group[0].data.color;
       return color ? (colorGroupsRef.current?.[color] ?? color) : "uncolored";
@@ -4488,7 +4510,9 @@ function Canvas() {
               maxZoom={2}
               proOptions={{ hideAttribution: true }}
             >
-              {canvasBackground !== "none" && <Background color="var(--design-grid, var(--design-border))" gap={canvasGridPitch}
+              {canvasBackground === "poles"
+                ? <CanvasPoles color="var(--design-grid, var(--design-border, #8a93a8))" />
+                : canvasBackground !== "none" && <Background color="var(--design-grid, var(--design-border))" gap={canvasGridPitch}
                 size={canvasDotSize} lineWidth={canvasBackground === "grid" ? 1 : 1.5}
                 offset={canvasBackground === "dots" ? canvasDotOffset : 0}
                 variant={canvasBackground === "grid" ? BackgroundVariant.Lines : BackgroundVariant.Dots} />}
@@ -4589,14 +4613,15 @@ function Canvas() {
         <section aria-label="Canvas">
           <h2>Canvas</h2>
           <label>Background <select aria-label="Canvas background" value={canvasBackground}
-            onChange={event => { const value = event.currentTarget.value as "dots" | "grid" | "none";
+            onChange={event => { const value = event.currentTarget.value as "dots" | "grid" | "poles" | "none";
               setCanvasBackground(value);
               try { localStorage.setItem("soundthing-canvas-background", value); } catch { /* private mode */ } }}>
             <option value="grid">Grid</option>
             <option value="dots">Dots</option>
+            <option value="poles">Poles</option>
             <option value="none">None</option>
           </select></label>
-          <p>Dots sit exactly on the grid intersections; cards snap to the same intersections unless the background is None.</p>
+          <p>Dots sit exactly on the grid intersections; cards snap to the same intersections. Poles are thick round rails — cards sit on a pole row. None turns snapping off.</p>
         </section>
         <section className="midi-controls" aria-label="Metronome and recording">
           <h2>Metronome &amp; recording</h2>

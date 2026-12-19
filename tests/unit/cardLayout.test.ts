@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canvasDotOffset, canvasDotSize, canvasGridPitch, snapCardsToGrid, snapToGrid } from "../../src/cardLayout";
+import { canvasDotOffset, canvasDotSize, canvasGridPitch, canvasPolePitch, snapCardsToGrid, snapCardsToPoles, snapToGrid, snapToPoles } from "../../src/cardLayout";
 
 describe("grid snapping", () => {
   it("snaps positions to the nearest intersection", () => {
@@ -18,5 +18,24 @@ describe("grid snapping", () => {
     const snapped = snapCardsToGrid(cards, new Set(["a"]));
     expect(snapped[0].position).toEqual({ x: 0, y: 0 });
     expect(snapped[1]).toBe(cards[1]);
+  });
+});
+
+describe("pole snapping", () => {
+  it("sits card bottoms on pole tops, x on the 84px grid", () => {
+    expect(canvasPolePitch).toBe(252);
+    // height 400: bottom 500 -> pole 504, top 104; x 100 -> 84
+    expect(snapToPoles({ x: 100, y: 100 }, 400)).toEqual({ x: 84, y: 104 });
+    expect(snapToPoles({ x: -50, y: -500 }, 400)).toEqual({ x: -84, y: -400 });
+  });
+  it("only moves dragged cards, keeping group offsets", () => {
+    const cards = [
+      { id: "a", position: { x: 10, y: 10 }, measured: { width: 500, height: 400 } },
+      { id: "b", position: { x: 600, y: 30 }, measured: { width: 500, height: 300 } },
+    ];
+    const snapped = snapCardsToPoles(cards, new Set(["a", "b"]));
+    expect((snapped[0].position.y + 400) % canvasPolePitch).toBe(0);
+    expect(snapped[1].position.x - snapped[0].position.x).toBe(590);
+    expect(snapped[1].position.y - snapped[0].position.y).toBe(20);
   });
 });

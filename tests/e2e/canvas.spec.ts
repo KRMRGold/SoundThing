@@ -512,3 +512,26 @@ test("dots sit on grid intersections and arranged cards snap to the same 84px pi
   }
   await page.screenshot({ path: "../../your_files/soundthing-grid-snapped.png" });
 });
+
+test("poles background: thick round poles, arranged cards sit on pole rows", async ({ page }) => {
+  await expect(cards(page)).toHaveCount(3);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByLabel("Canvas background").selectOption("poles");
+  await page.getByRole("button", { name: "Close settings", exact: true }).click();
+  const poles = page.locator(".canvas-wrap .canvas-pole");
+  await expect.poll(() => poles.count()).toBeGreaterThan(2);
+  await expect(poles.first()).toHaveCSS("background-image", /linear-gradient/);
+  await page.getByRole("button", { name: "Arrange", exact: true }).click();
+  await page.waitForTimeout(700);
+  const placed = await page.locator(".react-flow__node").evaluateAll(els => els.map(el => {
+    const match = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec((el as HTMLElement).style.transform);
+    return match ? { x: Number(match[1]), bottom: Number(match[2]) + (el as HTMLElement).offsetHeight } : null;
+  }));
+  expect(placed.length).toBe(3);
+  for (const card of placed) {
+    expect(card).not.toBeNull();
+    expect(Math.abs(card!.x / 84 - Math.round(card!.x / 84))).toBeLessThan(0.01);
+    expect(Math.abs(card!.bottom / 252 - Math.round(card!.bottom / 252))).toBeLessThan(0.02);
+  }
+  await page.screenshot({ path: "../../your_files/soundthing-poles-mode.png" });
+});

@@ -50,6 +50,14 @@ button { cursor: pointer; }
 .hidden-input { display: none; }
 .canvas-wrap { flex: 1; min-height: 0; position: relative; }
 .canvas-wrap .react-flow { background: var(--design-canvas, #141210); }
+.canvas-poles { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.canvas-pole { position: absolute; left: 0; right: 0; border-radius: 999px;
+  background: linear-gradient(to bottom,
+    color-mix(in srgb, var(--pole-color, #8a93a8) 45%, black) 0%,
+    color-mix(in srgb, var(--pole-color, #8a93a8) 75%, white) 38%,
+    var(--pole-color, #8a93a8) 62%,
+    color-mix(in srgb, var(--pole-color, #8a93a8) 35%, black) 100%);
+  box-shadow: 0 3px 8px rgb(0 0 0 / .35); }
 .empty-state {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
   justify-content: center; pointer-events: none; text-align: center; padding: 24px;

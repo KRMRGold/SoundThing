@@ -21,6 +21,27 @@ export const canvasDotOffset = -(canvasGridPitch - canvasDotSize) / 2;
 export function snapToGrid(position: Point, pitch = canvasGridPitch): Point {
   return { x: Math.round(position.x / pitch) * pitch, y: Math.round(position.y / pitch) * pitch };
 }
+// Poles background: thick round horizontal poles every 3 grid pitches.
+// Cards sit ON a pole: their bottom edge snaps to a pole top (multiples of
+// canvasPolePitch), while x still snaps to the 84px grid.
+export const canvasPolePitch = canvasGridPitch * 3;
+export const canvasPoleThickness = 34;
+export function snapToPoles(position: Point, height = defaultCardHeight): Point {
+  return {
+    x: Math.round(position.x / canvasGridPitch) * canvasGridPitch,
+    y: Math.round((position.y + height) / canvasPolePitch) * canvasPolePitch - height,
+  };
+}
+export function snapCardsToPoles<T extends Card>(cards: T[], moving: Set<string>): T[] {
+  const anchor = cards.find((card) => moving.has(card.id));
+  if (!anchor) return cards;
+  const snapped = snapToPoles(anchor.position, anchor.measured?.height ?? defaultCardHeight);
+  const shift = { x: snapped.x - anchor.position.x, y: snapped.y - anchor.position.y };
+  if (!shift.x && !shift.y) return cards;
+  return cards.map((card) => moving.has(card.id)
+    ? { ...card, position: { x: card.position.x + shift.x, y: card.position.y + shift.y } }
+    : card);
+}
 export function snapCardsToGrid<T extends Card>(cards: T[], moving: Set<string>, pitch = canvasGridPitch): T[] {
   // One shared shift from the first moving card, so group drags keep their
   // relative offsets instead of each card rounding independently.

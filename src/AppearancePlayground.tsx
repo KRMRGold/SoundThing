@@ -9,6 +9,7 @@ import { cardColorHex } from "./audio/cardPresentation";
 import { defaultEq, type EqSettings } from "./audio/eq";
 import { defaultLfo, defaultPattern, modulationTargetKey, type ModulationTarget } from "./audio/modulation";
 import { appendCard, canvasDotSize } from "./cardLayout";
+import CanvasPoles from "./components/CanvasPoles";
 import RangeSlider from "./components/RangeSlider";
 import { patternSourcesContext } from "./components/PatternCard";
 import { defaultAppearance } from "./appearanceDefaults";
@@ -44,7 +45,7 @@ const ranges = [
 ] as const;
 type ColorKey = typeof colors[number][0];
 type RangeKey = typeof ranges[number][0];
-type Appearance = Record<ColorKey,string> & Record<RangeKey,number> & { gradient: boolean; knobGradient: boolean; stacked: boolean; background: "dots" | "grid" | "none"; wires: boolean };
+type Appearance = Record<ColorKey,string> & Record<RangeKey,number> & { gradient: boolean; knobGradient: boolean; stacked: boolean; background: "dots" | "grid" | "poles" | "none"; wires: boolean };
 const defaults: Appearance = { ...defaultAppearance, background: "dots", barPadding: 6 };
 const palettes: Record<string,Partial<Appearance>> = {
   Midnight: {canvas:"#10131b",surface:"#212631",panel:"#171d27",text:"#e9eff9",muted:"#9aa9bd",border:"#424d61",grid:"#3d4f78",accent:"#94b9f2",effect:"#91d5b8",modulation:"#c4acf0"},
@@ -60,7 +61,7 @@ function loadAppearance(): Appearance {
     for (const [key] of colors) if (typeof value[key] === "string" && /^#[0-9a-f]{6}$/i.test(value[key])) next[key] = value[key];
     for (const [key,,min,max] of ranges) if (typeof value[key] === "number" && Number.isFinite(value[key])) next[key] = Math.min(max,Math.max(min,value[key]));
     for (const key of ["gradient","knobGradient","stacked","wires"] as const) if (typeof value[key] === "boolean") next[key] = value[key];
-    if (value.background === "dots" || value.background === "grid" || value.background === "none") next.background = value.background;
+    if (value.background === "dots" || value.background === "grid" || value.background === "poles" || value.background === "none") next.background = value.background;
     else if (value.grid === false) next.background = "none";
   } catch { /* use defaults if storage is unavailable */ }
   return next;
@@ -308,9 +309,9 @@ function Playground() {
         <section><h2>Canvas</h2>
           <div className="playground-check"><label>Background <select aria-label="Canvas background" value={appearance.background}
             onChange={e=>update("background",e.target.value as Appearance["background"])}>
-            <option value="dots">Dots</option><option value="grid">Grid</option><option value="none">None</option>
+            <option value="dots">Dots</option><option value="grid">Grid</option><option value="poles">Poles</option><option value="none">None</option>
           </select></label>{resetButton("background","Canvas background")}</div>
-          <small>Grid / dots color is in the Theme tab. Spacing previews here; the workspace snap pitch stays 84px; dots sit on grid intersections.</small>
+          <small>Grid / dots color is in the Theme tab. Spacing previews here; the workspace snap pitch stays 84px; dots sit on grid intersections; poles are thick round rails cards sit on.</small>
         </section>
         <section><h2>Components</h2>
           <div className="playground-components">
@@ -402,7 +403,9 @@ function Playground() {
           <patternSourcesContext.Provider value={[{id:"preview-sample",name:"Sample",kind:"Sound",color:"green"},{id:"preview-rack",name:"Drum rack",kind:"Drum rack",color:"blue"},{id:"preview-instrument",name:"Instrument",kind:"Instrument",color:"purple"}]}>
             <cardViewContext.Provider value={{locked,toggleLock:id=>setLocked(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;})}}>
               <ReactFlow<SoundThingNode> nodes={nodes.map(n=>({...n,draggable:!locked.has(n.id)}))} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onConnect={connect} defaultViewport={{x:24,y:24,zoom:0.62}} minZoom={0.1} maxZoom={2} panOnDrag={[1,2]} selectionOnDrag>
-                {appearance.background!=="none"&&<Background gap={appearance.gridPitch} color={appearance.grid} size={canvasDotSize} lineWidth={appearance.background==="grid"?1:1.5}
+                {appearance.background==="poles"
+                  ? <CanvasPoles color={appearance.grid} pitch={appearance.gridPitch*3}/>
+                  : appearance.background!=="none"&&<Background gap={appearance.gridPitch} color={appearance.grid} size={canvasDotSize} lineWidth={appearance.background==="grid"?1:1.5}
                   offset={appearance.background==="dots"?-(appearance.gridPitch-canvasDotSize)/2:0}
                   variant={appearance.background==="grid"?BackgroundVariant.Lines:BackgroundVariant.Dots}/>}<Controls showInteractive={false}/>
               </ReactFlow>
