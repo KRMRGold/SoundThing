@@ -29,6 +29,14 @@ test("one merged card loops, plays pitched keys and MIDI, and feeds Sequencer + 
   await expect(card.getByRole("button", { name: "Arm", exact: true })).toBeVisible();
   await expect(card.getByRole("button", { name: "SYNC", exact: true })).toBeVisible();
   await expect(card.getByRole("button", { name: "Create instrument" })).toHaveCount(0);
+  // Play area/buttons (transport strip) sit above the Start/End knob area.
+  const transportBox = await card.getByRole("group", { name: "Transport", exact: true }).boundingBox();
+  const startBox = await card.getByRole("slider", { name: "Start", exact: true }).boundingBox();
+  const endBox = await card.getByRole("slider", { name: "End", exact: true }).boundingBox();
+  const playBox = await card.getByRole("button", { name: "Play", exact: true }).boundingBox();
+  expect(transportBox!.y + transportBox!.height).toBeLessThanOrEqual(startBox!.y);
+  expect(playBox!.y + playBox!.height).toBeLessThanOrEqual(startBox!.y);
+  expect(playBox!.y + playBox!.height).toBeLessThanOrEqual(endBox!.y);
   const knobNames = await card.locator(".card-performance input[type=range]")
     .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
   expect(knobNames.slice(0, 7)).toEqual(["BPM", "Beat Offset", "Pitch", "Level", "Gate", "Pan", "Width"]);

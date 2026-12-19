@@ -35,7 +35,7 @@ A **sound card** is any tile on the canvas. A sound card with audio does both jo
 
 ## Play a sound card as an instrument
 
-1. Every sound card already has keys: waveform and transport strip (Play/Stop/Mode/**● Rec**/**From**/SYNC) on top, **BPM · Beat Offset · Pitch · Level · Gate · Pan · Width** knobs with **M**/**S** (mute/solo) stacked at the end of the row, then the slim keys strip and ADSR bars — all visible, nothing to convert.
+1. Every sound card already has keys: waveform on top, then the transport strip (Play/Stop/Mode/**● Rec**/**From**/SYNC) above the **Start**/**End**/fade knobs, then **BPM · Beat Offset · Pitch · Level · Gate · Pan · Width** knobs with **M**/**S** (mute/solo) stacked at the end of the row, then the slim keys strip and ADSR bars — all visible, nothing to convert.
 2. Select the card or use **Arm** to keep sending notes to it while you work on other cards. Loop playback and pitched notes work on the same card at the same time.
 3. Click or tap the card's piano keys to play it directly. You can also use computer keys `E F T G Y H U J K` for D♯4 through C5 (W A S D pans the canvas instead; lower notes are on the piano strip and MIDI), or open **Settings**, choose **Enable MIDI**, and select a connected keyboard.
 

@@ -596,6 +596,30 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           <span>LENGTH {formatSampleTime(data.sampleEnd - data.sampleStart)}</span>
         </div>
 
+        <div className="transport-strip nodrag nopan nowheel sampler-transport" role="group" aria-label="Transport">
+          <button className={data.playing ? "transport-button active" : "transport-button"} onClick={() => data.playing ? data.onPause(id) : data.onPlay(id, data.sourceId, data, data.tempo)}>
+            {data.playing ? "Pause" : data.paused ? "Resume" : "Play"}
+          </button>
+          <button className="stop-button" disabled={!data.playing && !data.paused} onClick={() => data.onStop(id)}>Stop</button>
+          <label className="mode-control">
+            <select aria-label="Mode" title="Mode: One-Shot or Loop" value={data.loop ? "loop" : "one-shot"} onChange={(event) => data.onSettingsChange(id, { loop: event.target.value === "loop" })}>
+              <option value="one-shot">One-Shot</option>
+              <option value="loop">Loop</option>
+            </select>
+          </label>
+          <OverdubControl id={id} loop={data.loop} playing={data.playing} layerCount={data.overdubs?.length ?? 0}
+            source={data.overdubSource} onSourceChange={(source) => data.onOverdubSource(id, source)}
+            onRecord={() => data.onOverdub(id)} onUndo={() => data.onUndoOverdub(id)} />
+          <DjSyncStrip sync={data.tempo?.sync === "repitch" ? { quantize: data.tempo.quantize === "beat" ? "beat" : "bar" } : undefined}
+            disabled={!data.loop} title={data.loop ? undefined : "Set Mode to Loop for DJ sync"}
+            onChange={(djSync) => data.onTempoChange(id, djSync
+              ? { originalBpm: data.tempo?.originalBpm ?? masterBpm, sync: "repitch", quantize: djSync.quantize, beatOrigin: data.tempo?.beatOrigin, offsetBeats: data.tempo?.offsetBeats }
+              : data.tempo ? { ...data.tempo, sync: "off", quantize: "none" } : undefined)}
+            onNudge={(dir) => { if (data.tempo) data.onTempoChange(id, { ...data.tempo,
+              offsetBeats: Math.max(-0.5, Math.min(0.5, (data.tempo.offsetBeats ?? 0) + dir * 0.01)) || undefined }); }}
+            onBend={(factor) => setLoopBend(id, factor)} />
+        </div>
+
         <div className="sample-trim has-fades" role="group" aria-label="Selection boundaries">
           <CardKnob id={`start-${id}`} label="Start" modulationParameter="sampleStart" resetValue={0} min={0} max={data.duration} step={0.01} value={data.sampleStart} exactValue
             display={formatSampleTime} valueText={`${data.sampleStart.toFixed(2)} seconds`}
@@ -609,30 +633,6 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             })} />
           <FadeControls fades={data} length={data.sampleEnd - data.sampleStart} onChange={(fades) => data.onSettingsChange(id, fades)} />
         </div>
-
-          <div className="transport-strip nodrag nopan nowheel sampler-transport" role="group" aria-label="Transport">
-            <button className={data.playing ? "transport-button active" : "transport-button"} onClick={() => data.playing ? data.onPause(id) : data.onPlay(id, data.sourceId, data, data.tempo)}>
-              {data.playing ? "Pause" : data.paused ? "Resume" : "Play"}
-            </button>
-            <button className="stop-button" disabled={!data.playing && !data.paused} onClick={() => data.onStop(id)}>Stop</button>
-            <label className="mode-control">
-              <select aria-label="Mode" title="Mode: One-Shot or Loop" value={data.loop ? "loop" : "one-shot"} onChange={(event) => data.onSettingsChange(id, { loop: event.target.value === "loop" })}>
-                <option value="one-shot">One-Shot</option>
-                <option value="loop">Loop</option>
-              </select>
-            </label>
-          <OverdubControl id={id} loop={data.loop} playing={data.playing} layerCount={data.overdubs?.length ?? 0}
-            source={data.overdubSource} onSourceChange={(source) => data.onOverdubSource(id, source)}
-            onRecord={() => data.onOverdub(id)} onUndo={() => data.onUndoOverdub(id)} />
-          <DjSyncStrip sync={data.tempo?.sync === "repitch" ? { quantize: data.tempo.quantize === "beat" ? "beat" : "bar" } : undefined}
-            disabled={!data.loop} title={data.loop ? undefined : "Set Mode to Loop for DJ sync"}
-            onChange={(djSync) => data.onTempoChange(id, djSync
-              ? { originalBpm: data.tempo?.originalBpm ?? masterBpm, sync: "repitch", quantize: djSync.quantize, beatOrigin: data.tempo?.beatOrigin, offsetBeats: data.tempo?.offsetBeats }
-              : data.tempo ? { ...data.tempo, sync: "off", quantize: "none" } : undefined)}
-            onNudge={(dir) => { if (data.tempo) data.onTempoChange(id, { ...data.tempo,
-              offsetBeats: Math.max(-0.5, Math.min(0.5, (data.tempo.offsetBeats ?? 0) + dir * 0.01)) || undefined }); }}
-            onBend={(factor) => setLoopBend(id, factor)} />
-          </div>
         </>
       )}
       {!empty && <div className={!rack ? "sample-performance" : undefined}>
