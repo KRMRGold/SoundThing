@@ -11,10 +11,10 @@ Arrange sounds like instruments on a desk, then play, edit, and combine them ind
 
 ## What you can do
 
-- **Make sounds** — drop in audio or a picture (Spectrogram / Brightness scan / Raw bytes), draw a waveform, record live, or generate tones and noise on the New Sound card, then turn it into a sample card.
+- **Make sounds** — drop in audio or a picture (Spectrogram / Brightness scan / Raw bytes), draw a waveform, record live, or generate tones and noise on the New Sound card, then turn it into a sound card.
 - **Loop and edit** — select waveform regions, loop them, fade, slice, reverse, normalize, and sync loops to a master tempo.
-- **Play instruments** — turn a sample into a playable instrument or a drum rack of pads; play with computer keys or physical MIDI.
-- **Pattern + Sequencer** — Pattern launches cards in columns with independent lengths (polymeter, DJ-style); drum racks own a step groove you can play pads over, and the Sequencer card is an FL-style channel rack whose rows trigger racks/instruments.
+- **Play instruments** — every sound card is also an instrument: waveform and loop transport on top, slim keys and ADSR below, one Pitch knob; play loops and pitched notes from the same card with computer keys or physical MIDI, or turn it into a drum rack of pads.
+- **Pattern + Sequencer** — Pattern launches cards in columns with independent lengths (polymeter, DJ-style); drum racks own a step groove you can play pads over, and the Sequencer card is an FL-style channel rack whose rows trigger racks and sound cards (root note).
 - **Wire effects** — filter (incl. comb/formant), 4-band EQ with a draggable response graph and live spectrum, delay, reverb, ducker, distortion, compressor, and limiter cards. One card can fan out to several effects, many cards can feed one effect, and effects can feed back into themselves safely.
 - **Modulate anything** — LFOs and step automation mapped to knobs, ADSR, sample start/end, and effect controls; modulators can even modulate themselves.
 - **Randomize** — every card has a dice button that rolls its settings in musical ranges (one undo step); drum racks get **Randomize knobs** and **Randomize pads** (shuffle which sound sits on which pad, groove follows).

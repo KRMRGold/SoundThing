@@ -376,8 +376,7 @@ test("zoom controls and MiniMap pan and zoom the canvas", async ({ page }) => {
 
 test("header is identical selected or unselected and the color dot opens swatches", async ({ page }) => {
   const nodes = cards(page);
-  await nodes.first().getByRole("button", { name: "Create instrument" }).click();
-  const first = nodes.filter({ has: page.getByRole("button", { name: "Arm", exact: true }) });
+  const first = nodes.first();
   await expect(first.getByRole("button", { name: "Arm", exact: true })).toBeVisible();
   const header = () => first.locator(".sound-thing-top").evaluate((top) => {
     const card = top.closest(".sound-thing")!.getBoundingClientRect();
@@ -388,8 +387,9 @@ test("header is identical selected or unselected and the color dot opens swatche
         width: Math.round(box.width), height: Math.round(box.height) };
     });
   });
-  // Created selected; select another card: MIDI/Arm and every header
+  // Select it, then select another card: MIDI/Arm and every header
   // control stay exactly where they were.
+  await first.locator(".sound-thing-heading strong").click();
   await expect(first).toHaveClass(/\bselected\b/);
   const selected = await header();
   const other = await center(nodes.nth(2).locator(".waveform-editor"));

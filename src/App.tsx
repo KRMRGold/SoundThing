@@ -259,7 +259,7 @@ export function availableTargetParameters(data?: SoundThingData) {
       && !["combFrequency", "combFeedback", "combDamping", "vowel", "formantShift", "formantFocus", "mix"].includes(p));
   }
   if (kind === "sound") {
-    // ADSR belongs to instruments (drum pads keep per-pad envelopes);
+    // ADSR belongs to merged sound cards (drum pads keep per-pad envelopes);
     // Start/End apply to sample and instrument cards, not rack slices.
     return targetParameters(kind).filter(p =>
       (data?.instrument || !["attack", "decay", "sustain", "envRelease", "gateLength"].includes(p))
@@ -288,7 +288,7 @@ function changedBeatPlacement(previous?: SampleTempo, next?: SampleTempo) {
 }
 
 function sampleLoopTempo(data?: SoundThingData): SampleTempo | undefined {
-  if (data?.sourceId && data.loop && !data.instrument && !data.rack) return data.tempo;
+  if (data?.sourceId && data.loop && !data.rack && !data.pattern && !data.sequencer) return data.tempo;
 }
 
 function runningLoopTempo(data?: SoundThingData): SampleTempo | undefined {
@@ -447,7 +447,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const hasSyncOutput = Boolean(syncTempo && !syncTempo.linkReferenceId);
   useLayoutEffect(() => { updateNodeInternals(id); },
     [id, hasAudioOutput, hasControlOutput, hasModulationInput, hasNotePorts, hasSyncInput, hasSyncOutput, updateNodeInternals]);
-  const takesDrop = !rack && !instrument;
+  const takesDrop = !rack;
   const loopTempo = data.loop ? data.tempo : undefined;
   const referenceId = loopTempo?.linkReferenceId;
   const followsTempo = loopTempo?.sync === "repitch";
@@ -481,9 +481,9 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
 
   return (
     <article
-      className={`sound-thing${rack ? " drum-rack" : instrument ? " instrument-card" : empty ? " blank-card" : " sample-card"}${compact ? " card-compact" : ""}`}
+      className={`sound-thing${rack ? " drum-rack" : empty ? " blank-card" : " sample-card instrument-card"}${compact ? " card-compact" : ""}`}
       data-capture-phase={capture?.cardId === id ? capture.phase : undefined}
-      aria-label={rack ? `Drum rack ${data.sourceName}` : instrument ? `Instrument ${data.sourceName}` : data.sourceName}
+      aria-label={rack ? `Drum rack ${data.sourceName}` : data.sourceName}
       onDragOver={(event) => {
         if (!takesDrop || !carriesAudio(event.dataTransfer)) return;
         event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = "copy";
@@ -515,13 +515,11 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         aria-label={`Note output for ${data.sourceName}`} title="Drag notes to another instrument or drum rack to layer them" />}
       <div className="sound-thing-top">
         <CardHeading name={data.sourceName}
-          mode={instrument || rack ? (
+          mode={!empty ? (
             <>
               <span className={`instrument-receiver${receiverId === id ? " active" : ""}`} title={rack ? "Receives MIDI notes from 36 and keys in the selected pad bank" : "Receives MIDI and computer keys E F T G Y H U J K"}>{midiInput ? "MIDI" : "Keys"}</span>
               <button className="header-glyph header-mode arm-button nodrag nopan nowheel" aria-pressed={armedId === id} title="Arm MIDI / keys for this card" onClick={() => data.onArm(id)}>Arm</button>
             </>
-          ) : !empty ? (
-            <button className="header-glyph header-mode nodrag nopan nowheel" aria-label="Create instrument" onClick={() => data.onCreateInstrument(id)}>Instrument</button>
           ) : undefined}
           actions={<>
             <button className="header-glyph nodrag nopan nowheel" title="Create another sound thing" aria-label="Create another sound thing" onClick={(event) => data.onDuplicate(id, event.shiftKey)}>+</button>
@@ -584,7 +582,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           }}
         />
 
-        {data.imageSound && !instrument && <div className="image-sound-row nodrag nopan nowheel">
+        {data.imageSound && <div className="image-sound-row nodrag nopan nowheel">
           <img className="image-sound-thumb" src={data.imageSound.image} alt="" />
           <label>Image sound
             <select aria-label="Image sound mode" value={data.imageSound.mode}
@@ -613,12 +611,6 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           <FadeControls fades={data} length={data.sampleEnd - data.sampleStart} onChange={(fades) => data.onSettingsChange(id, fades)} />
         </div>
 
-        {instrument ? (
-          <InstrumentControls previewOnly={data.previewOnly} target={{ id, sourceId: data.sourceId, instrument, volumeDb: data.volumeDb,
-            sampleStart: data.sampleStart, sampleEnd: data.sampleEnd, fadeIn: data.fadeIn, fadeOut: data.fadeOut, fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve }}
-            onError={data.onPianoError} onChange={(changes) => data.onInstrumentChange(id, changes)} level={level} />
-        ) : (
-          <>
           <div className="transport-strip nodrag nopan nowheel sampler-transport" role="group" aria-label="Transport">
             <button className={data.playing ? "transport-button active" : "transport-button"} onClick={() => data.playing ? data.onPause(id) : data.onPlay(id, data.sourceId, data, data.tempo)}>
               {data.playing ? "Pause" : data.paused ? "Resume" : "Play"}
@@ -642,12 +634,10 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
               offsetBeats: Math.max(-0.5, Math.min(0.5, (data.tempo.offsetBeats ?? 0) + dir * 0.01)) || undefined }); }}
             onBend={(factor) => setLoopBend(id, factor)} />
           </div>
-          </>
-        )}
         </>
       )}
-      {!empty && <div className={!instrument && !rack ? "sample-performance" : undefined}>
-      {!instrument && !rack && <div className="card-performance">
+      {!empty && <div className={!rack ? "sample-performance" : undefined}>
+      {!rack && <div className="card-performance">
         {referenceId && loopTempo ? <output className="linked-playback-bpm" aria-label="Linked playback BPM">
           {Number((loopTempo.originalBpm * data.playbackRate).toFixed(2))} BPM
         </output> : <PlaybackTempoControl originalBpm={bpmOriginal}
@@ -667,6 +657,9 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           title="Blend the end and beginning at each wrap. Auto uses the original de-click. 0 ms turns it off."
           commitOnRelease onChange={value => data.onSettingsChange(id, { loopCrossfadeMs: value < 0 ? undefined : value })} />}
       </div>}
+      {!rack && instrument && <InstrumentControls merged previewOnly={data.previewOnly} target={{ id, sourceId: data.sourceId, instrument, volumeDb: data.volumeDb,
+        sampleStart: data.sampleStart, sampleEnd: data.sampleEnd, fadeIn: data.fadeIn, fadeOut: data.fadeOut, fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve }}
+        onError={data.onPianoError} onChange={(changes) => data.onInstrumentChange(id, changes)} level={level} />}
       {!rack && <div className="card-mix nodrag nopan nowheel">{mix}</div>}
       </div>}
       {!empty && (!rack || effects.length > 0 || hasNotePorts) && <div className="card-utilities">
@@ -677,7 +670,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         {!rack && <div className="card-source-actions nodrag nopan nowheel">
           <button type="button" draggable className="card-action drag-region" title="Drag the selected audio to a card, pad, or the canvas"
             onDragStart={(event) => dragCardAudio(event.dataTransfer, id)}>Drag audio</button>
-          {!instrument && <button type="button" className="card-action" onClick={() => data.onCreateRack(id)}>Create drum rack</button>}
+          <button type="button" className="card-action" onClick={() => data.onCreateRack(id)}>Create drum rack</button>
           <button type="button" className="card-action" title="Reverse the audio on this card" onClick={() => data.onAudioEdit(id, "reverse")}>Reverse</button>
           <button type="button" className="card-action" title="Normalize the selected audio to −1 dBFS"
             onClick={() => data.onAudioEdit(id, "normalize")}>Normalize</button>
@@ -686,7 +679,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
       </div>}
       </div>}
       {!empty && !rack && <div className="card-details">
-        {!instrument && data.loop && <LoopMidiControl id={id} bindings={data.midiBindings} />}
+        {data.loop && <LoopMidiControl id={id} bindings={data.midiBindings} />}
         <SilenceControls start={data.sampleStart} end={data.sampleEnd} duration={data.duration} parts={data.parts}
           onKeepSelection={() => data.onAudioEdit(id, "keep-selection")}
           readPlayhead={data.playing || data.paused ? readPlayhead : undefined}
@@ -859,7 +852,7 @@ function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.bookmarks && { bookmarks: node.data.bookmarks }),
     ...(node.data.pan && { pan: node.data.pan }),
     ...(node.data.width !== undefined && { width: node.data.width }),
-    ...(node.data.samplePitch && !node.data.instrument && !node.data.rack && !node.data.pattern && !node.data.sequencer && { samplePitch: node.data.samplePitch }),
+    ...(node.data.samplePitch && !node.data.rack && !node.data.pattern && !node.data.sequencer && { samplePitch: node.data.samplePitch }),
     ...(node.data.muted && { muted: true }),
     ...(node.data.solo && { solo: true }),
     duration: node.data.duration,
@@ -872,24 +865,24 @@ function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     sampleEnd: node.data.sampleEnd,
     loopStart: node.data.loopStart,
     loopEnd: node.data.loopEnd,
-    ...(node.data.loopCrossfadeMs !== undefined && !node.data.instrument && !node.data.rack && node.data.sourceId
+    ...(node.data.loopCrossfadeMs !== undefined && !node.data.rack && node.data.sourceId
       && { loopCrossfadeMs: node.data.loopCrossfadeMs }),
     ...(node.data.sourceId && !node.data.rack && normalizeSampleFades(node.data)),
-    ...(node.data.instrument && { mode: "instrument", instrument: node.data.instrument }),
+    ...(node.data.instrument && node.data.sourceId && !node.data.rack && { mode: "sound" as const, instrument: node.data.instrument }),
     ...(node.data.pattern && { mode: "pattern" as const, pattern: node.data.pattern }),
     ...(node.data.sequencer && { mode: "sequencer" as const, sequencer: node.data.sequencer }),
     ...(!node.data.sourceId && !node.data.pattern && !node.data.sequencer && { mode: "empty" as const }),
-    ...(node.data.rack && { mode: "drumRack", rack: node.data.rack }),
-    ...(node.data.tempo && !node.data.instrument && !node.data.rack && !node.data.pattern && !node.data.sequencer && { tempo: node.data.tempo }),
-    ...(node.data.parts && !node.data.instrument && !node.data.rack && !node.data.pattern && !node.data.sequencer && { parts: node.data.parts }),
-    ...(node.data.overdubs && !node.data.instrument && !node.data.rack && !node.data.pattern && !node.data.sequencer && { overdubs: node.data.overdubs }),
+    ...(node.data.rack && { mode: "drumRack" as const, rack: node.data.rack }),
+    ...(node.data.tempo && !node.data.rack && !node.data.pattern && !node.data.sequencer && { tempo: node.data.tempo }),
+    ...(node.data.parts && !node.data.rack && !node.data.pattern && !node.data.sequencer && { parts: node.data.parts }),
+    ...(node.data.overdubs && !node.data.rack && !node.data.pattern && !node.data.sequencer && { overdubs: node.data.overdubs }),
     ...(node.data.overdubSource && { overdubSource: node.data.overdubSource }),
     ...(node.data.midiBindings && { midiBindings: node.data.midiBindings }),
     ...(node.data.loopRecording && { loopRecording: node.data.loopRecording }),
     ...(!node.data.sourceId && !node.data.pattern && !node.data.sequencer && normalizeCreationState(node.data.creation)
       && { creation: normalizeCreationState(node.data.creation) }),
     ...(node.data.imageSound && node.data.sourceId && !node.data.pattern && !node.data.sequencer && { imageSound: node.data.imageSound }),
-  }));
+  })).map(normalizeStoredSoundThing);
 }
 
 function standaloneSound(card: StoredSoundThing): StoredSoundThing {
@@ -1445,7 +1438,7 @@ function Canvas() {
     configureCardMixer(new Set(levels.keys()), effectCards,
       routing?.routes ?? [], masterBpm, getDecodedAudio, routing?.controls, modulation,
       new Map(cardContents.filter(({ data }) => data.sourceId).map(({ id, data }) => [id, {
-        pan: data.pan, width: data.width, muted: data.muted, solo: data.solo, samplePitch: data.instrument || data.rack ? undefined : data.samplePitch,
+        pan: data.pan, width: data.width, muted: data.muted, solo: data.solo, samplePitch: data.rack ? undefined : data.samplePitch,
       }])), routing?.masterSends);
   }, [cardContents, effectCards, routing, masterBpm]);
 
@@ -1616,7 +1609,8 @@ function Canvas() {
 
   const updateInstrument = useCallback((id: string, settings: Partial<InstrumentSettings>) => {
     editNodes((current) => current.map((node) => node.id === id && node.data.instrument
-      ? { ...node, data: { ...node.data, instrument: normalizeInstrumentSettings({ ...node.data.instrument, ...settings }) } }
+      ? { ...node, data: { ...node.data, instrument: normalizeInstrumentSettings({ ...node.data.instrument, ...settings, tune: undefined }),
+        ...(settings.tune !== undefined && { samplePitch: settings.tune || undefined }) } }
       : node));
   }, [editNodes]);
 
@@ -1782,7 +1776,7 @@ function Canvas() {
     const totals = new Map<string, number>();
     const inputs = cardContents.flatMap(({ id, data }) => {
       if (!data.sourceId) return [];
-      const kind = data.instrument ? "Instrument · " : data.rack ? "Drum rack · " : "";
+      const kind = data.rack ? "Drum rack · " : "";
       const label = kind + data.sourceName;
       totals.set(label, (totals.get(label) ?? 0) + 1);
       return [{ id, label }];
@@ -1797,7 +1791,7 @@ function Canvas() {
   }, [cardContents]);
   const patternSources = useMemo<PatternSource[]>(() => cardContents.flatMap(({ id, data }) =>
     data.sourceId && !data.pattern && !data.effect && !data.modulator
-      ? [{ id, name: data.sourceName, kind: data.instrument ? "Instrument" : data.rack ? "Drum rack" : "Sound", color: data.color }]
+      ? [{ id, name: data.sourceName, kind: data.rack ? "Drum rack" : "Sound", color: data.color }]
       : []), [cardContents]);
   const captureValue = useMemo(() => ({
     status: loopCapture.status,
@@ -1858,7 +1852,7 @@ function Canvas() {
       ? { ...node, data: { ...node.data, playing: false, patternCells: undefined } } : node));
   }, [setNodes]);
 
-  const triggerPatternEntry = useCallback((patternId: string, cardId: string): (() => void) | undefined => {
+  const triggerPatternEntry = useCallback((patternId: string, cardId: string, forceRoot = false): (() => void) | undefined => {
     const target = nodesRef.current.find((node) => node.id === cardId);
     if (!target || !target.data.sourceId || target.data.pattern || target.data.effect || target.data.modulator) return undefined;
     const { data } = target;
@@ -1890,9 +1884,9 @@ function Canvas() {
         try { releasePad?.(); } catch { /* Pad bank may already be disposed. */ }
       };
     }
-    if (data.instrument) {
+    if (data.instrument && forceRoot) {
       try {
-        // Note wires: linked instruments/racks sound the same root note.
+        // Note wires: linked sound cards/racks sound the same root note.
         const links = nodesRef.current.flatMap((node) => (node.data.noteOutputIds ?? [])
           .map((targetId) => ({ sourceId: node.id, targetId })));
         const ids = [cardId, ...noteLinkTargets(links, cardId)];
@@ -2143,7 +2137,7 @@ function Canvas() {
       if (target.data.rack.sequence) void playRackSequence(cardId, sequencerId);
       return undefined;
     }
-    if (target.data.instrument) return triggerPatternEntry(sequencerId, cardId);
+    if (target.data.instrument) return triggerPatternEntry(sequencerId, cardId, true);
     return undefined;
   }, [playRackSequence, triggerPatternEntry]);
 
@@ -2394,7 +2388,7 @@ function Canvas() {
       if (node.data.pattern?.columns.length) void playPattern(node.id);
       else if (node.data.sequencer?.rows.length) void playSequencer(node.id);
       else if (node.data.rack?.sequence && !sequencerCards.has(node.id)) void playRackSequence(node.id);
-      else if (node.data.sourceId && node.data.loop && !node.data.instrument && !node.data.rack
+      else if (node.data.sourceId && node.data.loop && !node.data.rack
         && !node.data.effect && !node.data.modulator && !node.data.playing && !patternCards.has(node.id))
         void play(node.id, node.data.sourceId, node.data, node.data.tempo);
     }
@@ -2514,7 +2508,7 @@ function Canvas() {
       const target = current.find((node) => node.id === pending.id && !node.data.effect);
       if (!target) return false;
       const { data } = target;
-      const allowed = pending.action === "record" ? !data.sourceId && !data.pattern : data.sourceId && data.loop && !data.instrument && !data.rack;
+      const allowed = pending.action === "record" ? !data.sourceId && !data.pattern : data.sourceId && data.loop && !data.rack;
       if (!allowed) return false;
       const collision = current.some((node) => allLoopMidiActions.some((action) => {
         const binding = node.data.midiBindings?.[action];
@@ -2809,7 +2803,7 @@ function Canvas() {
     const copy: SoundThingNode = {
       ...original,
       id: crypto.randomUUID(),
-      selected: original.data.instrument || original.data.rack ? false : original.selected,
+      selected: original.data.rack ? false : original.selected,
       position: { x: original.position.x + defaultCardWidth + 40, y: original.position.y + 45 },
       data: {
         ...original.data,
@@ -2898,14 +2892,16 @@ function Canvas() {
     return () => window.removeEventListener("keydown", keydown);
   }, [duplicateSelected, zoomToSelection]);
 
+  // Sample and instrument are one card; this legacy action now just
+  // duplicates the merged card (kept for playground compatibility).
   const createInstrument = useCallback((id: string) => {
     const original = nodesRef.current.find((node) => node.id === id);
-    if (!original || original.data.instrument || original.data.rack || original.data.pattern || original.data.sequencer || operationInProgress.current) return;
+    if (!original || !original.data.sourceId || original.data.rack || original.data.pattern || original.data.sequencer || operationInProgress.current) return;
     const copy: SoundThingNode = {
       id: crypto.randomUUID(), type: "soundThing", selected: true,
       position: { x: original.position.x + defaultCardWidth + 40, y: original.position.y + 45 },
-      data: { ...original.data, instrument: defaultInstrument, samplePitch: undefined, parts: undefined, overdubs: undefined,
-        midiBindings: undefined, overdubSource: undefined, loopCrossfadeMs: undefined, playing: false, paused: false },
+      data: { ...original.data, instrument: original.data.instrument ?? defaultInstrument,
+        midiBindings: undefined, playing: false, paused: false },
     };
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), copy));
     setMessage("");
@@ -2913,7 +2909,7 @@ function Canvas() {
 
   const createRack = useCallback(async (id: string) => {
     const original = nodesRef.current.find((node) => node.id === id);
-    if (!original || original.data.instrument || original.data.rack || original.data.pattern || original.data.sequencer || operationInProgress.current) return;
+    if (!original || original.data.rack || original.data.pattern || original.data.sequencer || operationInProgress.current) return;
     const { sourceId, sampleStart, sampleEnd, tempo } = original.data;
     const audio = await ensureAudioSource(sourceId);
     if (!audio) { setMessage("The source audio could not be loaded."); return; }
@@ -2924,7 +2920,7 @@ function Canvas() {
     const copy: SoundThingNode = {
       id: crypto.randomUUID(), type: "soundThing", selected: true,
       position: { x: original.position.x + defaultCardWidth + 40, y: original.position.y + 45 },
-      data: { ...original.data, ...range, duration: audio.duration, volumeDb: original.data.volumeDb, tempo: undefined,
+      data: { ...original.data, ...range, duration: audio.duration, volumeDb: original.data.volumeDb, tempo: undefined, instrument: undefined, samplePitch: undefined,
         fadeIn: undefined, fadeOut: undefined, fadeInCurve: undefined, fadeOutCurve: undefined, loopCrossfadeMs: undefined,
         parts: undefined, overdubs: undefined, midiBindings: undefined,
         overdubSource: undefined, rack, playing: false, paused: false },
@@ -3032,6 +3028,7 @@ function Canvas() {
       dragging: false,
       position: { x: original.position.x + (original.measured?.width ?? defaultCardWidth * 1.2) + 40, y: original.position.y + 45 },
       data: { ...original.data, ...wholeAudio(audio), volumeDb: original.data.volumeDb, imageSound,
+        instrument: original.data.instrument ?? defaultInstrument,
         creation: undefined, midiBindings: undefined, loopRecording: undefined,
         solo: undefined, patternCells: undefined, playing: false, paused: false },
     };
@@ -3154,7 +3151,7 @@ function Canvas() {
       finally { finishOperation(); }
       return;
     }
-    if (into.rack || into.instrument || fromId === id) return;
+    if (into.rack || fromId === id) return;
     if (region) {
       if (into.sourceId) {
         await appendOrEditParts(id, into.parts ?? [selectedRegion(into)], {
@@ -3179,7 +3176,7 @@ function Canvas() {
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!node?.data.sourceId) return;
     const { data } = node;
-    const { rack, instrument } = data;
+    const { rack } = data;
     const sample = slot === undefined ? undefined : rack?.samples?.[slot];
     const pad = slot === undefined || !rack ? undefined : sample ?? rackSlice(rack, slot, data.sampleEnd);
     const status = typeof edit === "object" && "drawPoints" in edit ? "Drawing audio…" : edit === "normalize" ? "Normalizing audio…" : edit === "reverse" ? "Reversing audio…" : edit === "trim-silence" ? "Trimming silence…" : edit === "keep-selection" ? "Keeping selection…"
@@ -3187,7 +3184,7 @@ function Canvas() {
     if ((rack && (!pad || edit === "keep-selection")) || !beginOperation(status)) return;
     cancelOverdub(id);
     try {
-      const keepParts = !rack && !instrument;
+      const keepParts = !rack;
       const sourceId = sample?.sourceId ?? data.sourceId;
       const originalName = sample?.name ?? data.sourceName;
       const original = await ensureAudioSource(sourceId);
@@ -3344,12 +3341,14 @@ function Canvas() {
         sourceId: normalized.sourceId,
         sourceName: normalized.sourceName,
         color: normalized.color, bookmarks: normalized.bookmarks, pan: normalized.pan, width: normalized.width,
-        muted: normalized.muted, solo: normalized.solo, samplePitch: normalized.samplePitch,
+        muted: normalized.muted, solo: normalized.solo,
+        samplePitch: normalized.samplePitch ?? (normalized.instrument?.tune || undefined),
         onCardChange: changeCard,
         duration: normalized.duration,
         waveform: normalized.waveform,
         ...settings,
-        instrument: normalized.instrument,
+        instrument: normalized.sourceId && !normalized.rack && !normalized.pattern && !normalized.sequencer
+          ? normalizeInstrumentSettings({ ...normalized.instrument, tune: undefined }) : undefined,
         rack: normalized.rack,
         parts: normalized.parts,
         overdubs: normalized.overdubs,
@@ -3481,7 +3480,7 @@ function Canvas() {
     }
     const nextNodes: SoundThingNode[] = snapshot.soundThings.map((stored) => {
       const source = audio.get(stored.sourceId);
-      const node = makeNode((stored.mode === "instrument" || stored.mode === "drumRack") && source ? { ...stored, duration: source.duration } : stored);
+      const node = makeNode((stored.mode === "sound" || stored.mode === "instrument" || stored.mode === "drumRack") && source ? { ...stored, duration: source.duration } : stored);
       return { ...node, data: { ...node.data, outputEffectIds: outputs.get(node.id),
         noteOutputIds: noteOutputs.get(node.id), masterOutput: masterSends.has(node.id) || undefined } };
     });
@@ -4660,7 +4659,7 @@ function Canvas() {
             </>
           ) : <p role="status">No MIDI input</p>}
           {midi.enabled && !receiverId && nodes.some((node) => node.data.instrument || node.data.rack)
-            && <p role="status">Select or arm an instrument</p>}
+            && <p role="status">Select or arm a sound card</p>}
           {midi.error && <p role="status">{midi.error}</p>}
         </section>
         <section aria-label="Storage">
@@ -4730,7 +4729,7 @@ function Canvas() {
                 ["Alt + B (knob focused)", "Save knob bookmark"],
                 ["Alt + arrows", "Move focused Pattern cell or drum pad"],
                 ["Shift + F10 / Menu key", "Parameter menu for focused knob"],
-                ["E F T G Y H U J K", "Play instrument notes (armed/selected instrument)"],
+                ["E F T G Y H U J K", "Play notes (armed/selected sound card)"],
                 ["Z X C V F Q E R 1 2 3 4", "Trigger drum pads in current bank"],
                 ["Hold Space / Shift", "Pan canvas / box-select cards"],
                 ["W A S D", "Pan canvas (Shift: fast)"],

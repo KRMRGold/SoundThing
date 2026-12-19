@@ -83,7 +83,7 @@ export default function CardOverview({ id, data, armed }: { id: string; data: So
 
 
   const { pattern, sequencer, rack, instrument, effect, modulator, sourceId, sourceName } = data;
-  const sample = sourceId && !instrument && !rack && !pattern && !sequencer && !effect && !modulator;
+  const sample = sourceId && !rack && !pattern && !sequencer && !effect && !modulator;
   const running = rack || sequencer ? data.sequencePlaying : data.playing;
   const toggle = pattern ? (running ? data.onPatternStop : data.onPatternPlay)
     : sequencer ? (running ? data.onSequencerStop : data.onSequencerPlay)
@@ -91,7 +91,7 @@ export default function CardOverview({ id, data, armed }: { id: string; data: So
     : sample ? (running ? data.onStop : () => data.onPlay(id, sourceId, data, data.tempo))
     : undefined;
   const kind = pattern ? "Pattern" : sequencer ? "Sequencer" : rack ? "Drum rack"
-    : instrument ? "Instrument" : effect ? "Effect" : modulator ? (modulator.type === "lfo" ? "LFO" : "Automation")
+     : effect ? "Effect" : modulator ? (modulator.type === "lfo" ? "LFO" : "Automation")
     : sample ? (data.loop ? "Loop" : "Sample") : "Sound";
   return <div className="card-overview" role="group" aria-label={sourceName} data-running={running || undefined}
     style={{ color: data.color ? cardColorHex[data.color] : "var(--accent)" }}>

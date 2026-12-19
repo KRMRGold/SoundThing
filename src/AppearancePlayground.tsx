@@ -79,10 +79,10 @@ const rack = () => normalizeDrumRack({...normalizeDrumRack(undefined,0,4),mode:"
   sequence:{length:16,steps:Array.from({length:16},(_,step)=>step%4===0?[0]:step%4===2?[1]:step===14?[2]:[])},
   pads:Array.from({length:8},(_,i)=>makePad(i*0.5))},0,4);
 const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
-  {id:"preview-sample",name:"Sample",data:{color:"green",loop:true,fadeIn:0.12,fadeOut:0.3,outputEffectIds:["preview-filter"],tempo:{originalBpm:120,sync:"off",quantize:"none"}}},
+  {id:"preview-sample",name:"Sound",data:{color:"green",loop:true,instrument:defaultInstrument,fadeIn:0.12,fadeOut:0.3,outputEffectIds:["preview-filter"],tempo:{originalBpm:120,sync:"off",quantize:"none"}}},
   {id:"preview-filter",name:"Filter",data:{effect:defaultFilter,outputEffectIds:["preview-delay"]}},
   {id:"preview-delay",name:"Delay",data:{effect:defaultDelay}},
-  {id:"preview-instrument",name:"Instrument",data:{color:"purple",instrument:defaultInstrument}},
+  {id:"preview-instrument",name:"Sound 2",data:{color:"purple",loop:true,instrument:defaultInstrument,tempo:{originalBpm:120,sync:"off",quantize:"none"}}},
   {id:"preview-rack",name:"Drum rack",data:{color:"blue",rack:rack()}},
   {id:"preview-lfo",name:"LFO",data:{modulator:{...defaultLfo,bypass:true},modulationTargets:[{targetId:"preview-filter",parameter:"cutoff"}]}},
   {id:"preview-automation",name:"Automation",data:{modulator:{...defaultPattern,bypass:true}}},
@@ -94,7 +94,7 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-limiter",name:"Limiter",data:{effect:defaultLimiter}},
   {id:"preview-eq",name:"EQ",data:{effect:{...defaultEq,bands:[{frequency:100,gainDb:5,q:0.7},{frequency:400,gainDb:-4,q:1.2},{frequency:1600,gainDb:6,q:1},{frequency:6400,gainDb:3,q:0.7}]}}},
   {id:"preview-ducker",name:"Ducker",data:{effect:defaultDucker,controlSourceId:"preview-rack"}},
-  {id:"preview-sync",name:"Synced sample",data:{loop:true,tempo:{originalBpm:120,sync:"off",quantize:"none",linkReferenceId:"preview-sample"}}},
+  {id:"preview-sync",name:"Synced sound",data:{loop:true,instrument:defaultInstrument,tempo:{originalBpm:120,sync:"off",quantize:"none",linkReferenceId:"preview-sample"}}},
   {id:"preview-blank",name:"Blank sound",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[]}},
   {id:"preview-sequencer",name:"Sequencer",data:{color:"amber",sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],sequencer:{length:16,rows:[
     {cardId:"preview-rack",steps:Array.from({length:16},(_,i)=>i%4===0||i===14)},
@@ -400,7 +400,7 @@ function Playground() {
         <div className="playground-canvas" aria-label="Preview canvas">
           <instrumentRouting.Provider value={{armedId,receiverId:armedId??undefined,midiInput:false}}>
           <routingControls.Provider value={context}>
-          <patternSourcesContext.Provider value={[{id:"preview-sample",name:"Sample",kind:"Sound",color:"green"},{id:"preview-rack",name:"Drum rack",kind:"Drum rack",color:"blue"},{id:"preview-instrument",name:"Instrument",kind:"Instrument",color:"purple"}]}>
+          <patternSourcesContext.Provider value={[{id:"preview-sample",name:"Sound",kind:"Sound",color:"green"},{id:"preview-rack",name:"Drum rack",kind:"Drum rack",color:"blue"},{id:"preview-instrument",name:"Sound 2",kind:"Sound",color:"purple"}]}>
             <cardViewContext.Provider value={{locked,toggleLock:id=>setLocked(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;})}}>
               <ReactFlow<SoundThingNode> nodes={nodes.map(n=>({...n,draggable:!locked.has(n.id)}))} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onConnect={connect} defaultViewport={{x:24,y:24,zoom:0.62}} minZoom={0.1} maxZoom={2} panOnDrag={[1,2]} selectionOnDrag>
                 {appearance.background==="poles"

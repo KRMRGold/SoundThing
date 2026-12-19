@@ -316,9 +316,7 @@ test("selects exact source endpoints from inside the waveform edges", async ({ p
   await end.press("End");
   await expect(end).toHaveAttribute("value", duration!);
 
-  await sample.getByRole("button", { name: "Create instrument" }).click();
-  await page.getByRole("button", { name: /fit view/i }).click();
-  const instrument = page.getByRole("article", { name: "Instrument sampler-tones.wav" });
+  const instrument = sample;
   await instrument.getByRole("button", { name: "Zoom waveform in" }).click();
   await instrument.getByRole("slider", { name: "Pan waveform" }).press("End");
   const detail = (await instrument.getByRole("group", { name: /sample playback region/i }).boundingBox())!;
@@ -447,9 +445,7 @@ test("waveform fade handles preview, commit, undo and reset on samples and instr
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(wave.locator(".waveform-fade-line.out")).toHaveCount(0);
   await expect(wave.locator(".waveform-fade-line.in")).toBeVisible();
-  await sample.getByRole("button", { name: "Create instrument" }).click();
-  await page.getByRole("button", { name: /fit view/i }).click();
-  const instrument = page.getByRole("article", { name: "Instrument sampler-tones.wav" });
+  const instrument = sample;
   const handle = instrument.getByRole("button", { name: "Fade out handle" });
   await handle.press("Control+ArrowLeft");
   await expect(instrument.getByRole("slider", { name: "Fade Out" })).toHaveValue("0.001");

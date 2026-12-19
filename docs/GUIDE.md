@@ -6,7 +6,7 @@ Detailed how-to for every feature. For the short version, see the [README](../RE
 
 Drop a single sample onto a blank canvas and the whole card comes into view. Later drops keep your current view unless the new card lands off screen.
 
-Zoom out below about 38% to see large names, source waveform previews and transport buttons; full cards return above about 42%, and in between whichever view you are in stays, so the tiles do not flicker near the boundary. Click **Play** on a sample, Pattern or Sequencer, or **Play groove** on a drum rack. Click **Stop** on that card to end playback. Instrument, drum rack and Sequencer tiles also have **Arm** (red while armed), so MIDI/keys can be aimed without zooming in. A blank Pattern or Sequencer needs a column or row first.
+Zoom out below about 38% to see large names, source waveform previews and transport buttons; full cards return above about 42%, and in between whichever view you are in stays, so the tiles do not flicker near the boundary. Click **Play** on a sound card, Pattern or Sequencer, or **Play groove** on a drum rack. Click **Stop** on that card to end playback. Sound, drum rack and Sequencer tiles also have **Arm** (red while armed), so MIDI/keys can be aimed without zooming in. A blank Pattern or Sequencer needs a column or row first.
 
 Click a card's **name** in this overview to zoom in and edit while the music keeps playing. Use **Fit View** to see the patch again. The overview follows the zoom level automatically. **Perform** still hides detailed controls when you zoom back in.
 
@@ -31,21 +31,21 @@ Click a card's **name** in this overview to zoom in and edit while the music kee
 
 ## Card names
 
-A **sound card** is any tile on the canvas. A **sample card** plays audio, an **instrument card** plays it from notes, a **drum rack** holds pads, and a **blank card** has no audio yet. A **pad** is one slot in a drum rack and a **bank** is one group of up to 16 pads.
+A **sound card** is any tile on the canvas. A sound card with audio does both jobs at once: it plays/loops its waveform from the transport strip and plays pitched notes from the slim keys and ADSR below — no converting. A **drum rack** holds pads, and a **blank card** has no audio yet. A **pad** is one slot in a drum rack and a **bank** is one group of up to 16 pads.
 
-## Play a sample as an instrument
+## Play a sound card as an instrument
 
-1. Choose **Instrument** on a sample card to create a new card from its selected region.
-2. Select the instrument or use **Arm** to keep sending notes to it while you work on other cards.
-3. Click or tap the instrument's piano keys to play it directly. You can also use computer keys `E F T G Y H U J K` for D♯4 through C5 (W A S D pans the canvas instead; lower notes are on the piano strip and MIDI), or open **Settings**, choose **Enable MIDI**, and select a connected keyboard.
+1. Every sound card already has keys: waveform and transport strip (Play/Stop/Mode/**● Rec**/**From**/SYNC) on top, **BPM · Beat Offset · Pitch · Level** knobs, then the slim keys strip and ADSR bars — all visible, nothing to convert.
+2. Select the card or use **Arm** to keep sending notes to it while you work on other cards. Loop playback and pitched notes work on the same card at the same time.
+3. Click or tap the card's piano keys to play it directly. You can also use computer keys `E F T G Y H U J K` for D♯4 through C5 (W A S D pans the canvas instead; lower notes are on the piano strip and MIDI), or open **Settings**, choose **Enable MIDI**, and select a connected keyboard.
 
-**Root note** is marked on the keyboard strip. The **Pitch** knob transposes the instrument in semitones and saves with the card. A MIDI pitch wheel adds up to two semitones of bend. **Hold** offers Play through, Gate, or Loop held. Gate releases the note when you let go of the key. Envelope and velocity controls are always visible below the keyboard. **MIDI** sits beside Hold. The **Gate** knob caps how long a note holds, as a percent of the sample region (100% = full, default); at the gate point the envelope release stage starts, even if you keep holding. Gate can be modulated like the ADSR. The waveform itself follows the fades and gate: the bright waveform shrinks with fade in/out (curve included) and chops at the gate point (red line) — on sample/instrument regions and per drum slice.
+**Root note** is marked on the keyboard strip. The one **Pitch** knob transposes both loop playback and notes in semitones and saves with the card. A MIDI pitch wheel adds up to two semitones of bend. **Hold** offers Play through, Gate, or Loop held. Gate releases the note when you let go of the key. Envelope and velocity controls are always visible below the keyboard. **MIDI** sits beside Hold. The **Gate** knob caps how long a note holds, as a percent of the sample region (100% = full, default); at the gate point the envelope release stage starts, even if you keep holding. Gate can be modulated like the ADSR. The waveform itself follows the fades and gate: the bright waveform shrinks with fade in/out (curve included) and chops at the gate point (red line) — on sample/instrument regions and per drum slice.
 
 SoundThing reconnects MIDI automatically when the browser has saved permission for this site. A click in the app may be needed to start browser audio after reload.
 
 ## Sync a loop to master tempo
 
-1. Set master **BPM** in the footer (type it, or press **Tap** in time — taps are averaged, a pause resets) and choose **Loop** on the sample card.
+1. Set master **BPM** in the footer (type it, or press **Tap** in time — taps are averaged, a pause resets) and choose **Loop** on the sound card.
 2. Press **SYNC** (in the transport strip: Play/Stop/Mode/**● Rec**/**From**/SYNC) to beatmatch to master BPM; pick **Beat** or **Bar** launch quantize, hold **− / +** to bend tempo temporarily.
 3. Press **Play**. Trim rhythmic regions to whole beats for consistent repeats.
 
@@ -59,7 +59,7 @@ For an ongoing link, drag the purple **Sync** output on a reference loop to the 
 
 ## Turn a loop into drum pads
 
-1. Select a region on a sample card and choose **Create drum rack**. SoundThing places detected hits on pads in a new card.
+1. Select a region on a sound card and choose **Create drum rack**. SoundThing places detected hits on pads in a new card.
 2. The rack shows **32 pads** at once (two banks of 16 stacked). Set the bank count with **Banks** (2, 4 or 6) and switch between pages of 32 pads. Slicing opens more banks when needed. Select or arm the rack for keyboard or MIDI playback. The first 92 pads use MIDI notes 36–127, and pads 93–96 use MIDI notes 32–35.
 3. Click a slice to select its pad. Drag the flag to trim its start and the right edge of the selection to trim its end. The slice controls in the right panel have exact **Start** and **End** fields. Double-click inside a slice to split it and put the new part in the first free slot. A split can open another bank. Existing pad assignments stay in place.
 4. Drag a filled pad to move or swap it. Hover over another page while dragging to reach its pads. Drop a pad on empty canvas to copy its audio to a sample card. While zoomed in, selecting a pad brings its audio into view at the same time scale. **Full** returns to the entire waveform.
@@ -69,7 +69,7 @@ For an ongoing link, drag the purple **Sync** output on a reference loop to the 
 
 ## DJ sync
 
-Every playable loop surface has a **SYNC** strip; on sample loop cards it is part of the one-row transport strip (Play/Stop/Mode/● Rec/From/SYNC Bar −/+, overdub hint below). On a sample loop card (Mode = Loop), SYNC beatmatches playback to the master BPM (repitch from Original BPM), launches quantized to the next **Bar** (or **Beat**), and phase-locks to the master beatgrid (Beat Offset sets phase). Hold **− / +** to bend tempo temporarily and release to return to beatmatch. Pattern, Sequencer, and rack-groove SYNC launch quantized to the master clock (Pattern also follows master BPM); bend shifts their next tick, Beat Offset knob sets phase. DJ sync settings save in project format 52.
+Every playable loop surface has a **SYNC** strip; on sound cards it is part of the one-row transport strip (Play/Stop/Mode/● Rec/From/SYNC Bar −/+, overdub hint below). On a sound card in Loop mode, SYNC beatmatches playback to the master BPM (repitch from Original BPM), launches quantized to the next **Bar** (or **Beat**), and phase-locks to the master beatgrid (Beat Offset sets phase). Hold **− / +** to bend tempo temporarily and release to return to beatmatch. Pattern, Sequencer, and rack-groove SYNC launch quantized to the master clock (Pattern also follows master BPM); bend shifts their next tick, Beat Offset knob sets phase. DJ sync settings save in project format 52.
 
 ## Sequencer card (channel rack)
 
@@ -80,7 +80,7 @@ Add a **Sequencer** card from the toolbar. Each row is a drum rack or instrument
 - **Files** is a Renoise-style browser: **Recent projects** at the top (click to reopen; projects saved/opened through a file picker reopen directly, downloads ask you to choose the file again; **Clear** empties the list), then **In canvas** sounds (click one to select and zoom to it), then **---**, then your sample folder below. Recent projects also live in Settings → Project.
 - Open **Files** and click **Choose folder…** (or **Add files…** to pick several sound files at once), or drop a folder from your file manager into the panel. **↑** moves up one level. At the top of the folder you opened, it opens the chooser so you can select its parent. Use **Filter this folder** to narrow the list. Closing Files gives the canvas its space back and keeps your place.
 - Use the play button on a row to preview that sample. Drag the sample onto the canvas to place it where you drop it. Click the filename or press Enter on it to add the sample near the center.
-- Drag a waveform selection or a populated drum pad into Files to save that audio as a WAV with its fades. For a selected sample or instrument card, **Save selection…** in Files does the same thing.
+- Drag a waveform selection or a populated drum pad into Files to save that audio as a WAV with its fades. For a selected sound card, **Save selection…** in Files does the same thing.
 - Select a single card and click **Save card…** to save an editable `.soundthing-card` preset with its audio. Open it from Files or drop it onto the canvas to add a separate card. A preset saves the individual card's settings and assets. Use a project save to keep connections between cards and MIDI assignments.
 - Use **Save in folder** to grant write access when your browser offers it. A drag saves immediately when access has already been granted. Existing files keep their names and new exports get a numbered suffix. With a read-only folder, use **Save as…** or **Download**, depending on what your browser supports.
 - Brave may label its folder picker **Upload**. SoundThing uses the files locally in your browser. Choose the folder again to pick up changes when using this picker.
@@ -88,7 +88,7 @@ Add a **Sequencer** card from the toolbar. Each row is a drum rack or instrument
 ## Make, combine and record sounds
 
 - **New sound** starts as a creation card: draw a waveform, record, make a tone or noise, or open/drop a file, set Pitch/Level/Pan/Width, then **Make sample card** spawns a separate playable sample card beside it carrying those settings; the creation card stays so you can keep playing around and make more. Dragging the creation waveform always draws, no need to press **Draw** first.
-- **Alt/Option-drag** on any sample, instrument, or drum-pad waveform to draw directly on it, rewriting the samples under the stroke (plain drag still selects regions/slices/fades). Scrolling over a waveform zooms the waveform around the pointer (canvas zoom elsewhere); **−/+** buttons zoom it too. Select part of a waveform and use **Zoom to selection** to focus on it. Use **Drag audio** to copy the selection onto a blank card or the canvas. Drop it onto a sample card to append it. Open the card’s clip list to reorder or remove clips. The card plays the clips in sequence.
+- **Alt/Option-drag** on any sound-card or drum-pad waveform to draw directly on it, rewriting the samples under the stroke (plain drag still selects regions/slices/fades). Scrolling over a waveform zooms the waveform around the pointer (canvas zoom elsewhere); **−/+** buttons zoom it too. Select part of a waveform and use **Zoom to selection** to focus on it. Use **Drag audio** to copy the selection onto a blank card or the canvas. Drop it onto a sound card to append it. Open the card’s clip list to reorder or remove clips. The card plays the clips in sequence.
 - **Silence selection** quiets the selected audio while keeping the timing. **Keep selection** trims the card to that audio. On a loaded drum pad, **Silence pad** quiets just that pad.
 - **Add a gap** inserts silence at a time, before or after the selection, or between clips. The current selection stays selected. A gap inserted inside or at its edges extends the selection, and one inserted earlier shifts it. Waveform zoom and expansion are retained. The gap controls show insertion time, silence duration and resulting length. Undo restores the previous audio.
 - **Reverse** flips the audio on a sample or instrument and moves the selection with it. Open a drum pad's sound panel and use **Reverse pad** to flip that pad. Audio edits support Undo.
@@ -112,7 +112,7 @@ Once the take starts looping, the same button becomes **Overdub**. Each press ar
 
 ## Overdub a loop
 
-1. Set a sample card to **Loop** and play it. In the transport strip **From** menu, choose a named sample, instrument, or drum rack to record just that card. **Other cards** captures the rest of the canvas together. **Mic / audio input** records a connected input.
+1. Set a sample card to **Loop** and play it. In the transport strip **From** menu, choose a named sound card or drum rack to record just that card. **Other cards** captures the rest of the canvas together. **Mic / audio input** records a connected input.
 2. Click **● Rec**. The card shows when it is armed, when it is recording one loop, and when the layer is added. Card inputs capture audio before filter routing. Deleting the selected input card during the take cancels it.
 3. The loop shows how many layers you added. Click **Undo last layer** to remove the latest layer while the loop keeps playing. Repeat to step back through earlier layers. The toolbar undo and redo can also reverse those edits in the current session.
 
@@ -139,7 +139,7 @@ The **Master** meter in the footer shows the peak level. **Clip** lights when th
 
 ### Connect loop timing and sidechain triggers
 
-On a sample card in **Loop** mode, **Loop crossfade** blends the audio around each wrap while preserving the loop length. **Auto** keeps the original automatic de-clicking. Set **0 ms** to turn seam processing off, or choose up to **250 ms**. Short loops limit the blend to half the loop on each side. Fade In and Fade Out still apply independently.
+On a sound card in **Loop** mode, **Loop crossfade** blends the audio around each wrap while preserving the loop length. **Auto** keeps the original automatic de-clicking. Set **0 ms** to turn seam processing off, or choose up to **250 ms**. Short loops limit the blend to half the loop on each side. Fade In and Fade Out still apply independently.
 
 Give two loops tempo (press **SYNC** once on each, then turn it off on the follower; BPM knob is always on the card), then drag the purple **Sync** output on the reference loop to the purple input on the follower. Remove the wire to disconnect it.
 

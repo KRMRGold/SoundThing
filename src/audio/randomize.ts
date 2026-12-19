@@ -269,9 +269,6 @@ export function randomizedCard(card: RandomizableCard, rng: Rng = Math.random,
   const length = Math.max(0.01, card.sampleEnd - card.sampleStart);
   const fades = { fadeIn: round(range(rng, 0, Math.min(0.1, length * 0.25))),
     fadeOut: round(range(rng, 0, Math.min(0.4, length * 0.5))) };
-  if (card.instrument) {
-    return { instrument: randomizeInstrument(card.instrument, rng), ...fades, ...mix(rng) };
-  }
   const synced = card.tempo?.sync === "repitch" || Boolean(card.tempo?.linkReferenceId);
   // A synced loop's region is its beat length; keep it and roll the rest.
   const fraction = synced ? 1 : pick(rng, [0.125, 0.25, 0.25, 0.5, 0.5, 0.75, 1]);
@@ -282,6 +279,7 @@ export function randomizedCard(card: RandomizableCard, rng: Rng = Math.random,
   const pitch = semitones(rng);
   const offsetBeats = card.tempo ? round(range(rng, -0.25, 0.25), 2) : undefined;
   return { ...mix(rng), ...fades, sampleStart, sampleEnd,
+    ...(card.instrument && { instrument: { ...randomizeInstrument(card.instrument, rng), tune: undefined } }),
     loopStart: sampleStart, loopEnd: sampleEnd,
     samplePitch: pitch || undefined,
     playbackRate: synced ? card.playbackRate

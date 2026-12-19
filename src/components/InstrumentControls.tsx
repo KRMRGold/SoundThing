@@ -12,8 +12,10 @@ const voiceCounts = Array.from({ length: instrumentRanges.polyphony[1] }, (_, in
 const pianoTapTime = 0.12;
 type PianoPress = { note: number; release?: () => void };
 
-export default function InstrumentControls({ target, onError, onChange, level, previewOnly = false }: {
+export default function InstrumentControls({ target, onError, onChange, level, previewOnly = false, merged = false }: {
   previewOnly?: boolean;
+  /** Merged sound card: Pitch/Level knobs live in the main knob row. */
+  merged?: boolean;
   target: InstrumentTarget;
   onError: (message: string) => void;
   onChange: (changes: Partial<InstrumentSettings>) => void;
@@ -156,10 +158,10 @@ export default function InstrumentControls({ target, onError, onChange, level, p
           {lastPiano && lastPiano.previousInput === last ? `Piano · ${notes[lastPiano.note]}`
             : last ? `${last.key ?? "MIDI"} · ${notes[last.note]}` : `${notes[settings.rootNote]} · Root note`}
         </output>
-        <CardKnob label="Pitch" resetValue={0} min={-maxTransposeSemitones} max={maxTransposeSemitones} step={1} value={settings.tune ?? 0}
+        {!merged && <CardKnob label="Pitch" resetValue={0} min={-maxTransposeSemitones} max={maxTransposeSemitones} step={1} value={settings.tune ?? 0}
           display={(value) => `${value > 0 ? "+" : ""}${value} st`} valueText={`${settings.tune ?? 0} semitones`}
-          onChange={(tune) => onChange({ tune })} />
-        {level}
+          onChange={(tune) => onChange({ tune })} />}
+        {!merged && level}
         <CardKnob label="Gate" resetValue={100} min={5} max={100} step={1} value={settings.gateLength ?? 100}
           display={(value) => `${Math.round(value)}%`} valueText={`${settings.gateLength ?? 100}% gate length`}
           onChange={(gateLength) => onChange({ gateLength })} />

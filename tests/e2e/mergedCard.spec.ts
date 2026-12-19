@@ -1,0 +1,133 @@
+import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { makeToneWav } from "../fixtures/audio";
+import { dropAudio, projectAction, readyCanvas } from "../fixtures/canvasActions";
+
+const tone = makeToneWav({ segments: [{ freq: 440, seconds: 2 }] });
+const voices = (page: Page) =>
+  page.evaluate(() => window.__soundthingTest!.inspectEngine().noteVoices);
+
+test("one merged card loops, plays pitched keys and MIDI, and feeds Sequencer + Pattern", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => {
+    const access = new EventTarget();
+    const input = { id: "main", name: "Main keyboard", type: "input", state: "connected",
+      onmidimessage: null as ((event: { data: Uint8Array }) => void) | null };
+    Object.defineProperty(access, "inputs", { value: new Map([["main", input]]) });
+    Object.defineProperty(navigator, "requestMIDIAccess", { configurable: true,
+      value: async () => access });
+    (window as unknown as { midiSend: (bytes: number[]) => void }).midiSend =
+      (bytes) => input.onmidimessage?.({ data: Uint8Array.from(bytes) });
+  });
+  await page.goto("/");
+  await readyCanvas(page);
+  await dropAudio(page, { name: "merged.wav", mimeType: "audio/wav", buffer: Buffer.from(tone) });
+  const card = page.getByRole("article", { name: "merged.wav", exact: true });
+  await expect(card).toHaveCount(1);
+  // M3: transport + Arm + SYNC, knobs in order, slim keys, ADSR visible.
+  await expect(card.getByRole("button", { name: "Arm", exact: true })).toBeVisible();
+  await expect(card.getByRole("button", { name: "SYNC", exact: true })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Create instrument" })).toHaveCount(0);
+  const knobNames = await card.locator(".card-performance input[type=range]")
+    .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+  expect(knobNames.slice(0, 4)).toEqual(["BPM", "Beat Offset", "Pitch", "Level"]);
+  await expect(card.locator(".instrument-keys")).toBeVisible();
+  for (const name of ["Attack", "Decay", "Sustain", "Release"]) {
+    await expect(card.getByRole("slider", { name, exact: true })).toBeVisible();
+  }
+  await expect(card.getByRole("slider", { name: "Pitch", exact: true })).toHaveCount(1);
+  await expect(card.getByRole("slider", { name: "Level", exact: true })).toHaveCount(1);
+
+  // Loop play on the same card.
+  await card.getByRole("combobox", { name: "Mode" }).selectOption("loop");
+  await card.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(card.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeGreaterThan(0.01);
+  await card.getByRole("button", { name: "Stop", exact: true }).click();
+
+  // Pitched keys on the same card (armed, computer key K = +12).
+  await card.getByRole("combobox", { name: "Hold" }).selectOption("loop");
+  await card.getByRole("button", { name: "Arm", exact: true }).click();
+  await page.keyboard.down("k");
+  await expect.poll(() => voices(page)).toBe(1);
+  await page.keyboard.up("k");
+  await expect.poll(() => voices(page)).toBe(0);
+
+  // MIDI note on the same card.
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Enable MIDI", exact: true }).click();
+  await page.getByRole("button", { name: "Close settings" }).click();
+  await page.evaluate(() => (window as unknown as { midiSend: (b: number[]) => void })
+    .midiSend([0x90, 72, 110]));
+  await expect.poll(() => voices(page)).toBe(1);
+  await page.evaluate(() => (window as unknown as { midiSend: (b: number[]) => void })
+    .midiSend([0x80, 72, 0]));
+  await expect.poll(() => voices(page)).toBe(0);
+
+  // Sequencer row triggers the root note even in Loop mode.
+  await page.getByRole("button", { name: "Sequencer", exact: true }).click();
+  const sequencer = page.locator(".sequencer-card");
+  await sequencer.getByLabel("Add row").selectOption({ label: "Sound · merged.wav" });
+  await sequencer.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms()),
+    { timeout: 10_000 }).toBeGreaterThan(0.01);
+  await sequencer.getByRole("button", { name: "Stop", exact: true }).click();
+
+  // Pattern cell in Loop mode plays the loop segment.
+  await page.getByRole("button", { name: "Pattern", exact: true }).click();
+  const pattern = page.locator(".pattern-card");
+  await pattern.getByLabel("Add column").selectOption({ label: "Sound · merged.wav" });
+  await pattern.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(card.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  await pattern.getByRole("button", { name: "Stop", exact: true }).click();
+});
+
+test("old project with separate sample and instrument cards loads both merged", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  await readyCanvas(page);
+  await dropAudio(page, { name: "legacy.wav", mimeType: "audio/wav", buffer: Buffer.from(tone) });
+  const card = page.getByRole("article", { name: "legacy.wav", exact: true });
+  await card.getByRole("combobox", { name: "Root note" }).selectOption("48");
+  await card.getByRole("slider", { name: "Attack", exact: true }).press("End");
+  const download = page.waitForEvent("download");
+  await projectAction(page, "Save");
+  const saved = await readFile(await (await download).path());
+  // Rewrite the archive as an old-format project: one legacy sample card
+  // (tempo, no instrument) + one legacy instrument card (root/attack).
+  const contents = unzipSync(new Uint8Array(saved));
+  const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
+  const [merged] = manifest.soundThings;
+  const sample = { ...merged, id: "legacy-sample" };
+  delete sample.instrument; delete sample.mode;
+  const instrument = { ...merged, id: "legacy-instrument", mode: "instrument",
+    position: { x: merged.position.x + 700, y: merged.position.y } };
+  delete instrument.tempo; delete instrument.samplePitch;
+  manifest.soundThings = [sample, instrument];
+  manifest.version = 52; manifest.masterBpm = 120;
+  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
+  const legacy = Buffer.from(zipSync(contents));
+
+  const context = await page.context().browser()!.newContext();
+  const fresh = await context.newPage();
+  await fresh.goto("/");
+  await readyCanvas(fresh);
+  const chooser = fresh.waitForEvent("filechooser");
+  await projectAction(fresh, "Open project");
+  await (await chooser).setFiles({ name: "legacy.soundthing", mimeType: "application/zip", buffer: legacy });
+  await expect(fresh.getByText(/Opened legacy\.soundthing/)).toBeVisible({ timeout: 20_000 });
+  const cards = fresh.getByRole("article", { name: "legacy.wav", exact: true });
+  await fresh.getByRole("button", { name: /fit view/i }).click();
+  await expect(cards).toHaveCount(2, { timeout: 20_000 });
+  // Both merged: keys + ADSR + transport + Arm on each, settings preserved.
+  for (const index of [0, 1]) {
+    await expect(cards.nth(index).locator(".instrument-keys")).toBeVisible();
+    await expect(cards.nth(index).getByRole("button", { name: "Arm", exact: true })).toBeVisible();
+    await expect(cards.nth(index).getByRole("button", { name: "SYNC", exact: true })).toBeVisible();
+    await expect(cards.nth(index).getByRole("slider", { name: "Attack", exact: true })).toBeVisible();
+  }
+  await expect(cards.nth(1).getByRole("combobox", { name: "Root note" })).toHaveValue("48");
+  await expect(cards.nth(0).getByRole("combobox", { name: "Root note" })).toHaveValue("60");
+  await context.close();
+});

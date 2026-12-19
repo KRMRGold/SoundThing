@@ -319,9 +319,9 @@ test("inserts silence inside a sample and applies gaps to instruments and pads",
   await expect(end).toHaveValue("4.25");
 
   await fit(page);
-  await original.getByRole("button", { name: "Create instrument" }).click();
+  await original.getByRole("button", { name: "Duplicate with settings" }).click();
   await fit(page);
-  const instrument = page.getByRole("article", { name: "Instrument tone.wav" });
+  const instrument = page.getByRole("article", { name: "tone.wav", exact: true }).nth(1);
   await insertGap(instrument, "1", "300");
   await expect(instrument.getByRole("slider", { name: "End", exact: true })).toHaveValue("4.55");
 
@@ -406,9 +406,9 @@ test("reverses sample audio with its trim and preserves a reversed instrument ac
   await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
   await expect.poll(async () => Number(await start.inputValue())).toBeCloseTo(before[0], 2);
 
-  await source.getByRole("button", { name: "Create instrument", exact: true }).press("Enter");
+  await source.getByRole("button", { name: "Duplicate with settings", exact: true }).press("Enter");
   await fit(page);
-  const instrument = page.getByRole("article", { name: "Instrument direction.wav" });
+  const instrument = page.getByRole("article", { name: "direction.wav", exact: true }).nth(1);
   const instrumentEnd = instrument.getByRole("slider", { name: "End", exact: true });
   await instrument.getByText("Add a gap", { exact: true }).press("Enter");
   await expect(instrument.getByRole("combobox", { name: "Position" })).toHaveValue("after");
@@ -426,7 +426,7 @@ test("reverses sample audio with its trim and preserves a reversed instrument ac
   await hear(page, 1760);
   const reopened = await saveAndOpen(page, testInfo);
   try {
-    const restored = reopened.getByRole("article", { name: "Instrument direction.wav" });
+    const restored = reopened.getByRole("article", { name: "direction.wav", exact: true }).nth(1);
     await fit(reopened);
     await restored.getByRole("button", { name: "Arm", exact: true }).press("Enter");
     await reopened.keyboard.press("k");

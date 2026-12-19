@@ -82,7 +82,7 @@ test("round-trips instrument settings in version 2 with shared sampler audio", a
   await expect(readProjectFile(new File([zipSync(contents)], "unsupported.soundthing"))).rejects.toThrow("unsupported format version (999)");
 });
 
-test("round-trips complete banks, rack defaults, explicit Trigger and instrument pitch in format 12", async () => {
+test("round-trips complete banks, rack defaults, explicit Trigger and merged pitch in format 30", async () => {
   const rack = normalizeDrumRack(undefined, thing.sampleStart, thing.sampleEnd);
   rack.triggerMode = "gate";
   rack.padCount = 96;
@@ -93,8 +93,11 @@ test("round-trips complete banks, rack defaults, explicit Trigger and instrument
   const archive = await createProjectFile([drums, instrument], [source]);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(12);
-  expect((await readProjectFile(new File([archive], "rack-defaults.soundthing"))).soundThings).toEqual([drums, instrument]);
+  expect(manifest.version).toBe(30);
+  // Merged card: instrument tune folds into the one Pitch (samplePitch).
+  expect((await readProjectFile(new File([archive], "rack-defaults.soundthing"))).soundThings)
+    .toEqual([drums, { ...thing, id: "instrument", samplePitch: -7 }]);
+  manifest.version = 12;
   manifest.soundThings[0].rack.triggerMode = "loop";
   contents["manifest.json"] = strToU8(JSON.stringify(manifest));
   await expect(readProjectFile(new File([zipSync(contents)], "invalid-trigger.soundthing"))).rejects.toThrow("invalid drum rack pads");
@@ -235,7 +238,8 @@ test("round-trips a rack, instrument and sample with one shared source in format
   const manifest = JSON.parse(strFromU8(data["manifest.json"]));
   expect(manifest.version).toBe(4);
   const read = await readProjectFile(new File([archive], "rack.soundthing"));
-  expect(read).toMatchObject({ masterBpm: 96, soundThings: [thing, rackCard, instrument] });
+  // Default instrument settings store as a plain merged sound card.
+  expect(read).toMatchObject({ masterBpm: 96, soundThings: [thing, rackCard, { ...thing, id: "instrument" }] });
   expect(read.audioSources).toHaveLength(1);
   manifest.soundThings[1].rack.pads = [{ start: "invalid", volumeDb: 0, choke: 0 }];
   data["manifest.json"] = strToU8(JSON.stringify(manifest));
@@ -738,4 +742,29 @@ test("round-trips named color groups in format 53", async () => {
   expect(imported.colorGroups).toEqual({ blue: "Drums", pink: "Pads" });
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   expect(JSON.parse(strFromU8(contents["manifest.json"])).version).toBe(53);
+});
+
+test("merged sound card with tempo and instrument settings round-trips at format 57; older formats reject it", async () => {
+  const merged: StoredSoundThing = { ...thing, id: "merged", mode: "sound",
+    instrument: { ...defaultInstrument, rootNote: 48, attack: 0.2, gateLength: 50 },
+    tempo: { originalBpm: 140, sync: "repitch", quantize: "bar", offsetBeats: 0.1 },
+    samplePitch: 3, loopCrossfadeMs: 40 };
+  const archive = await createProjectFile([merged], [source], 140);
+  const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
+  expect(manifest.version).toBe(57);
+  expect((await readProjectFile(new File([archive], "merged.soundthing"))).soundThings).toEqual([merged]);
+  manifest.version = 56;
+  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
+  await expect(readProjectFile(new File([zipSync(contents)], "old.soundthing"))).rejects.toThrow(/unsupported mode/);
+});
+
+test("legacy sample and instrument cards load with both sides preserved for merging", async () => {
+  const sample = { ...thing, id: "legacy-sample", tempo: { originalBpm: 90, sync: "off" as const, quantize: "none" as const }, samplePitch: -2 };
+  const instrument = { ...thing, id: "legacy-instrument", mode: "instrument" as const,
+    instrument: { ...defaultInstrument, rootNote: 55, attack: 0.3 } };
+  const archive = await createProjectFile([sample, instrument], [source], 90);
+  const read = await readProjectFile(new File([archive], "legacy.soundthing"));
+  expect(read.soundThings[0]).toMatchObject({ tempo: sample.tempo, samplePitch: -2 });
+  expect(read.soundThings[1]).toMatchObject({ mode: "instrument", instrument: instrument.instrument });
 });

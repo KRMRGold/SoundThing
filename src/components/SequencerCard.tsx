@@ -33,7 +33,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
   const { deleteElements } = useReactFlow();
   const { compact } = useContext(CardIdentity);
   const sources = useContext(patternSourcesContext)
-    .filter((source) => source.kind === "Drum rack" || source.kind === "Instrument");
+    .filter((source) => source.kind === "Drum rack" || source.kind === "Sound");
   const names = new Map(sources.map((source) => [source.id, source]));
   const available = sources; // already-added cards stay pickable: duplicate rows are allowed
   const stepPaint = useRef<boolean | undefined>(undefined);
@@ -134,7 +134,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
         })}
         {settings.rows.length < maxSequencerRows && (
           <select aria-label="Add row" value="" disabled={available.length === 0}
-            title={available.length ? "Add a drum rack or instrument row" : "No drum racks or instruments yet"}
+            title={available.length ? "Add a drum rack or sound row" : "No drum racks or sounds yet"}
             onChange={(event) => onChange(addSequencerRow(settings, event.currentTarget.value))}>
             <option value="" disabled hidden>+ Row</option>
             {available.map((source) => (
@@ -146,7 +146,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
 
       <p className="pattern-hint nodrag nopan nowheel">
         Rows trigger on their steps at the master BPM: a rack row restarts its groove,
-        an instrument row plays its root note. Arm for MIDI — note 36 is row 1.
+        a sound row plays its root note. Arm for MIDI — note 36 is row 1.
       </p>
     </article>
   );

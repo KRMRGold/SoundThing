@@ -2,13 +2,12 @@ import { expect, test } from "@playwright/test";
 import { makeToneWav } from "../fixtures/audio";
 import { dropAudio } from "../fixtures/canvasActions";
 
-test("waveform matches fade and gate live on an instrument", async ({ page }) => {
+test("waveform matches fade and gate live on a sound card", async ({ page }) => {
   await page.goto("/");
   await dropAudio(page, { name: "tone.wav", mimeType: "audio/wav",
     buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 2 }] })) });
-  await page.getByRole("button", { name: "Create instrument" }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
-  const card = page.getByRole("article", { name: "Instrument tone.wav" });
+  const card = page.getByRole("article", { name: "tone.wav", exact: true });
   const wave = card.locator(".waveform-editor");
   const envelope = async () => JSON.parse(await wave.getAttribute("data-waveform-envelope") ?? "[]");
 

@@ -9,8 +9,7 @@ test("UI fixes: red Arm/Bypass, visible envelope, MIDI label, outside-click pick
   await page.goto("/");
   await readyCanvas(page);
   await dropAudio(page, { name: "tone.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 2 }] })) });
-  await page.getByRole("button", { name: "Create instrument" }).click();
-  const card = page.getByRole("article", { name: "Instrument tone.wav" });
+  const card = page.getByRole("article", { name: "tone.wav", exact: true });
   await expect(card).toBeVisible();
 
   // Envelope + velocity always visible, MIDI text beside Hold.

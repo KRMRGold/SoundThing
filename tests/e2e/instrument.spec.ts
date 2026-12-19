@@ -69,9 +69,12 @@ async function installMidi(page: Page, remember = false) {
 async function addInstrument(page: Page) {
   await page.goto("/");
   await dropAudio(page, { name: "tone.wav", mimeType: "audio/wav", buffer: Buffer.from(tone) });
-  await page.getByRole("button", { name: "Create instrument" }).click();
+  // Merged card: duplicate so tests keep a separate loop card + keys card.
+  await page.getByRole("button", { name: "Duplicate with settings" }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
-  return page.getByRole("article", { name: "Instrument tone.wav" });
+  const card = page.getByRole("article", { name: "tone.wav", exact: true }).nth(1);
+  await card.locator(".sound-thing-heading").click();
+  return card;
 }
 
 async function voices(page: Page, count: number) {
@@ -95,7 +98,7 @@ test("one MIDI button records and overdubs a loop without relearning", async ({ 
   const instrument = await addInstrument(page);
   await instrument.getByRole("combobox", { name: "Hold" }).selectOption("loop");
   await instrument.getByRole("button", { name: "Arm", exact: true }).press("Enter");
-  const backing = page.getByRole("article", { name: "tone.wav", exact: true });
+  const backing = page.getByRole("article", { name: "tone.wav", exact: true }).first();
   await backing.getByRole("combobox", { name: "Mode" }).selectOption("loop");
   await backing.getByRole("button", { name: "Play", exact: true }).press("Enter");
   await frequency(page, 440);
@@ -237,10 +240,10 @@ test("learned MIDI buttons play, overdub, and undo a loop alongside instrument n
   const instrument = await addInstrument(page);
   await instrument.getByRole("combobox", { name: "Hold" }).selectOption("loop");
   await instrument.getByRole("button", { name: "Arm", exact: true }).click();
-  const loop = page.getByRole("article", { name: "tone.wav", exact: true });
+  const loop = page.getByRole("article", { name: "tone.wav", exact: true }).first();
   const button = (name: string) => loop.getByRole("button", { name, exact: true });
   await loop.getByRole("combobox", { name: "Mode" }).selectOption("loop");
-  await loop.getByRole("combobox", { name: "Record from" }).selectOption({ label: "Instrument · tone.wav" });
+  await loop.getByRole("combobox", { name: "Record from" }).selectOption({ label: "tone.wav (2)" });
   // Mode=Loop grows the card (DJ sync strip + overdub controls), pushing
   // MIDI Learn under the bottom-left minimap, which intercepts the click
   // until the test times out; open it by keyboard, as elsewhere in this
@@ -308,9 +311,9 @@ test("learned MIDI buttons play, overdub, and undo a loop alongside instrument n
     const chooser = fresh.waitForEvent("filechooser");
     await projectAction(fresh, "Open project");
     await (await chooser).setFiles(path);
-    const reopened = fresh.getByRole("article", { name: "tone.wav", exact: true });
+    const reopened = fresh.getByRole("article", { name: "tone.wav", exact: true }).first();
     await expect(reopened.getByRole("combobox", { name: "Record from" }).locator("option:checked"))
-      .toHaveText("Instrument · tone.wav");
+      .toHaveText("tone.wav (2)");
     await reopened.getByText("MIDI Learn", { exact: true }).press("Enter");
     await enableMidiInSettings(fresh, reopened);
     const learnedOverdub = reopened.getByRole("button", { name: "Learn Overdub", exact: true });
@@ -369,7 +372,7 @@ test("creates a shared-source instrument, plays it from computer keys, and keeps
   await voices(page, 0);
   await expect(card.locator(".waveform-activity")).toHaveCount(0);
   expect(await page.evaluate(() => window.__soundthingTest!.inspectEngine().sources.length)).toBe(1);
-  const sample = page.locator(".sound-thing").filter({ has: page.getByRole("button", { name: "Create instrument" }) });
+  const sample = page.getByRole("article", { name: "tone.wav", exact: true }).first();
   await sample.getByRole("button", { name: "Play", exact: true }).click();
   await expect(sample.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await expect(sample.locator(".waveform-activity")).toBeVisible();
@@ -401,11 +404,10 @@ test("WASD pans the canvas even with an instrument armed and never plays it", as
 });
 
 test("the on-card piano plays its own instrument and releases held notes", async ({ page }) => {
-  const cards = await addInstrument(page);
-  const first = cards.first();
+  const first = await addInstrument(page);
   await first.getByRole("button", { name: "Create another sound thing" }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
-  const second = cards.nth(1);
+  const second = page.getByRole("article", { name: "tone.wav", exact: true }).nth(2);
   await second.getByRole("combobox", { name: "Root note" }).selectOption("48");
   await second.getByRole("combobox", { name: "Hold" }).selectOption("loop");
   await first.getByRole("button", { name: "Arm" }).click();
@@ -467,8 +469,9 @@ test("MIDI follows the armed instrument first, then selection, and velocity-zero
   await instruments.getByRole("combobox", { name: "Hold" }).selectOption("loop");
   await instruments.getByRole("button", { name: "Create another sound thing" }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
-  const first = instruments.nth(0);
-  const second = instruments.nth(1);
+  const all = page.getByRole("article", { name: "tone.wav", exact: true });
+  const first = all.nth(1);
+  const second = all.nth(2);
   await second.getByRole("combobox", { name: "Root note" }).selectOption("48");
   await first.getByRole("button", { name: "Arm" }).click();
   await second.locator(".sound-thing-heading").click();
@@ -483,7 +486,8 @@ test("MIDI follows the armed instrument first, then selection, and velocity-zero
   await send(page, [0x90, 60, 127]);
   await frequency(page, 440);
   await first.getByRole("button", { name: "Arm" }).click();
-  await second.locator(".sound-thing-heading").click();
+  await page.locator(".react-flow__pane").click({ position: { x: 20, y: 80 } });
+  await second.locator(".sound-thing-heading strong").click();
   await voices(page, 0);
   await expect(second.locator(".instrument-receiver.active")).toHaveText("MIDI");
   await expect(first.locator(".instrument-receiver.active")).toHaveCount(0);
@@ -494,7 +498,7 @@ test("MIDI follows the armed instrument first, then selection, and velocity-zero
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeLessThan(0.001);
   await page.locator(".react-flow__pane").click({ position: { x: 20, y: 80 } });
   await openMidiSettings(page);
-  await expect(page.getByText("Select or arm an instrument")).toBeVisible();
+  await expect(page.getByText("Select or arm a sound card")).toBeVisible();
   await send(page, [0x90, 60, 127]);
   await voices(page, 0);
 });
@@ -609,20 +613,15 @@ test("MIDI velocity changes the level and sensitivity zero gives a fixed level",
   await expect(pitch).toHaveValue("1");
 });
 
-test("note wire layers two instruments from one keyboard", async ({ page }) => {
+test("note wire layers two sound cards from one keyboard", async ({ page }) => {
   await page.goto("/");
   await dropAudio(page, [
     { name: "tone.wav", mimeType: "audio/wav", buffer: Buffer.from(tone) },
     { name: "tone2.wav", mimeType: "audio/wav", buffer: Buffer.from(tone) },
   ]);
-  await page.getByRole("article", { name: "tone.wav", exact: true })
-    .getByRole("button", { name: "Create instrument" }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
-  await page.getByRole("article", { name: "tone2.wav", exact: true })
-    .getByRole("button", { name: "Create instrument" }).click();
-  await page.getByRole("button", { name: /fit view/i }).click();
-  const first = page.getByRole("article", { name: "Instrument tone.wav" });
-  const second = page.getByRole("article", { name: "Instrument tone2.wav" });
+  const first = page.getByRole("article", { name: "tone.wav", exact: true });
+  const second = page.getByRole("article", { name: "tone2.wav", exact: true });
   await expect(first).toBeVisible();
   await expect(second).toBeVisible();
   // Link first -> second through the Notes picker.

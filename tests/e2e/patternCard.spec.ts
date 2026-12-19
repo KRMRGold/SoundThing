@@ -114,14 +114,13 @@ test("dragging a card in adds an entry; an independently playing card is not sto
   await expect(pattern.getByRole("button", { name: "Play", exact: true })).toBeVisible();
 });
 
-test("instrument entries play the root note and rack entries play pads in order", async ({ page }) => {
+test("sound entries play their region and rack entries play pads in order", async ({ page }) => {
   await dropAudio(page, {
     name: "tone.wav", mimeType: "audio/wav",
     buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })),
   });
   const sound = page.locator(".sample-card");
   await expect(sound).toHaveCount(1);
-  await sound.getByRole("button", { name: "Create instrument", exact: true }).click();
   await expect(page.locator(".instrument-card")).toHaveCount(1);
   await sound.getByRole("button", { name: "Create drum rack", exact: true }).click();
   await expect(page.locator(".drum-rack")).toHaveCount(1);
@@ -129,7 +128,7 @@ test("instrument entries play the root note and rack entries play pads in order"
   await page.getByRole("button", { name: "Pattern", exact: true }).click();
   const pattern = page.locator(".pattern-card");
   const addEntry = pattern.getByLabel("Add column");
-  await addEntry.selectOption({ label: "Instrument · tone.wav" });
+  await addEntry.selectOption({ label: "Sound · tone.wav" });
   await pattern.getByLabel("Add cell to column 1").selectOption({ label: "Drum rack · tone.wav" });
   const entries = pattern.locator(".pattern-cell");
   await expect(entries).toHaveCount(2);
@@ -142,7 +141,8 @@ test("instrument entries play the root note and rack entries play pads in order"
   const noteVoices = () => page.evaluate(() => window.__soundthingTest!.inspectEngine().noteVoices);
   await pattern.getByRole("button", { name: "Play", exact: true }).click();
   await expect(entries.nth(0)).toHaveAttribute("aria-current", "true");
-  await expect.poll(noteVoices).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() =>
+    window.__soundthingTest!.inspectEngine().playing.length)).toBeGreaterThan(0);
   await expectTone(page, 440);
   await expect(entries.nth(1)).toHaveAttribute("aria-current", "true", { timeout: 4000 });
   await expect.poll(noteVoices).toBeGreaterThan(0);

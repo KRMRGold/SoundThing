@@ -567,16 +567,15 @@ test("a dragged waveform region and its fades survive cleanup, recovery and a fr
   }
 });
 
-test("instrument voices and rack hits can share a filter", async ({ page }) => {
+test("sound voices and rack hits can share a filter", async ({ page }) => {
   await page.goto("/");
   const sample = await importTone(page);
-  await sample.getByRole("button", { name: "Create instrument" }).click();
   await fit(page);
   await sample.getByRole("button", { name: "Create drum rack", exact: true }).click();
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Filter");
   await fit(page);
 
-  const instrument = page.getByRole("article", { name: "Instrument route-tone.wav" });
+  const instrument = page.getByRole("article", { name: "route-tone.wav", exact: true });
   const rack = page.getByRole("article", { name: "Drum rack route-tone.wav" });
   const filter = page.getByRole("article", { name: "Filter 1", exact: true });
   await filter.getByRole("slider", { name: "Cutoff" }).press("Home");
