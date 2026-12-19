@@ -9,7 +9,9 @@ test("first drop keeps the rack action reachable above the footer", async ({ pag
   await dropAudio(page, { name: "sample.wav", mimeType: "audio/wav",
     buffer: Buffer.from(makeToneWav({ segments: [{ freq: 220, seconds: 1 }] })) });
   const action = page.getByRole("button", { name: "Create drum rack" });
-  await expect(action).toBeInViewport({ ratio: 1 });
+  // Ratio 1 is unattainable at fractional fit zoom: IntersectionObserver
+  // reports 0.9999995 for a fully visible button (subpixel rounding).
+  await expect(action).toBeInViewport({ ratio: 0.99 });
   await action.click();
   await page.getByRole("button", { name: /fit view/i }).click();
   await expect(page.getByRole("article", { name: "Drum rack sample.wav" })).toBeVisible();

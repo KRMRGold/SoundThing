@@ -13,9 +13,14 @@ async function importTone(page: Page, name = "fix-tone.wav") {
 
 async function chooseOutput(card: Locator, label: string) {
   const summary = card.locator("details.card-output summary[aria-label='Audio output']");
-  await summary.click();
-  await card.getByRole("checkbox", { name: label, exact: true }).check();
-  await summary.click();
+  // After Fit View the taller merged card can put this summary (and its
+  // opened panel) partly under the MiniMap, so use the keyboard path:
+  // Enter toggles the picker, Space toggles the checkbox.
+  await summary.press("Enter");
+  const checkbox = card.getByRole("checkbox", { name: label, exact: true });
+  if (!(await checkbox.isChecked())) await checkbox.press("Space");
+  await expect(checkbox).toBeChecked();
+  await summary.press("Enter");
 }
 
 const masterRms = (page: Page) => page.evaluate(() => window.__soundthingTest!.rms());
@@ -27,7 +32,11 @@ async function wireMidpoint(page: Page, wire: Locator) {
     for (const t of [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9]) {
       const point = path.getPointAtLength(path.getTotalLength() * t);
       const x = point.x * matrix.a + matrix.e, y = point.y * matrix.d + matrix.f;
-      if (document.elementFromPoint(x, y)?.closest(".react-flow__edge")) return { x, y };
+      // The invisible edge-updater circles at the wire ends also live
+      // inside .react-flow__edge, but clicking one starts a reconnect
+      // drag instead of selecting the wire; require the wire itself.
+      const top = document.elementFromPoint(x, y);
+      if (top?.closest(".react-flow__edge") && /edge-(interaction|path)/.test(top.className.baseVal ?? "")) return { x, y };
     }
     const point = path.getPointAtLength(path.getTotalLength() / 2);
     return { x: point.x * matrix.a + matrix.e, y: point.y * matrix.d + matrix.f };

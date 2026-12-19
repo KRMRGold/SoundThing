@@ -10,7 +10,11 @@ async function wireMidpoint(page: Page, wire: Locator) {
     for (const t of [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9]) {
       const point = path.getPointAtLength(path.getTotalLength() * t);
       const x = point.x * matrix.a + matrix.e, y = point.y * matrix.d + matrix.f;
-      if (document.elementFromPoint(x, y)?.closest(".react-flow__edge")) return { x, y };
+      // The invisible edge-updater circles at the wire ends also live
+      // inside .react-flow__edge, but clicking one starts a reconnect
+      // drag instead of selecting the wire; require the wire itself.
+      const top = document.elementFromPoint(x, y);
+      if (top?.closest(".react-flow__edge") && /edge-(interaction|path)/.test(top.className.baseVal ?? "")) return { x, y };
     }
     const point = path.getPointAtLength(path.getTotalLength() / 2);
     return { x: point.x * matrix.a + matrix.e, y: point.y * matrix.d + matrix.f };
@@ -64,9 +68,13 @@ test("wire hover highlights with a fat hit area; right-click menu deletes it", a
   await page.getByRole("button", { name: "Fit View" }).click();
   const filter = page.getByRole("article", { name: "Filter 1", exact: true });
   const summary = sound.locator("details.card-output summary[aria-label='Audio output']");
-  await summary.click();
-  await sound.getByRole("checkbox", { name: "Filter 1", exact: true }).check();
-  await summary.click();
+  // Keyboard path: after Fit, the taller merged card can put this
+  // summary/panel partly under the MiniMap (see fixBundle chooseOutput).
+  await summary.press("Enter");
+  const checkbox = sound.getByRole("checkbox", { name: "Filter 1", exact: true });
+  if (!(await checkbox.isChecked())) await checkbox.press("Space");
+  await expect(checkbox).toBeChecked();
+  await summary.press("Enter");
   const wires = page.locator(".react-flow__edge.audio-wire");
   await expect(wires).toHaveCount(1);
 

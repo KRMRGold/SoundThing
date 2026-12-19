@@ -14,9 +14,13 @@ async function addLoop(page: Page) {
 
 async function chooseOutput(card: Locator, label: string) {
   const summary = card.locator("details.card-output summary[aria-label='Audio output']");
-  await summary.click();
-  await card.getByRole("checkbox", { name: label, exact: true }).check();
-  await summary.click();
+  // Keyboard path: after Fit, the taller merged card can put this
+  // summary/panel partly under the MiniMap (see fixBundle chooseOutput).
+  await summary.press("Enter");
+  const checkbox = card.getByRole("checkbox", { name: label, exact: true });
+  if (!(await checkbox.isChecked())) await checkbox.press("Space");
+  await expect(checkbox).toBeChecked();
+  await summary.press("Enter");
 }
 
 async function connect(page: Page, from: Locator, to: Locator) {

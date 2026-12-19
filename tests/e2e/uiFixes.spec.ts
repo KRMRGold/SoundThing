@@ -12,13 +12,15 @@ test("UI fixes: red Arm/Bypass, visible envelope, MIDI label, outside-click pick
   const card = page.getByRole("article", { name: "tone.wav", exact: true });
   await expect(card).toBeVisible();
 
-  // Envelope + velocity always visible, MIDI text beside Hold.
+  // Envelope + velocity always visible; since 0.169 the root/last-note
+  // readout sits beside Hold instead of the old MIDI text.
   await expect(card.getByRole("slider", { name: "Velocity sensitivity" })).toBeVisible();
   await expect(card.getByRole("img", { name: /Envelope graph/ })).toBeVisible();
-  await expect(card.locator(".instrument-midi")).toHaveText("MIDI");
+  await expect(card.locator(".instrument-midi")).toHaveCount(0);
+  await expect(card.getByLabel("Last note")).toHaveText("C4 · Root note");
   const hold = await card.getByRole("combobox", { name: "Hold" }).boundingBox();
-  const midi = await card.locator(".instrument-midi").boundingBox();
-  expect(Math.abs((hold?.y ?? 0) - (midi?.y ?? 0))).toBeLessThan(30);
+  const readout = await card.getByLabel("Last note").boundingBox();
+  expect(Math.abs((hold?.y ?? 0) - (readout?.y ?? 0))).toBeLessThan(30);
 
   // Arm red when armed.
   const arm = card.getByRole("button", { name: "Arm", exact: true });

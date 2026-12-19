@@ -40,7 +40,7 @@ test("appearance playground is separate from the audio workspace",async({page})=
 test("playground colors and filter geometry update actual previews and persist", async ({page}) => {
   test.setTimeout(120_000);
   await page.goto("/?playground=1");
-  const sample = page.getByRole("article", {name:"Sample", exact:true});
+  const sample = page.getByRole("article", {name:"Sound", exact:true});
   const filter = page.getByRole("article", {name:"Filter", exact:true});
   const color = (name:string) => page.getByLabel(name, {exact:true});
   await expect(sample.locator(".waveform-samples")).toBeAttached();
@@ -141,7 +141,7 @@ test("accepted card appearance is the live and playground default", async ({page
   for(const [name,value] of [["Card width","530"],["Minimum card height","100"],["Card padding","9"],["Corner radius","0"],["Knob diameter","34"],["Button height","28"],["Waveform height","80"],["Label size","11"],["Card spacing","20"],["Arrange columns","5"],["Effect knob columns","4"],["Drum pad height","50"],["Drum pad gap","0"],["Shadow strength","35"]]){
     await expect(page.getByRole("slider",{name,exact:true})).toHaveValue(value);
   }
-  const sample=page.getByRole("article",{name:"Sample",exact:true});
+  const sample=page.getByRole("article",{name:"Sound",exact:true});
   await expect(sample).toHaveCSS("width","530px");
   await expect(sample.locator(".waveform-editor").first()).toHaveCSS("height","80px");
   const rack=page.locator(".playground-canvas .react-flow__node[data-id=preview-rack]");
@@ -159,7 +159,7 @@ test("individual playground settings reset to the current workspace baseline",as
   await page.getByRole("tab",{name:"Theme",exact:true}).click();
   const background=page.getByLabel("Waveform background",{exact:true});
   await background.fill("#123456");
-  const waveform=page.getByRole("article",{name:"Sample",exact:true}).locator(".waveform-editor").first();
+  const waveform=page.getByRole("article",{name:"Sound",exact:true}).locator(".waveform-editor").first();
   await expect(waveform).toHaveCSS("background-color","rgb(18, 52, 86)");
   await page.getByRole("button",{name:"Reset Waveform background",exact:true}).click();
   await expect(background).toHaveValue("#171513");
@@ -216,7 +216,7 @@ test("save and switch a theme from the playground and workspace settings",async(
 
 test("sample trim and fade knobs support normal bookmark controls",async({page})=>{
   await page.goto("/?playground=1");
-  const sample=page.getByRole("article",{name:"Sample",exact:true});
+  const sample=page.getByRole("article",{name:"Sound",exact:true});
   for(const label of ["Start","End","Fade In","Fade Out"]){
     const knob=sample.getByRole("slider",{name:label,exact:true});
     const value=await knob.inputValue();

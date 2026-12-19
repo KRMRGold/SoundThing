@@ -4,7 +4,11 @@ type Point = { x: number; y: number };
 type Card = { id: string; position: Point; measured?: { width?: number; height?: number } };
 type Bounds = { left: number; top: number; right: number; bottom: number };
 
-export const cardGap = 12;
+// Gap kept between cards by placement/separation. Must clear the
+// ~22px port handles on card edges: at the old 12px, side-by-side
+// cards' facing ports overlapped and the neighbor's port took the
+// pointer, so sync/note wires could not be dragged between them.
+export const cardGap = 40;
 // Canvas background pitch; card top-left corners snap to these intersections
 // (like Go pieces) when the background shows grid lines or dots. 84px is
 // rack-module scale against ~530px cards (VCV Rack / Reason feel): spaced
@@ -55,7 +59,11 @@ export function snapCardsToGrid<T extends Card>(cards: T[], moving: Set<string>,
     : card);
 }
 export const defaultCardWidth = defaultAppearance.width;
-const defaultCardHeight = 400;
+// Unmeasured-card height estimate for placement. The merged sound card
+// is ~766px tall; the old 400 estimate made multi-drop placement stack
+// cards vertically (down-shift looked cheaper than right-shift), so a
+// Fit View of three cards landed in overview tiles with controls hidden.
+const defaultCardHeight = 770;
 const epsilon = 0.001;
 
 function bounds(card: Card, position = card.position): Bounds {

@@ -277,7 +277,8 @@ test("silences the selected range in place and restores it on undo", async ({ pa
 test("inserts silence inside a sample and applies gaps to instruments and pads", async ({ page }, testInfo) => {
   test.setTimeout(60_000);
   await page.goto("/");
-  const original = await importTone(page, "tone.wav", [440, 880]);
+  // Duplicate is a same-named merged card now, so pin the original.
+  const original = (await importTone(page, "tone.wav", [440, 880])).first();
 
   async function insertGap(card: Locator, at: string, gap: string) {
     await card.getByText("Add a gap", { exact: true }).press("Enter");
@@ -416,10 +417,11 @@ test("reverses sample audio with its trim and preserves a reversed instrument ac
   await expect(instrumentEnd).toHaveAttribute("max", "4.05");
   expect(Number(await instrumentEnd.inputValue())).toBeCloseTo(before[1] + 0.05, 4);
   expect(Number(await instrument.getByRole("slider", { name: "Start", exact: true }).inputValue())).toBeCloseTo(before[0], 4);
-  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().sources.length)).toBe(3);
+  // Merged card keeps clips: the gap silence is its own source, plus the render.
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().sources.length)).toBe(4);
 
   await instrument.getByRole("button", { name: "Reverse", exact: true }).press("Enter");
-  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().sources.length)).toBe(4);
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().sources.length)).toBe(5);
   await readyCanvas(page);
   await instrument.getByRole("button", { name: "Arm", exact: true }).press("Enter");
   await page.keyboard.press("k");

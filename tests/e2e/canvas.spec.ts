@@ -229,9 +229,10 @@ test("waveform, settings and transport interactions stay inside the sound card",
   const card = nodes.first();
   const bounds = (await card.boundingBox())!;
   expect(bounds.height / bounds.width).toBeGreaterThanOrEqual(0.8);
-  // Tempo section is always visible since 0.129 (was a closed <details>),
-  // so the default card is taller than the old 1.2 ratio bound.
-  expect(bounds.height / bounds.width).toBeLessThanOrEqual(1.35);
+  // Tempo section is always visible since 0.129, and the 0.168 merged
+  // card adds keys/ADSR/velocity, so the default card is taller than
+  // the old 1.35 ratio bound (measured ~1.45).
+  expect(bounds.height / bounds.width).toBeLessThanOrEqual(1.5);
   const before = await translations(nodes);
   const beforeView = await viewport(page);
   const waveform = card.getByRole("group", { name: /sample playback region/i });
@@ -308,7 +309,7 @@ test("cards snap to nearby edges and stay separate when dragged through a neighb
     y: start.y + neighbor.y - original.y + 4 * zoom,
   });
   const snapped = (await first.boundingBox())!;
-  expect(snapped.x + snapped.width + 12 * zoom).toBeCloseTo(neighbor.x, 0);
+  expect(snapped.x + snapped.width + 40 * zoom).toBeCloseTo(neighbor.x, 0); // cardGap clears edge ports
   expect(snapped.y).toBeCloseTo(neighbor.y, 0);
 
   const handle = await center(first.locator(".sound-thing-heading"));
@@ -323,8 +324,10 @@ test("multiple imports and expanded cards leave a clear space between cards", as
     name: `${name}.wav`, mimeType: "audio/wav", buffer: Buffer.from(wav),
   })));
   const nodes = cards(page);
-  await expect(nodes).toHaveCount(6);
+  // Imported cards can land off-screen and be virtualized out of the DOM
+  // (merged-card placement spreads wider); Fit first, then count.
   await page.getByRole("button", { name: "Fit View" }).click();
+  await expect(nodes).toHaveCount(6);
   const nonOverlapping = () => nodes.evaluateAll((elements) => {
     const rects = elements.map((element) => element.getBoundingClientRect());
     return rects.every((a, i) => rects.slice(i + 1).every((b) =>

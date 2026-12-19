@@ -636,10 +636,14 @@ test("an offscreen playhead catches up when its card comes back into view", asyn
   const marker = card.locator(".waveform-playhead");
   await expect(marker).toBeInViewport();
 
-  await page.mouse.move(25, 130);
-  await page.mouse.down({ button: "middle" });
-  await page.mouse.move(25, 940, { steps: 8 });
-  await page.mouse.up({ button: "middle" });
+  // Merged card is taller: one 810px pan leaves its top edge in view
+  // (node not virtualized), so pan twice to move it fully off-screen.
+  for (let i = 0; i < 2; i++) {
+    await page.mouse.move(25, 130);
+    await page.mouse.down({ button: "middle" });
+    await page.mouse.move(25, 940, { steps: 8 });
+    await page.mouse.up({ button: "middle" });
+  }
   await expect(marker).not.toBeInViewport();
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
