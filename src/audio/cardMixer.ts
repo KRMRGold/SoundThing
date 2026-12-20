@@ -4,6 +4,7 @@ import { createCreativeFilter } from "./creativeFilters";
 import { createDucker } from "./ducker";
 import { createCompressor, createDistortion, createLimiter } from "./dynamics";
 import { createEq } from "./eq";
+import { createResonator } from "./resonator";
 import { effectGainLinear } from "./effectGain";
 import { lfoBaseRate, type ModulationClock, type ModulationRoute, type ParameterId, type StoredModulator } from "./modulation";
 import { ModulationEngine, type ParameterBinding } from "./modulationEngine";
@@ -75,6 +76,8 @@ class EffectChannel implements MixerOutput {
   private readonly compressor?: ReturnType<typeof createCompressor>;
   private readonly limiter?: ReturnType<typeof createLimiter>;
   private readonly eq?: ReturnType<typeof createEq>;
+  private readonly resonator?: ReturnType<typeof createResonator>;
+  private resonatorLive?: { decay: number; damping: number; brightness: number };
   private readonly feedback?: GainNode;
   private readonly preDelay?: DelayNode;
   private readonly wetLimiter?: DynamicsCompressorNode;
@@ -123,6 +126,16 @@ class EffectChannel implements MixerOutput {
     } else if (settings.type === "eq") {
       this.eq = createEq(context);
       this.processor = this.eq.input;
+    } else if (settings.type === "resonator") {
+      this.resonator = createResonator(context);
+      this.processor = this.resonator.input;
+      // Sustained input at a tuned note can build large resonant gain.
+      this.wetLimiter = context.createDynamicsCompressor();
+      this.wetLimiter.threshold.value = -12;
+      this.wetLimiter.knee.value = 0;
+      this.wetLimiter.ratio.value = 20;
+      this.wetLimiter.attack.value = 0;
+      this.wetLimiter.release.value = 0.12;
     } else {
       this.processor = context.createBiquadFilter();
       this.standardFilterWet = context.createGain();
@@ -131,9 +144,9 @@ class EffectChannel implements MixerOutput {
     this.input.connect(this.dry);
     if (this.preDelay) this.input.connect(this.preDelay).connect(this.processor);
     else this.input.connect(this.processor);
-    if (this.wetLimiter) this.processor.connect(this.wetLimiter).connect(this.wet);
+    if (this.wetLimiter) (this.resonator?.output ?? this.processor).connect(this.wetLimiter).connect(this.wet);
     else if (this.standardFilterWet) this.processor.connect(this.standardFilterWet).connect(this.wet);
-    else (this.distortion?.output ?? this.compressor?.output ?? this.limiter?.output ?? this.eq?.output ?? this.processor).connect(this.wet);
+    else (this.distortion?.output ?? this.compressor?.output ?? this.limiter?.output ?? this.eq?.output ?? this.resonator?.output ?? this.processor).connect(this.wet);
     this.dry.connect(this.send);
     this.wet.connect(this.send);
   }
@@ -178,6 +191,9 @@ class EffectChannel implements MixerOutput {
       this.limiter.update(settings, apply);
     } else if (settings.type === "eq" && this.eq) {
       this.eq.update(settings, apply);
+    } else if (settings.type === "resonator" && this.resonator) {
+      this.resonatorLive = { decay: settings.decay, damping: settings.damping, brightness: settings.brightness };
+      this.resonator.update(settings, apply);
     } else if ("cutoff" in settings && "frequency" in this.processor) {
       if (isCreativeFilter(settings.type)) {
         if (this.creative?.kind !== settings.type) {
@@ -221,6 +237,8 @@ class EffectChannel implements MixerOutput {
       apply(this.send.gain, effectGainLinear((settings.outputGainDb ?? 0) + outputDb, settings.bypass), 0.01);
     }
   }
+
+  setResonatorNotes(notes: readonly number[]) { this.resonator?.setHeldNotes(notes); }
 
   get controlInput() {
     return this.ducker?.key;
@@ -320,6 +338,16 @@ class EffectChannel implements MixerOutput {
       if (id === "ceiling") return { ...bindParameter(settings.ceiling, this.limiter.input.threshold), enabled: !settings.bypass };
       if (id === "dynamicsRelease") return { ...bindParameter(settings.release, this.limiter.input.release, 0.001), enabled: !settings.bypass };
     }
+    if (settings.type === "resonator" && this.resonator
+      && (id === "resonatorDecay" || id === "resonatorDamping" || id === "resonatorBrightness")) {
+      const key = id === "resonatorDecay" ? "decay" : id === "resonatorDamping" ? "damping" : "brightness";
+      return { base: settings[key], outputs: [], enabled: !settings.bypass,
+        apply: (value) => {
+          this.resonatorLive = { ...(this.resonatorLive ?? settings), [key]: value };
+          this.resonator?.update({ ...settings, ...this.resonatorLive },
+            (param, next, glide) => param.setTargetAtTime(next, this.context.currentTime, glide));
+        } };
+    }
     if (settings.type === "eq" && this.eq) {
       const match = /^eqBand([1-4])(Frequency|Gain)$/.exec(id);
       if (match) {
@@ -378,6 +406,7 @@ class EffectChannel implements MixerOutput {
     this.compressor?.dispose();
     this.limiter?.dispose();
     this.eq?.dispose();
+    this.resonator?.dispose();
     this.wet.disconnect();
     this.dry.disconnect();
   }
@@ -567,6 +596,10 @@ class CardMixer {
     return this.effects.get(id)?.limiterReduction ?? 0;
   }
 
+  setResonatorNotes(id: string, notes: readonly number[]) {
+    this.effects.get(id)?.setResonatorNotes(notes);
+  }
+
   flushTails() {
     for (const effect of this.effects.values()) effect.flushTail();
   }
@@ -748,6 +781,10 @@ export function captureCards(excludedId: string, sourceId?: string) {
   const mixer = mixers.get(context);
   if (!mixer) throw new Error("The card mixer is unavailable.");
   return mixer.captureCards(excludedId, sourceId);
+}
+
+export function setResonatorNotes(id: string, notes: readonly number[]) {
+  mixers.get(Tone.getContext().rawContext as BaseAudioContext)?.setResonatorNotes(id, notes);
 }
 
 export function flushEffectTails() {

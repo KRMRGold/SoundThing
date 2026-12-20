@@ -137,7 +137,7 @@ Confirmed design direction for future development. When someone asks for a new i
 
 **Nested acceptance scenario.** Build Dream Synth from saw and triangle sources, a filter, LFO and reverb. Put two independent copies alongside a Sequencer and effects inside one groovebox. Play it from one MIDI controller, open one synth while holding a note, edit its filter and return to the groovebox. Verify uninterrupted sound, correct note release, independent copies, undo and a portable save/reopen with both levels intact.
 
-#### Resonator card (planned effect)
+#### Resonator card (shipped 0.198.0)
 
 Add **Resonator** as a dedicated card in Effects & modulation. Route audio into it and play tuned resonances with the on-card keyboard or MIDI. Each transient excites the selected notes, which ring out according to decay and damping. Reuse existing filter or comb processing where practical. MIDI key tracking for the ordinary Filter remains a separate idea. Compare [Ableton Resonators](https://www.ableton.com/en/manual/live-audio-effect-reference/).
 

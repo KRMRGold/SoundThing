@@ -14,6 +14,7 @@ import { lfoDivisions, lfoShapes, patternBars, type ModulatorSettings } from "./
 import type { PatternSettings } from "./patternCard";
 import { reverbPresets } from "./reverb";
 import { delayDivisions, filterTypes, filterUsesGain, type EffectSettings } from "./routing";
+import { resonatorModes } from "./resonator";
 import { normalizeRackSequence, type SequencerSettings } from "./sequencer";
 import type { SampleTempo } from "./tempo";
 import { creationTools, drawingPoints, noiseShapes, toneShapes, type CreationState } from "./creationState";
@@ -63,6 +64,14 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
         q: round(logRange(rng, 0.5, 4), 2),
       })) as EqSettings["bands"];
       return { ...settings, ...base, bands };
+    }
+    case "resonator": {
+      const rootNote = pick(rng, [45, 48, 50, 52, 53, 55, 57, 57, 60, 62, 64]);
+      const chordNotes = [...new Set([rootNote, rootNote + pick(rng, [3, 4]), rootNote + 7,
+        ...(rng() < 0.5 ? [rootNote + pick(rng, [10, 11, 14])] : [])])].sort((a, b) => a - b);
+      return { ...settings, ...base, mode: pick(rng, resonatorModes), rootNote, chordNotes,
+        decay: round(logRange(rng, 0.4, 6), 1), damping: int(rng, 5, 80),
+        brightness: int(rng, 25, 95), mix: int(rng, 30, 85) };
     }
     default: {
       // Filter family, comb and formant included. Type rolls too, weighted

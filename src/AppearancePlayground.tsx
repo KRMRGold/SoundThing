@@ -7,6 +7,7 @@ import { defaultDistortion, defaultCompressor, defaultLimiter, defaultMasterLimi
 import MasterMeter from "./components/MasterMeter";
 import { cardColorHex } from "./audio/cardPresentation";
 import { defaultEq, type EqSettings } from "./audio/eq";
+import { defaultResonator } from "./audio/resonator";
 import { defaultLfo, defaultPattern, modulationTargetKey, type ModulationTarget } from "./audio/modulation";
 import { appendCard, canvasDotSize, separateMeasuredCards } from "./cardLayout";
 import CanvasPoles from "./components/CanvasPoles";
@@ -102,6 +103,7 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-limiter",name:"Limiter",data:{effect:defaultLimiter}},
   {id:"preview-eq",name:"EQ",data:{effect:{...defaultEq,bands:[{frequency:100,gainDb:5,q:0.7},{frequency:400,gainDb:-4,q:1.2},{frequency:1600,gainDb:6,q:1},{frequency:6400,gainDb:3,q:0.7}]}}},
   {id:"preview-ducker",name:"Ducker",data:{effect:defaultDucker,controlSourceId:"preview-rack"}},
+  {id:"preview-resonator",name:"Resonator",data:{effect:defaultResonator}},
   {id:"preview-sync",name:"Synced sound",data:{loop:true,instrument:defaultInstrument,tempo:{originalBpm:120,sync:"off",quantize:"none",linkReferenceId:"preview-sample"}}},
   {id:"preview-blank",name:"Blank sound",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[]}},
   {id:"preview-sequencer",name:"Sequencer",data:{color:"amber",sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],sequencer:{length:16,rows:[
@@ -210,6 +212,7 @@ function Playground() {
   // Recent-chrome preview state: appearance only, mirrors the workspace
   // top/bottom bars, toast, Files/Settings panels and master section.
   const [armedId,setArmedId] = useState<string|null>("preview-rack");
+  const [resonatorHeld,setResonatorHeld] = useState<ReadonlyMap<string,readonly number[]>>(new Map());
   const [toast,setToast] = useState("");
   const toastTimer = useRef<number|undefined>(undefined);
   const showToast = useCallback((message:string)=>{
@@ -338,10 +341,10 @@ function Playground() {
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-blank")}>Sound</button>
           <select className="toolbar-button" aria-label="Add effects or modulation" value=""
             onChange={event=>{const type=event.currentTarget.value;
-              const id={Filter:"preview-filter",EQ:"preview-eq",Delay:"preview-delay",Reverb:"preview-reverb",Ducker:"preview-ducker",Distortion:"preview-distortion",Compressor:"preview-compressor",Limiter:"preview-limiter"}[type];
+              const id={Filter:"preview-filter",EQ:"preview-eq",Delay:"preview-delay",Reverb:"preview-reverb",Ducker:"preview-ducker",Distortion:"preview-distortion",Compressor:"preview-compressor",Limiter:"preview-limiter",Resonator:"preview-resonator"}[type];
               if(id)addExample(id);}}>
             <option value="" disabled hidden>Effect</option>
-            {["Filter","EQ","Delay","Reverb","Ducker","Distortion","Compressor","Limiter"].map(type=><option key={type} value={type}>{type}</option>)}
+            {["Filter","EQ","Delay","Reverb","Ducker","Distortion","Compressor","Limiter","Resonator"].map(type=><option key={type} value={type}>{type}</option>)}
           </select>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-pattern")}>Chain</button>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-sequencer")}>Sequencer</button>
@@ -503,7 +506,7 @@ function Playground() {
           <button className="toolbar-button" onClick={resetCards}>Reset cards</button>
         </div>
         <div className="playground-canvas" aria-label="Preview canvas" data-performance-mode={perform||undefined}>
-          <instrumentRouting.Provider value={{armedId,receiverId:armedId??undefined,midiInput:false}}>
+          <instrumentRouting.Provider value={{armedId,receiverId:armedId??undefined,midiInput:false,resonatorHeld,setResonatorHeld:(id,notes)=>setResonatorHeld(current=>new Map(current).set(id,notes))}}>
           <routingControls.Provider value={context}>
           <patternSourcesContext.Provider value={[{id:"preview-sample",name:"Sound",kind:"Sound",color:"green"},{id:"preview-rack",name:"Drum rack",kind:"Drum rack",color:"blue"},{id:"preview-instrument",name:"Sound 2",kind:"Sound",color:"purple"}]}>
             <cardViewContext.Provider value={{locked,toggleLock:id=>setLocked(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;})}}>

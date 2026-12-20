@@ -38,7 +38,8 @@ test("demo workspace is valid: pattern refs, routes and modulation resolve", asy
   const soundIds = new Set(things.filter((thing) => thing.sourceId).map((thing) => thing.id));
   const cardIds = new Set(things.map((thing) => thing.id));
   const routing = validateRouting(demo!.routing, soundIds, cardIds, true, true, true, true, true, true, true);
-  expect(routing.routes).toHaveLength(2);
+  expect(routing.routes).toHaveLength(3);
+  expect(routing.resonators?.[0].settings.mode).toBe("chord");
   expect(routing.modulations).toEqual([
     { sourceId: "demo-lfo", targetId: "demo-filter", parameter: "cutoff", strength: 60 },
   ]);

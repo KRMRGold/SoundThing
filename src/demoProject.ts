@@ -1,6 +1,7 @@
 import { encodeWave } from "./audio/sampleEditing";
 import { defaultDelay, defaultFilter } from "./audio/routing";
 import { defaultLfo } from "./audio/modulation";
+import { defaultResonator } from "./audio/resonator";
 import { defaultInstrument } from "./audio/instrumentSettings";
 import type { StoredSoundThing, WorkspaceSnapshot } from "./storage/workspace";
 
@@ -242,11 +243,15 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
         settings: { ...defaultFilter, cutoff: 900 } }],
       delays: [{ id: "demo-delay", name: "Delay 1", position: { x: col(2), y: rowY[1] }, color: "pink",
         settings: { ...defaultDelay, beats: 0.75, feedback: 40, mix: 35 } }],
+      // Hats excite an A-minor resonator chord under the LFO.
+      resonators: [{ id: "demo-resonator", name: "Resonator 1", position: { x: col(3), y: 1440 }, color: "purple",
+        settings: { ...defaultResonator } }],
       routes: [
         { soundId: "demo-bass", filterId: "demo-filter" },
         { soundId: "demo-arp", filterId: "demo-delay" },
+        { soundId: "demo-hats", filterId: "demo-resonator" },
       ],
-      masterSends: ["demo-arp"],
+      masterSends: ["demo-arp", "demo-hats"],
       modulators: [{ id: "demo-lfo", name: "LFO 1", position: { x: col(3), y: rowY[1] }, color: "purple",
         settings: { ...defaultLfo, depth: 45 } }],
       modulations: [{ sourceId: "demo-lfo", targetId: "demo-filter", parameter: "cutoff", strength: 60 }],
