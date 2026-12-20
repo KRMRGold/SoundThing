@@ -11,7 +11,7 @@ const keySteps = new Map([["ArrowLeft", -1], ["ArrowDown", -1], ["ArrowRight", 1
 export type KnobBookmarkControl = { positions?: number[]; onChange: (positions: number[]) => void };
 
 export default function CardKnob({ id, label, min, max, step, value, display, valueText, renderValue, dragRange, exactValue, commitOnRelease,
-  fineStep, pageStep, resetValue, modulationParameter, modulationScale = 1, bookmark, disabled, title = "Drag up or down. Arrow keys adjust; double-click or press 0 to reset.", onChange }: {
+  fineStep, fineStepPerPixel, pageStep, resetValue, modulationParameter, modulationScale = 1, bookmark, disabled, title = "Drag up or down. Arrow keys adjust; double-click or press 0 to reset.", onChange }: {
   id?: string;
   label: string;
   min: number;
@@ -25,6 +25,7 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
   exactValue?: boolean;
   commitOnRelease?: boolean;
   fineStep?: number;
+  fineStepPerPixel?: boolean;
   pageStep?: number;
   resetValue: number;
   modulationParameter?: ParameterId;
@@ -108,7 +109,9 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
     if (!active || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
     if (active.clientY === event.clientY) return;
     const increment = event.ctrlKey ? fineStep ?? step : step;
-    const next = active.value + (active.clientY - event.clientY) * (dragRange ?? max - min) * (increment / step) / active.travel;
+    const perPixel = event.ctrlKey && fineStepPerPixel && fineStep !== undefined
+      ? fineStep : (dragRange ?? max - min) * (increment / step) / active.travel;
+    const next = active.value + (active.clientY - event.clientY) * perPixel;
     active.clientY = event.clientY;
     active.value = fineStep === undefined ? next : Math.max(min, Math.min(max, next));
     const snapped = min + Math.round((next - min) / increment) * increment;

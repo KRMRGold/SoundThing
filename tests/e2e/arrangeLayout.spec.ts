@@ -15,7 +15,7 @@ test("Arrange: sound groups grid left, modulators right, effects below modulator
   const bass = await box("Demo bass.wav");
   const hats = await box("Demo hats.wav");
   const arp = await box("Demo arp.wav");
-  const pattern = await box("Pattern 1");
+  const pattern = await box("Chain 1");
   const lfo = await box("LFO 1");
   const filter = await box("Filter 1");
   const delay = await box("Delay 1");

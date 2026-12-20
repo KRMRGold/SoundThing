@@ -1,3 +1,6 @@
+import { CrossfaderCard } from "./components/CrossfaderCard";
+import { blendGains } from "./audio/crossfader";
+import { blockedChildren, chainEdges, reachable } from "./audio/chainGraph";
 import { ScenePanel } from "./components/ScenePanel";
 import { readScenes, type Scene } from "./audio/scenes";
 import ThemeEditor from "./components/ThemeEditor";
@@ -410,6 +413,7 @@ function formatTime(seconds: number): string {
 }
 
 function formatSampleTime(seconds: number): string {
+  if (seconds > 0 && seconds < 0.01) return `${(seconds * 1000).toFixed(3)}ms`;
   return `${Math.max(0, seconds).toFixed(2)}s`;
 }
 
@@ -451,6 +455,9 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const subscribe = useCallback((listener: () => void) => isInstrument ? subscribeToNoteActivity(id, listener) : () => {}, [id, isInstrument]);
   const instrumentPlaying = useSyncExternalStore(subscribe, useCallback(() => isInstrument && readInstrumentPlaying(id), [id, isInstrument]));
   const empty = !data.sourceId;
+  const sampleRate = getDecodedAudio(data.sourceId)?.sampleRate ?? 48000;
+  const frame = Math.min(1 / sampleRate, data.duration);
+  const frameTime = (time: number) => Math.round(time * sampleRate) / sampleRate;
   const hasAudioOutput = !empty && effects.length > 0;
   const hasControlOutput = !empty && effects.some(({ settings }) => settings.type === "ducker");
   const hasModulationInput = !empty && hasModulators;
@@ -636,15 +643,15 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         </div>
 
         <div className="sample-trim has-fades" role="group" aria-label="Selection boundaries">
-          <CardKnob id={`start-${id}`} label="Start" modulationParameter="sampleStart" resetValue={0} min={0} max={data.duration} step={0.01} value={data.sampleStart} exactValue
-            display={formatSampleTime} valueText={`${data.sampleStart.toFixed(2)} seconds`}
+          <CardKnob id={`start-${id}`} label="Start" modulationParameter="sampleStart" resetValue={0} min={0} max={data.duration} step={0.01} fineStep={frame} fineStepPerPixel title="Ctrl + arrow or Ctrl-drag for single frames" value={data.sampleStart} exactValue
+            display={formatSampleTime} valueText={`${Number(data.sampleStart.toFixed(6))} seconds`}
             onChange={(start) => updateRegion({
-              sampleStart: Math.min(start, data.sampleEnd - Math.min(0.01, data.duration)), sampleEnd: data.sampleEnd,
+              sampleStart: Math.max(0, Math.min(frameTime(start), frameTime(data.sampleEnd - frame))), sampleEnd: data.sampleEnd,
             })} />
-          <CardKnob id={`end-${id}`} label="End" modulationParameter="sampleEnd" resetValue={data.duration} min={0} max={data.duration} step={0.01} value={data.sampleEnd} exactValue
-            display={formatSampleTime} valueText={`${data.sampleEnd.toFixed(2)} seconds`}
+          <CardKnob id={`end-${id}`} label="End" modulationParameter="sampleEnd" resetValue={data.duration} min={0} max={data.duration} step={0.01} fineStep={frame} fineStepPerPixel title="Ctrl + arrow or Ctrl-drag for single frames" value={data.sampleEnd} exactValue
+            display={formatSampleTime} valueText={`${Number(data.sampleEnd.toFixed(6))} seconds`}
             onChange={(end) => updateRegion({
-              sampleStart: data.sampleStart, sampleEnd: Math.max(end, data.sampleStart + Math.min(0.01, data.duration)),
+              sampleStart: data.sampleStart, sampleEnd: Math.min(data.duration, Math.max(frameTime(end), frameTime(data.sampleStart + frame))),
             })} />
           <FadeControls fades={data} length={data.sampleEnd - data.sampleStart} onChange={(fades) => data.onSettingsChange(id, fades)} />
         </div>
@@ -658,6 +665,8 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           rate={followsTempo ? masterBpm / bpmOriginal : data.playbackRate}
           {...(!loopTempo && { minRate: minCardRate, maxRate: maxCardRate })}
           onRateChange={changePlaybackRate} />}
+        <button className="card-action nodrag" type="button" title="Keep sample pitch when changing playback tempo"
+          aria-pressed={!!data.stretch} onClick={() => data.onCardChange(id, { stretch: !data.stretch })}>Stretch</button>
         <BeatOffsetControl value={data.tempo?.offsetBeats ?? 0}
           onChange={(offsetBeats) => data.onTempoChange(id, { ...(data.tempo ?? { originalBpm: masterBpm, sync: "off" as const, quantize: "none" as const }),
             offsetBeats: offsetBeats || undefined })} />
@@ -748,6 +757,9 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   const { effects, outputs, bpm, signalSources, hasModulators, destinations, mapped, pending,
     setOutputs, setControlSource, mapParameter, unmapParameter, updateMapping, updateModulator, cancelMapping } = useContext(routingControls);
   const { armedId } = useContext(instrumentRouting);
+  if (data.crossfader) return <CrossfaderCard id={id} name={data.sourceName} value={data.crossfader}
+    sources={signalSources.filter(source => !effects.some(effect => effect.id === source.id))}
+    change={crossfader => data.onCardChange(id, { crossfader })} />;
   if (data.pattern) {
     return <PatternCard id={id} name={data.sourceName} settings={data.pattern} playing={data.playing}
       currentCells={data.patternCells} bpm={bpm}
@@ -871,6 +883,8 @@ function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.bookmarks && { bookmarks: node.data.bookmarks }),
     ...(node.data.pan && { pan: node.data.pan }),
     ...(node.data.width !== undefined && { width: node.data.width }),
+    ...(node.data.crossfader && { crossfader: node.data.crossfader }),
+    ...(node.data.stretch && { stretch: true }),
     ...(node.data.samplePitch && !node.data.rack && !node.data.pattern && !node.data.sequencer && { samplePitch: node.data.samplePitch }),
     ...(node.data.muted && { muted: true }),
     ...(node.data.solo && { solo: true }),
@@ -1253,11 +1267,20 @@ function Canvas() {
   const [scenes, setScenes] = useState<Scene[]>([]);
   const scenesRef = useRef(scenes);
   scenesRef.current = scenes;
+  const [learningScene, setLearningScene] = useState<Scene | null>(null);
   const [queuedScene, setQueuedScene] = useState<Scene | null>(null);
   const sceneTimer = useRef<number | undefined>(undefined);
+  const lastScene = useRef<string>("");
+  const sceneWindow = useRef<{ start: number; end: number } | null>(null);
+  const sceneProgress = useCallback(() => {
+    const timing = sceneWindow.current;
+    if (!timing) return 0;
+    return Math.min(1, Math.max(0, (masterBeatPhase().beat - timing.start) / Math.max(0.001, timing.end - timing.start)));
+  }, []);
   const sceneGeneration = useRef(0);
   const cancelScene = useCallback(() => {
     sceneGeneration.current++;
+    sceneWindow.current = null;
     window.clearTimeout(sceneTimer.current);
     setQueuedScene(null);
   }, []);
@@ -1485,9 +1508,14 @@ function Canvas() {
       ] as const : []),
     ] as const)] as const] : []));
     const modulation = links.length ? { links, sources, levels, values, clock: clocked ? getModulationClock() : { time: 0, beat: 0, bpm: masterBpm } } : undefined;
-    configureCardMixer(new Set(levels.keys()), effectCards,
+    const active = new Set(levels.keys());
+    const gains = blendGains(cardContents.flatMap(({ data }) => data.crossfader ? [data.crossfader] : []), active);
+    configureCardMixer(active, effectCards,
       routing?.routes ?? [], masterBpm, getDecodedAudio, routing?.controls, modulation,
       new Map(cardContents.filter(({ data }) => data.sourceId).map(({ id, data }) => [id, {
+        blendGain: gains.get(id),
+        stretchSemitones: data.stretch && !data.rack ? -12 * Math.log2(data.loop && data.tempo?.sync === "repitch"
+          ? masterBpm / data.tempo.originalBpm : data.playbackRate) : 0,
         pan: data.pan, width: data.width, muted: data.muted, solo: data.solo, samplePitch: data.rack ? undefined : data.samplePitch,
       }])), routing?.masterSends);
   }, [cardContents, effectCards, routing, masterBpm]);
@@ -1674,10 +1702,11 @@ function Canvas() {
     try {
       const liveStart = readModulationFeedback(modulationTargetKey({ targetId: id, parameter: "sampleStart" }));
       const liveEnd = readModulationFeedback(modulationTargetKey({ targetId: id, parameter: "sampleEnd" }));
+      const frame = 1 / (getDecodedAudio(sourceId)?.sampleRate ?? 48000);
       const effective = liveStart === undefined && liveEnd === undefined ? settings : {
         ...settings,
-        sampleStart: Math.max(0, Math.min(liveStart ?? settings.sampleStart, (liveEnd ?? settings.sampleEnd) - 0.01)),
-        sampleEnd: Math.max((liveStart ?? settings.sampleStart) + 0.01, liveEnd ?? settings.sampleEnd),
+        sampleStart: Math.max(0, Math.min(liveStart ?? settings.sampleStart, (liveEnd ?? settings.sampleEnd) - frame)),
+        sampleEnd: Math.max((liveStart ?? settings.sampleStart) + frame, liveEnd ?? settings.sampleEnd),
       };
       const started = await playSoundThing(id, sourceId, effective, () => {
         setNodes((current) => current.map((node) =>
@@ -1754,7 +1783,7 @@ function Canvas() {
     if (!beginOperation("Saving recorded loop…")) return false;
     let stored: { audio: ManagedAudio; settings: PlaybackSettings } | undefined;
     try {
-      const audio = await manageAudio(take.blob, "Recorded loop.wav");
+      const audio = await manageAudio(take.blob, take.resample ? "Resampled mix.wav" : "Recorded loop.wav");
       if (!audio) return false;
       const settings = { ...normalizePlaybackSettings({}, audio.duration), loop: true };
       if (!nodesRef.current.some((node) => node.id === id && !node.data.sourceId)) return false;
@@ -1764,7 +1793,7 @@ function Canvas() {
         return {
           ...node,
           data: {
-            ...node.data, ...audio, ...settings, tempo: take.tempo, loopRecording: undefined,
+            ...node.data, ...audio, ...settings, ...(take.resample && { volumeDb: 0 }), tempo: take.tempo, loopRecording: undefined,
             midiBindings: recordBinding && { overdub: recordBinding },
             overdubSource: recordBinding && node.data.loopRecording?.source === "mic" ? "mic" : undefined,
           },
@@ -1777,7 +1806,7 @@ function Canvas() {
       finishOperation();
     }
     if (!stored) return false;
-    await play(id, stored.audio.sourceId, stored.settings, take.tempo);
+    if (!take.resample) await play(id, stored.audio.sourceId, stored.settings, take.tempo);
     return true;
   }, [beginOperation, editNodes, finishOperation, play]);
 
@@ -1844,8 +1873,11 @@ function Canvas() {
     });
   }, [cardContents]);
   const patternSources = useMemo<PatternSource[]>(() => cardContents.flatMap(({ id, data }) =>
-    data.sourceId && !data.pattern && !data.effect && !data.modulator
-      ? [{ id, name: data.sourceName, kind: data.rack ? "Drum rack" : "Sound", color: data.color }]
+    (data.sourceId || data.pattern || data.sequencer) && !data.effect && !data.modulator
+      ? [{ id, name: data.sourceName, kind: data.pattern ? "Chain" : data.sequencer ? "Sequencer" : data.rack ? "Drum rack" : "Sound",
+        pattern: data.pattern, sequencer: data.sequencer, color: data.color,
+        cycle: data.pattern ? Math.max(1, ...data.pattern.columns.map(c => c.lengthBeats))
+          : data.sequencer ? data.sequencer.length / 4 : data.rack?.sequence ? data.rack.sequence.length / 4 : undefined }]
       : []), [cardContents]);
   const captureValue = useMemo(() => ({
     status: loopCapture.status,
@@ -1892,12 +1924,15 @@ function Canvas() {
   };
   type PatternRun = { columns: PatternColumnRun[] };
   const patternRuns = useRef(new Map<string, PatternRun>());
-  const patternOwned = useRef(new Map<string, { patternId: string; count: number }>());
+  const patternOwned = useRef(new Map<string, { count: number }>());
+  const childRuns = useRef(new Map<string, { count: number; stop: () => void }>());
+  const triggerChild = useRef<(parent: string, id: string) => (() => void) | undefined>(() => undefined);
 
   const stopPattern = useCallback((id: string) => {
     const run = patternRuns.current.get(id);
     if (!run) return;
     patternRuns.current.delete(id);
+    childRuns.current.delete(id);
     for (const column of run.columns) {
       window.clearTimeout(column.timer);
       column.release?.();
@@ -1908,7 +1943,11 @@ function Canvas() {
 
   const triggerPatternEntry = useCallback((patternId: string, cardId: string, forceRoot = false): (() => void) | undefined => {
     const target = nodesRef.current.find((node) => node.id === cardId);
-    if (!target || !target.data.sourceId || target.data.pattern || target.data.effect || target.data.modulator) return undefined;
+    if (!target || target.data.effect || target.data.modulator) return undefined;
+    if (!forceRoot && (target.data.pattern || target.data.sequencer || target.data.rack?.sequence)) {
+      return triggerChild.current(patternId, cardId);
+    }
+    if (!target.data.sourceId) return undefined;
     const { data } = target;
     if (data.rack) {
       const rack = data.rack;
@@ -1974,14 +2013,15 @@ function Canvas() {
         return undefined;
       }
     }
-    const owned = patternOwned.current.get(cardId);
-    if (data.playing && owned?.patternId !== patternId) return undefined;
-    if (owned?.patternId === patternId) {
+    let owned = patternOwned.current.get(cardId);
+    if (data.playing && !owned) return undefined;
+    if (owned) {
       // Another column (or a seamless continuation) already holds this
       // card: count the hold, do not restart it.
       owned.count += 1;
     } else {
-      patternOwned.current.set(cardId, { patternId, count: 1 });
+      owned = { count: 1 };
+      patternOwned.current.set(cardId, owned);
       void play(cardId, data.sourceId, data, data.tempo);
     }
     let released = false;
@@ -1989,7 +2029,7 @@ function Canvas() {
       if (released) return;
       released = true;
       const held = patternOwned.current.get(cardId);
-      if (held?.patternId !== patternId) return;
+      if (!held || held !== owned) return;
       held.count -= 1;
       if (held.count <= 0) {
         patternOwned.current.delete(cardId);
@@ -2036,7 +2076,10 @@ function Canvas() {
         // Seamless: trigger the next segment before releasing the
         // previous one. A Pause (or silent remainder) triggers nothing,
         // so its release is what silences the column.
-        if (segment.cardId !== null && segment.cardId === previousCardId && previousRelease) {
+        if (segment.retrigger && segment.cardId === previousCardId && segment.cardId) {
+          previousRelease?.();
+          columnRun.release = triggerPatternEntry(id, segment.cardId);
+        } else if (segment.cardId !== null && segment.cardId === previousCardId && previousRelease) {
           // Same card across the boundary (e.g. loop wrap): keep the
           // sounding voice, no stop and no retrigger.
           columnRun.release = previousRelease;
@@ -2073,8 +2116,10 @@ function Canvas() {
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!node?.data.pattern) return;
     const eligible = new Set(nodesRef.current
-      .filter((entry) => entry.data.sourceId && !entry.data.pattern && !entry.data.effect && !entry.data.modulator)
+      .filter((entry) => (entry.data.sourceId || entry.data.pattern || entry.data.sequencer) && !entry.data.effect && !entry.data.modulator)
       .map((entry) => entry.id));
+    const blocked = blockedChildren(nodesRef.current.map(n => ({ id: n.id, pattern: n.data.pattern })), id);
+    for (const key of blocked) eligible.delete(key);
     const known = new Set(nodesRef.current.map((entry) => entry.id));
     // Keep cells whose card was deleted (shown as missing); drop cells
     // pointing at cards that may not be referenced (including this card).
@@ -2133,6 +2178,7 @@ function Canvas() {
     const run = rackRuns.current.get(id);
     if (!run) return;
     rackRuns.current.delete(id);
+    childRuns.current.delete(id);
     window.clearTimeout(run.timer);
     for (const release of run.releases) { try { release(); } catch { /* voice gone */ } }
     setSequenceState(id, false, undefined);
@@ -2178,6 +2224,7 @@ function Canvas() {
     const run = sequencerRuns.current.get(id);
     if (run) {
       sequencerRuns.current.delete(id);
+      childRuns.current.delete(id);
       window.clearTimeout(run.timer);
       for (const release of run.releases) { try { release(); } catch { /* voice gone */ } }
     }
@@ -2470,6 +2517,33 @@ function Canvas() {
   // Sequencer and rack groove (cards a Pattern/Sequencer drives are
   // left to that card). Stop is the gentle version of Panic — effect
   // tails and the metronome keep going.
+  // A nested transport belongs to its parents only if they started it.
+  // Several columns can hold it. A manual stop invalidates all old releases.
+  triggerChild.current = (parent, id) => {
+    const target = nodesRef.current.find(node => node.id === id)?.data;
+    if (!target || blockedChildren(nodesRef.current.map(n => ({ id: n.id, pattern: n.data.pattern })), parent).has(id)) return;
+    let hold = childRuns.current.get(id);
+    if (!hold) {
+      if (patternRuns.current.has(id) || sequencerRuns.current.has(id) || rackRuns.current.has(id)) return;
+      if (target.pattern?.columns.length) void playPattern(id, true);
+      else if (target.sequencer?.rows.length) void playSequencer(id, true);
+      else if (target.rack?.sequence) void playRackSequence(id, parent, true);
+      else return;
+      if (!patternRuns.current.has(id) && !sequencerRuns.current.has(id) && !rackRuns.current.has(id)) return;
+      const stopChild = target.pattern ? stopPattern : target.sequencer ? stopSequencer : stopRackSequence;
+      hold = { count: 0, stop: () => stopChild(id) };
+      childRuns.current.set(id, hold);
+    }
+    const token = hold;
+    token.count++;
+    let released = false;
+    return () => {
+      if (released || childRuns.current.get(id) !== token) return;
+      released = true;
+      if (--token.count === 0) token.stop();
+    };
+  };
+
   const transportPlay = useCallback(() => {
     cancelScene();
     const current = nodesRef.current;
@@ -2477,6 +2551,7 @@ function Canvas() {
       .flatMap((column) => column.cells.map((cell) => cell.cardId)) ?? []));
     const sequencerCards = new Set(current.flatMap((node) => node.data.sequencer?.rows.map((row) => row.cardId) ?? []));
     for (const node of current) {
+      if (patternCards.has(node.id)) continue;
       if (node.data.pattern?.columns.length) void playPattern(node.id);
       else if (node.data.sequencer?.rows.length) void playSequencer(node.id);
       else if (node.data.rack?.sequence && !sequencerCards.has(node.id)) void playRackSequence(node.id);
@@ -2496,6 +2571,7 @@ function Canvas() {
   }, [cancelScene, releaseAll, stop, stopPattern, stopRackSequence, stopSequencer]);
 
   const sceneMembers = () => nodesRef.current.filter(({ id, data }) => {
+    if (childRuns.current.has(id)) return false;
     if (data.pattern) return patternRuns.current.has(id);
     if (data.sequencer) return sequencerRuns.current.has(id);
     if (data.rack) return rackRuns.current.has(id) && !rackRuns.current.get(id)?.owner;
@@ -2504,7 +2580,7 @@ function Canvas() {
 
   const captureScene = (label: string) => {
     const cards = sceneMembers();
-    if (!cards.length) { setMessage("Play a loop, Pattern, Sequencer or rack groove first."); return false; }
+    if (!cards.length) { setMessage("Play a loop, Chain, Sequencer or rack groove first."); return false; }
     let number = 1;
     while (scenes.some(scene => scene.name === "Scene " + number)) number++;
     const name = label.trim() || "Scene " + number;
@@ -2513,9 +2589,9 @@ function Canvas() {
     return true;
   };
 
-  const launchScene = async (scene: Scene) => {
+  const launchScene = async (scene: Scene, follow?: { start: number; end: number }) => {
     cancelScene();
-    if (queuedScene === scene || captureActive.current || operationInProgress.current) return;
+    if ((!follow && queuedScene === scene) || captureActive.current || operationInProgress.current) return;
     const generation = sceneGeneration.current;
     setQueuedScene(scene);
     const targets = () => nodesRef.current.filter(({ id, data }) => scene.cards.includes(id)
@@ -2523,11 +2599,8 @@ function Canvas() {
         || (data.sourceId && data.loop && !data.rack)));
     try {
       // Decode only this scene and its pattern/sequence targets before switching.
-      const ids = new Set(scene.cards);
-      for (const { data } of targets()) {
-        data.pattern?.columns.forEach(column => column.cells.forEach(cell => { if (cell.cardId) ids.add(cell.cardId); }));
-        data.sequencer?.rows.forEach(row => ids.add(row.cardId));
-      }
+      const ids = reachable(chainEdges(nodesRef.current.map(({ id, data }) =>
+        ({ id, pattern: data.pattern, sequencer: data.sequencer }))), scene.cards);
       const links = nodesRef.current.flatMap(({ id: sourceId, data }) =>
         (data.noteOutputIds ?? []).map(targetId => ({ sourceId, targetId })));
       if (links.length) for (const id of [...ids]) {
@@ -2550,7 +2623,9 @@ function Canvas() {
     }
     if (sceneGeneration.current !== generation) return;
     const now = masterBeatPhase();
-    const bar = (Math.floor(now.beat / 4) + 1) * 4;
+    const grid = scene.quantize === "beat" ? 1 : 4;
+    const bar = follow?.end ?? (scene.quantize === "now" ? now.beat : (Math.floor(now.beat / grid) + 1) * grid);
+    sceneWindow.current = follow ?? { start: now.beat, end: bar };
     const tick = () => {
       if (sceneGeneration.current !== generation) return;
       const { beat, bpm } = masterBeatPhase();
@@ -2579,9 +2654,20 @@ function Canvas() {
         else if (data.rack) void playRackSequence(id, undefined, true);
         else void play(id, data.sourceId, data, data.tempo && { ...data.tempo, quantize: "none" });
       }
+      lastScene.current = scene.name;
+      const list = scenesRef.current;
+      const index = list.indexOf(scene);
+      if (scene.bars && index >= 0 && list[index + 1]) {
+        void launchScene(list[index + 1], { start: bar, end: bar + 4 * scene.bars });
+      }
     };
     tick();
   };
+
+  const playingIds = new Set(scenes.length ? sceneMembers() : []);
+  const matches = playingIds.size ? scenes.filter(scene =>
+    scene.cards.length === playingIds.size && scene.cards.every(id => playingIds.has(id))) : [];
+  const activeScene = matches.find(scene => scene.name === lastScene.current) ?? matches[0];
 
   // Status text is a transient toast, not permanent footer text.
   useEffect(() => {
@@ -2664,6 +2750,7 @@ function Canvas() {
     if (operationInProgress.current || captureActive.current) return;
     const next = { id, action };
     setMessage("");
+    setLearningScene(null);
     learningRef.current = next;
     setLearning(next);
   }, [captureActive]);
@@ -2679,10 +2766,32 @@ function Canvas() {
     }));
   }, [cancelMidiLearning, captureActive, editNodes]);
 
+  const updateScene = (scene: Scene, patch: Partial<Scene>) => {
+    if (queuedScene) cancelScene();
+    if (patch.name && lastScene.current === scene.name) lastScene.current = patch.name;
+    setLearningScene(null);
+    setScenes(list => list.map(item => item === scene ? { ...item, ...patch } : item));
+  };
+  const sceneMidi = useRef<(trigger: MidiTrigger, key: string) => boolean>(() => false);
+  sceneMidi.current = (trigger, key) => {
+    const bound = scenes.find(s => s.trigger && midiTriggerKey(s.trigger) === key);
+    if (learningScene) {
+      if ((bound && bound !== learningScene) || nodesRef.current.some(node =>
+        Object.values(node.data.midiBindings ?? {}).some(binding => binding && midiTriggerKey(binding) === key))) {
+        setMessage("That MIDI control is already assigned. Clear its binding to reuse it.");
+      } else updateScene(learningScene, { trigger });
+      return true;
+    }
+    if (!bound) return false;
+    if (learningRef.current) setMessage("That MIDI control is assigned to a scene.");
+    else void launchScene(bound);
+    return true;
+  };
   const onLoopMidi = useCallback((trigger: MidiTrigger) => {
     if (operationInProgress.current || document.visibilityState === "hidden") return false;
     const key = midiTriggerKey(trigger);
     const current = nodesRef.current;
+    if (sceneMidi.current(trigger, key)) return true;
     const pending = learningRef.current;
     if (pending) {
       cancelMidiLearning();
@@ -2749,8 +2858,11 @@ function Canvas() {
   const instrumentRoutingValue = useMemo(() => ({ armedId: activeArmedId, receiverId, midiInput: midiAvailable }),
     [activeArmedId, receiverId, midiAvailable]);
   useEffect(() => {
-    if (!midiAvailable) cancelMidiLearning();
-  }, [cancelMidiLearning, midiAvailable]);
+    if (!midiAvailable || capturing) {
+      cancelMidiLearning();
+      setLearningScene(null);
+    }
+  }, [cancelMidiLearning, midiAvailable, capturing]);
   const midiControls = useMemo(() => ({
     connected: midiAvailable, blocked: capturing, learning,
     openSettings: () => setSettingsOpen(true), learn: learnMidi, clear: clearMidi, cancel: cancelMidiLearning,
@@ -3526,6 +3638,7 @@ function Canvas() {
         sourceName: normalized.sourceName,
         color: normalized.color, bookmarks: normalized.bookmarks, pan: normalized.pan, width: normalized.width,
         muted: normalized.muted, solo: normalized.solo,
+        crossfader: normalized.crossfader, stretch: normalized.stretch,
         samplePitch: normalized.samplePitch ?? (normalized.instrument?.tune || undefined),
         onCardChange: changeCard,
         duration: normalized.duration,
@@ -3686,6 +3799,7 @@ function Canvas() {
     setTarget(null);
     setArmedId(null);
     cancelScene();
+    setLearningScene(null);
     scenesRef.current = readScenes(snapshot.scenes, nextNodes);
     setScenes(scenesRef.current);
     // Respect older, tightly spaced projects instead of pushing their neighbours.
@@ -3834,12 +3948,23 @@ function Canvas() {
     if (operationInProgress.current) return;
     const names = new Set(nodesRef.current.filter((node) => node.data.pattern).map((node) => node.data.sourceName));
     let index = 1;
-    while (names.has(`Pattern ${index}`)) index += 1;
-    const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: `Pattern ${index}`, duration: 0,
+    while (names.has(`Chain ${index}`)) index += 1;
+    const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: `Chain ${index}`, duration: 0,
       waveform: [], ...normalizePlaybackSettings({}, 0), mode: "pattern", pattern: { columns: [] }, position: placeCard() });
     editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
     revealCard(node.id);
   }, [makeNode, placeCard, editNodes, revealCard]);
+
+  const addCrossfader = () => {
+    if (operationInProgress.current) return;
+    const names = new Set(nodesRef.current.map(node => node.data.sourceName));
+    let index = 1;
+    while (names.has("Crossfader " + index)) index++;
+    const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: "Crossfader " + index, duration: 0,
+      waveform: [], ...normalizePlaybackSettings({}, 0), mode: "empty", crossfader: { a: [], b: [], position: 50 }, position: placeCard() });
+    editNodes(current => appendCard(current, node));
+    revealCard(node.id);
+  };
 
   const addSequencer = useCallback(() => {
     if (operationInProgress.current) return;
@@ -4514,6 +4639,7 @@ function Canvas() {
             <select className="toolbar-button" aria-label="Add effects or modulation" value="" disabled={busy !== null}
               onChange={(event) => {
                 const type = event.currentTarget.value;
+                if (type === "Crossfader") return addCrossfader();
                 if (type === "Filter" || type === "EQ" || type === "Delay" || type === "Reverb" || type === "Ducker"
                   || type === "Distortion" || type === "Compressor" || type === "Limiter") addEffect(type);
               }}>
@@ -4525,9 +4651,10 @@ function Canvas() {
               <option value="Ducker">Ducker</option>
               <option value="Distortion">Distortion</option>
               <option value="Compressor">Compressor</option>
+              <option value="Crossfader">Crossfader</option>
               <option value="Limiter">Limiter</option>
             </select>
-            <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addPattern}>Pattern</button>
+            <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addPattern}>Chain</button>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addSequencer}>Sequencer</button>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={() => addModulator("lfo")}>LFO</button>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={() => addModulator("pattern")}>Automation</button>
@@ -4922,7 +5049,7 @@ function Canvas() {
       </div>}
       {!demoDismissed && nodes.some((node) => node.id.startsWith("demo-")) && (
         <div className="demo-banner" role="note">
-          <span>Demo project — press ▶ Play below for loops, Pattern and Sequencer together. Arm Demo pluck and play its keys, tap the drum rack pads over its groove. Edit anything to make it yours.</span>
+          <span>Demo project — press ▶ Play below for loops, Chain and Sequencer together. Arm Demo pluck and play its keys, tap the drum rack pads over its groove. Edit anything to make it yours.</span>
           <button type="button" className="toolbar-button" onClick={() => {
             editNodes((current) => current.filter((node) => !node.id.startsWith("demo-")));
             setDemoDismissed(true);
@@ -4957,7 +5084,7 @@ function Canvas() {
                 ["Home / End", "Knob or marker to minimum / maximum"],
                 ["0 or double-click", "Reset knob or marker"],
                 ["Alt + B (knob focused)", "Save knob bookmark"],
-                ["Alt + arrows", "Move focused Pattern cell or drum pad"],
+                ["Alt + arrows", "Move focused Chain step or drum pad"],
                 ["Shift + F10 / Menu key", "Parameter menu for focused knob"],
                 ["E F T G Y H U J K", "Play notes (armed/selected sound card)"],
                 ["Z X C V F Q E R 1 2 3 4", "Trigger drum pads in current bank"],
@@ -4972,17 +5099,31 @@ function Canvas() {
         </div>
       )}
       {(busy ?? message) && <div className="status-toast" role="status">{busy ?? message}</div>}
+      <div id="scene-strip-host" />
       <footer className="statusbar">
         <div className="transport-group" role="group" aria-label="Transport">
           <span className="toolbar-group-label" aria-hidden="true">Transport</span>
-          <button type="button" className="toolbar-button transport-play" aria-label="Play all" title="Play all loops, Patterns, Sequencers and rack grooves"
+          <button type="button" className="toolbar-button transport-play" aria-label="Play all" title="Play all loops, Chains, Sequencers and rack grooves"
             disabled={busy !== null} onClick={transportPlay}>▶ Play</button>
-          <button type="button" className="toolbar-button" aria-label="Stop all" title="Stop loops, Patterns, Sequencers and grooves (effect tails keep ringing; Panic silences everything)"
+          <button type="button" className="toolbar-button" aria-label="Stop all" title="Stop loops, Chains, Sequencers and grooves (effect tails keep ringing; Panic silences everything)"
             onClick={transportStop}>■ Stop</button>
           <ScenePanel scenes={scenes} queued={queuedScene} disabled={busy !== null || !!loopCapture.status}
+            active={activeScene} progress={sceneProgress}
+            reorder={next => { cancelScene(); setScenes(next); }}
+            replace={scene => {
+              const cards = sceneMembers();
+              if (cards.length) updateScene(scene, { cards });
+              else setMessage("Start a loop, Chain, Sequencer or groove first.");
+            }}
+            update={updateScene} learning={learningScene} learn={scene => {
+              cancelMidiLearning();
+              if (scene && !midiAvailable) { setSettingsOpen(true); return; }
+              setLearningScene(scene);
+            }}
             capture={captureScene} launch={scene => void launchScene(scene)}
             remove={scene => {
-              if (queuedScene === scene) cancelScene();
+              setLearningScene(null);
+              cancelScene();
               setScenes(scenes.filter(item => item !== scene));
             }} />
           <button type="button" className="toolbar-button click-toggle" aria-label="Metronome" aria-pressed={metronome} disabled={busy !== null}

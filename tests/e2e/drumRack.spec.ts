@@ -754,7 +754,7 @@ test("top strip drags the nearest fade in a non-active slice, flags still drag p
   // Slice 2 strip, right half: nearest fade is fade-out; drag left to grow it.
   const strip = wave.locator('[data-fade-strip="2"]');
   const stripBox = (await strip.boundingBox())!;
-  // 26px strip in CSS, scaled by the fit-view zoom (rack grew with the
+  // 28px inactive strip in CSS, scaled by the fit-view zoom (rack grew with the
   // ADSR/Sensitivity knobs, so fit zoom is < 1 and it measures ~19px).
   expect(stripBox.height).toBeGreaterThanOrEqual(18);
   await page.mouse.move(bounds.x + bounds.width * 0.8, stripBox.y + stripBox.height / 2);

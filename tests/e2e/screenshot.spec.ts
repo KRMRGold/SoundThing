@@ -10,7 +10,7 @@ test("capture demo canvas and shortcuts overlay", async ({ page }) => {
   await page.goto("/?demo=1");
   await readyCanvas(page);
   await expect(page.getByRole("article", { name: "Demo bass.wav" })).toBeVisible();
-  await expect(page.getByRole("article", { name: "Pattern 1" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Chain 1" })).toBeVisible();
   await page.waitForTimeout(800); // fit-view settle
   await page.screenshot({ path: "../../your_files/soundthing-demo-readme.png" });
   await page.keyboard.press("?");

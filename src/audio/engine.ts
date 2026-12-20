@@ -85,7 +85,7 @@ export function normalizePlaybackSettings(
   settings: Partial<PlaybackSettings>,
   duration: number,
 ): PlaybackSettings {
-  const minimumRegion = Math.min(0.01, duration);
+  const minimumRegion = Math.min(1 / (Tone.getContext().sampleRate || 48000), duration);
   const sampleStart = Math.min(Math.max(settings.sampleStart ?? 0, 0), duration - minimumRegion);
   const sampleEnd = Math.min(Math.max(settings.sampleEnd ?? duration, sampleStart + minimumRegion), duration);
   const loopStart = Math.min(Math.max(settings.loopStart ?? sampleStart, sampleStart), sampleEnd - minimumRegion);
@@ -509,7 +509,7 @@ function startSyncedLoop(soundThingId: string, audio: AudioBuffer, settings: Syn
   repaired?: LoopBuffer | null, scheduled?: { time: number; beat: number; position?: number; fadeIn?: number }) {
   const context = Tone.getContext().rawContext as BaseAudioContext;
   const voice = new SyncedLoop(context, audio, settings, tempo, tempoClock, context.currentTime + 0.02, repaired, scheduled);
-  Tone.connect(voice.output, getCardInput(soundThingId));
+  Tone.connect(voice.output, getCardInput(soundThingId, true));
   return voice;
 }
 
@@ -549,7 +549,7 @@ function createActivePlayer(
     : existingLoopBuffer ?? undefined;
   const sourceOffset = loopBuffer?.sourceOffset ?? 0;
   const player = new Tone.Player({ url: loopBuffer?.audio ?? buffer, fadeIn: handoff?.fadeIn ?? 0 });
-  Tone.connect(player, getCardInput(soundThingId));
+  Tone.connect(player, getCardInput(soundThingId, true));
   player.playbackRate = settings.playbackRate;
   player.volume.value = settings.volumeDb;
   player.loop = settings.loop;

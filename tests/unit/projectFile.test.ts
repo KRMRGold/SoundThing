@@ -35,6 +35,22 @@ const thing: StoredSoundThing = {
   loopEnd: 0.75,
 };
 
+test("performance settings, short trims and continuous fades survive a project round trip", async () => {
+  const blend = { a: ["thing"], b: ["two"], position: 28 };
+  const scenes = [{ name: "Break", cards: ["thing"], color: "blue" as const, quantize: "beat" as const,
+    trigger: { type: "note" as const, channel: 1, number: 72 } }];
+  const blob = await createProjectFile([
+    { ...thing, stretch: true, fadeIn: 0.1, fadeInCurve: -0.31 },
+    { ...thing, id: "two", sampleStart: 0, sampleEnd: 1 / 48000, loopStart: 0, loopEnd: 1 / 48000 },
+    { ...thing, mode: "empty", sourceId: "", sourceName: "Blend", id: "fader", crossfader: blend, loop: false },
+  ], [source], 120, undefined, undefined, undefined, undefined, scenes);
+  const restored = await readProjectFile(new File([blob], "performance.soundthing"));
+  expect(restored.scenes).toEqual(scenes);
+  expect(restored.soundThings[0]).toMatchObject({ stretch: true, fadeInCurve: -0.31 });
+  expect(restored.soundThings[1].sampleEnd).toBeCloseTo(1 / 48000, 9);
+  expect(restored.soundThings[2].crossfader).toEqual(blend);
+});
+
 test("round-trips sampler settings and stores shared audio only once", async () => {
   const things = [thing, { ...thing, id: "duplicate", playbackRate: 0.75 }];
   const archive = await createProjectFile(things, [source, { ...source, id: "unused" }]);

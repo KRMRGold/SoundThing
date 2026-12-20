@@ -4,6 +4,92 @@ import { dropAudio, readyCanvas } from "../fixtures/canvasActions";
 import { readProjectFile } from "../../src/storage/projectFile";
 import { readFile } from "node:fs/promises";
 
+test("crossfader assigns multiple sounds and moves members between groups", async ({ page }) => {
+  await page.goto("/?demo=1");
+  await readyCanvas(page);
+  test.setTimeout(60000);
+  await page.locator(".card-overview").filter({ hasText: "Demo bass.wav" }).getByText("Play", { exact: true }).click();
+  const rms = () => page.evaluate(() => window.__soundthingTest!.rms());
+  await expect.poll(rms).toBeGreaterThan(0.005);
+  await page.getByLabel("Add effects or modulation").selectOption("Crossfader");
+  await page.getByRole("button", { name: "Zoom to Crossfader 1" }).click();
+  const card = page.locator(".blend-card");
+  await card.getByLabel("A · Demo bass.wav").check();
+  await card.getByLabel("B · Demo hats.wav").check();
+  const blend = card.getByLabel("Crossfade", { exact: true });
+  await blend.fill("100");
+  await expect.poll(rms).toBeLessThan(0.00001);
+  await blend.fill("0");
+  await expect.poll(rms).toBeGreaterThan(0.005);
+  await blend.fill("25");
+  await card.getByLabel("B · Demo bass.wav").check();
+  await expect(card.getByLabel("A · Demo bass.wav")).not.toBeChecked();
+  await expect(card.getByLabel("B · Demo hats.wav")).toBeChecked();
+});
+
+test("scene accepts color, immediate launch and a learned MIDI note", async ({ page }) => {
+  test.setTimeout(60000);
+  await page.addInitScript(() => {
+    const access = new EventTarget();
+    const input = { id: "main", name: "Keyboard", type: "input", state: "connected",
+      onmidimessage: null as ((event: { data: Uint8Array }) => void) | null };
+    Object.defineProperty(access, "inputs", { value: new Map([["main", input]]) });
+    Object.defineProperty(navigator, "requestMIDIAccess", { configurable: true, value: async () => access });
+    window.addEventListener("play-scene", () => {
+      input.onmidimessage?.({ data: Uint8Array.from([144, 72, 110]) });
+      input.onmidimessage?.({ data: Uint8Array.from([128, 72, 0]) });
+    });
+  });
+  await page.goto("/?demo=1");
+  await readyCanvas(page);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Enable MIDI", exact: true }).click();
+  await page.getByRole("button", { name: "Close settings" }).click();
+  const bass = page.locator(".card-overview").filter({ hasText: "Demo bass.wav" });
+  await bass.getByText("Play", { exact: true }).click();
+  await expect(bass.getByText("Stop")).toBeVisible();
+  await scenes(page);
+  await page.getByText("+ Capture playing").click();
+  await page.getByLabel("Settings for Scene 1").click();
+  await page.getByLabel("Scene color").selectOption("green");
+  await page.getByLabel("Scene launch timing").selectOption("now");
+  await page.getByText("Learn MIDI", { exact: true }).click();
+  const trigger = () => page.evaluate(() => window.dispatchEvent(new Event("play-scene")));
+  await trigger();
+  await expect(page.getByText(/note 72/)).toBeVisible();
+  await bass.getByText("Stop").click();
+  await expect(bass.getByText("Play", { exact: true })).toBeVisible();
+  await trigger();
+  await expect(bass.getByText("Stop")).toBeVisible();
+});
+
+test("scene pads rename, reorder and automatically advance after a bar", async ({ page }) => {
+  test.setTimeout(60000);
+  await page.goto("/?demo=1");
+  await readyCanvas(page);
+  const bass = page.locator(".card-overview").filter({ hasText: "Demo bass.wav" });
+  const hats = page.locator(".card-overview").filter({ hasText: "Demo hats.wav" });
+  await scenes(page);
+  for (const tile of [bass, hats]) {
+    await tile.getByText("Play", { exact: true }).click();
+    await expect(tile.getByText("Stop")).toBeVisible();
+    await page.getByText("+ Capture playing").click();
+  }
+  await page.getByText("Scene 2 · 2").click({ button: "right" });
+  await page.getByLabel("Rename scene").fill("Open");
+  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await page.locator(".pad-launch").filter({ hasText: "Open · 2" }).press("Alt+ArrowLeft");
+  await expect(page.locator(".pad-launch").first()).toContainText("Open");
+  await page.getByLabel("Settings for Open").click();
+  await page.getByLabel("Advance to next scene").selectOption("1");
+  await page.getByLabel("Scene launch timing").selectOption("now");
+  await page.getByText("Open · 2").click();
+  await expect(page.locator(".live-pad[data-queued]").getByText("Scene 1 · 1")).toBeVisible();
+  await expect(hats.getByText("Play", { exact: true })).toBeVisible();
+  await expect(bass.getByText("Stop")).toBeVisible();
+  await expect(page.locator(".live-pad[data-live]")).toContainText("Scene 1");
+});
+
 async function scenes(page: Page) {
   const menu = page.getByRole("button", { name: "Scenes", exact: true });
   if (await menu.getAttribute("aria-expanded") !== "true") await menu.click();
@@ -30,7 +116,7 @@ test("capture a scene, cancel, then switch loops on a bar and save the reference
   const beat = () => page.evaluate(() => window.__soundthingTest!.masterBeatPhase().beat);
   await page.waitForFunction(() => window.__soundthingTest!.masterBeatPhase().beat % 4 < 0.5);
   await page.getByText("Verse · 1").click();
-  await page.getByText("Verse · Queued").click({ timeout: 3000 });
+  await page.locator(".live-pad[data-queued]").getByText("Verse · 1").click({ timeout: 3000 });
   await expect(page.getByText("Verse · 1")).toBeVisible();
   const afterCancel = await beat();
   await page.waitForFunction(start => window.__soundthingTest!.masterBeatPhase().beat >= start + 4, afterCancel);
@@ -63,17 +149,17 @@ test("scene recalls Pattern and Sequencer without doubling the loops and groove 
   await readyCanvas(page);
   const running = (name: string) => page.locator(".card-overview").filter({ hasText: name }).getByText("Stop");
   await page.getByRole("button", { name: "Play all" }).click();
-  await expect(running("Pattern 1")).toBeVisible();
+  await expect(running("Chain 1")).toBeVisible();
   await expect(running("Sequencer 1")).toBeVisible();
   await expect(running("Demo drums.wav")).toBeVisible();
   await scenes(page);
   await page.getByText("+ Capture playing").click();
   await expect(page.getByText("Scene 1 · 2")).toBeVisible();
   await page.getByRole("button", { name: "Stop all" }).click();
-  await expect(running("Pattern 1")).toHaveCount(0);
+  await expect(running("Chain 1")).toHaveCount(0);
   await scenes(page);
   await page.getByText("Scene 1 · 2").click();
-  await expect(running("Pattern 1")).toBeVisible();
+  await expect(running("Chain 1")).toBeVisible();
   await expect(running("Sequencer 1")).toBeVisible();
   await expect(running("Demo drums.wav")).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeGreaterThan(0.001);
@@ -93,13 +179,15 @@ test("Rec from a stopped loop starts playback and arms one layer", async ({ page
   await expect(loop.getByRole("button", { name: "Add layer" })).toBeEnabled();
 });
 
-test("Scenes menu closes on outside click and Record options open upward", async ({ page }) => {
+test("Scene strip stays open on canvas click, collapses and leaves Record usable", async ({ page }, info) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto("/?demo=1");
   await readyCanvas(page);
   await scenes(page);
   await expect(page.getByLabel("Scene name", { exact: true })).toBeVisible();
   await page.mouse.click(680, 300);
+  await expect(page.getByLabel("Scene name", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Scenes", exact: true }).click();
   await expect(page.getByLabel("Scene name", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Scenes", exact: true })).toHaveAttribute("aria-expanded", "false");
   const record = page.locator(".record-menu summary");
@@ -110,5 +198,5 @@ test("Scenes menu closes on outside click and Record options open upward", async
   const optionsBox = await options.boundingBox();
   expect(optionsBox!.y + optionsBox!.height).toBeLessThanOrEqual(recordBox!.y);
   expect(optionsBox!.y).toBeGreaterThanOrEqual(0);
-  await page.screenshot({ path: "../../your_files/soundthing-record-scenes.png" });
+  await page.screenshot({ path: info.outputPath("soundthing-record-scenes.png") });
 });

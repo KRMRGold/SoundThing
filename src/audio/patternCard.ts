@@ -6,7 +6,7 @@
 // order, then silence fills any remainder of the column length. Playback
 // flows seamlessly cell to cell: a card continuing into the next cell is
 // neither stopped nor retriggered, and only a Pause (or Stop) silences a
-// column. Source cards stay where they are. No nesting.
+// column. Nested Chains share one transport per card.
 //
 // Legacy shapes migrate in normalizePatternSettings:
 // - format 38 flat { entries: [{ cardId, beats, repeats }] } -> one column.
@@ -22,6 +22,8 @@ export type PatternCell = {
   /** Referenced card, or null for an explicit Pause cell. */
   cardId: string | null;
   beats: number;
+  /** Explicit passes divide the total beats into equal retrigger intervals. */
+  repeats?: number;
   /** Muted cells keep their beats but sound nothing. */
   muted?: boolean;
 };
@@ -82,7 +84,10 @@ export function normalizePatternRepeats(value: unknown): number {
 function normalizeCell(value: unknown): PatternCell | undefined {
   if (!isRecord(value)) return undefined;
   if (value.cardId !== null && (typeof value.cardId !== "string" || !value.cardId)) return undefined;
-  return { cardId: value.cardId, beats: normalizePatternBeats(value.beats, defaultPatternCellBeats),
+  const beats = normalizePatternBeats(value.beats, defaultPatternCellBeats);
+  const repeats = normalizePatternRepeats(value.repeats);
+  return { cardId: value.cardId, beats,
+    ...(repeats > 1 && value.cardId && validBeats(beats / repeats) && { repeats }),
     ...(value.muted === true && { muted: true }) };
 }
 
@@ -170,6 +175,7 @@ function validCell(cell: unknown): boolean {
   return isRecord(cell)
     && (cell.cardId === null || (typeof cell.cardId === "string" && cell.cardId.length > 0))
     && validBeats(cell.beats)
+    && (cell.repeats === undefined || (cell.cardId !== null && validLegacyTiming(cell) && validBeats(Number(cell.beats) / Number(cell.repeats))))
     && (cell.muted === undefined || typeof cell.muted === "boolean");
 }
 
@@ -223,6 +229,7 @@ export type PatternSegment = {
   cardId: string | null;
   beats: number;
   startBeats: number;
+  retrigger?: boolean;
 };
 
 /**
@@ -242,7 +249,13 @@ export function expandPatternColumn(column: PatternColumn): PatternSegment[] {
     const beats = Math.min(cell.beats, column.lengthBeats - start);
     const cardId = cell.muted ? null : cell.cardId;
     const previous = segments[segments.length - 1];
-    if (previous && previous.cardId === cardId && cardId !== null) {
+    if (cell.repeats && cell.repeats > 1 && cardId) {
+      const interval = cell.beats / cell.repeats;
+      for (let pass = 0; pass < cell.repeats && pass * interval < beats; pass++) {
+        segments.push({ cellIndex, cardId, beats: Math.min(interval, beats - pass * interval),
+          startBeats: start + pass * interval, retrigger: true });
+      }
+    } else if (previous && previous.cardId === cardId && cardId !== null && !previous.retrigger) {
       previous.beats += beats;
     } else {
       segments.push({ cellIndex, cardId, beats, startBeats: start });
@@ -378,7 +391,7 @@ export function togglePatternColumnStopped(
 export function patternStructure(settings: PatternSettings): unknown {
   return settings.columns.map((column) => ({
     lengthBeats: column.lengthBeats,
-    cells: column.cells.map((cell) => ({ cardId: cell.cardId, beats: cell.beats })),
+    cells: column.cells.map((cell) => ({ cardId: cell.cardId, beats: cell.beats, repeats: cell.repeats })),
   }));
 }
 

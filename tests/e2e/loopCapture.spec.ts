@@ -18,6 +18,19 @@ async function setUp(page: Page) {
   return { backing, blank };
 }
 
+test("resample captures the master and leaves the new loop stopped", async ({ page }) => {
+  const { backing, blank } = await setUp(page);
+  await blank.getByLabel("Loop input").selectOption("resample");
+  await blank.getByText("Start resampling").click();
+  await expectRecordingSignal(blank, 0.4);
+  await blank.getByText("Stop and save").click();
+  const result = page.getByRole("article", { name: "Resampled mix.wav", exact: true });
+  await expect(result.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  await backing.getByRole("button", { name: "Stop", exact: true }).click();
+  await result.getByRole("button", { name: "Play", exact: true }).click();
+  await hearTone(page, 440);
+});
+
 const captured = (page: Page) => page.getByRole("article", { name: "Recorded loop.wav", exact: true });
 async function hearTone(page: Page, pitch: number) {
   await expect.poll(() => page.evaluate((target) => {

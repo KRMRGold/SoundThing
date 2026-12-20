@@ -30,7 +30,7 @@ test("same card can be added multiple times to Sequencer rows and Pattern cells"
     .toHaveAttribute("aria-pressed", "false");
 
   // Pattern: same card twice in one column and again in another column.
-  await page.getByRole("button", { name: "Pattern", exact: true }).click();
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
   const pattern = page.locator(".pattern-card");
   await pattern.getByLabel("Add column").selectOption({ label: "Drum rack · dup.wav" });
   await pattern.getByLabel("Add cell to column 1").selectOption({ label: "Drum rack · dup.wav" });

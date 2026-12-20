@@ -1,4 +1,5 @@
 import { readScenes, type Scene } from "../audio/scenes";
+import { validCrossfader } from "../audio/crossfader";
 import { defaultStereoWidth, isCardColor, normalizeColorGroups, validSamplePitch, validStereoWidth, validBookmarks, type CardPresentation, type CardMix, type ColorGroups } from "../audio/cardPresentation";
 import { referencedSourceIds, remapRoutingSources, remapSources, unreferencedSourceIds } from "./sourceReferences";
 import { defaultInstrument, normalizeInstrumentSettings, type InstrumentSettings } from "../audio/instrumentSettings";
@@ -79,13 +80,14 @@ export type WorkspaceSnapshot = {
 type WorkspaceRecord = WorkspaceSnapshot & { id: "current" | "previous"; savedAt: string };
 
 export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundThing {
-  const duration = Math.max(0.01, Number.isFinite(value.duration) ? value.duration : 0.01);
-  const minimumRegion = Math.min(0.01, duration);
+  const duration = Number.isFinite(value.duration) && value.duration > 0 ? value.duration : 0.01;
+  // Preserve a single decoded frame even before lazy audio supplies its rate.
+  const minimumRegion = Math.min(1 / 384000, duration);
   const sampleStart = Math.min(Math.max(Number.isFinite(value.sampleStart) ? value.sampleStart : 0, 0), duration - minimumRegion);
   const sampleEnd = Math.min(Math.max(Number.isFinite(value.sampleEnd) ? value.sampleEnd : duration, sampleStart + minimumRegion), duration);
   const loopStart = Math.min(Math.max(Number.isFinite(value.loopStart) ? value.loopStart : sampleStart, sampleStart), sampleEnd - minimumRegion);
   const loopEnd = Math.min(Math.max(Number.isFinite(value.loopEnd) ? value.loopEnd : sampleEnd, loopStart + minimumRegion), sampleEnd);
-  const { rack, parts, overdubs, overdubSource, midiBindings, loopRecording, pattern, sequencer, creation, imageSound, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
+  const { crossfader, stretch, rack, parts, overdubs, overdubSource, midiBindings, loopRecording, pattern, sequencer, creation, imageSound, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
   const blank = value.mode === "empty";
   const patternCard = value.mode === "pattern";
   const sequencerCard = value.mode === "sequencer";
@@ -124,6 +126,8 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
 
   return {
     ...fields,
+    ...(sound && stretch === true && { stretch }),
+    ...(blank && validCrossfader(crossfader) && { crossfader }),
     color: isCardColor(value.color) ? value.color : undefined,
     bookmarks: validBookmarks(value.bookmarks) && Object.keys(value.bookmarks).length ? value.bookmarks : undefined,
     pan: typeof value.pan === "number" && Number.isFinite(value.pan) && value.pan >= -1 && value.pan <= 1 && value.pan !== 0 ? value.pan : undefined,

@@ -1,5 +1,24 @@
 # SoundThing test record
 
+## Candidate 0.193.0
+
+- Firefox 159 headless smoke test passed for demo loading, Play all, scene capture, Stop all, recall and zooming into the running Chain. [Native arrows crowded the Chain inputs](firefox193.png). Audio quality and timing were not tested.
+
+- TypeScript, 170 unit tests and the production build passed. The bundle size warning remains.
+- Ran the Chain and Scenes suites together in Brave. All 18 checks passed. The checks include actual audio through two nested Chains and a Sequencer, shared child release, cycle prevention, scene capture without child duplication, MIDI launch, queued cancellation, automatic advance, keyboard pad reordering and dragging steps across lanes.
+- Updated the drag test to target the right side of horizontal steps and save its screenshot in Playwright output. The scene keyboard test now focuses the pad button.
+- The full browser suite, physical MIDI controllers and a long performance session were outside this pass. Browser logs included ResizeObserver and React Flow warnings.
+
+
+## Candidate 0.192.0
+
+- Local TypeScript check, 169 unit tests and production build. The project test round-trips format 59 with scene options, crossfader membership, a one-frame region, Stretch and a numeric fade.
+- Focused Brave runs covered scene queue/cancel, simulated MIDI launch, group membership and measured crossfader silence/recovery, resampled WAV playback, trim endpoints, running fade edits and undo, rack flags and non-active slice fades.
+- The first scene MIDI run hit the demo banner. Opening Scenes now hides it. An inactive rack strip measured just under 18 screen pixels at fit zoom, so that target was enlarged.
+- A repeated run exposed an intermittent pitch measurement timeout and a drag before layout settled. The pitch taps now share one control source. The gesture test waits for the handle to settle. Three runs each of the continuous drag/one-frame/Stretch test and Pitch test passed afterward.
+- No full browser matrix, hardware MIDI or subjective listening pass. Vite still warns about bundle size. Some browser runs logged ResizeObserver and React Flow attribution warnings.
+
+
 ## Candidate 0.188.0 — CI #344-#346 fix (exact-port drop, stale e2e)
 
 Hosted CI #344 (0.185.0), #345 (0.186.0), #346 (0.187.0) all failed in e2e. Three deterministic failures reproduced locally on 4c9a79e: sequencer sensitivity-row (stale `.sensitivity-control output` after the Sensitivity knob), drumRack fade-strip height 19.8px < 20 (26px strip scaled by smaller fit zoom after rack grew), routing Ducker (real 0.186 bug: audio wire dropped exactly on the control port fell through to body-drop and connected to audio-in, ducking the trigger -18 -> -31 dB). simpleStuff footer-shift was flaky (passes locally; perf indicator transiently wraps the footer under CI load, toast is fixed). Fix: exact-port drops no longer body-drop/highlight, stale assertions updated, footer assertion polls. After: typecheck pass; the four named tests plus both wire body-drop tests pass locally. Full e2e not run locally; hosted CI is that proof.

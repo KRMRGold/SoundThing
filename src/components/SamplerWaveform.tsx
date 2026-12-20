@@ -122,7 +122,7 @@ export default function SamplerWaveform({
   onDragRegion,
   readOnly,
   regionLabel,
-  minimumRegion = 0.01,
+  minimumRegion,
   beatOrigin,
   slices,
 }: SamplerWaveformProps) {
@@ -143,12 +143,13 @@ export default function SamplerWaveform({
   const fadeDrag = useRef<FadeDrag | null>(null);
   const drawDrag = useRef<{ pointer: number; points: { time: number; value: number }[] } | null>(null);
   const [drawDraft, setDrawDraft] = useState<{ time: number; value: number }[] | null>(null);
+  const [fadeHint, setFadeHint] = useState("");
   const [fadeDraft, setFadeDraft] = useState<{ sliceIndex?: number; fades: SampleFades } | null>(null);
   const region = draft ?? {
     sampleStart: sliceDraft && sliceDraft.index === slices?.active ? sliceDraft.time : sampleStart,
     sampleEnd,
   };
-  const minimum = Math.min(minimumRegion, duration);
+  const minimum = Math.min(minimumRegion ?? 1 / (audio?.sampleRate ?? 48000), duration);
   const minView = Math.min(duration, audio ? 24 / audio.sampleRate : duration);
   const viewLength = Math.max(minView, Math.min(duration, view?.length ?? duration));
   const maxViewStart = Math.max(0, duration - viewLength);
@@ -496,13 +497,15 @@ export default function SamplerWaveform({
     && fadeDrag.current.side === side && fadeDrag.current.ctx.sliceIndex === ctx.sliceIndex && fadeDraft
     ? fadeDraft.fades[curveKey(side)] : ctx.base[curveKey(side)]) ?? "smooth";
   const curveOrder: FadeCurve[] = ["slow", "linear", "smooth", "fast"];
+  const bend = (curve: FadeCurve) => typeof curve === "number" ? curve : (fadeGain(0.5, curve) - 0.5) / 0.46875;
+  const curveText = (curve: FadeCurve) => typeof curve === "number" ? Math.round(curve * 100) + "%" : curve;
 
   function dragFadeAt({ side, x, secondsPerPixel, curve, ctx }: FadeDrag, clientX: number, clientY: number): SampleFades {
     if (curve) {
-      const index = Math.max(0, Math.min(curveOrder.length - 1,
-        curveOrder.indexOf(curve.initial) + Math.round((curve.y - clientY) / Math.max(4, curve.height / 5))));
+      const amount = bend(curve.initial) + (curve.y - clientY) / (curve.height * 0.46875);
+      const next = clientY === curve.y ? curve.initial : Math.max(-1, Math.min(1, amount));
       return { ...ctx.base, fadeIn: ctx.fitted.fadeIn || undefined, fadeOut: ctx.fitted.fadeOut || undefined,
-        [curveKey(side)]: curveOrder[index] === "smooth" ? undefined : curveOrder[index] };
+        [curveKey(side)]: next === "smooth" ? undefined : next };
     }
     const seconds = ctx.fitted[side] + (clientX - x) * secondsPerPixel;
     const rate = audio?.sampleRate ?? 48000;
@@ -512,7 +515,7 @@ export default function SamplerWaveform({
   function cycleFadeCurve(ctx: FadeContext, side: FadeSide) {
     const key = curveKey(side);
     const current = ctx.base[key] ?? "smooth";
-    const next = fadeCurves[(fadeCurves.indexOf(current) + 1) % fadeCurves.length];
+    const next = fadeCurves[((typeof current === "number" ? -1 : fadeCurves.indexOf(current)) + 1) % fadeCurves.length];
     ctx.commit({ ...ctx.base, [key]: next === "smooth" ? undefined : next });
   }
 
@@ -520,7 +523,7 @@ export default function SamplerWaveform({
     const width = waveformRef.current?.getBoundingClientRect().width;
     if (!width || drag.current || panDrag.current || sliceDrag.current || beatDrag.current || fadeDrag.current) return false;
     fadeDrag.current = { pointer: event.pointerId, side, x: event.clientX, ctx,
-      secondsPerPixel: viewLength / width * (side === "fadeIn" ? 1 : -1) };
+      secondsPerPixel: viewLength / width * (event.ctrlKey ? 0.1 : 1) * (side === "fadeIn" ? 1 : -1) };
     // Capture on the grabbed element so click/double-click still target it;
     // move/up bubble to the waveform handlers.
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -537,6 +540,7 @@ export default function SamplerWaveform({
     const right = Math.min(100, percent(ctx.end));
     if (right <= left) return null;
     return <div key={`strip-${ctx.sliceIndex ?? "region"}`} className="waveform-fade-strip" aria-hidden="true"
+      data-inactive={ctx.sliceIndex !== undefined && ctx.sliceIndex !== slices?.active || undefined}
       data-fade-strip={ctx.sliceIndex === undefined ? "region" : ctx.sliceIndex + 1} title={label}
       style={{ left: `${left}%`, width: `${right - left}%` }}
       onDoubleClick={(event) => event.stopPropagation()}
@@ -562,12 +566,15 @@ export default function SamplerWaveform({
     const name = incoming ? "Fade in" : "Fade out";
     // Leave separate hit targets even where the two ramps meet.
     const middle = percent((region.sampleStart + fadeIn + region.sampleEnd - fadeOut) / 2);
-    const split = `clamp(12px, ${middle}%, calc(100% - 12px))`;
-    const left = incoming ? `clamp(1px, ${percent(time)}%, calc(${split} - 12px))`
-      : `clamp(calc(${split} + 12px), ${percent(time)}%, calc(100% - 1px))`;
+    const grip = slices ? 12 : 18;
+    const split = `clamp(${grip}px, ${middle}%, calc(100% - ${grip}px))`;
+    const left = incoming ? `clamp(1px, ${percent(time)}%, calc(${split} - ${grip}px))`
+      : `clamp(calc(${split} + ${grip}px), ${percent(time)}%, calc(100% - 1px))`;
     return <button type="button" className={`waveform-fade-handle ${incoming ? "in" : "out"}${beatOrigin ? " below-beat" : ""}`}
       aria-label={`${name} handle`} style={{ left }}
-      title={`${name} · ${Math.round(seconds * 1000)} ms · Drag length, or drag anywhere along the top of the ${slices ? "slice" : "region"}; double-click to reset; Shift-click or C to change curve`}
+      onPointerEnter={() => setFadeHint(name + "  ↔  Length · Ctrl for fine control")}
+      onPointerLeave={() => setFadeHint("")}
+      title={name + " · Drag sideways for length · Ctrl for fine control · Double-click to reset"}
       data-fade-curve={(incoming ? fades?.fadeInCurve : fades?.fadeOutCurve) ?? "smooth"}
       onContextMenu={event => { event.preventDefault(); event.stopPropagation(); cycleFadeCurve(ctx, side); }}
       onPointerDown={(event) => {
@@ -594,7 +601,7 @@ export default function SamplerWaveform({
     if (readOnly) return null;
     const incoming = side === "fadeIn";
     const seconds = ctx.fitted[side];
-    if (seconds <= 0 || seconds / viewLength < 0.06) return null;
+    if (seconds <= 0 || seconds / viewLength < 0.032) return null;
     const time = incoming ? ctx.start + seconds / 2 : ctx.end - seconds / 2;
     if (time < viewStart || time > viewEnd) return null;
     const curve = visibleCurve(ctx, side);
@@ -603,8 +610,10 @@ export default function SamplerWaveform({
       ? `${name} curve handle` : `Slice ${ctx.sliceIndex + 1} ${name.toLowerCase()} curve handle`;
     const reset = () => ctx.commit({ ...ctx.base, [curveKey(side)]: undefined });
     return <button key={`curve-${ctx.sliceIndex ?? "region"}-${side}`} type="button" className="waveform-curve-handle" aria-label={label}
-      aria-description={`${curve}. Drag vertically to shape the fade; double-click to reset.`}
-      title={`${name} curve · ${curve} · Drag up/down; double-click to reset`}
+      aria-description={`${curveText(curve)}. Drag vertically to shape the fade; double-click to reset.`}
+      onPointerEnter={() => setFadeHint(name + "  ↕  Curve · Double-click to reset")}
+      onPointerLeave={() => setFadeHint("")}
+      title={`${name} curve · ${curveText(curve)} · Drag up/down; double-click to reset`}
       data-fade-curve={curve} style={{ left: `clamp(7px, ${percent(time)}%, calc(100% - 7px))`,
         top: `clamp(5px, ${100 * (1 - fadeGain(0.5, curve))}%, calc(100% - 5px))` }}
       onPointerDown={event => {
@@ -624,7 +633,10 @@ export default function SamplerWaveform({
         event.preventDefault(); event.stopPropagation();
         if (event.key === "Escape") return cancelPointer();
         if (event.key === "Home" || event.key === "0") return reset();
-        const next = curveOrder[Math.max(0, Math.min(curveOrder.length - 1, curveOrder.indexOf(curve) + (event.key === "ArrowUp" ? 1 : -1)))];
+        const direction = event.key === "ArrowUp" ? 1 : -1;
+        const next = event.ctrlKey || typeof curve === "number"
+          ? Math.max(-1, Math.min(1, bend(curve) + direction * (event.ctrlKey ? 0.01 : 0.05)))
+          : curveOrder[Math.max(0, Math.min(curveOrder.length - 1, curveOrder.indexOf(curve) + direction))];
         ctx.commit({ ...ctx.base, [curveKey(side)]: next === "smooth" ? undefined : next });
       }} />;
   }
@@ -640,6 +652,7 @@ export default function SamplerWaveform({
     }).join(" ");
     return <svg key={`line-${ctx.sliceIndex ?? "region"}-${side}`} className={`waveform-fade-line ${incoming ? "in" : "out"}`} aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"
       style={{ left: `${percent(incoming ? ctx.start : ctx.end - seconds)}%`, width: `${100 * seconds / viewLength}%` }}>
+      <polygon points={`0,100 ${points} 100,100`} fill="currentColor" opacity=".16" stroke="none" />
       <polyline points={points} fill="none" vectorEffect="non-scaling-stroke" />
     </svg>;
   }
@@ -762,6 +775,12 @@ export default function SamplerWaveform({
           ? "Drag along the top to set the nearest fade"
           : `Drag along the top of slice ${ctx.sliceIndex + 1} to set its nearest fade`))}
         {fadeHandle("fadeIn")}{fadeHandle("fadeOut")}
+        {fadeHint && !fadeDraft && <span className="fade-readout" aria-hidden="true">{fadeHint}</span>}
+        {fadeDraft && fadeDrag.current && <span className="fade-readout">
+          {fadeDrag.current.side === "fadeIn" ? "In" : "Out"} · {fadeDrag.current.curve
+            ? curveText(fadeDraft.fades[curveKey(fadeDrag.current.side)] ?? "smooth")
+            : ((fadeDraft.fades[fadeDrag.current.side] ?? 0) * 1000).toFixed(1) + " ms"}
+        </span>}
         {fadeContexts.flatMap((ctx) => [curveHandle(ctx, "fadeIn"), curveHandle(ctx, "fadeOut")])}
       </div>
       <div className="waveform-ruler" aria-label="Visible waveform time range">

@@ -1,3 +1,4 @@
+import { masterLimiterNode } from "./masterLimiter";
 import * as Tone from "tone";
 import { captureCards } from "./cardMixer";
 import { monitorCountIn, scheduleLoopCapture, scheduleOverdub } from "./engine";
@@ -20,7 +21,7 @@ export type LoopCaptureSettings =
   | { source: "mic" | "otherCards"; padIndex: number; rackId: string }
   | { source: "card"; padIndex: number; rackId: string; sourceCardId: string };
 export type LoopTake =
-  | { blob: Blob; tempo?: SampleTempo; padIndex?: number }
+  | { blob: Blob; resample?: boolean; tempo?: SampleTempo; padIndex?: number }
   | { channels: Float32Array[]; valid: () => boolean };
 type Message = { type: "started" | "finished" } | { type: "samples"; channels: Float32Array[] };
 
@@ -67,6 +68,8 @@ export async function startLoopCapture(settings: LoopCaptureSettings, signal: Ab
       const excluded = "overdubId" in settings ? settings.overdubId : settings.rackId;
       tap = captureCards(excluded, settings.source === "card" ? settings.sourceCardId : undefined);
     }
+    const master = settings.source === "resample" ? masterLimiterNode() : undefined;
+    if (settings.source === "resample" && !master) throw new Error("The master output is unavailable.");
     const source = microphone ?? tap?.input ?? Tone.getDestination();
     const meter = monitor = createRecordingMonitor(context);
     const duration = ("overdubId" in settings || ("bars" in settings && settings.bars > 0)) ? (end - start) / context.sampleRate : undefined;
@@ -78,7 +81,10 @@ export async function startLoopCapture(settings: LoopCaptureSettings, signal: Ab
       cancelClicks?.();
       signal.removeEventListener("abort", abort);
       stream?.getAudioTracks().forEach((track) => track.removeEventListener("ended", endInput));
-      if (sourceConnected) Tone.disconnect(source, meter.input);
+      if (sourceConnected) {
+        if (master) master.disconnect(meter.input);
+        else Tone.disconnect(source, meter.input);
+      }
       meter.dispose();
       recorder.disconnect();
       recorder.port.close();
@@ -122,7 +128,7 @@ export async function startLoopCapture(settings: LoopCaptureSettings, signal: Ab
             offset += channels[0].length;
           }
           resolve(overdub ? { channels: audio, valid: () => !signal.aborted && schedule.valid() }
-            : { blob: encodeWave(audio, context.sampleRate), tempo: "tempo" in schedule ? schedule.tempo : undefined,
+            : { resample: settings.source === "resample", blob: encodeWave(audio, context.sampleRate), tempo: "tempo" in schedule ? schedule.tempo : undefined,
                 ...("padIndex" in settings && { padIndex: settings.padIndex }) });
         } catch (error) {
           reject(error);
@@ -131,7 +137,8 @@ export async function startLoopCapture(settings: LoopCaptureSettings, signal: Ab
       signal.addEventListener("abort", abort, { once: true });
       stream?.getAudioTracks().forEach((track) => track.addEventListener("ended", endInput, { once: true }));
       try {
-        Tone.connect(source, meter.input);
+        if (master) master.connect(meter.input);
+        else Tone.connect(source, meter.input);
         sourceConnected = true;
         Tone.connect(meter.input, recorder);
         recorder.connect(context.destination);

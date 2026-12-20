@@ -273,10 +273,12 @@ test("waveform drags and keyboard controls keep the sample inside its source", a
   await expect(card.getByText("LENGTH 3.00s")).toBeVisible();
 
   await start.press("End");
-  await expect(start).toHaveValue("2.99");
+  const lastFrame = 3 - Number(await start.inputValue());
+  expect(lastFrame).toBeGreaterThan(0);
+  expect(lastFrame).toBeLessThan(0.00003);
   await end.press("Home");
   await expect(end).toHaveValue("3");
-  await expect(card.getByText("LENGTH 0.01s")).toBeVisible();
+  await expect(card.getByText("LENGTH " + (lastFrame * 1000).toFixed(3) + "ms")).toBeVisible();
   await start.press("Home");
   await start.press("ArrowRight");
   await end.press("ArrowLeft");
@@ -786,6 +788,42 @@ test("Level boosts playback and Normalize keeps the selection and supports Undo"
   await expect(card.getByRole("button", { name: "Drag sample start" })).toBeVisible();
   await end.press("End");
   await expect(card.getByRole("button", { name: "Drag sample end" })).toBeVisible();
+});
+
+test("continuous fade gesture, one-frame trim and stretch playback", async ({ page }) => {
+  const card = await importSampler(page, makeToneWav({ segments: [{ freq: 440, seconds: 4 }] }));
+  const handle = card.getByRole("button", { name: "Fade in handle" });
+  await handle.hover();
+  const r = (await handle.boundingBox())!;
+  await handle.hover({ position: { x: 5, y: 4 } });
+  await page.mouse.down();
+  await page.mouse.move(r.x + 130, r.y + 4, { steps: 5 });
+  await expect(card.locator(".fade-readout")).toContainText("ms");
+  await page.mouse.up();
+  const curve = card.locator(".waveform-curve-handle").first();
+  const c = (await curve.boundingBox())!;
+  await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(c.x + c.width / 2, c.y - 8, { steps: 5 });
+  await expect(card.locator(".fade-readout")).toContainText("%");
+  await page.mouse.up();
+  expect(Number(await curve.getAttribute("data-fade-curve"))).toBeGreaterThan(0);
+  await handle.dblclick();
+  await card.getByRole("combobox", { name: "Mode" }).selectOption("loop");
+  await card.getByRole("slider", { name: "BPM", exact: true }).fill("180");
+  await card.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expectFrequency(page, 660);
+  await card.getByText("Stretch", { exact: true }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const hook = window.__soundthingTest!;
+    return hook.rms() > 0.01 ? Math.abs(hook.dominantFrequency() - 440) : 440;
+  })).toBeLessThan(12);
+  await card.getByRole("button", { name: "Stop", exact: true }).click();
+  const end = regionControl(card, "End");
+  await end.press("Home");
+  const length = Number((await end.getAttribute("aria-valuetext"))!.split(" ")[0]);
+  expect(length).toBeGreaterThan(0);
+  expect(length).toBeLessThan(0.00003);
 });
 
 test("sample Pitch shifts audible pitch without changing playback rate", async ({ page }) => {

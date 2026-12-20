@@ -107,7 +107,7 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-sequencer",name:"Sequencer",data:{color:"amber",sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],sequencer:{length:16,rows:[
     {cardId:"preview-rack",steps:Array.from({length:16},(_,i)=>i%4===0||i===14)},
     {cardId:"preview-instrument",steps:Array.from({length:16},(_,i)=>i%8===4)}]}}},
-  {id:"preview-pattern",name:"Pattern 1",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],pattern:{columns:[{cells:[{cardId:"preview-sample",beats:4},{cardId:"preview-rack",beats:2}],lengthBeats:6},{cells:[{cardId:"preview-instrument",beats:3},{cardId:null,beats:1}],lengthBeats:4}]}}}
+  {id:"preview-pattern",name:"Chain 1",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],pattern:{columns:[{cells:[{cardId:"preview-sample",beats:4},{cardId:"preview-rack",beats:2}],lengthBeats:6},{cells:[{cardId:"preview-instrument",beats:3},{cardId:null,beats:1}],lengthBeats:4}]}}}
 ];
 const noop = () => {};
 // Card sizes in the playground follow the appearance sliders, and not every
@@ -343,7 +343,7 @@ function Playground() {
             <option value="" disabled hidden>Effect</option>
             {["Filter","EQ","Delay","Reverb","Ducker","Distortion","Compressor","Limiter"].map(type=><option key={type} value={type}>{type}</option>)}
           </select>
-          <button type="button" className="toolbar-button" onClick={()=>addExample("preview-pattern")}>Pattern</button>
+          <button type="button" className="toolbar-button" onClick={()=>addExample("preview-pattern")}>Chain</button>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-sequencer")}>Sequencer</button>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-lfo")}>LFO</button>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-automation")}>Automation</button>
@@ -473,7 +473,7 @@ function Playground() {
             </div>
             <div className="component-row component-stack"><span>Demo banner</span>
               <div className="demo-banner" style={{position:"static",transform:"none"}} role="status">
-                <span>Demo project — press ▶ Play below for loops, Pattern and Sequencer together. Arm Demo pluck and play its keys, tap the drum rack pads over its groove. Edit anything to make it yours.</span>
+                <span>Demo project — press ▶ Play below for loops, Chain and Sequencer together. Arm Demo pluck and play its keys, tap the drum rack pads over its groove. Edit anything to make it yours.</span>
                 <button type="button" className="toolbar-button" onClick={()=>showToast("Demo dismissed (preview)")}>Clear demo</button>
               </div>
             </div>
@@ -587,6 +587,7 @@ function Playground() {
           </div>}
           {toast && <div className="status-toast playground-toast" role="status">{toast}</div>}
         </div>
+        <div id="scene-strip-host" />
         <footer className="statusbar playground-statusbar">
           <div className="transport-group" role="group" aria-label="Transport">
             <span className="toolbar-group-label" aria-hidden="true">Transport</span>
@@ -594,7 +595,9 @@ function Playground() {
               onClick={()=>{setTransportPlaying(true);showToast("Playing all (preview)");}}>▶ Play</button>
             <button type="button" className="toolbar-button" aria-label="Stop all"
               onClick={()=>{setTransportPlaying(false);showToast("Stopped (preview)");}}>■ Stop</button>
-            <ScenePanel scenes={scenes} queued={queuedScene} disabled={false}
+            <ScenePanel learning={null} learn={() => showToast("MIDI learning is available on the main canvas")}
+              update={(scene, patch) => setScenes(list => list.map(s => s === scene ? { ...s, ...patch } : s))}
+              scenes={scenes} queued={queuedScene} disabled={false}
               capture={name=>{const scene={name:name.trim()||`Scene ${scenes.length+1}`,cards:nodes.filter(n=>n.selected).map(n=>n.id)};
                 if(!scene.cards.length){showToast("Select cards to capture a scene (preview)");return false;}
                 if(scenes.some(x=>x.name===scene.name)){showToast("Choose a different scene name.");return false;}

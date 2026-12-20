@@ -7,7 +7,7 @@ test.setTimeout(60_000);
 test("demo Pattern Play actually sounds (buffers retained)", async ({ page }) => {
   await page.goto("/?demo=1");
   await readyCanvas(page);
-  const pattern = page.getByRole("article", { name: "Pattern 1" });
+  const pattern = page.getByRole("article", { name: "Chain 1" });
   await pattern.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms()),
     { timeout: 8000, intervals: [100, 200] }).toBeGreaterThan(0.005);

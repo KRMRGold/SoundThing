@@ -1,9 +1,18 @@
 export const fadeCurves = ["smooth", "linear", "slow", "fast"] as const;
-export type FadeCurve = typeof fadeCurves[number];
+export type FadeCurve = typeof fadeCurves[number] | number;
+export function validCurve(curve: unknown): curve is FadeCurve {
+  return typeof curve === "number" ? Number.isFinite(curve) && Math.abs(curve) <= 1
+    : fadeCurves.some(value => value === curve);
+}
 export type SampleFades = { fadeIn?: number; fadeOut?: number; fadeInCurve?: FadeCurve; fadeOutCurve?: FadeCurve };
 
 export function fadeGain(progress: number, curve: FadeCurve = "smooth") {
   const x = Math.max(0, Math.min(1, progress));
+  if (typeof curve === "number") {
+    // Interpolate from a smooth ramp to a fifth-power bend on either side.
+    const smooth = (1 - Math.cos(Math.PI * x)) / 2;
+    return smooth + Math.abs(curve) * ((curve > 0 ? 1 - (1 - x) ** 5 : x ** 5) - smooth);
+  }
   if (curve === "linear") return x;
   if (curve === "slow") return x * x;
   if (curve === "fast") return 1 - (1 - x) ** 2;
@@ -43,14 +52,14 @@ export function normalizeSampleFades({ fadeIn, fadeOut, fadeInCurve, fadeOutCurv
   return {
     ...(typeof fadeIn === "number" && Number.isFinite(fadeIn) && fadeIn > 0 && { fadeIn }),
     ...(typeof fadeOut === "number" && Number.isFinite(fadeOut) && fadeOut > 0 && { fadeOut }),
-    ...(fadeInCurve && fadeInCurve !== "smooth" && fadeCurves.includes(fadeInCurve) && { fadeInCurve }),
-    ...(fadeOutCurve && fadeOutCurve !== "smooth" && fadeCurves.includes(fadeOutCurve) && { fadeOutCurve }),
+    ...(fadeInCurve !== "smooth" && validCurve(fadeInCurve) && { fadeInCurve }),
+    ...(fadeOutCurve !== "smooth" && validCurve(fadeOutCurve) && { fadeOutCurve }),
   };
 }
 
 export function validSampleFades({ fadeIn, fadeOut, fadeInCurve, fadeOutCurve }: { fadeIn?: unknown; fadeOut?: unknown; fadeInCurve?: unknown; fadeOutCurve?: unknown }) {
   return [fadeIn, fadeOut].every((fade) => fade === undefined || (typeof fade === "number" && Number.isFinite(fade) && fade >= 0))
-    && [fadeInCurve, fadeOutCurve].every(curve => curve === undefined || fadeCurves.some(value => value === curve));
+    && [fadeInCurve, fadeOutCurve].every(curve => curve === undefined || validCurve(curve));
 }
 
 export function fitSampleFades({ fadeIn = 0, fadeOut = 0 }: SampleFades, length: number) {

@@ -108,7 +108,7 @@ test("one merged card loops, plays pitched keys and MIDI, and feeds Sequencer + 
   await sequencer.getByRole("button", { name: "Stop", exact: true }).click();
 
   // Pattern cell in Loop mode plays the loop segment.
-  await page.getByRole("button", { name: "Pattern", exact: true }).click();
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
   const pattern = page.locator(".pattern-card");
   await pattern.getByLabel("Add column").selectOption({ label: "Sound · merged.wav" });
   await pattern.getByRole("button", { name: "Play", exact: true }).click();

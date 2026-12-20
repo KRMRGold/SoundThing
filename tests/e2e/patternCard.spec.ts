@@ -25,6 +25,54 @@ test.beforeEach(async ({ page }) => {
   await readyCanvas(page);
 });
 
+test("a parent starts a Sequencer through a child Chain and releases it on Stop", async ({ page }) => {
+  test.setTimeout(60000);
+  await dropAudio(page, { name: "step.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 1 }] })) });
+  await page.getByRole("button", { name: "Sequencer", exact: true }).click();
+  const sequencer = page.locator(".sequencer-card");
+  await sequencer.getByLabel("Add row").selectOption({ label: "Sound · step.wav" });
+  for (const [i, label] of ["Sequencer · Sequencer 1", "Chain · Chain 1"].entries()) {
+    await page.getByRole("button", { name: "Chain", exact: true }).click();
+    await page.getByRole("article", { name: "Chain " + (i + 1), exact: true }).getByLabel("Add column").selectOption({ label });
+  }
+  await page.getByRole("button", { name: "Fit View" }).click();
+  const parent = page.getByRole("article", { name: "Chain 2", exact: true });
+  await parent.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(sequencer.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  await expectTone(page, 440);
+  await parent.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(sequencer.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+});
+
+test("nested Chains share a child, reject cycles and capture only the parents", async ({ page }) => {
+  test.setTimeout(60000);
+  await dropAudio(page, { name: "lead.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 10 }] })) });
+  await page.getByLabel("Mode", { exact: true }).selectOption("loop");
+  const chain = (i: number) => page.getByRole("article", { name: "Chain " + i, exact: true });
+  for (const i of [1, 2, 3]) {
+    await page.getByRole("button", { name: "Chain", exact: true }).click();
+    await chain(i).getByLabel("Add column").selectOption({ label: i === 1 ? "Sound · lead.wav" : "Chain · Chain 1" });
+  }
+  await page.getByRole("button", { name: "Fit View" }).click();
+  await expect(chain(1).getByLabel("Add column").locator("option", { hasText: "Chain ·" })).toHaveCount(0);
+  await chain(2).getByLabel("Repeat Chain 1").fill("2");
+  await chain(2).getByLabel("Repeat Chain 1").press("Enter");
+  await expect(chain(2).getByLabel("Length for column 1")).toHaveValue("2");
+  for (const i of [2, 3]) await chain(i).getByRole("button", { name: "Play", exact: true }).click();
+  await expectTone(page, 440);
+  await page.getByRole("button", { name: "Scenes", exact: true }).click();
+  await page.getByText("+ Capture playing").click();
+  await expect(page.getByText("Scene 1 · 2")).toBeVisible();
+  await chain(2).getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(chain(1).getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  await expectTone(page, 440);
+  await chain(3).getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(chain(1).getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeLessThan(0.001);
+});
+
 test("plays cells in order at the master BPM, loops, highlights, and stops what it started", async ({ page }) => {
   await dropAudio(page, [
     { name: "low.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })) },
@@ -32,9 +80,9 @@ test("plays cells in order at the master BPM, loops, highlights, and stops what 
   ]);
   await expect(page.locator(".sample-card")).toHaveCount(2);
 
-  await page.getByRole("button", { name: "Pattern", exact: true }).click();
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
   const pattern = page.locator(".pattern-card");
-  await expect(pattern).toContainText("Pattern 1");
+  await expect(pattern).toContainText("Chain 1");
   await expect(pattern.getByRole("button", { name: "Play", exact: true })).toBeDisabled();
 
   const addEntry = pattern.getByLabel("Add column");
@@ -81,7 +129,7 @@ test("dragging a card in adds an entry; an independently playing card is not sto
   const sound = page.locator(".sample-card");
   await expect(sound).toHaveCount(1);
 
-  await page.getByRole("button", { name: "Pattern", exact: true }).click();
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
   const pattern = page.locator(".pattern-card");
   await dragCardInto(sound, pattern, page);
   const entries = pattern.locator(".pattern-cell");
@@ -125,7 +173,7 @@ test("sound entries play their region and rack entries play pads in order", asyn
   await sound.getByRole("button", { name: "Create drum rack", exact: true }).click();
   await expect(page.locator(".drum-rack")).toHaveCount(1);
 
-  await page.getByRole("button", { name: "Pattern", exact: true }).click();
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
   const pattern = page.locator(".pattern-card");
   const addEntry = pattern.getByLabel("Add column");
   await addEntry.selectOption({ label: "Sound · tone.wav" });
@@ -158,7 +206,7 @@ test("columns loop over their own lengths, flow seamlessly, and Pause silences",
     { name: "high.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 880, seconds: 3 }] })) },
   ]);
   await expect(page.locator(".sample-card")).toHaveCount(2);
-  await page.getByRole("button", { name: "Pattern", exact: true }).click();
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
   const pattern = page.locator(".pattern-card");
 
   // Column 1: low (2 beats) then Pause (2 beats), length 4.
@@ -216,7 +264,7 @@ test("seamless advance: same card in consecutive cells never stops between them"
     name: "tone.wav", mimeType: "audio/wav",
     buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })),
   });
-  await page.getByRole("button", { name: "Pattern", exact: true }).click();
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
   const pattern = page.locator(".pattern-card");
   await pattern.getByLabel("Add column").selectOption({ label: "Sound · tone.wav" });
   await pattern.getByLabel("Add cell to column 1").selectOption({ label: "Sound · tone.wav" });
@@ -250,10 +298,10 @@ test("pattern BPM is editable on the card and Sync follows the master", async ({
     name: "tone.wav", mimeType: "audio/wav",
     buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })),
   });
-  await page.getByRole("button", { name: "Pattern", exact: true }).click();
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
   const pattern = page.locator(".pattern-card");
   await pattern.getByLabel("Add column").selectOption({ label: "Sound · tone.wav" });
-  const bpm = pattern.getByLabel("Pattern BPM");
+  const bpm = pattern.getByLabel("Chain BPM");
   const sync = pattern.getByLabel("Sync to master BPM");
   await expect(bpm).toHaveValue("120");
   await expect(sync).toBeChecked();
@@ -284,7 +332,7 @@ test("column stop and cell mute silence only themselves, live", async ({ page })
     { name: "low.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })) },
     { name: "high.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 880, seconds: 3 }] })) },
   ]);
-  await page.getByRole("button", { name: "Pattern", exact: true }).click();
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
   const pattern = page.locator(".pattern-card");
   await pattern.getByLabel("Add column").selectOption({ label: "Sound · low.wav" });
   await pattern.getByLabel("Add column").selectOption({ label: "Sound · high.wav" });
@@ -313,7 +361,7 @@ test("six columns fit the card with no horizontal scroll and no seventh", async 
     name: "tone.wav", mimeType: "audio/wav",
     buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })),
   });
-  await page.getByRole("button", { name: "Pattern", exact: true }).click();
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
   const pattern = page.locator(".pattern-card");
   for (let index = 0; index < 6; index += 1) {
     await pattern.getByLabel("Add column").selectOption({ label: "Sound · tone.wav" });
@@ -326,12 +374,12 @@ test("six columns fit the card with no horizontal scroll and no seventh", async 
   expect(fits.scrollWidth).toBeLessThanOrEqual(fits.clientWidth + 1);
 });
 
-test("dragging a cell reorders it and moves it to another column", async ({ page }) => {
+test("dragging a cell reorders it and moves it to another column", async ({ page }, info) => {
   await dropAudio(page, [
     { name: "low.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 2 }] })) },
     { name: "high.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 880, seconds: 2 }] })) },
   ]);
-  await page.getByRole("button", { name: "Pattern", exact: true }).click();
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
   const pattern = page.locator(".pattern-card");
   await pattern.getByLabel("Add column").selectOption({ label: "Sound · low.wav" });
   await pattern.getByLabel("Add cell to column 1").selectOption({ label: "Sound · high.wav" });
@@ -349,8 +397,8 @@ test("dragging a cell reorders it and moves it to another column", async ({ page
   const highBox = await high.boundingBox();
   await page.mouse.move(lowBox!.x + lowBox!.width / 2, lowBox!.y + lowBox!.height / 2);
   await page.mouse.down();
-  await page.mouse.move(highBox!.x + highBox!.width / 2, highBox!.y + highBox!.height - 2, { steps: 12 });
-  await page.screenshot({ path: "../../your_files/soundthing-pattern-cell-drag.png" });
+  await page.mouse.move(highBox!.x + highBox!.width - 3, highBox!.y + highBox!.height / 2, { steps: 12 });
+  await page.screenshot({ path: info.outputPath("chain-step-drag.png") });
   await page.mouse.up();
   await expect.poll(() => names(0)).toEqual(["high.wav", "low.wav"]);
 
@@ -361,7 +409,7 @@ test("dragging a cell reorders it and moves it to another column", async ({ page
   const targetBox = await target.boundingBox();
   await page.mouse.move(lowAgainBox!.x + lowAgainBox!.width / 2, lowAgainBox!.y + lowAgainBox!.height / 2);
   await page.mouse.down();
-  await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height - 2, { steps: 12 });
+  await page.mouse.move(targetBox!.x + targetBox!.width - 3, targetBox!.y + targetBox!.height / 2, { steps: 12 });
   await page.mouse.up();
   await expect.poll(() => names(0)).toEqual(["high.wav"]);
   await expect.poll(() => names(1)).toEqual(["high.wav", "low.wav"]);

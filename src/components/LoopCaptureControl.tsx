@@ -27,7 +27,7 @@ function ActiveLoopCapture({ capture }: { capture: CaptureStatus }) {
       <span role="status">{labels[capture.phase]}</span>
       {capture.phase === "recording" && !capture.fixed &&
         <button type="button" className="card-action loop-record-active" onClick={stop}>
-          {capture.padIndex !== undefined ? "Stop and save pad" : "Stop and loop"}</button>}
+          {capture.padIndex !== undefined ? "Stop and save pad" : capture.resample ? "Stop and save" : "Stop and loop"}</button>}
       {capture.phase === "retry" && <button type="button" className="card-action" onClick={retry}>Keep take</button>}
       {capture.phase !== "finishing" &&
         <button type="button" className="card-action" onClick={cancel}>Cancel take</button>}
@@ -55,8 +55,9 @@ export default function LoopCaptureControl({ id, settings = defaultBlankLoop, bi
     <summary>Record loop</summary>
     <div className="source-options">
       <label>Input <select aria-label="Loop input" value={source} onChange={(event) =>
-        onSettingsChange({ ...settings, source: event.target.value === "mic" ? "mic" : "master" })}>
+        onSettingsChange({ ...settings, source: event.target.value === "mic" ? "mic" : event.target.value === "resample" ? "resample" : "master" })}>
         <option value="master">SoundThing mix</option>
+        <option value="resample">Resample master (WAV)</option>
         <option value="mic">Mic / audio input</option>
       </select></label>
       <label>Length <select aria-label="Loop length" value={bars} onChange={(event) => {
@@ -68,7 +69,7 @@ export default function LoopCaptureControl({ id, settings = defaultBlankLoop, bi
         </option>)}
       </select></label>
       <button type="button" className="card-action" disabled={status !== null} onClick={() => void start(id, { source, bars })}>
-        {bars ? "Arm loop" : "Start loop recording"}
+        {source === "resample" ? (bars ? "Arm resample" : "Start resampling") : bars ? "Arm loop" : "Start loop recording"}
       </button>
     </div>
     <LoopMidiControl id={id} bindings={bindings} blank />

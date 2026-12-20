@@ -6,18 +6,24 @@ Detailed how-to for every feature. For the short version, see the [README](../RE
 
 Drop a single sample onto a blank canvas and the whole card comes into view. Later drops keep your current view unless the new card lands off screen.
 
-Zoom out below about 38% to see large names, source waveform previews and transport buttons; full cards return above about 42%, and in between whichever view you are in stays, so the tiles do not flicker near the boundary. Click **Play** on a sound card, Pattern or Sequencer, or **Play groove** on a drum rack. Click **Stop** on that card to end playback. Sound, drum rack and Sequencer tiles also have **Arm** (red while armed), so MIDI/keys can be aimed without zooming in. A blank Pattern or Sequencer needs a column or row first.
+Zoom out below about 38% to see large names, source waveform previews and transport buttons; full cards return above about 42%, and in between whichever view you are in stays, so the tiles do not flicker near the boundary. Click **Play** on a sound card, Chain or Sequencer, or **Play groove** on a drum rack. Click **Stop** on that card to end playback. Sound, drum rack and Sequencer tiles also have **Arm** (red while armed), so MIDI/keys can be aimed without zooming in. A blank Chain or Sequencer needs a step or row first.
 
 Click a card's **name** in this overview to zoom in and edit while the music keeps playing. Use **Fit View** to see the patch again. The overview follows the zoom level automatically. **Perform** still hides detailed controls when you zoom back in.
 
 ## Switch scenes while playing
 
-1. Start any mix of loops, Patterns, Sequencers and independent rack grooves. Open **Scenes** beside Stop in the bottom transport. Enter a name if you like and click **Capture playing**.
-2. Change what's playing and capture another combination. The number beside each name counts the captured cards. Parts triggered by a Pattern or Sequencer stay under its control.
-3. Click a scene to queue it. After the audio is ready, the switch happens on the next four-beat master bar. Click the queued scene again to cancel, or choose another to replace it. Stop all and Panic cancel the queue.
+1. Start any mix of loops, Chains, Sequencers and independent rack grooves. Open **Scenes** beside Stop in the bottom transport. Enter a name if you like and click **Capture playing**.
+2. Change what's playing and capture another combination. The number beside each name counts the captured cards. Parts triggered by a Chain or Sequencer stay under its control.
+3. Click a scene to queue it. By default the switch happens on the next four-beat master bar after the audio is ready. Open **…** beside the scene to choose **Next beat** or **Now**, or assign a color. Click the queued scene again to cancel, or choose another to replace it. Stop all and Panic cancel the queue.
 4. Shared parts continue. Other loops and sequences stop, leaving effect tails. One-shots and manually played notes aren't captured. The scene uses your current sounds, tempo settings, effects and knob positions. Missing cards are skipped. Use **×** to remove a scene without deleting any cards.
 
-Clicking anywhere else closes the Scenes menu. Scenes save with the workspace and portable project (format 58). Finish recording before switching. For rehearsing a transition, sync your loops to the master tempo first. A free-running loop can drift from the bar.
+Enable MIDI in Settings. Open **…** beside the scene, choose **Learn MIDI** and press a key, pad or controller button. Release and press again to launch. Clear the binding before reusing it.
+
+The strip stays open while you play. Click **Scenes** again to collapse it. The lit pad matches the current combination. A pulsing pad with a progress line is queued. Drag pads into order, or focus a pad and use Alt + Left/Right. Right-click a pad or choose **…** to rename it, change color or timing, learn MIDI, update it from the currently playing cards, or delete it.
+
+**Advance** is manual by default. Set a number of bars on a scene to queue the next pad automatically each time you launch it. For example, put Intro, Groove and Chorus in order. Set Intro to two bars and Groove to four. Launch Intro once. Chorus will keep playing until you switch again. Each bar is four master beats. The advance timing takes priority over the next pad’s normal click timing. Click a different pad to take over, or click the queued pad to cancel. Reordering or editing pads cancels pending transitions.
+
+Scenes save with the workspace and portable project. Color, MIDI and click timing use format 59. Automatic advances use format 60. Finish recording before switching. For rehearsing a transition, sync your loops to the master tempo first. A free-running loop can drift from the bar.
 
 ## First prototype
 
@@ -25,6 +31,8 @@ Clicking anywhere else closes the Scenes menu. Scenes save with the workspace an
 - Drag across the waveform to select a region, or drag its Start and End handles. Playback continues while you drag. On release it keeps its place if it falls inside the new region, or picks up from the new start.
 - Scroll on the waveform to zoom around the pointer. Middle-drag the zoomed waveform to pan, or use Shift-scroll or the bar under the time range. **Select all** (beside **Zoom to selection**) selects the whole waveform in one undoable step; **Zoom to selection** fits the selected region, **Full** fits the entire source while keeping the selection, and **↕** makes the waveform taller.
 - Play the selected region in One-Shot or Loop mode.
+- Drag a top corner **sideways** to set fade length. Hold Ctrl before dragging for fine control. Drag the round point on the ramp **up or down** to bend the curve. Zoom in if the fade is too short to show the point. Double-click the circle to reset the shape or the corner to remove the fade.
+- Use **Ctrl + arrow keys** on the Start and End knobs to trim one decoded frame at a time. You can keep just one frame.
 - Drag anywhere along the top of a sample/instrument region — or along the top of any drum slice — to set that region's or slice's nearest fade (in or out). Every slice shows its own fade line and curve circle; the small top triangles and the **Fade In**/**Fade Out** knobs still work for the selected pad, and double-clicking a triangle resets it. Slice flags still drag slice points. The shaded area previews the fade while you drag; release to apply it in one edit. Arrow keys on a focused handle move it in 5 ms steps, or 1 ms with Ctrl.
 - Drag from the bottom edge of a selected region or slice to copy it to the canvas, another card, or a drum pad. The copy carries its fades. When appended to another sample, the fades stay with that clip.
 - Follow each playing sound on its own waveform. The playhead wraps in Loop mode and holds on Pause.
@@ -36,7 +44,7 @@ Clicking anywhere else closes the Scenes menu. Scenes save with the workspace an
 - Use **+** to duplicate a card or **×** to delete it. Drag a box around several cards and press **Delete** or **Backspace**. One Undo brings the group and its connections back.
 - Use **Undo** and **Redo** in the toolbar or press Ctrl/Command+Z and Ctrl/Command+Shift+Z. Ctrl+Y also redoes an edit. History holds 200 edits for the open project. Reloading or switching projects starts a fresh history.
 - **New** (Project toolbar group and Settings) starts a blank project after confirming; the current canvas is kept under **Restore previous workspace** in Settings. Settings → Project starts with **New**, **Save**, **Save As**. **Save** (Ctrl/Command+S) overwrites the current project — no picker when the file/name is known (download browsers re-download the same name). **Save As** (Ctrl/Command+Shift+S) makes a new named copy.
-- Mouse wheel zooms the canvas even hovering a card; over a waveform it zooms the waveform instead (inner lists still scroll). **W A S D** always pans (Shift: fast) — those keys are reserved for the canvas and never play notes or pads. **Arrange** (View) lays sound cards out grouped by named color on the left (stable color order every time), each group a grid sized by its count (2 cards = 2×1, 4 = 2×2, 6 = 3×2), modulators in a count-sized grid to the right (same column/row rule) with an effects grid below them; Pattern/Sequencer/New Sound sit in the sound zone. Name a color in the card color popover to make it a group (e.g. blue = Drums). **Select all** (View, or **Ctrl/⌘+A** outside text fields) selects every card; **Zoom selection** (View, or **Shift+F**) fits the selected card(s) in view.
+- Mouse wheel zooms the canvas even hovering a card; over a waveform it zooms the waveform instead (inner lists still scroll). **W A S D** always pans (Shift: fast) — those keys are reserved for the canvas and never play notes or pads. **Arrange** (View) lays sound cards out grouped by named color on the left (stable color order every time), each group a grid sized by its count (2 cards = 2×1, 4 = 2×2, 6 = 3×2), modulators in a count-sized grid to the right (same column/row rule) with an effects grid below them; Chain/Sequencer/New Sound sit in the sound zone. Name a color in the card color popover to make it a group (e.g. blue = Drums). **Select all** (View, or **Ctrl/⌘+A** outside text fields) selects every card; **Zoom selection** (View, or **Shift+F**) fits the selected card(s) in view.
 
 ## Card names
 
@@ -78,11 +86,22 @@ For an ongoing link, drag the purple **Sync** output on a reference loop to the 
 
 ## DJ sync
 
-Every playable loop surface has a **SYNC** strip; on sound cards it is part of the one-row transport strip (Play/Stop/Mode/● Rec/From/SYNC Bar −/+, overdub hint below). On a sound card in Loop mode, SYNC beatmatches playback to the master BPM (repitch from Original BPM), launches quantized to the next **Bar** (or **Beat**), and phase-locks to the master beatgrid (Beat Offset sets phase). Hold **− / +** to bend tempo temporarily and release to return to beatmatch. Pattern, Sequencer, and rack-groove SYNC launch quantized to the master clock (Pattern also follows master BPM); bend shifts their next tick, Beat Offset knob sets phase. DJ sync settings save in project format 52.
+Every playable loop surface has a **SYNC** strip; on sound cards it is part of the one-row transport strip (Play/Stop/Mode/● Rec/From/SYNC Bar −/+, overdub hint below). On a sound card in Loop mode, SYNC beatmatches playback to the master BPM (repitch from Original BPM), launches quantized to the next **Bar** (or **Beat**), and phase-locks to the master beatgrid (Beat Offset sets phase). Hold **− / +** to bend tempo temporarily and release to return to beatmatch. Chain, Sequencer, and rack-groove SYNC launch quantized to the master clock (Chain also follows master BPM); bend shifts their next tick, Beat Offset knob sets phase. DJ sync settings save in project format 52.
+
+## Chain card
+
+Choose **Chain** in the toolbar, then **+ First step**. Pick a sound, rack, Sequencer or another Chain. Use **+ Step** to continue to the right or **+ Pause** for silence. Drag a step by its name to move it, or focus the name and use Alt + Left/Right. Alt + Up/Down moves it to another lane.
+
+- **bt** sets beats per pass. **×** sets how many passes to play. A four-beat step at ×2 lasts eight beats. The next step starts after those eight beats. Explicit repeats restart the source. Adjacent copies with no repeats keep the original continuous playback.
+- **+ Parallel lane** adds an independent loop. **Length** sets the loop in beats, up to 64. Shortening it cuts off later steps. A longer length leaves a silent tail. **M** mutes one step and **■** stops one lane.
+- A nested Chain starts with the length of its longest lane. Adjust the parent step to let it run longer or shorter. Each child keeps its own clock. Shared children keep running until the last parent releases them. A child you started independently stays under your control. A Chain cannot include itself, even through other Chains.
+- A rack with a programmed groove plays that groove. Other racks play their slices in order. The Sequencer still triggers individual steps. Scenes capture just the top-level players, so launching a scene does not start their children twice.
+
+Existing Pattern cards open as Chains with the same names, lengths and parallel parts. Nested Chains, Sequencer steps inside Chains and explicit repeat counts use project format 60.
 
 ## Sequencer card (channel rack)
 
-Add a **Sequencer** card from the toolbar. Each row is a drum rack or sound card (add with **+ Row** or drag the card in; the same card can be added several times — duplicate rows keep independent steps and mute); click steps to trigger that row — a rack row restarts its groove, a sound-card row plays its root note (note wires layer as usual). Steps are 16ths on the master BPM, 4–64 long (click-drag paints steps on/off, FL-style); **M** mutes a row live and silences a groove it started. **Arm** the card for MIDI: note 36 triggers row 1, 37 row 2, and so on. Pattern cards stay the loop launcher — the Sequencer is the step layer, so launch sections with Pattern and chop with steps/pads. **Panic** stops sequencers and rack grooves too. Sequencer cards and rack grooves save in project format 51 (over 32 steps: format 55); older projects load unchanged.
+Add a **Sequencer** card from the toolbar. Each row is a drum rack or sound card (add with **+ Row** or drag the card in; the same card can be added several times — duplicate rows keep independent steps and mute); click steps to trigger that row — a rack row restarts its groove, a sound-card row plays its root note (note wires layer as usual). Steps are 16ths on the master BPM, 4–64 long (click-drag paints steps on/off, FL-style); **M** mutes a row live and silences a groove it started. **Arm** the card for MIDI: note 36 triggers row 1, 37 row 2, and so on. Use Chains for longer phrases and Scenes to switch combinations. **Panic** stops sequencers and rack grooves too. Sequencer cards and rack grooves save in project format 51 (over 32 steps: format 55); older projects load unchanged.
 
 ## Browse and save samples
 
@@ -114,6 +133,8 @@ Add a **Sequencer** card from the toolbar. Each row is a drum rack or sound card
 3. Choose **Manual**, click **Start loop recording**, and finish with **Stop and loop**. For a synced take, choose **1**, **2**, **4**, or **8 bars** and click **Arm loop**. Recording starts on the next bar and finishes automatically.
 
 The same card begins looping as soon as SoundThing prepares the take. **Cancel take** leaves it blank. Undo restores the blank card after a successful recording. Fixed takes follow the master clock. You can save both kinds of recorded loop like any other sound card.
+
+To flatten a performance, add **Sound**, open **Record** and choose **Resample master (WAV)** as the loop input. Choose manual or a bar count and start the take. With manual length, use **Stop and save**. The new loop contains the mix after master EQ and limiting. It starts stopped so it won't double the live mix. Playing it through the same master settings applies them again.
 
 For hands-free recording, open **MIDI Learn** inside **Record loop** and learn **Record** with a MIDI key, pad, or momentary CC button. In **Manual**, press once to start and again while recording to finish the loop. With a fixed bar count, press once to arm the take. SoundThing starts at the next bar and finishes automatically.
 
@@ -148,6 +169,10 @@ The **Master** meter in the footer shows the peak level. **Clip** lights when th
 
 ### Connect loop timing and sidechain triggers
 
+**Stretch** beside BPM compensates for playback speed so the recording keeps its pitch. The Pitch knob still transposes it. Try small tempo changes first. This real-time pitch shifter can soften attacks or add a flutter at large speed changes.
+
+Choose **Crossfader** from the Effect menu, then check the sounds or racks for A and B. Assigning a card to the other side moves it. Once both groups have members, drag the slider to blend them. Double-click to center. Playback continues on both sides. The center uses equal power, so each group is about 3 dB lower. Removing a whole side bypasses the blend.
+
 On a sound card in **Loop** mode, **Loop crossfade** blends the audio around each wrap while preserving the loop length. **Auto** keeps the original automatic de-clicking. Set **0 ms** to turn seam processing off, or choose up to **250 ms**. Short loops limit the blend to half the loop on each side. Fade In and Fade Out still apply independently.
 
 Give two loops tempo (press **SYNC** once on each, then turn it off on the follower; BPM knob is always on the card), then drag the purple **Sync** output on the reference loop to the purple input on the follower. Remove the wire to disconnect it.
@@ -158,7 +183,7 @@ Choose **Ducker** in **Effects & modulation** and send the sound you want to tur
 
 ### Layer instruments with note wires
 
-Drag the orange dotted **note output** on an instrument or drum rack onto another instrument or rack card (anywhere on its body), or use the card's **Notes** menu. Playing the first card (computer keys, MIDI, or a Pattern trigger) plays every linked card with the same notes and velocity, each through its own audio routing and effects. Links can fan out and chain; cycles are safe and never retrigger a card. Note wires save with the project (format 48).
+Drag the orange dotted **note output** on an instrument or drum rack onto another instrument or rack card (anywhere on its body), or use the card's **Notes** menu. Playing the first card (computer keys, MIDI, or a Sequencer trigger) plays every linked card with the same notes and velocity, each through its own audio routing and effects. Links can fan out and chain; cycles are safe and never retrigger a card. Note wires save with the project (format 48).
 
 ### Modulate knobs
 
@@ -204,7 +229,7 @@ Double-click a card name to rename it or use the color swatch to change the bord
 
 Wires hang like patch cables between the big ring ports; a wire into its own card (self-modulation, self-feedback) loops below the card. Hover a wire to see its signal type, connected cards and any mapped knobs. To remove a wire: right-click it and choose **Delete**, click it and press the × that appears (or Delete), click either port and use **Remove** in the port's wire list, or drag the target end onto empty canvas. Wires have a wide invisible hit area and highlight on hover, so they are easy to grab. Audio returns to Master. Disconnecting a modulation wire removes all mappings between those two cards.
 
-Use ⧉ or Shift-click + to duplicate a sound card with settings intact. Copies start stopped and omit exclusive MIDI mappings, external tempo references and solo state. Wires hides visual connections without changing routing. The top bar is **Project** (left), **Add** (middle) and **View** (right). Transport lives in the bottom panel: **▶ Play** starts every loop, Pattern, Sequencer and rack groove, **■ Stop** stops them (effect tails keep ringing), beside Metronome, Count-in, Record and **Panic**, then master BPM/Tap and Master EQ/Limiter. Status messages appear as a short-lived toast above the bottom panel instead of permanent footer text. **Panic** stops everything now: Pattern playback, sample loops and players, held notes and drum pads, the metronome, and delay/reverb/feedback tails ringing inside effects. **Protect local storage** in Settings (beside Save/Save As) asks the browser to keep SoundThing's local projects/samples instead of auto-clearing them, and reports the result (protected, declined, or already protected) in place. The footer only warns when storage is at risk (protection denied/unavailable, nearly full) or autosave fails; clicking the warning opens Settings.
+Use ⧉ or Shift-click + to duplicate a sound card with settings intact. Copies start stopped and omit exclusive MIDI mappings, external tempo references and solo state. Wires hides visual connections without changing routing. The top bar is **Project** (left), **Add** (middle) and **View** (right). Transport lives in the bottom panel: **▶ Play** starts every loop, Chain, Sequencer and rack groove, **■ Stop** stops them (effect tails keep ringing), beside Metronome, Count-in, Record and **Panic**, then master BPM/Tap and Master EQ/Limiter. Status messages appear as a short-lived toast above the bottom panel instead of permanent footer text. **Panic** stops everything now: Chain playback, sample loops and players, held notes and drum pads, the metronome, and delay/reverb/feedback tails ringing inside effects. **Protect local storage** in Settings (beside Save/Save As) asks the browser to keep SoundThing's local projects/samples instead of auto-clearing them, and reports the result (protected, declined, or already protected) in place. The footer only warns when storage is at risk (protection denied/unavailable, nearly full) or autosave fails; clicking the warning opens Settings.
 
 Reverb Wet/Dry become independent when either knob is edited. Legacy linked Mix modulation behaves as before until an independent setting is saved. Independent gains use archive format 26.
 
@@ -219,7 +244,7 @@ Use the small minus/plus and lock icons by a card's name to collapse its editors
 
 ## Demo, shortcuts, duplicate, master volume
 
-- **Demo project**: the first visit (no saved workspace) loads a small demo — synthesized bass/hats/arp merged sound cards (loops + keys) sequenced by a Pattern polymeter, a one-shot pluck card played from its C3–C5 keys, a drum rack (kick/snare/hat/clap pads with a built-in groove) and a Sequencer whose rows trigger the pluck root and restart the rack groove each bar, through a Filter (LFO on cutoff) and Delay, laid out on the grid/pole rows with named color groups. Press ▶ Play in the bottom transport. Editing anything adopts the canvas as yours; **Clear demo** in the banner removes the demo cards. It never replaces saved work.
+- **Demo project**: the first visit (no saved workspace) loads a small demo — synthesized bass/hats/arp merged sound cards (loops + keys) sequenced by a Chain with parallel lanes, a one-shot pluck card played from its C3–C5 keys, a drum rack (kick/snare/hat/clap pads with a built-in groove) and a Sequencer whose rows trigger the pluck root and restart the rack groove each bar, through a Filter (LFO on cutoff) and Delay, laid out on the grid/pole rows with named color groups. Press ▶ Play in the bottom transport. Editing anything adopts the canvas as yours; **Clear demo** in the banner removes the demo cards. It never replaces saved work.
 - **Keyboard shortcuts**: press **?** or the **?** toolbar button for the full list (save/undo/redo, duplicate, delete, knob keys, instrument/pad keys).
 - **Duplicate**: select one or more cards and press **Ctrl/⌘+D** to copy them with settings; wires/pattern/modulation between copied cards point at the copies.
 - **Master volume**: the **Volume** knob in the footer (next to the limiter) trims the whole mix before the master limiter, -60..+12 dB, double-click resets to 0 dB. It saves with the workspace and project (format 47 when non-zero).

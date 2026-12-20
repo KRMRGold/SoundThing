@@ -53,7 +53,7 @@ test("DJ sync: sample SYNC strip, quantized sequencer launch, no beat dots, pers
   await expect(sequencer.getByLabel("Sync launch quantize")).toHaveValue("bar");
 
   // Pattern SYNC strip present and toggles.
-  await page.getByRole("button", { name: "Pattern", exact: true }).click();
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
   const pattern = page.locator(".pattern-card");
   const patSync = pattern.getByRole("button", { name: "SYNC", exact: true });
   await patSync.click();

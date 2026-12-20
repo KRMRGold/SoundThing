@@ -166,7 +166,7 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
         instrument: { ...defaultInstrument, rootNote: 57, decay: 0.4, sustain: 0.35, release: 0.3 },
       }),
       {
-        id: "demo-pattern", sourceId: "", sourceName: "Pattern 1", duration: 0, waveform: [],
+        id: "demo-pattern", sourceId: "", sourceName: "Chain 1", duration: 0, waveform: [],
         position: { x: col(4), y: rowY[0] }, color: "amber", playbackRate: 1, volumeDb: -6, loop: false,
         sampleStart: 0, sampleEnd: 0, loopStart: 0, loopEnd: 0, mode: "pattern",
         pattern: { columns: [

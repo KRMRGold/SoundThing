@@ -4,8 +4,8 @@ export type LoopBuffer = { audio: AudioBuffer; sourceOffset: number };
 
 export function prepareLoopBuffer(source: AudioBuffer, start: number, end: number,
   settings: SampleFades & { loop: boolean; loopCrossfadeMs?: number } = { loop: true }): LoopBuffer | undefined {
-  const firstFrame = Math.floor(start * source.sampleRate);
-  const endFrame = Math.min(source.length, Math.ceil(end * source.sampleRate));
+  const firstFrame = Math.round(start * source.sampleRate);
+  const endFrame = Math.min(source.length, Math.round(end * source.sampleRate));
   const lastFrame = endFrame - 1;
   const frameCount = endFrame - firstFrame;
   const fades = fitSampleFades(settings, end - start);

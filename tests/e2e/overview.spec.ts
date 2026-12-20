@@ -20,7 +20,7 @@ test("first drop keeps the rack action reachable above the footer", async ({ pag
 test("overview plays the demo, zooms into Pattern without restarting, and stops", async ({ page }) => {
   await page.goto("/?demo=1");
   await readyCanvas(page);
-  const pattern = page.locator(".card-overview").filter({ hasText: "Pattern 1" });
+  const pattern = page.locator(".card-overview").filter({ hasText: "Chain 1" });
   await expect(pattern).toBeVisible();
   const geometry = () => page.locator(".react-flow__node").evaluateAll(nodes =>
     nodes.map(node => [node.getAttribute("data-id"), (node as HTMLElement).style.transform,
@@ -29,8 +29,8 @@ test("overview plays the demo, zooms into Pattern without restarting, and stops"
   await pattern.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeGreaterThan(0.001);
   await expect(pattern.getByText("Stop")).toBeVisible();
-  await pattern.getByRole("button", { name: "Zoom to Pattern 1" }).click();
-  const full = page.getByRole("article", { name: "Pattern 1" });
+  await pattern.getByRole("button", { name: "Zoom to Chain 1" }).click();
+  const full = page.getByRole("article", { name: "Chain 1" });
   await full.getByRole("button", { name: "Stop", exact: true }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
   await expect(pattern.getByText("Play")).toBeVisible();
@@ -96,7 +96,7 @@ test("overview rack tile arms red and hysteresis holds tiles in the zoom band", 
 test("Fit View from just above the hysteresis band restores overview tiles", async ({ page }) => {
   await page.goto("/?demo=1");
   await readyCanvas(page);
-  const pattern = page.locator(".card-overview").filter({ hasText: "Pattern 1" });
+  const pattern = page.locator(".card-overview").filter({ hasText: "Chain 1" });
   await expect(pattern).toBeVisible();
   const zoom = () => page.locator(".react-flow__viewport").evaluate(el => {
     const match = (el as HTMLElement).style.transform.match(/scale\(([\d.]+)\)/);

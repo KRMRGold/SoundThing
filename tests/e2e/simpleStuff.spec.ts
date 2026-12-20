@@ -7,7 +7,7 @@ test("demo project loads on first run, clears, and does not return", async ({ pa
   await readyCanvas(page);
   await expect(page.getByRole("article", { name: "Demo bass.wav" })).toBeVisible();
   await expect(page.getByRole("article", { name: "Demo pluck.wav" })).toBeVisible();
-  await expect(page.getByRole("article", { name: "Pattern 1" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Chain 1" })).toBeVisible();
   await expect(page.getByRole("article", { name: "Sequencer 1" })).toBeVisible();
   await expect(page.getByRole("article", { name: "Demo drums.wav" })).toBeVisible();
   await expect(page.getByRole("article", { name: "Filter 1" })).toBeVisible();
@@ -100,7 +100,7 @@ test("Project left, Add middle, View right; transport in bottom panel", async ({
   for (const group of ["Add", "Project", "View"])
     await expect(bar.getByRole("group", { name: group, exact: true })).toBeVisible();
   await expect(bar.getByRole("group", { name: "Transport", exact: true })).toHaveCount(0);
-  for (const name of ["Sound", "Pattern", "LFO", "Automation", "Save", "Open", "Files", "Undo", "Redo", "Perform", "Settings", "Keyboard shortcuts"])
+  for (const name of ["Sound", "Chain", "LFO", "Automation", "Save", "Open", "Files", "Undo", "Redo", "Perform", "Settings", "Keyboard shortcuts"])
     await expect(bar.getByRole("button", { name, exact: true })).toBeVisible();
   await expect(bar.getByLabel("Add effects or modulation")).toBeVisible();
   const boxes = await Promise.all(["Project", "Add", "View"].map(async (group) =>
@@ -116,7 +116,7 @@ test("Project left, Add middle, View right; transport in bottom panel", async ({
     await expect(footer.getByRole("button", { name, exact: true })).toBeVisible();
   await expect(footer.locator(".record-dot")).toBeVisible();
   await expect(page.locator(".project-status")).toHaveCount(0);
-  const pattern = page.getByRole("article", { name: "Pattern 1" });
+  const pattern = page.getByRole("article", { name: "Chain 1" });
   await footer.getByRole("button", { name: "Play all", exact: true }).click();
   await expect(pattern.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
   await footer.getByRole("button", { name: "Stop all", exact: true }).click();

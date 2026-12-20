@@ -519,7 +519,21 @@ details.card-output .output-options label { display: flex; align-items: center; 
   background: var(--pg-panel, var(--design-panel, #25211e)); color: var(--pg-text, var(--design-text, #eee8df)); font: inherit; font-size: 11px; }
 .dj-sync-toggle { font-weight: 700; letter-spacing: .06em; }
 .dj-sync-on { background: #2e5c46; border-color: #57a87e; color: #e6fff1; }
-/* Tracker columns: squarish cells, tight grid, theme tokens only. */
+/* Each Chain lane runs from left to right. */
+.pattern-card .pattern-columns { grid-template-columns: minmax(0,1fr); gap: 8px; }
+.pattern-card .pattern-column { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px; padding: 7px; }
+.pattern-card .pattern-column-head { max-width: 96px; }
+.pattern-card .pattern-cells { grid-column: 1 / -1; display: flex; gap: 14px; overflow-x: auto; padding-bottom: 3px; }
+.pattern-card .pattern-cell { flex: 0 0 146px; position: relative; border-radius: 6px; }
+.pattern-card .pattern-cell:not(:last-child)::after { content: "›"; position: absolute; right: -12px; top: 12px; color: var(--design-muted); }
+.pattern-card .pattern-cell-controls { justify-content: space-between; flex-wrap: nowrap; }
+.pattern-card .pattern-cell-drop-before { box-shadow: inset 3px 0 var(--design-accent); }
+.pattern-card .pattern-cell-drop-after { box-shadow: inset -3px 0 var(--design-accent); }
+.pattern-card .pattern-column-add { display: flex; grid-column: 1 / -1; gap: 6px; }
+.pattern-card .pattern-column-add select { width: 100px; }
+.pattern-card .pattern-ghost-column select { min-height: 32px; font-size: 12px; }
+.pattern-card .pattern-length { justify-self: end; }
+.pattern-card .pattern-cell-name { display: block; max-width: 122px; }
 .pattern-columns { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; margin-top: 10px; }
 .pattern-column {
   min-width: 0; display: grid; gap: 4px; align-content: start; padding: 4px;
@@ -688,16 +702,38 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .transport-play { color: #a6e0c7; border-color: #4a6b5a; font-weight: 700; }
 .statusbar .master-meter { margin-left: auto; }
 .scene-control { position: relative; }
-.scene-list {
-  position: absolute; bottom: calc(100% + 12px); left: 0; width: 212px; padding: 8px;
-  background: var(--design-panel); border: 1px solid var(--design-border); border-radius: 8px;
-  display: grid; gap: 6px; max-height: 55vh; overflow: auto; box-shadow: 0 6px 30px #0006;
-}
-.scene-list form { display: grid; gap: 5px; min-width: 0; }
-.scene-list input { background: var(--design-canvas); color: var(--design-text); padding: 6px; min-width: 0; border: 1px solid var(--design-border); border-radius: 5px; }
-.scene-entry { display: flex; gap: 4px; min-width: 0; }
-.scene-entry button:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.scene-entry button[aria-pressed=true] { background: var(--design-accent); color: var(--design-canvas); }
+#scene-strip-host { flex: none; position: relative; z-index: 12; }
+.live-strip { display: flex; align-items: stretch; gap: 12px; padding: 7px 12px; border-top: 1px solid var(--design-border); background: var(--design-panel); }
+.live-strip form { display: grid; gap: 4px; min-width: 0; width: 132px; }
+.live-strip :is(input, select) { padding: 4px 7px; min-width: 0; background: var(--design-canvas); color: var(--design-text); border: 1px solid var(--design-border); border-radius: 5px; font-size: 12px; }
+.live-pads { display: flex; align-items: stretch; gap: 7px; overflow-x: auto; min-width: 0; flex: 1; }
+.live-pad { display: flex; position: relative; flex: none; width: 142px; overflow: hidden; background: color-mix(in srgb,var(--pad-color) 14%,var(--design-canvas)); border: 1px solid color-mix(in srgb,var(--pad-color) 48%,transparent); border-top: 3px solid var(--pad-color); border-radius: 6px; }
+.live-pad button { border: 0; background: transparent; color: var(--design-text); cursor: pointer; }
+.live-pad button:hover, .live-pad button:focus-visible { background: #ffffff14; }
+.live-pad[data-live] { background: color-mix(in srgb,var(--pad-color) 35%,var(--design-canvas)); border-color: var(--pad-color); }
+.live-pad[data-queued] { animation: scene-pulse 850ms ease-in-out infinite alternate; }
+@keyframes scene-pulse { to { box-shadow: inset 0 0 0 2px var(--pad-color); } }
+@media (prefers-reduced-motion: reduce) { .live-pad[data-queued] { animation: none; } }
+.pad-launch { display: grid; gap: 3px; text-align: left; min-width: 0; flex: 1; padding: 7px 2px 7px 10px; font-size: 13px; }
+.pad-launch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pad-launch small { color: var(--pad-color); font-size: 10px; }
+.pad-edit { width: 26px; align-self: start; padding: 5px; }
+.pad-progress { position: absolute; inset: auto 0 0; background: var(--pad-color); height: 4px; transform-origin: left; transform: scaleX(0); }
+.pad-options { position: absolute; bottom: 100%; left: 12px; margin: 0; display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 6px; border: 1px solid var(--design-border); border-radius: 9px; padding: 10px; width: 316px; background: var(--design-panel); box-shadow: 0 5px 20px #0006; }
+.pad-options form { grid-template-columns: 1fr auto; grid-column: 1/-1; width: 100%; }
+.pad-options label { display: flex; align-items: center; gap: 4px; font-size: 11px; }
+.pad-options button { white-space: normal; }
+.app-shell:has(.live-strip) .status-toast { bottom: 145px; }
+.live-pads .pad-launch span:first-child { min-width: 0; }
+.live-pads .pad-launch { grid-template-columns: minmax(0,1fr); }
+.pattern-card .pattern-cell-controls .pattern-entry-field input { width: 30px; }
+.pattern-card .pattern-cell-controls .pattern-entry-field input::-webkit-inner-spin-button { appearance: none; }
+.blend-control, .blend-groups { display: grid; gap: 12px; align-items: center; margin: 12px 0; grid-template-columns: auto 1fr auto; }
+.blend-card input { accent-color: var(--design-accent); vertical-align: middle; }
+.blend-control input { width: 100%; cursor: ew-resize; }
+.blend-groups { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; max-height: 210px; overflow: auto; }
+.blend-groups fieldset { min-width: 0; margin: 0; padding: 6px; border: 1px solid var(--design-border); border-radius: 6px; }
+.blend-groups label { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
 .status-toast {
   position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 70;
   max-width: min(560px, calc(100vw - 32px)); padding: 8px 14px; border-radius: 9px;
@@ -861,13 +897,21 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .waveform-fade-strip {
   /* D4 wide invisible top grab strip per region/slice: below curve circles
      (5), slice flags (6) and fade triangles (7), above boundaries/grip. */
-  position: absolute; top: 0; height: 26px; z-index: 4;
+  position: absolute; top: 0; height: 15px; z-index: 4;
   cursor: ew-resize; touch-action: none; background: transparent;
 }
+.slice-editor .waveform-fade-strip[data-inactive] { height: 28px; }
 .waveform-fade-strip:hover { background: color-mix(in srgb, var(--design-faderColor,#a6e0c7) 10%, transparent); }
 .waveform-draw-stroke { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 6; stroke: #ffb454; stroke-width: 2.5; }
 .waveform-fade-line { position: absolute; inset-block: 0; height: 100%; overflow: visible; pointer-events: none; z-index: 2; stroke: var(--design-faderColor,#a6e0c7); stroke-width: 1.5; }
-.waveform-curve-handle { position: absolute; z-index: 5; width: 9px; height: 9px; transform: translate(-50%, -50%); border: 1.5px solid var(--design-faderColor,#a6e0c7); border-radius: 50%; background: #25211e; padding: 0; cursor: ns-resize; touch-action: none; outline: none; }
+.fade-readout { white-space: nowrap; max-width: 98%; overflow: hidden; text-overflow: ellipsis; position: absolute; bottom: 5px; left: 50%; transform: translateX(-50%); z-index: 11; pointer-events: none; background: #141414ed; color: #fff; border-radius: 5px; padding: 3px 8px; font: 12px monospace; }
+.waveform-fade-line { color: var(--design-faderColor,#a6e0c7); }
+.sample-card .waveform-editor:not(.slice-editor) .waveform-fade-handle:is(.in,.out) { width: 18px; height: 15px; clip-path: none; }
+.waveform-editor:has(.waveform-fade-handle:is(:hover,:focus-visible)) .waveform-fade-strip { background: color-mix(in srgb, var(--design-faderColor,#a6e0c7) 10%, transparent); }
+.sample-card .waveform-editor:not(.slice-editor) .waveform-fade-handle:is(.in,.out)::before { box-sizing: border-box; width: 18px; height: 14px; border: 1px solid #151515; box-shadow: inset 0 0 0 1px #fff6; }
+.sample-card .waveform-editor:not(.slice-editor) .waveform-fade-handle:is(.in,.out)::after { content: ""; position: absolute; inset: 3px auto auto 4px; width: 2px; height: 5px; background: #25211e; }
+.sample-card .waveform-editor:not(.slice-editor) .waveform-fade-handle.out::after { left: auto; right: 4px; }
+.waveform-curve-handle { position: absolute; z-index: 5; width: 13px; height: 13px; transform: translate(-50%, -50%); border: 1.5px solid var(--design-faderColor,#a6e0c7); border-radius: 50%; background: #25211e; padding: 0; cursor: ns-resize; touch-action: none; outline: none; }
 .waveform-curve-handle:is(:hover,:focus-visible,:active) { background: #a6e0c7; }
 
 .waveform-fade-handle:is(:hover, :focus-visible, :active)::before { background: #fff3df; }
@@ -1397,6 +1441,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .shortcuts-list > div { display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: baseline; }
 .shortcuts-list dt { font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .shortcuts-list dd { margin: 0; opacity: 0.85; }
+.app-shell:has(.live-strip) .demo-banner { visibility: hidden; }
 .demo-banner { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); z-index: 55; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); border: 1px solid var(--design-border, #4a4038); border-radius: 999px; background: var(--design-panel, #211c18); color: var(--design-text, #e8ddd2); padding: 7px 8px 7px 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); font-size: 13px; }
 
 /* Drum rack A1 layout: pads left, ADSR + pad controls right, groove bottom. */

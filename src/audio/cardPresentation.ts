@@ -9,7 +9,7 @@ export const cardColorHex: Record<CardColor, string> = {
 export const maxSamplePitch = 12;
 export const defaultStereoWidth = 100;
 export const maxStereoWidth = 200;
-export type CardMix = { pan?: number; width?: number; muted?: boolean; solo?: boolean; samplePitch?: number };
+export type CardMix = { crossfader?: import("./crossfader").Crossfader; stretch?: boolean; pan?: number; width?: number; muted?: boolean; solo?: boolean; samplePitch?: number };
 export function validStereoWidth(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= maxStereoWidth;
 }

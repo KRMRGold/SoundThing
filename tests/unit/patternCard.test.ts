@@ -231,14 +231,25 @@ test("projects without pattern cards keep their older format version", async () 
   expect(manifest.version).toBeLessThan(38);
 });
 
-test("rejects pattern cards referencing themselves or another pattern card", async () => {
+test("explicit passes retrigger at even intervals and respect the lane end", () => {
+  expect(expandPatternColumn({ cells: [{ cardId: "tone", beats: 6, repeats: 3 }], lengthBeats: 5 })
+    .map(step => [step.startBeats, step.beats, step.retrigger])).toEqual([[0, 2, true], [2, 2, true], [4, 1, true]]);
+});
+
+test("round-trips nested Chains and rejects direct and indirect cycles", async () => {
   const self = { ...pattern, pattern: { columns: [{ cells: [{ cardId: "pattern", beats: 4 }], lengthBeats: 4 }] } };
   await expect(createProjectFile([sound, self], [source])).rejects.toThrow("cannot reference itself");
   const other = {
     ...pattern, id: "pattern-2",
     pattern: { columns: [{ cells: [{ cardId: "pattern", beats: 4 }], lengthBeats: 4 }] },
   };
-  await expect(createProjectFile([sound, pattern, other], [source])).rejects.toThrow("another pattern card");
+  const scenes = [{ name: "Verse", cards: [other.id], bars: 2 }];
+  const file = await createProjectFile([sound, pattern, other], [source], 120, undefined, undefined, undefined, undefined, scenes);
+  const restored = await readProjectFile(new File([file], "chains.soundthing"));
+  expect(restored.scenes).toEqual(scenes);
+  expect(restored.soundThings[2].pattern?.columns[0].cells[0].cardId).toBe("pattern");
+  const cycle = { ...pattern, pattern: { columns: [{ cells: [{ cardId: "pattern-2", beats: 1 }], lengthBeats: 1 }] } };
+  await expect(createProjectFile([sound, cycle, other], [source])).rejects.toThrow("cannot reference itself");
 });
 
 test("normalize keeps pattern settings only on pattern cards", () => {

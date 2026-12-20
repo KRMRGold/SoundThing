@@ -24,7 +24,7 @@ test("Files lists canvas sounds above --- and folder sounds below; Add files imp
   const files = page.getByRole("complementary", { name: "Files", exact: true });
   const canvasList = files.getByRole("list", { name: "Sounds in canvas" });
   await expect(canvasList.getByRole("button", { name: "Demo bass.wav" })).toBeVisible();
-  await expect(canvasList.getByRole("button", { name: "Pattern 1" })).toHaveCount(0);
+  await expect(canvasList.getByRole("button", { name: "Chain 1" })).toHaveCount(0);
   const separator = files.getByRole("separator", { name: "Folder sounds" });
   await expect(separator).toHaveText("---");
   const choose = files.getByRole("button", { name: "Choose folder…" });
