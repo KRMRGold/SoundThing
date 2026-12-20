@@ -291,12 +291,12 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
           title="Make a new waveform card from every audible pad in order — or drag this onto the canvas"
           onDragStart={(event) => { event.stopPropagation(); dragPadSequence(event.dataTransfer, id); }}
           onClick={onSequenceCard}>Pads to waveform</button>
-        {onRandomizeKnobs && <button type="button" className="card-action"
+        {onRandomizeKnobs && <button type="button" className="card-action rack-randomize" aria-label="Randomize knobs"
           title="Randomize every pad's level, pitch, gate, fades and envelope (one undo step)"
-          onClick={onRandomizeKnobs}>Randomize knobs</button>}
-        {onRandomizePads && <button type="button" className="card-action"
+          onClick={onRandomizeKnobs}><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4"><rect x="2" y="2" width="12" height="12" rx="2.5" /><circle cx="5.2" cy="5.2" r="1.15" fill="currentColor" stroke="none" /><circle cx="10.8" cy="5.2" r="1.15" fill="currentColor" stroke="none" /><circle cx="8" cy="8" r="1.15" fill="currentColor" stroke="none" /><circle cx="5.2" cy="10.8" r="1.15" fill="currentColor" stroke="none" /><circle cx="10.8" cy="10.8" r="1.15" fill="currentColor" stroke="none" /></svg><span>Knobs</span></button>}
+        {onRandomizePads && <button type="button" className="card-action rack-randomize" aria-label="Randomize pads"
           title="Shuffle which sound sits on which pad; the groove follows each sound (one undo step)"
-          onClick={onRandomizePads}>Randomize pads</button>}
+          onClick={onRandomizePads}><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4"><rect x="2" y="2" width="12" height="12" rx="2.5" /><circle cx="5.2" cy="5.2" r="1.15" fill="currentColor" stroke="none" /><circle cx="10.8" cy="5.2" r="1.15" fill="currentColor" stroke="none" /><circle cx="8" cy="8" r="1.15" fill="currentColor" stroke="none" /><circle cx="5.2" cy="10.8" r="1.15" fill="currentColor" stroke="none" /><circle cx="10.8" cy="10.8" r="1.15" fill="currentColor" stroke="none" /></svg><span>Pads</span></button>}
         <label>Banks <select aria-label="Banks" value={bankCount} onChange={(event) => resizeBanks(Number(event.target.value))}>
           {Array.from({ length: maxDrumBanks / 2 }, (_, index) => (index + 1) * 2).map((banks) => <option key={banks} value={banks}
             disabled={banks * padsPerPage < occupied}>{banks}</option>)}

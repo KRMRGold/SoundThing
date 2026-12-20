@@ -249,6 +249,8 @@ details.card-output .output-options label { display: flex; align-items: center; 
 }
 .card-action:hover { border-color: var(--accent); }
 .card-action[aria-pressed="true"] { border-color: var(--accent); background: #c99a75; color: #211710; }
+.rack-randomize { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 42px; padding: 3px 5px 2px; line-height: 1.1; }
+.rack-randomize span { font-size: 9px; }
 .instrument-receiver { color: var(--pg-muted, var(--design-muted, #a99a8c)); font-size: 10px; flex: 0 0 auto; }
 .instrument-receiver.active { color: var(--pg-accent, var(--design-accent, #e0b793)); }
 .instrument-controls { margin-top: 6px; flex: 1 1 100%; min-width: 0; }
