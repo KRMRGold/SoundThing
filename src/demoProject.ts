@@ -5,10 +5,11 @@ import { defaultInstrument } from "./audio/instrumentSettings";
 import type { StoredSoundThing, WorkspaceSnapshot } from "./storage/workspace";
 
 // First-run demo: a small playable setup for the current app — merged
-// sound cards (loops + keys on the same card), a Pattern polymeter, a
-// Sequencer rows triggering the pluck's root note and the drum rack's
-// groove, effect wires and an
-// LFO. Synthesized from scratch, so it needs no binary assets; synthesis
+// sound cards (loops + keys on the same card), nested Chains with
+// parallel lanes and repeats, Scenes that auto-advance Intro → Groove
+// → Full, a Sequencer triggering the pluck's root note and restarting
+// the drum rack groove, a Crossfader, effect wires and an LFO.
+// Synthesized from scratch, so it needs no binary assets; synthesis
 // is deterministic (seeded noise), so repeat untouched loads dedupe by
 // content hash instead of storing new orphan sources.
 //
@@ -140,7 +141,8 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
     manage(drumKit(), "Demo drums.wav"),
   ]);
   if (!bass || !hats || !arp || !pluckAudio || !drums) return null;
-  const column = (lengthBeats: number, cells: { cardId: string | null; beats: number }[]) =>
+  const column = (lengthBeats: number,
+    cells: { cardId: string | null; beats: number; repeats?: number }[]) =>
     ({ cells, lengthBeats });
   const steps = (on: number[]) => Array.from({ length: 16 }, (_, step) => on.includes(step));
   // Rack groove: pad 0 kick, 1 snare, 2 hat, 3 clap (16th steps).
@@ -153,7 +155,7 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
   return {
     hasUnsavedChanges: false,
     masterBpm: 120,
-    colorGroups: { blue: "Bass", gray: "Drums", pink: "Melody", purple: "Keys" },
+    colorGroups: { blue: "Bass", gray: "Drums", pink: "Melody", purple: "Keys", amber: "Chains" },
     soundThings: [
       // Merged sound cards: loop transport + keys/ADSR on every card.
       soundCard("demo-bass", bass, "Demo bass.wav", "blue", { x: col(0), y: rowY[0] }, -9),
@@ -170,10 +172,11 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
         position: { x: col(4), y: rowY[0] }, color: "amber", playbackRate: 1, volumeDb: -6, loop: false,
         sampleStart: 0, sampleEnd: 0, loopStart: 0, loopEnd: 0, mode: "pattern",
         pattern: { columns: [
-          column(8, [{ cardId: "demo-bass", beats: 4 }, { cardId: "demo-bass", beats: 4 }]),
+          // Nested Chain 2, explicitly repeated: 4 beats ×2. Each pass
+          // restarts the inner bass/arp polymeter on the bar.
+          column(8, [{ cardId: "demo-chain-inner", beats: 4, repeats: 2 }]),
+          // Parallel lane: hats run beside the nested Chain.
           column(8, [{ cardId: "demo-hats", beats: 4 }, { cardId: "demo-hats", beats: 4 }]),
-          // 6-beat column against the 8-beat columns: polymeter.
-          column(6, [{ cardId: "demo-arp", beats: 4 }, { cardId: null, beats: 2 }]),
         ] },
       },
       {
@@ -205,6 +208,34 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
           { cardId: "demo-drums", steps: steps([0]) },
         ] },
       },
+      {
+        // Inner Chain (nested inside Chain 1): bass lane against a
+        // 6-beat arp lane — polymeter. Tucked under the Filter so the
+        // demo keeps its existing footprint and fit zoom.
+        id: "demo-chain-inner", sourceId: "", sourceName: "Chain 2", duration: 0, waveform: [],
+        position: { x: col(1), y: 1440 }, color: "amber", playbackRate: 1, volumeDb: -6, loop: false,
+        sampleStart: 0, sampleEnd: 0, loopStart: 0, loopEnd: 0, mode: "pattern",
+        pattern: { columns: [
+          column(8, [{ cardId: "demo-bass", beats: 4 }, { cardId: "demo-bass", beats: 4 }]),
+          column(6, [{ cardId: "demo-arp", beats: 4 }, { cardId: null, beats: 2 }]),
+        ] },
+      },
+      {
+        // Crossfader: A = bass + hats, B = arp + drums, centered so
+        // the full demo sounds until Alex drags it.
+        id: "demo-crossfader", sourceId: "", sourceName: "Crossfader 1", duration: 0, waveform: [],
+        position: { x: col(2), y: 1440 }, color: "gray", playbackRate: 1, volumeDb: -6, loop: false,
+        sampleStart: 0, sampleEnd: 0, loopStart: 0, loopEnd: 0, mode: "empty",
+        crossfader: { a: ["demo-bass", "demo-hats"], b: ["demo-arp", "demo-drums"], position: 50 },
+      },
+    ],
+    // Scene pads: launch Intro and it auto-advances every 2 bars —
+    // nested Chain alone, then the parent Chain adds hats, then the
+    // Sequencer brings in pluck + drum groove. Full holds.
+    scenes: [
+      { name: "Intro", cards: ["demo-chain-inner"], color: "blue", bars: 2 },
+      { name: "Groove", cards: ["demo-pattern"], color: "amber", bars: 2 },
+      { name: "Full", cards: ["demo-pattern", "demo-sequencer"], color: "pink" },
     ],
     routing: {
       filters: [{ id: "demo-filter", name: "Filter 1", position: { x: col(1), y: rowY[1] }, color: "blue",

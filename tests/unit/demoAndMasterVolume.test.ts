@@ -14,11 +14,27 @@ test("demo workspace is valid: pattern refs, routes and modulation resolve", asy
   }));
   expect(demo).not.toBeNull();
   const things = demo!.soundThings.map(normalizeStoredSoundThing);
-  expect(things.map((thing) => thing.id)).toEqual(["demo-bass", "demo-hats", "demo-arp", "demo-pluck", "demo-pattern", "demo-drums", "demo-sequencer"]);
-  const pattern = things.find((thing) => thing.pattern)!;
+  expect(things.map((thing) => thing.id)).toEqual(["demo-bass", "demo-hats", "demo-arp", "demo-pluck", "demo-pattern", "demo-drums", "demo-sequencer", "demo-chain-inner", "demo-crossfader"]);
+  const pattern = things.find((thing) => thing.id === "demo-pattern")!;
   const referenced = pattern.pattern!.columns.flatMap((column) => column.cells.map((cell) => cell.cardId));
-  expect(referenced).toContain("demo-bass");
-  expect(referenced).toContain(null); // Pause cell in the polymeter column
+  // Chain 1 nests Chain 2 with an explicit repeat, hats in a parallel lane.
+  expect(pattern.pattern!.columns[0].cells).toEqual([{ cardId: "demo-chain-inner", beats: 4, repeats: 2 }]);
+  expect(referenced).toContain("demo-hats");
+  const inner = things.find((thing) => thing.id === "demo-chain-inner")!;
+  const innerRefs = inner.pattern!.columns.flatMap((column) => column.cells.map((cell) => cell.cardId));
+  expect(innerRefs).toContain("demo-bass");
+  expect(innerRefs).toContain(null); // Pause cell in the polymeter lane
+  expect(inner.pattern!.columns.map((column) => column.lengthBeats)).toEqual([8, 6]);
+  // Scenes auto-advance Intro → Groove → Full; Full holds (no bars).
+  expect(demo!.scenes).toEqual([
+    { name: "Intro", cards: ["demo-chain-inner"], color: "blue", bars: 2 },
+    { name: "Groove", cards: ["demo-pattern"], color: "amber", bars: 2 },
+    { name: "Full", cards: ["demo-pattern", "demo-sequencer"], color: "pink" },
+  ]);
+  const crossfader = things.find((thing) => thing.id === "demo-crossfader")!;
+  expect(crossfader.crossfader).toEqual({
+    a: ["demo-bass", "demo-hats"], b: ["demo-arp", "demo-drums"], position: 50,
+  });
   const soundIds = new Set(things.filter((thing) => thing.sourceId).map((thing) => thing.id));
   const cardIds = new Set(things.map((thing) => thing.id));
   const routing = validateRouting(demo!.routing, soundIds, cardIds, true, true, true, true, true, true, true);

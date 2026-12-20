@@ -7,6 +7,10 @@ test.setTimeout(60_000);
 test("demo Pattern Play actually sounds (buffers retained)", async ({ page }) => {
   await page.goto("/?demo=1");
   await readyCanvas(page);
+  // Demo fit lands on the overview knife-edge: zoom to the full card
+  // first when the overview tile is showing.
+  const zoom = page.getByRole("button", { name: "Zoom to Chain 1" });
+  if (await zoom.isVisible().catch(() => false)) await zoom.click();
   const pattern = page.getByRole("article", { name: "Chain 1" });
   await pattern.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms()),

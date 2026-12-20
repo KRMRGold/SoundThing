@@ -13,6 +13,10 @@ test("capture demo canvas and shortcuts overlay", async ({ page }) => {
   await expect(page.getByRole("article", { name: "Chain 1" })).toBeVisible();
   await page.waitForTimeout(800); // fit-view settle
   await page.screenshot({ path: "../../your_files/soundthing-demo-readme.png" });
+  await page.getByRole("button", { name: "Scenes", exact: true }).click();
+  await expect(page.getByText("Intro · 1")).toBeVisible();
+  await expect(page.getByText("Full · 2")).toBeVisible();
+  await page.screenshot({ path: "../../your_files/soundthing-demo-chain-scenes.png" });
   await page.keyboard.press("?");
   await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
   await page.screenshot({ path: "../../your_files/soundthing-shortcuts.png" });

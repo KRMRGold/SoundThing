@@ -13,8 +13,8 @@ test("crossfader assigns multiple sounds and moves members between groups", asyn
   const rms = () => page.evaluate(() => window.__soundthingTest!.rms());
   await expect.poll(rms).toBeGreaterThan(0.005);
   await page.getByLabel("Add effects or modulation").selectOption("Crossfader");
-  await page.getByRole("button", { name: "Zoom to Crossfader 1" }).click();
-  const card = page.locator(".blend-card");
+  await page.getByRole("button", { name: "Zoom to Crossfader 2" }).click();
+  const card = page.locator(".blend-card").filter({ hasText: "Crossfader 2" });
   await card.getByLabel("A · Demo bass.wav").check();
   await card.getByLabel("B · Demo hats.wav").check();
   const blend = card.getByLabel("Crossfade", { exact: true });
@@ -82,7 +82,11 @@ test("scene pads rename, reorder and automatically advance after a bar", async (
   await page.getByLabel("Rename scene").fill("Open");
   await page.getByRole("button", { name: "Rename", exact: true }).click();
   await page.locator(".pad-launch").filter({ hasText: "Open · 2" }).press("Alt+ArrowLeft");
-  await expect(page.locator(".pad-launch").first()).toContainText("Open");
+  // Demo pads (Intro/Groove/Full) sit before the captured pair, so one
+  // Alt+Left swaps Open ahead of Scene 1 rather than to the front.
+  const padNames = await page.locator(".pad-launch").allTextContents();
+  expect(padNames.findIndex(name => name.includes("Open")))
+    .toBeLessThan(padNames.findIndex(name => name.includes("Scene 1")));
   await page.getByLabel("Settings for Open").click();
   await page.getByLabel("Advance to next scene").selectOption("1");
   await page.getByLabel("Scene launch timing").selectOption("now");
@@ -156,7 +160,8 @@ test("capture a scene, cancel, then switch loops on a bar and save the reference
   const file = info.outputPath("scene.soundthing");
   await (await download).saveAs(file);
   const project = await readProjectFile(new File([new Uint8Array(await readFile(file))], "scene.soundthing"));
-  expect(project.scenes).toEqual([{ name: "Verse", cards: [project.soundThings.find(s => s.sourceName === "Demo bass.wav")!.id] }]);
+  expect(project.scenes).toHaveLength(4); // demo Intro/Groove/Full + Verse
+  expect(project.scenes).toContainEqual({ name: "Verse", cards: [project.soundThings.find(s => s.sourceName === "Demo bass.wav")!.id] });
   await page.reload();
   await readyCanvas(page);
   await scenes(page);
@@ -219,4 +224,27 @@ test("Scene strip stays open on canvas click, collapses and leaves Record usable
   expect(optionsBox!.y + optionsBox!.height).toBeLessThanOrEqual(recordBox!.y);
   expect(optionsBox!.y).toBeGreaterThanOrEqual(0);
   await page.screenshot({ path: info.outputPath("soundthing-record-scenes.png") });
+});
+
+test("demo scenes launch Intro and auto-advance through Groove to Full", async ({ page }) => {
+  test.setTimeout(60000);
+  await page.goto("/?demo=1");
+  await readyCanvas(page);
+  await scenes(page);
+  await expect(page.getByText("Intro · 1")).toBeVisible();
+  await expect(page.getByText(/2 bars →/).first()).toBeVisible();
+  await expect(page.getByText("Groove · 1")).toBeVisible();
+  await expect(page.getByText("Full · 2")).toBeVisible();
+  await page.getByText("Intro · 1").click();
+  // Intro is the nested Chain alone; it sounds, then queues Groove.
+  await expect(page.locator(".live-pad[data-live]")).toContainText("Intro", { timeout: 10000 });
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms()),
+    { timeout: 8000, intervals: [100, 200] }).toBeGreaterThan(0.003);
+  await expect(page.locator(".live-pad[data-queued]")).toContainText("Groove", { timeout: 10000 });
+  await expect(page.locator(".live-pad[data-live]")).toContainText("Groove", { timeout: 10000 });
+  await expect(page.locator(".live-pad[data-queued]")).toContainText("Full", { timeout: 10000 });
+  await expect(page.locator(".live-pad[data-live]")).toContainText("Full", { timeout: 10000 });
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms()),
+    { timeout: 8000, intervals: [100, 200] }).toBeGreaterThan(0.005);
+  await page.getByRole("button", { name: "Stop all" }).click();
 });

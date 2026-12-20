@@ -7,10 +7,16 @@ test.setTimeout(60_000);
 test("Randomize dice on every demo card rolls values in one undo step, no layout shift", async ({ page }) => {
   await page.goto("/?demo=1");
   await readyCanvas(page);
-  // Demo: bass/hats/arp/pluck samples, Pattern, Sequencer, Filter, Delay,
-  // LFO (the drum rack gets labeled knobs/pads buttons instead of a dice).
-  // 15s: every demo card must render before the count settles on slow CI.
-  await expect(page.getByRole("button", { name: "Randomize", exact: true })).toHaveCount(9, { timeout: 15_000 });
+  // Demo: bass/hats/arp/pluck samples, Chain 1 + nested Chain 2,
+  // Sequencer, Filter, Delay, LFO, Crossfader (rack gets labeled
+  // knobs/pads buttons instead of a dice). Demo fit lands on the overview knife-edge
+  // (zoom ~0.40), so zoom in to full cards before counting dice.
+  const dice = page.getByRole("button", { name: "Randomize", exact: true });
+  for (let i = 0; i < 4 && !(await dice.first().isVisible().catch(() => false)); i++) {
+    await page.getByRole("button", { name: "Zoom In" }).click();
+    await page.waitForTimeout(250);
+  }
+  await expect(dice).toHaveCount(11, { timeout: 15_000 });
 
   const filter = page.getByRole("article", { name: "Filter 1" });
   const before = await filter.innerText();

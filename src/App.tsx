@@ -5058,9 +5058,11 @@ function Canvas() {
       </div>}
       {!demoDismissed && nodes.some((node) => node.id.startsWith("demo-")) && (
         <div className="demo-banner" role="note">
-          <span>Demo project — press ▶ Play below for loops, Chain and Sequencer together. Arm Demo pluck and play its keys, tap the drum rack pads over its groove. Edit anything to make it yours.</span>
+          <span>Demo project — press ▶ Play for the full mix, or open Scenes and launch Intro: it auto-advances Intro → Groove → Full every 2 bars (nested Chain, then hats, then Sequencer + drums). Drag the Crossfader, arm Demo pluck and play its keys. Edit anything to make it yours.</span>
           <button type="button" className="toolbar-button" onClick={() => {
             editNodes((current) => current.filter((node) => !node.id.startsWith("demo-")));
+            setScenes((current) => current.filter((scene) =>
+              !scene.cards.some((id) => id.startsWith("demo-"))));
             setDemoDismissed(true);
           }}>Clear demo</button>
           <button type="button" className="toolbar-button" aria-label="Dismiss demo banner"

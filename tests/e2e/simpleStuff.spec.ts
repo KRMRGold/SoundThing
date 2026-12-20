@@ -12,7 +12,7 @@ test("demo project loads on first run, clears, and does not return", async ({ pa
   await expect(page.getByRole("article", { name: "Demo drums.wav" })).toBeVisible();
   await expect(page.getByRole("article", { name: "Filter 1" })).toBeVisible();
   await expect(page.getByRole("article", { name: "LFO 1" })).toBeVisible();
-  await expect(page.getByText(/Demo project — press ▶ Play below/)).toBeVisible();
+  await expect(page.getByText(/Demo project — press ▶ Play for the full mix/)).toBeVisible();
   // Bottom transport Play sounds the whole demo (loops + Pattern + Sequencer).
   await page.getByRole("button", { name: "Play all", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms()),
