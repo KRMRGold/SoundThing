@@ -16,6 +16,6 @@ installWorkspaceTheme();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    {new URLSearchParams(window.location.search).get("playground") === "1" ? <AppearancePlayground /> : <App />}
+    {(()=>{const q=new URLSearchParams(window.location.search);return q.get("playground")==="1"||q.get("preview")==="true"||q.get("preview")==="1";})() ? <AppearancePlayground /> : <App />}
   </React.StrictMode>,
 );

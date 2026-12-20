@@ -142,7 +142,7 @@ test("accepted card appearance is the live and playground default", async ({page
     await expect(page.getByRole("slider",{name,exact:true})).toHaveValue(value);
   }
   const sample=page.getByRole("article",{name:"Sound",exact:true});
-  await expect(sample).toHaveCSS("width","530px");
+  await expect(sample).toHaveCSS("width","614px"); // merged sound card: 530 + 84 wide layout, like the workspace
   await expect(sample.locator(".waveform-editor").first()).toHaveCSS("height","80px");
   const rack=page.locator(".playground-canvas .react-flow__node[data-id=preview-rack]");
   await expect(rack.locator(".drum-pads")).toHaveCSS("gap","0px");
@@ -323,6 +323,26 @@ test("playground previews recent chrome and Theme/UI controls affect it", async 
   await expect(sequencer.getByRole("button",{name:"Drum rack step 1",exact:true})).toHaveAttribute("aria-pressed","true");
   // Bottom transport + toast + master EQ panel.
   const footer=page.locator(".playground-statusbar");
+  // Scenes menu (real panel): opens upward, outside click closes it.
+  await footer.getByRole("button",{name:"Scenes",exact:true}).click();
+  await expect(footer.getByRole("group",{name:"Live scenes"})).toBeVisible();
+  await expect(footer.getByRole("button",{name:"Scene 1 · 2",exact:true})).toBeVisible();
+  await page.mouse.click(700,300);
+  await expect(footer.getByRole("group",{name:"Live scenes"})).toHaveCount(0);
+  // Record options popover opens upward from the bottom transport.
+  await footer.locator(".record-menu summary").click();
+  const recordOptions=footer.locator(".record-options");
+  await expect(recordOptions).toBeVisible();
+  const recordBox=(await recordOptions.boundingBox())!;
+  const summaryBox=(await footer.locator(".record-menu summary").boundingBox())!;
+  expect(recordBox.y+recordBox.height).toBeLessThanOrEqual(summaryBox.y+1);
+  await expect(footer.getByLabel("Recording source")).toBeVisible();
+  await footer.locator(".record-menu summary").click();
+  // Perform + Wires in View, like the workspace.
+  await topbar.getByRole("button",{name:"Perform",exact:true}).click();
+  await expect(page.locator(".playground-canvas")).toHaveAttribute("data-performance-mode","true");
+  await topbar.getByRole("button",{name:"Perform",exact:true}).click();
+  await expect(topbar.getByText("Wires",{exact:true})).toBeVisible();
   await expect(footer.getByRole("button",{name:"Play all"})).toBeVisible();
   await footer.getByRole("button",{name:"Panic",exact:true}).click();
   await expect(page.locator(".playground-toast")).toHaveText("Panic — all sound stopped");
@@ -353,6 +373,8 @@ test("playground previews recent chrome and Theme/UI controls affect it", async 
   const tile=page.getByRole("group",{name:"Overview tile example"});
   await expect(tile.getByRole("button",{name:"Arm",exact:true})).toHaveAttribute("aria-pressed","true");
   await expect(tile.getByRole("button",{name:"Play groove",exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Randomize knobs example"})).toBeVisible();
+  await expect(page.getByText(/Demo project — press/)).toBeVisible();
   await page.getByRole("slider",{name:"Sensitivity example"}).fill("80");
   await expect(page.getByRole("slider",{name:"Sensitivity example"})).toHaveValue("80");
   const step=page.getByRole("button",{name:"Example step 2",exact:true});
@@ -374,4 +396,10 @@ test("playground previews recent chrome and Theme/UI controls affect it", async 
   await page.getByRole("button",{name:"Fit view",exact:true}).click();
   await expect(page.locator(".playground-canvas .card-overview").first()).toBeVisible();
   await expect(page.locator(".playground-canvas .overview-arm[aria-pressed=true]").first()).toBeVisible();
+});
+
+test("preview=true alias opens the playground",async({page})=>{
+  await page.goto("/?preview=true");
+  await expect(page.getByRole("complementary",{name:"Appearance controls"})).toBeVisible({timeout:15_000});
+  await expect(page.locator(".app-shell")).toHaveCount(0);
 });

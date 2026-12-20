@@ -18,6 +18,8 @@ import { themeColors, readThemes, normalizeTheme, saveTheme, themeEvent, themeSt
 import { defaultInstrument } from "./audio/instrumentSettings";
 import { makePad, normalizeDrumRack } from "./audio/drumRack";
 import { randomizedCard } from "./audio/randomize";
+import { ScenePanel } from "./components/ScenePanel";
+import type { Scene } from "./audio/scenes";
 
 const nodeTypes: NodeTypes = { soundThing: CanvasCard };
 const storageKey = "soundthing-appearance-playground-v1";
@@ -153,6 +155,10 @@ function Playground() {
   const [masterEq,setMasterEq] = useState<EqSettings>({...defaultEq,bands:[{frequency:100,gainDb:5,q:0.7},{frequency:400,gainDb:-4,q:1.2},{frequency:1600,gainDb:6,q:1},{frequency:6400,gainDb:3,q:0.7}]});
   const [enabledInputs,setEnabledInputs] = useState<ReadonlySet<string>>(new Set(["usb-1","usb-2"]));
   const [exampleSensitivity,setExampleSensitivity] = useState(60);
+  const [scenes,setScenes] = useState<Scene[]>([{name:"Scene 1",cards:["preview-sample","preview-rack"]},{name:"Scene 2",cards:["preview-instrument","preview-sequencer"]}]);
+  const [queuedScene,setQueuedScene] = useState<Scene|null>(null);
+  const [perform,setPerform] = useState(false);
+  const [recordSource,setRecordSource] = useState("master");
   const [exampleSteps,setExampleSteps] = useState<boolean[]>(Array.from({length:16},(_,i)=>i%4===0||i===14));
   const { fitView, getViewport } = useReactFlow<SoundThingNode>();
   const patch = useCallback((id:string,change:Partial<SoundThingData> | ((data:SoundThingData)=>Partial<SoundThingData>)) => {
@@ -184,7 +190,7 @@ function Playground() {
   }),[patch,setNodes]);
   const resetCards = useCallback(()=>{
     setLocked(new Set());
-    setNodes(examples.map((e,i)=>makeNode(e.id,e.name,e.data,{x:(i%defaults.columns)*(defaults.width+defaults.gap),y:Math.floor(i/defaults.columns)*760})));
+    setNodes(examples.map((e,i)=>makeNode(e.id,e.name,e.data,{x:(i%defaults.columns)*(defaults.width+84+defaults.gap),y:Math.floor(i/defaults.columns)*760})));
   },[makeNode,setNodes]);
   useEffect(()=>{resetCards();},[resetCards]);
   useEffect(()=>{try{localStorage.setItem(storageKey,JSON.stringify({...appearance,tab}));}catch{setStorageNotice("Appearance storage unavailable; export to keep changes.");}},[appearance,tab]);
@@ -200,7 +206,7 @@ function Playground() {
         const col=i%appearance.columns;
         if(i && !col){rowY+=rowHeight+appearance.gap;rowHeight=0;}
         rowHeight=Math.max(rowHeight,node.measured?.height??appearance.height,appearance.height);
-        return {...node,position:{x:col*(appearance.width+appearance.gap),y:rowY}};
+        return {...node,position:{x:col*(appearance.width+84+appearance.gap),y:rowY}};
       });
     });
     requestAnimationFrame(()=>requestAnimationFrame(()=>void fitView({padding:0.12,duration:180})));
@@ -282,6 +288,15 @@ function Playground() {
             onClick={()=>setNodes(current=>current.map(n=>n.selected?n:{...n,selected:true}))}>Select all</button>
           <button type="button" className="toolbar-button" disabled={!nodes.some(n=>n.selected)}
             onClick={()=>void fitView({nodes:nodes.filter(n=>n.selected).map(n=>({id:n.id})),padding:0.15,duration:180})}>Zoom selection</button>
+          <button type="button" className="toolbar-button" aria-pressed={perform}
+            title="Hide detailed editing controls while performing" onClick={()=>setPerform(v=>!v)}>Perform</button>
+          <details className="wire-visibility">
+            <summary className="toolbar-button">Wires</summary>
+            <div className="wire-visibility-menu">
+              <label><input type="checkbox" checked={appearance.wires}
+                onChange={e=>update("wires",e.target.checked)} />Show wires</label>
+            </div>
+          </details>
           <button type="button" className="toolbar-button" aria-label="Settings" title="Settings" aria-expanded={settingsOpen}
             aria-controls="playground-settings-panel" onClick={()=>setSettingsOpen(open=>!open)}>⚙</button>
           <button type="button" className="toolbar-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"
@@ -376,6 +391,21 @@ function Playground() {
                   onClick={()=>setExampleSteps(current=>current.map((v,i)=>i===step?!v:v))}/>)}
               </div>
             </div>
+            <div className="component-row component-stack"><span>Rack randomize + waveform</span>
+              <div>
+                <button type="button" className="card-action rack-randomize" aria-label="Randomize knobs example" onClick={()=>showToast("Randomize knobs (preview)")}><span aria-hidden="true">⚄</span><span>Knobs</span></button>{" "}
+                <button type="button" className="card-action rack-randomize" aria-label="Randomize pads example" onClick={()=>showToast("Randomize pads (preview)")}><span aria-hidden="true">⚄</span><span>Pads</span></button>{" "}
+                <button type="button" className="card-action" onClick={()=>showToast("Waveform Select all (preview)")}>Select all</button>{" "}
+                <button type="button" className="card-action" onClick={()=>showToast("Zoom to selection (preview)")}>Zoom to selection</button>
+              </div>
+              <small>Dice with Knobs/Pads below on the rack; waveform Select all sits left of Zoom to selection.</small>
+            </div>
+            <div className="component-row component-stack"><span>Demo banner</span>
+              <div className="demo-banner" style={{position:"static",transform:"none"}} role="status">
+                <span>Demo project — press ▶ Play below for loops, Pattern and Sequencer together. Arm Demo pluck and play its keys, tap the drum rack pads over its groove. Edit anything to make it yours.</span>
+                <button type="button" className="toolbar-button" onClick={()=>showToast("Demo dismissed (preview)")}>Clear demo</button>
+              </div>
+            </div>
             <div className="component-row component-stack"><span>Toast + scrollbar</span>
               <div className="status-toast playground-toast-example" role="status">Panic — all sound stopped</div>
               <div className="playground-scroll-example" aria-label="Scrollbar example" tabIndex={0}>
@@ -401,7 +431,7 @@ function Playground() {
           <button className="toolbar-button" onClick={()=>void fitView({padding:0.12,duration:180})}>Fit view</button>
           <button className="toolbar-button" onClick={resetCards}>Reset cards</button>
         </div>
-        <div className="playground-canvas" aria-label="Preview canvas">
+        <div className="playground-canvas" aria-label="Preview canvas" data-performance-mode={perform||undefined}>
           <instrumentRouting.Provider value={{armedId,receiverId:armedId??undefined,midiInput:false}}>
           <routingControls.Provider value={context}>
           <patternSourcesContext.Provider value={[{id:"preview-sample",name:"Sound",kind:"Sound",color:"green"},{id:"preview-rack",name:"Drum rack",kind:"Drum rack",color:"blue"},{id:"preview-instrument",name:"Sound 2",kind:"Sound",color:"purple"}]}>
@@ -480,7 +510,7 @@ function Playground() {
               <div className="shortcuts-head"><h2>Keyboard shortcuts</h2>
                 <button type="button" className="toolbar-button" aria-label="Close keyboard shortcuts" onClick={()=>setShortcutsOpen(false)}>×</button></div>
               <dl className="shortcuts-list">
-                {[["W A S D","Pan canvas (Shift: fast)"],["Shift + F","Zoom to selected card(s)"],
+                {[["W A S D","Pan canvas (Shift: fast)"],["Ctrl/⌘ + A","Select all cards"],["Shift + F","Zoom to selected card(s)"],
                   ["Right-click wire","Wire menu with Delete"],["?","This shortcuts list"],
                   ["Ctrl/⌘ + S","Save (Shift: Save As)"],["Ctrl/⌘ + Z","Undo"],["Esc","Close menus and dialogs"]]
                   .map(([keys,what])=><div key={keys}><dt>{keys}</dt><dd>{what}</dd></div>)}
@@ -496,11 +526,27 @@ function Playground() {
               onClick={()=>{setTransportPlaying(true);showToast("Playing all (preview)");}}>▶ Play</button>
             <button type="button" className="toolbar-button" aria-label="Stop all"
               onClick={()=>{setTransportPlaying(false);showToast("Stopped (preview)");}}>■ Stop</button>
+            <ScenePanel scenes={scenes} queued={queuedScene} disabled={false}
+              capture={name=>{const scene={name:name.trim()||`Scene ${scenes.length+1}`,cards:nodes.filter(n=>n.selected).map(n=>n.id)};
+                if(!scene.cards.length){showToast("Select cards to capture a scene (preview)");return false;}
+                if(scenes.some(x=>x.name===scene.name)){showToast("Choose a different scene name.");return false;}
+                setScenes(current=>[...current,scene]);showToast(`${scene.name} captured (preview)`);return true;}}
+              launch={scene=>{setQueuedScene(current=>current===scene?null:scene);showToast(queuedScene===scene?"Scene launch cancelled":`${scene.name} queued for next bar (preview)`);}}
+              remove={scene=>{if(queuedScene===scene)setQueuedScene(null);setScenes(current=>current.filter(x=>x!==scene));}} />
             <button type="button" className="toolbar-button click-toggle" aria-label="Metronome" aria-pressed={metronome}
               onClick={()=>setMetronome(v=>!v)}>Metronome</button>
             <button type="button" className="toolbar-button click-toggle" aria-label="Recording count-in" aria-pressed={countIn}
               onClick={()=>setCountIn(v=>!v)}>Count-in</button>
-            <button type="button" className="toolbar-button transport-rec" onClick={()=>showToast("Record (preview)")}>● Record</button>
+            <details className="record-menu">
+              <summary className="toolbar-button record-button"><span className="record-dot" aria-hidden="true" />Record</summary>
+              <div className="record-options">
+                <label>Source <select aria-label="Recording source" value={recordSource} onChange={e=>setRecordSource(e.target.value)}>
+                  <option value="master">SoundThing</option><option value="mic">Microphone / audio input</option><option value="share">Shared audio</option>
+                </select></label>
+                {recordSource!=="master"&&<label><input type="checkbox" defaultChecked /> Include SoundThing</label>}
+                <button type="button" className="toolbar-button primary" onClick={()=>showToast("Record (preview)")}>Start recording</button>
+              </div>
+            </details>
             <button type="button" className="toolbar-button panic-button"
               onClick={()=>{setTransportPlaying(false);showToast("Panic — all sound stopped");}}>Panic</button>
           </div>

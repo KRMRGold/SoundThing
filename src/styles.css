@@ -1253,6 +1253,20 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .playground-canvas .react-flow { background:var(--pg-canvas); }
 .playground-canvas .sound-thing { --card-width:var(--pg-width); --card-control-height:var(--pg-control); --knob-accent:var(--pg-accent); min-height:var(--pg-height); padding:var(--pg-padding); border-radius:var(--pg-radius); background:var(--pg-card-background); color:var(--pg-text); border-color:var(--pg-border); box-shadow:0 12px 35px rgb(0 0 0 / var(--pg-shadow-alpha)); }
 .playground-canvas .sound-thing.card-compact { min-height:0; }
+/* Match the workspace: merged sound cards render one grid pitch wider
+   (614px at default), racks +270 and blank/New Sound 1.2x, all following
+   the Card width slider instead of the fixed design width. */
+@media (min-width: 760px) {
+  .playground-canvas .sample-card:not([data-narrow]) { --card-width:calc(var(--pg-width) + 84px); }
+  .playground-canvas .sample-card .card-performance { justify-content:space-between; gap:4px; padding-bottom:0; }
+  .playground-canvas .sample-card .instrument-envelope { display:grid; grid-template-columns:38% 1fr; column-gap:12px; margin-top:6px; }
+  .playground-canvas .sample-card .envelope-controls { display:contents; }
+  .playground-canvas .sample-card .envelope-graph { grid-column:1; grid-row:1 / 6; height:100%; min-height:0; }
+  .playground-canvas .sample-card .envelope-control { grid-column:2; }
+}
+.playground-canvas .sound-thing.drum-rack { --card-width:calc(var(--pg-width) + 270px); }
+.playground-canvas .blank-card { --card-width:calc(var(--pg-width) * 1.2); }
+.playground-canvas[data-performance-mode] :is(.sample-trim, .sampler-readout, .card-details, .card-source-actions, .rack-details, .pad-controls, .instrument-controls details, .automation-values, .modulation-picker, .modulation-maps, .pattern-add, .reverb-impulse, .impulse-drop, .limiter-visual, .eq-graph) { display:none; }
 .playground-canvas .effect-card { --knob-accent:var(--pg-effect); border-color:var(--pg-effect); }
 .playground-canvas .modulation-card { --knob-accent:var(--pg-modulation); border-color:var(--pg-modulation); }
 .playground-canvas .sound-thing:has([data-card-color]) { border-color:var(--card-tint); }
