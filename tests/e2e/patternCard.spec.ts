@@ -60,6 +60,40 @@ test("compact Chain number fields hide native increment arrows and keep keyboard
   await expect(length).toHaveValue("16.25");
 });
 
+test("Chain lane scrollbar matches Settings/Files and wheel scrolls it sideways", async ({ page }) => {
+  await dropAudio(page, { name: "tone.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })) });
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
+  const pattern = page.locator(".pattern-card");
+  await pattern.getByLabel("Add column").selectOption({ label: "Sound · tone.wav" });
+  for (let i = 0; i < 6; i += 1) {
+    await pattern.getByLabel("Add cell to column 1").selectOption({ label: "Sound · tone.wav" });
+  }
+  const lane = pattern.locator(".pattern-cells");
+  await expect.poll(() => lane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(100);
+  // Same thin muted bar as Settings/Files.
+  const style = await lane.evaluate((el) => {
+    const computed = getComputedStyle(el);
+    const bar = getComputedStyle(el, "::-webkit-scrollbar");
+    const thumb = getComputedStyle(el, "::-webkit-scrollbar-thumb");
+    return { width: computed.scrollbarWidth, color: computed.scrollbarColor,
+      barHeight: bar.height, thumb: thumb.backgroundColor, radius: thumb.borderTopLeftRadius };
+  });
+  expect(style.width).toBe("thin");
+  expect(style.barHeight).toBe("8px");
+  expect(style.radius).toBe("4px");
+  expect(style.color).toContain(style.thumb);
+  // Hovering the lane, wheel scrolls sideways instead of zooming canvas.
+  const viewport = page.locator(".react-flow__viewport");
+  const transformBefore = await viewport.evaluate((el) => (el as HTMLElement).style.transform);
+  await lane.hover();
+  await page.mouse.wheel(0, 300);
+  await expect.poll(() => lane.evaluate((el) => el.scrollLeft)).toBeGreaterThan(50);
+  expect(await viewport.evaluate((el) => (el as HTMLElement).style.transform)).toBe(transformBefore);
+  await page.mouse.wheel(0, -300);
+  await expect.poll(() => lane.evaluate((el) => el.scrollLeft)).toBe(0);
+});
+
 test("a parent starts a Sequencer through a child Chain and releases it on Stop", async ({ page }) => {
   test.setTimeout(60000);
   await dropAudio(page, { name: "step.wav", mimeType: "audio/wav",

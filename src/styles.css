@@ -523,7 +523,11 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .pattern-card .pattern-columns { grid-template-columns: minmax(0,1fr); gap: 8px; }
 .pattern-card .pattern-column { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px; padding: 7px; }
 .pattern-card .pattern-column-head { max-width: 96px; }
-.pattern-card .pattern-cells { grid-column: 1 / -1; display: flex; gap: 14px; overflow-x: auto; padding-bottom: 3px; }
+.pattern-card .pattern-cells { grid-column: 1 / -1; display: flex; gap: 14px; overflow-x: auto; padding-bottom: 3px;
+  scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
+.pattern-card .pattern-cells::-webkit-scrollbar { width: 8px; height: 8px; }
+.pattern-card .pattern-cells::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 4px; }
+.pattern-card .pattern-cells::-webkit-scrollbar-track { background: transparent; }
 .pattern-card .pattern-cell { flex: 0 0 146px; position: relative; border-radius: 6px; }
 .pattern-card .pattern-cell:not(:last-child)::after { content: "›"; position: absolute; right: -12px; top: 12px; color: var(--design-muted); }
 .pattern-card .pattern-cell-controls { justify-content: space-between; flex-wrap: nowrap; }
@@ -1531,11 +1535,11 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
   scrollbar-width:thin; scrollbar-color:var(--pg-muted) transparent; }
 .appearance-playground .playground-files-panel { left:0; border-right:1px solid var(--pg-border); }
 .appearance-playground .playground-settings-panel { right:0; border-left:1px solid var(--pg-border); }
-.appearance-playground :is(.files-panel,.files-list,.settings-panel,.shortcuts-panel,.playground-scroll-example) {
+.appearance-playground :is(.files-panel,.files-list,.settings-panel,.shortcuts-panel,.playground-scroll-example,.pattern-card .pattern-cells) {
   scrollbar-width:thin; scrollbar-color:var(--pg-muted) transparent; }
-.appearance-playground :is(.files-panel,.files-list,.settings-panel,.shortcuts-panel,.playground-scroll-example)::-webkit-scrollbar { width:8px; height:8px; }
-.appearance-playground :is(.files-panel,.files-list,.settings-panel,.shortcuts-panel,.playground-scroll-example)::-webkit-scrollbar-thumb { background:var(--pg-muted); border-radius:4px; }
-.appearance-playground :is(.files-panel,.files-list,.settings-panel,.shortcuts-panel,.playground-scroll-example)::-webkit-scrollbar-track { background:transparent; }
+.appearance-playground :is(.files-panel,.files-list,.settings-panel,.shortcuts-panel,.playground-scroll-example,.pattern-card .pattern-cells)::-webkit-scrollbar { width:8px; height:8px; }
+.appearance-playground :is(.files-panel,.files-list,.settings-panel,.shortcuts-panel,.playground-scroll-example,.pattern-card .pattern-cells)::-webkit-scrollbar-thumb { background:var(--pg-muted); border-radius:4px; }
+.appearance-playground :is(.files-panel,.files-list,.settings-panel,.shortcuts-panel,.playground-scroll-example,.pattern-card .pattern-cells)::-webkit-scrollbar-track { background:transparent; }
 .appearance-playground .files-entry { color:var(--pg-text); min-height:var(--pg-control); font-size:calc(var(--pg-font) + 1px); }
 .appearance-playground .files-entry:is(:hover,:focus-visible),.appearance-playground .files-entry[aria-current] {
   background:color-mix(in srgb,var(--pg-accent) 18%,var(--pg-panel)); }

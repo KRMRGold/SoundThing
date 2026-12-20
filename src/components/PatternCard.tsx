@@ -1,6 +1,6 @@
 import { blockedChildren, type ChainNode } from "../audio/chainGraph";
 import { useReactFlow } from "@xyflow/react";
-import { createContext, useContext, useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { createContext, useContext, useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import {
   addPatternCell, addPatternColumn, maxPatternBeats, maxPatternEntries,
   minPatternBeats, movePatternCellTo, movePatternColumn, patternBpm, patternEntryCount,
@@ -230,7 +230,20 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                   max={maxPatternBeats} step={minPatternBeats} value={column.lengthBeats}
                   onCommit={(length) => onChange(updatePatternColumnLength(settings, columnIndex, length))} />
               </label>
-              <ol className="pattern-cells">
+              <ol className="pattern-cells" onWheel={(event: ReactWheelEvent<HTMLOListElement>) => {
+                // Hovering a lane, the mouse wheel scrolls it sideways
+                // (the canvas wheel handler steps aside while it can).
+                const lane = event.currentTarget;
+                const raw = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+                const delta = event.deltaMode === 1 ? raw * 33
+                  : event.deltaMode === 2 ? raw * lane.clientWidth : raw;
+                const max = lane.scrollWidth - lane.clientWidth;
+                if (!delta || max <= 1) return;
+                const next = Math.max(0, Math.min(max, lane.scrollLeft + delta));
+                if (next === lane.scrollLeft) return;
+                lane.scrollLeft = next;
+                event.preventDefault(); event.stopPropagation();
+              }}>
                 {column.cells.map((cell, cellIndex) => {
                   const source = cell.cardId ? names.get(cell.cardId) : undefined;
                   const baseLabel = cell.cardId === null ? "Pause" : source ? source.name : "Missing card";

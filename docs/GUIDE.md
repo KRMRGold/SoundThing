@@ -90,7 +90,7 @@ Every playable loop surface has a **SYNC** strip; on sound cards it is part of t
 
 ## Chain card
 
-Choose **Chain** in the toolbar, then **+ First step**. Pick a sound, rack, Sequencer or another Chain. Use **+ Step** to continue to the right or **+ Pause** for silence. Drag a step by its name to move it, or focus the name and use Alt + Left/Right. Alt + Up/Down moves it to another lane.
+Choose **Chain** in the toolbar, then **+ First step**. Pick a sound, rack, Sequencer or another Chain. Use **+ Step** to continue to the right or **+ Pause** for silence. Drag a step by its name to move it, or focus the name and use Alt + Left/Right. Alt + Up/Down moves it to another lane. Hovering a lane, the mouse wheel scrolls it sideways (its scrollbar matches Settings/Files); at either end the wheel zooms the canvas again.
 
 - **bt** sets beats per pass. **×** sets how many passes to play. A four-beat step at ×2 lasts eight beats. The next step starts after those eight beats. Explicit repeats restart the source. Adjacent copies with no repeats keep the original continuous playback.
 - **+ Parallel lane** adds an independent loop. **Length** sets the loop in beats, up to 64. Shortening it cuts off later steps. A longer length leaves a silent tail. **M** mutes one step and **■** stops one lane.

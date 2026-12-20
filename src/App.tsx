@@ -4493,6 +4493,15 @@ function Canvas() {
   const onCanvasWheel = useCallback((event: React.WheelEvent) => {
     const target = event.target instanceof Element ? event.target : null;
     if (!target || target.closest(".react-flow__controls, .react-flow__minimap, .settings-panel, .files-panel, select, .waveform-editor")) return;
+    // Hovering a Chain lane scrolls it sideways with the wheel instead of
+    // zooming, while the lane can still move in that direction.
+    const lane = target.closest<HTMLElement>(".pattern-card .pattern-cells");
+    if (lane && lane.scrollWidth > lane.clientWidth + 1) {
+      const raw = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      const canScroll = raw < 0 ? lane.scrollLeft > 0
+        : lane.scrollLeft + lane.clientWidth < lane.scrollWidth - 1;
+      if (canScroll) return;
+    }
     let element: Element | null = target;
     while (element && !element.classList.contains("canvas-wrap")) {
       const style = window.getComputedStyle(element);
