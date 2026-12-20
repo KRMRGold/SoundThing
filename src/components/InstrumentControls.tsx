@@ -30,6 +30,7 @@ export default function InstrumentControls({ target, onError, onChange, previewO
   useLayoutEffect(() => {
     if (canRetuneInstrument(current.current, target)) {
       if (current.current.instrument.tune !== settings.tune) bank.current?.setTuning(settings.tune ?? 0);
+      if ((current.current.tempoRate ?? 1) !== (target.tempoRate ?? 1)) bank.current?.setTempoRate(target.tempoRate ?? 1);
     } else {
       revision.current += 1;
       bank.current?.dispose();
@@ -80,6 +81,7 @@ export default function InstrumentControls({ target, onError, onChange, previewO
       try {
         if (!bank.current || bank.current.isDisposed) bank.current = openInstrumentBank(current.current);
         const { instrument } = current.current;
+        bank.current.setTempoRate(current.current.tempoRate ?? 1);
         applyModulatedVoice(bank.current, current.current);
         const voice = bank.current.noteOn(note, 1 - instrument.velocitySensitivity * 0.2);
         if (instrument.hold === "play-through") return;

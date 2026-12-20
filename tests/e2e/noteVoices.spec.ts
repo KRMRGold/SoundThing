@@ -5,7 +5,7 @@ import { readyCanvas } from "../fixtures/canvasActions";
 const sampleRate = 24_000;
 const tones = makeToneWav({ segments: [440, 880, 1320].map((freq) => ({ freq, seconds: 1 })) });
 
-async function renderNotes(page: Page, scenario: "pitch" | "hold" | "polyphony" | "early-release" | "future-steal" | "adsr" | "fades" | "gate", note = 60) {
+async function renderNotes(page: Page, scenario: "pitch" | "hold" | "polyphony" | "early-release" | "future-steal" | "adsr" | "fades" | "gate" | "tempo", note = 60) {
   return page.evaluate(async ({ bytes, sampleRate, scenario, note }) => {
     const { createNoteVoiceBank, disposeAudioEngine, hasAudioInUse, registerAudioSource } = await import("/src/audio/engine.ts");
     const wav = new Blob([Uint8Array.from(atob(bytes), (character) => character.charCodeAt(0))], { type: "audio/wav" });
@@ -17,8 +17,9 @@ async function renderNotes(page: Page, scenario: "pitch" | "hold" | "polyphony" 
         await registerAudioSource("voice-source", wav);
         bank = createNoteVoiceBank("voice-source", {
           rootNote: 60, sampleStart: scenario === "hold" ? 1.8 : 1.1,
-          sampleEnd: scenario === "hold" ? 2 : scenario === "pitch" ? 1.4 : 1.3,
-          loop: scenario !== "pitch" && scenario !== "fades", polyphony: scenario === "future-steal" ? 1 : 16, release: 0.04,
+          sampleEnd: scenario === "hold" ? 2 : scenario === "pitch" || scenario === "tempo" ? 1.4 : 1.3,
+          loop: scenario !== "pitch" && scenario !== "fades" && scenario !== "tempo",
+          ...(scenario === "tempo" && { tempoRate: 2 }), polyphony: scenario === "future-steal" ? 1 : 16, release: 0.04,
           attack: scenario === "early-release" ? 0.1 : 0.005,
           ...(scenario === "adsr" && { attack: 0.05, decay: 0.15, sustain: 0.25 }),
           ...(scenario === "fades" && { attack: 0, fadeIn: 0.06, fadeOut: 0.06 }),
@@ -26,6 +27,7 @@ async function renderNotes(page: Page, scenario: "pitch" | "hold" | "polyphony" 
         });
         switch (scenario) {
           case "pitch":
+          case "tempo":
           case "fades":
             bank.noteOn(note, 0.75, 0.05);
             break;
@@ -250,5 +252,16 @@ test("gate length caps a held looping voice into its release stage", async ({ pa
   const { samples, voicesAfter } = await renderNotes(page, "gate");
   expect(rms(samples, 0.06, 0.09)).toBeGreaterThan(0.07);
   expect(rms(samples, 0.2, 0.84)).toBeLessThan(0.0005);
+  expect(voicesAfter).toBe(0);
+});
+
+test("card tempo rate scales note duration and pitch like the loop side", async ({ page }) => {
+  // Root note, 0.3s region at 880Hz, tempoRate 2 (BPM knob doubled):
+  // sounds at 1760Hz and ends after 0.15s instead of 0.3s.
+  const { samples, voicesAfter } = await renderNotes(page, "tempo");
+  expect(amplitude(samples, 1760, 0.065, 0.19)).toBeGreaterThan(0.1);
+  expect(amplitude(samples, 880, 0.065, 0.19)).toBeLessThan(0.02);
+  expect(rms(samples, 0.185, 0.198)).toBeGreaterThan(0.07);
+  expect(rms(samples, 0.21, 0.84)).toBeLessThan(0.0005);
   expect(voicesAfter).toBe(0);
 });

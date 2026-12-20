@@ -22,6 +22,8 @@ export type InstrumentTarget = SampleFades & {
   sampleEnd: number;
   volumeDb: number;
   instrument: InstrumentSettings;
+  // Effective card BPM ratio (manual rate, or master/original under SYNC).
+  tempoRate?: number;
 };
 
 // Undefined slots (WASD, reserved for panning) map to "" — never a code.
@@ -58,9 +60,9 @@ export function applyModulatedVoice(bank: Bank, target: InstrumentTarget) {
   });
 }
 
-export function openInstrumentBank({ id, sourceId, instrument, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb }: InstrumentTarget) {
+export function openInstrumentBank({ id, sourceId, instrument, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb, tempoRate }: InstrumentTarget) {
   return createInstrumentVoiceBank(id, sourceId, {
-    ...instrument, loop: instrument.hold === "loop", fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb,
+    ...instrument, loop: instrument.hold === "loop", fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb, tempoRate,
   });
 }
 
@@ -108,7 +110,10 @@ export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message:
       && previous.every((entry, index) => sameTargetShape(entry, next[index]))) {
       targets.current = next;
       for (const entry of next) {
-        if ("instrument" in entry) banks.current.get(entry.id)?.setTuning(entry.instrument.tune ?? 0);
+        if ("instrument" in entry) {
+          banks.current.get(entry.id)?.setTuning(entry.instrument.tune ?? 0);
+          banks.current.get(entry.id)?.setTempoRate(entry.tempoRate ?? 1);
+        }
       }
       return;
     }
@@ -169,6 +174,7 @@ export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message:
             bank.setPitchBend(bend.current);
             banks.current.set(active.id, bank);
           }
+          bank.setTempoRate(active.tempoRate ?? 1);
           applyModulatedVoice(bank, active);
           const voice = bank.noteOn(note, 1 - active.instrument.velocitySensitivity * (1 - velocity));
           if (press.gated) press.releases.push(voice.release);

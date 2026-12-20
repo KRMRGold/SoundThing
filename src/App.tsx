@@ -304,6 +304,14 @@ function loopPlaybackBpm(data: SoundThingData, tempo: SampleTempo, masterBpm: nu
   return tempo.sync === "repitch" ? masterBpm : tempo.originalBpm * data.playbackRate;
 }
 
+// One card, one tempo: instrument notes play/loop at the same speed
+// ratio as the loop side. Manual BPM knob = playbackRate; SYNC repitch
+// = master/original (linked loops keep playbackRate updated to match).
+function cardTempoRate(data: SoundThingData, masterBpm: number) {
+  const tempo = sampleLoopTempo(data);
+  return tempo?.sync === "repitch" ? masterBpm / tempo.originalBpm : data.playbackRate;
+}
+
 function proposedSyncLink(nodes: SoundThingNode[], targetId: string, referenceId: string, bpm: number) {
   if (targetId === referenceId) return;
   const tempo = sampleLoopTempo(nodes.find((node) => node.id === targetId)?.data);
@@ -668,7 +676,8 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           commitOnRelease onChange={value => data.onSettingsChange(id, { loopCrossfadeMs: value < 0 ? undefined : value })} />}
       </div>}
       {!rack && instrument && <InstrumentControls previewOnly={data.previewOnly} target={{ id, sourceId: data.sourceId, instrument, volumeDb: data.volumeDb,
-        sampleStart: data.sampleStart, sampleEnd: data.sampleEnd, fadeIn: data.fadeIn, fadeOut: data.fadeOut, fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve }}
+        sampleStart: data.sampleStart, sampleEnd: data.sampleEnd, fadeIn: data.fadeIn, fadeOut: data.fadeOut, fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve,
+        tempoRate: cardTempoRate(data, masterBpm) }}
         onError={data.onPianoError} onChange={(changes) => data.onInstrumentChange(id, changes)} />}
       </div>}
       {!empty && (!rack || effects.length > 0 || hasNotePorts) && <div className="card-utilities">
@@ -1431,10 +1440,10 @@ function Canvas() {
       if (data.rack) return [{ id, sourceId: data.sourceId, sampleEnd: data.sampleEnd, volumeDb: data.volumeDb, rack: data.rack }];
       if (data.instrument) return [{ id, sourceId: data.sourceId, sampleStart: data.sampleStart, sampleEnd: data.sampleEnd,
         volumeDb: data.volumeDb, instrument: data.instrument, fadeIn: data.fadeIn, fadeOut: data.fadeOut,
-        fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve }];
+        fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, tempoRate: cardTempoRate(data, masterBpm) }];
       return [];
     });
-  }, [receiver, cardContents]);
+  }, [receiver, cardContents, masterBpm]);
   useLayoutEffect(() => { setTargets(playTargets); }, [playTargets, setTargets]);
 
   const routing = useMemo(() => canvasRouting(cardContents), [cardContents]);
@@ -1938,7 +1947,8 @@ function Canvas() {
           if (!target.instrument) continue;
           const voiceTarget = { id, sourceId: target.sourceId, instrument: target.instrument,
             volumeDb: target.volumeDb, sampleStart: target.sampleStart, sampleEnd: target.sampleEnd,
-            fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve };
+            fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve,
+            tempoRate: cardTempoRate(target, masterBpmRef.current) };
           const bank = openInstrumentBank(voiceTarget);
           applyModulatedVoice(bank, voiceTarget);
           const voice = bank.noteOn(data.instrument.rootNote, 1);

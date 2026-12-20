@@ -13,6 +13,9 @@ export type NoteVoiceOptions = SampleFades & {
   release?: number;
   volumeDb?: number;
   tune?: number;
+  // Card BPM tempo ratio: notes play/loop at the same speed ratio as the
+  // loop side (1 = original tempo). Pitch from key/Pitch rides on top.
+  tempoRate?: number;
   // Gate length % of the region; <100 auto-releases into the release stage.
   gateLength?: number;
 };
@@ -56,6 +59,7 @@ export class NoteVoiceBank {
   private sustain: number;
   private release: number;
   private tune: number;
+  private tempoRate: number;
   private gateLength: number;
   private bend = 0;
   private readonly allocated = new Set<Voice>();
@@ -70,14 +74,15 @@ export class NoteVoiceBank {
     private readonly onActivityChange?: () => void,
   ) {
     const { rootNote = 60, sampleStart = 0, sampleEnd = audio.duration, loop = false,
-      polyphony = 8, attack = 0.005, decay = 0, sustain = 1, release = 0.05, volumeDb = 0, tune = 0, gateLength = 100 } = options;
+      polyphony = 8, attack = 0.005, decay = 0, sustain = 1, release = 0.05, volumeDb = 0, tune = 0, tempoRate = 1, gateLength = 100 } = options;
     if (!isMidiNote(rootNote) || !Number.isSafeInteger(polyphony) || polyphony < 1) {
       throw new RangeError("Use a MIDI root note between 0 and 127 and a positive voice limit.");
     }
     if (![sampleStart, sampleEnd, attack, decay, sustain, release, volumeDb, tune].every(Number.isFinite)
       || sampleStart < 0 || sampleEnd > audio.duration || sampleStart >= sampleEnd
       || attack < 0 || decay < 0 || release < 0 || sustain < 0 || sustain > 1
-      || !Number.isFinite(gateLength) || gateLength < 5 || gateLength > 100) {
+      || !Number.isFinite(gateLength) || gateLength < 5 || gateLength > 100
+      || !Number.isFinite(tempoRate) || tempoRate <= 0) {
       throw new RangeError("Use a valid sample region, level, and envelope.");
     }
 
@@ -96,6 +101,7 @@ export class NoteVoiceBank {
     this.sustain = sustain;
     this.release = release;
     this.tune = tune;
+    this.tempoRate = tempoRate;
     this.gateLength = gateLength;
     this.output = context.createGain();
     this.output.gain.value = 10 ** (volumeDb / 20);
@@ -155,6 +161,14 @@ export class NoteVoiceBank {
     this.updatePitch();
   }
 
+  // Card BPM knob turned (or master BPM moved under SYNC): held notes
+  // speed up / slow down with the loop side, like a repitch.
+  setTempoRate(rate: number) {
+    if (!Number.isFinite(rate) || rate <= 0 || this.tempoRate === rate) return;
+    this.tempoRate = rate;
+    this.updatePitch();
+  }
+
   private updatePitch() {
     const ratio = this.pitchRatio();
     for (const voice of this.connected) {
@@ -163,7 +177,7 @@ export class NoteVoiceBank {
   }
 
   private pitchRatio() {
-    return 2 ** ((this.tune + this.bend) / 12);
+    return 2 ** ((this.tune + this.bend) / 12) * this.tempoRate;
   }
 
   private audioTime(when: number) {

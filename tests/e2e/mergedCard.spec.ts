@@ -202,3 +202,27 @@ test("waveform Select all beside Zoom to selection selects the full region, undo
   await expect.poll(async () => Number(await end.getAttribute("value"))).toBeCloseTo(1.5, 1);
   await expect(selectAll).toBeEnabled();
 });
+
+test("BPM knob scales instrument notes on the merged card", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  await readyCanvas(page);
+  await dropAudio(page, { name: "tempo-note.wav", mimeType: "audio/wav", buffer: Buffer.from(tone) });
+  const card = page.getByRole("article", { name: "tempo-note.wav", exact: true });
+  await expect(card).toHaveCount(1);
+  const bpm = card.getByRole("slider", { name: "BPM", exact: true });
+  const dominant = () => page.evaluate(() => window.__soundthingTest!.dominantFrequency());
+  // BPM to max (240 = 2x): root key C4 plays the 440Hz sample at ~880Hz.
+  await bpm.press("End");
+  await expect(bpm).toHaveValue("240");
+  await card.getByRole("button", { name: "Play C4", exact: true }).click();
+  await expect.poll(dominant, { timeout: 10_000 }).toBeGreaterThan(800);
+  await expect.poll(dominant).toBeLessThan(960);
+  // BPM to min (60 = 0.5x): same key plays at ~220Hz.
+  await expect.poll(() => voices(page), { timeout: 10_000 }).toBe(0);
+  await bpm.press("Home");
+  await expect(bpm).toHaveValue("60");
+  await card.getByRole("button", { name: "Play C4", exact: true }).click();
+  await expect.poll(dominant, { timeout: 10_000 }).toBeGreaterThan(190);
+  await expect.poll(dominant).toBeLessThan(250);
+});
