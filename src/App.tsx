@@ -41,6 +41,7 @@ import {
   getFreeLoopPlaybackRate,
   getModulationClock,
   getSoundThingPlayhead,
+  getSoundThingPlayheads,
   masterBeatPhase,
   msUntilQuantizedLaunch,
   setLoopBend,
@@ -76,6 +77,7 @@ import {
 import { largeAudioSize } from "./audio/importSize";
 import { maxCardRate, maxLoopCrossfadeMs, maxPlaybackRate, minCardRate, minPlaybackRate, normalizeSampleFades, type SampleFades } from "./audio/playback";
 import { prepareLoopBuffer } from "./audio/loopBuffer";
+import { defaultPlayhead, maxExtraPlayheads, playheadColors, type ExtraPlayhead } from "./audio/playheads";
 import { maxOverdubs, renderOverdub, type OverdubSource, type OverdubVersion } from "./audio/overdub";
 import { allLoopMidiActions, loopMidiActions, midiTriggerKey, recordMidiActions, type LoopMidiAction, type LoopMidiBindings, type MidiTrigger } from "./audio/loopMidi";
 import { defaultBlankLoop, type BlankLoopSettings } from "./audio/loopRecordingSettings";
@@ -288,7 +290,7 @@ export function availableTargetParameters(data?: SoundThingData) {
 }
 
 const playbackFields = ["playbackRate", "volumeDb", "loop", "sampleStart", "sampleEnd", "loopStart", "loopEnd",
-  "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "loopCrossfadeMs"] as const;
+  "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "loopCrossfadeMs", "playheads"] as const;
 
 function changedPlayback(current: PlaybackSettings, next: PlaybackSettings): Partial<PlaybackSettings> {
   return Object.fromEntries(playbackFields.filter((key) => current[key] !== next[key]).map((key) => [key, next[key]]));
@@ -455,6 +457,11 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const { deleteElements } = useReactFlow();
   const updateNodeInternals = useUpdateNodeInternals();
   const readPlayhead = useCallback(() => getSoundThingPlayhead(id), [id]);
+  const readPlayheads = useCallback(() => getSoundThingPlayheads(id), [id]);
+  const setPlayheads = (playheads: ExtraPlayhead[]) =>
+    data.onSettingsChange(id, { playheads: playheads.length ? playheads : undefined });
+  const patchHead = (index: number, change: Partial<ExtraPlayhead>) =>
+    setPlayheads((data.playheads ?? []).map((head, i) => i === index ? { ...head, ...change } : head));
   const { armedId, receiverId, midiInput } = useContext(instrumentRouting);
   const { masterBpm } = useContext(tempoPanel);
   const { effects, hasModulators, setOutputs, noteDestinations, setNoteOutputs } = useContext(routingControls);
@@ -610,6 +617,8 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           paused={data.paused}
           active={data.playing || instrumentPlaying}
           readPlayhead={readPlayhead}
+          playheads={data.playheads}
+          readPlayheads={readPlayheads}
           onRegionChange={updateRegion}
           onDrawAudio={(points) => data.onAudioEdit(id, { drawPoints: points })}
           beatOrigin={loopTempo && {
@@ -676,6 +685,41 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
               sampleStart: data.sampleStart, sampleEnd: Math.min(data.duration, Math.max(frameTime(end), frameTime(data.sampleStart + frame))),
             })} />
           <FadeControls fades={data} length={data.sampleEnd - data.sampleStart} onChange={(fades) => data.onSettingsChange(id, fades)} />
+        </div>
+        <div className="playheads nodrag nopan nowheel" role="group" aria-label="Playheads">
+          <span className="playheads-label" title="Head 1 is the region above. Extra heads loop their own slice at their own speed, direction and pan.">
+            Heads {(data.playheads?.length ?? 0) + 1}/4</span>
+          {(data.playheads?.length ?? 0) < maxExtraPlayheads &&
+            <button type="button" className="card-action" aria-label="Add playhead"
+              onClick={() => setPlayheads([...(data.playheads ?? []), defaultPlayhead(data.playheads ?? [])])}>
+              + Head</button>}
+          {(data.playheads ?? []).map((head, index) => (
+            <div key={index} className="playhead-row" role="group" aria-label={`Playhead ${index + 2}`}>
+              <span className="playhead-dot" style={{ background: playheadColors[index] }} aria-hidden="true" />
+              <span className="playhead-name">H{index + 2}</span>
+              <CardKnob label={`H${index + 2} start`} min={0} max={99} step={1} resetValue={50}
+                value={Math.round(head.start * 100)} display={value => `${Math.round(value)}%`}
+                title="Head region start (% of source)"
+                onChange={(value) => patchHead(index, { start: Math.min(value / 100, head.end - 0.01) })} />
+              <CardKnob label={`H${index + 2} end`} min={1} max={100} step={1} resetValue={100}
+                value={Math.round(head.end * 100)} display={value => `${Math.round(value)}%`}
+                title="Head region end (% of source)"
+                onChange={(value) => patchHead(index, { end: Math.max(value / 100, head.start + 0.01) })} />
+              <CardKnob label={`H${index + 2} speed`} min={0.25} max={2} step={0.01} resetValue={0.5}
+                value={head.speed} display={value => `${value.toFixed(2)}×`}
+                title="Head speed on top of the card tempo"
+                onChange={(speed) => patchHead(index, { speed })} />
+              <CardKnob label={`H${index + 2} pan`} min={-100} max={100} step={1} resetValue={0}
+                value={head.pan} display={value => value === 0 ? "C" : `${Math.abs(Math.round(value))}${value < 0 ? "L" : "R"}`}
+                title="Head stereo pan"
+                onChange={(pan) => patchHead(index, { pan })} />
+              <button type="button" className="card-action" aria-label={`H${index + 2} reverse`}
+                aria-pressed={head.direction === -1} title="Play this head backwards"
+                onClick={() => patchHead(index, { direction: head.direction === 1 ? -1 : 1 })}>Rev</button>
+              <button type="button" className="card-action" aria-label={`Remove playhead ${index + 2}`}
+                onClick={() => setPlayheads((data.playheads ?? []).filter((_, i) => i !== index))}>×</button>
+            </div>
+          ))}
         </div>
         </>
       )}
@@ -5244,7 +5288,7 @@ function Canvas() {
       </div>}
       {!demoDismissed && nodes.some((node) => node.id.startsWith("demo-")) && (
         <div className="demo-banner" role="note">
-          <span>Demo project — press ▶ Play for the full mix, or open Scenes and launch Intro: it auto-advances Intro → Groove → Full every 2 bars (nested Chain, then hats, then Sequencer + drums). Drag the Crossfader, arm Demo pluck and play its keys, or arm the Resonator (hats ring its chord) and hold MIDI notes. Edit anything to make it yours.</span>
+          <span>Demo project — press ▶ Play for the full mix, or open Scenes and launch Intro: it auto-advances Intro → Groove → Full every 2 bars (nested Chain, then hats, then Sequencer + drums). Drag the Crossfader, arm Demo pluck and play its keys, try the arp card's second playhead (Heads 2/4), or arm the Resonator (hats ring its chord) and hold MIDI notes. Edit anything to make it yours.</span>
           <button type="button" className="toolbar-button" onClick={() => {
             editNodes((current) => current.filter((node) => !node.id.startsWith("demo-")));
             setScenes((current) => current.filter((scene) =>

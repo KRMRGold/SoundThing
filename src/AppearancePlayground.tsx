@@ -89,7 +89,7 @@ const rack = () => normalizeDrumRack({...normalizeDrumRack(undefined,0,4),mode:"
   sequence:{length:16,steps:Array.from({length:16},(_,step)=>step%4===0?[0]:step%4===2?[1]:step===14?[2]:[])},
   pads:Array.from({length:8},(_,i)=>makePad(i*0.5))},0,4);
 const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
-  {id:"preview-sample",name:"Sound",data:{color:"green",loop:true,instrument:defaultInstrument,fadeIn:0.12,fadeOut:0.3,outputEffectIds:["preview-filter"],tempo:{originalBpm:120,sync:"off",quantize:"none"}}},
+  {id:"preview-sample",name:"Sound",data:{color:"green",loop:true,playheads:[{start:0.5,end:1,speed:0.5,direction:-1,pan:70},{start:0,end:0.25,speed:2,direction:1,pan:-70}],instrument:defaultInstrument,fadeIn:0.12,fadeOut:0.3,outputEffectIds:["preview-filter"],tempo:{originalBpm:120,sync:"off",quantize:"none"}}},
   {id:"preview-filter",name:"Filter",data:{effect:defaultFilter,outputEffectIds:["preview-delay"]}},
   {id:"preview-delay",name:"Delay",data:{effect:defaultDelay}},
   {id:"preview-instrument",name:"Sound 2",data:{color:"purple",loop:true,instrument:defaultInstrument,tempo:{originalBpm:120,sync:"off",quantize:"none"}}},

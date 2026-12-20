@@ -1,0 +1,55 @@
+import { expect, test } from "@playwright/test";
+import { makeToneWav } from "../fixtures/audio";
+import { dropAudio, readyCanvas } from "../fixtures/canvasActions";
+
+test("extra playhead loops its own region panned right, reverse toggles", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/");
+  await readyCanvas(page);
+  // First half 440Hz, second half 880Hz: head 2's default region is
+  // the second half at half speed (880 -> 440) panned right.
+  await dropAudio(page, { name: "heads.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [
+      { freq: 440, seconds: 2 }, { freq: 880, seconds: 2 }] })) });
+  const card = page.getByRole("article", { name: "heads.wav", exact: true });
+  await expect(card).toBeVisible();
+  await expect(card.getByText("Heads 1/4")).toBeVisible();
+
+  await card.getByRole("button", { name: "Add playhead" }).click();
+  await expect(card.getByText("Heads 2/4")).toBeVisible();
+  const head2 = card.getByRole("group", { name: "Playhead 2" });
+  await expect(head2.getByRole("slider", { name: "H2 start" })).toHaveValue("50");
+  await expect(head2.getByRole("slider", { name: "H2 end" })).toHaveValue("100");
+  await expect(head2.getByRole("slider", { name: "H2 pan" })).toHaveValue("70");
+  await expect(card.locator("[data-playhead-band='2']")).toBeVisible();
+
+  await card.getByLabel("Mode", { exact: true }).selectOption("loop");
+  await card.getByRole("button", { name: "Play", exact: true }).click();
+  const channels = () => page.evaluate(() => window.__soundthingTest!.channelRms());
+  const rms = () => page.evaluate(() => window.__soundthingTest!.rms());
+  await expect.poll(rms, { timeout: 15_000 }).toBeGreaterThan(0.02);
+  // Head 2 is panned right, so the right channel runs hotter than left.
+  await expect.poll(async () => {
+    const [left, right] = await channels();
+    return right - left;
+  }, { timeout: 15_000 }).toBeGreaterThan(0.01);
+  await expect(card.locator("[data-playhead-marker='2']")).toBeVisible();
+  await card.screenshot({ path: "../../your_files/soundthing-multi-playhead.png" });
+
+  // Reverse head 2 live; it keeps sounding, then remove it and the
+  // stereo image centers again.
+  await head2.getByRole("button", { name: "H2 reverse" }).click();
+  await expect(head2.getByRole("button", { name: "H2 reverse" })).toHaveAttribute("aria-pressed", "true");
+  await page.waitForTimeout(500);
+  await expect.poll(rms, { timeout: 10_000 }).toBeGreaterThan(0.02);
+
+  await card.getByRole("button", { name: "Add playhead" }).click();
+  await expect(card.getByText("Heads 3/4")).toBeVisible();
+  await card.getByRole("button", { name: "Remove playhead 3" }).click();
+  await card.getByRole("button", { name: "Remove playhead 2" }).click();
+  await expect(card.getByText("Heads 1/4")).toBeVisible();
+  await expect.poll(async () => {
+    const [left, right] = await channels();
+    return Math.abs(right - left);
+  }, { timeout: 15_000 }).toBeLessThan(0.01);
+});

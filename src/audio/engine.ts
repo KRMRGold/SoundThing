@@ -10,11 +10,14 @@ import { createRecordingMonitor, type RecordingPreviewSource } from "./recording
 import { defaultPadEnvelope } from "./instrumentSettings";
 import { ClickMonitor } from "./metronome";
 import { planLoopStart } from "./tempo";
+import { normalizePlayheads, playheadPositionAt, samePlayheads, type ExtraPlayhead } from "./playheads";
 
 export type { PlaybackSettings } from "./playback";
 export type { NoteVoiceOptions } from "./noteVoices";
 
+type HeadVoice = { player: Tone.Player; panner: Tone.Panner; head: ExtraPlayhead; startedAt: number; baseRate: number };
 type ActivePlayer = {
+  heads: HeadVoice[];
   player: Tone.Player;
   buffer: Tone.ToneAudioBuffer;
   startedAt: number;
@@ -29,7 +32,7 @@ const trimLead = 0.008;
 
 const buffers = new Map<string, Tone.ToneAudioBuffer>();
 const players = new Map<string, ActivePlayer>();
-const syncedLoops = new Map<string, { voice: SyncedLoop; onStop?: () => void }>();
+const syncedLoops = new Map<string, { voice: SyncedLoop; heads: HeadVoice[]; onStop?: () => void }>();
 let tempoClock = new TempoClock();
 let clickMonitor: ClickMonitor | undefined;
 let clickVolume = 100;
@@ -100,6 +103,7 @@ export function normalizePlaybackSettings(
     loopStart,
     loopEnd,
     ...(validLoopCrossfade(settings.loopCrossfadeMs) && { loopCrossfadeMs: settings.loopCrossfadeMs }),
+    ...(normalizePlayheads(settings.playheads) && { playheads: normalizePlayheads(settings.playheads) }),
     ...normalizeSampleFades(settings),
   };
 }
@@ -475,6 +479,16 @@ export function getSoundThingPlayhead(soundThingId: string): number | null {
   return active ? currentPosition(active) : pausedOffsets.get(soundThingId) ?? null;
 }
 
+/** Positions (seconds) of extra heads 2-4, for waveform markers. */
+export function getSoundThingPlayheads(soundThingId: string): number[] {
+  const now = Tone.immediate();
+  const synced = syncedLoops.get(soundThingId);
+  const heads = synced?.heads ?? players.get(soundThingId)?.heads ?? [];
+  const duration = synced?.voice.audio.duration ?? players.get(soundThingId)?.buffer.duration ?? 0;
+  return heads.map(({ head, startedAt, baseRate }) =>
+    playheadPositionAt(head, duration, now - startedAt, baseRate));
+}
+
 export function getFreeLoopPlaybackRate(id: string): number | undefined {
   const active = players.get(id);
   if (active?.settings.loop) return active.settings.playbackRate;
@@ -527,11 +541,61 @@ export function setMasterTempo(bpm: number) {
     } else {
       voice.updateRate(Math.max(now, voice.startedAt));
     }
+    for (const head of active.heads) {
+      head.baseRate = voice.playbackRate;
+      head.player.playbackRate = voice.playbackRate * head.head.speed;
+    }
   }
 }
 
 export function getModulationClock() {
   return tempoClock.anchor(Tone.immediate());
+}
+
+
+function reversedRegion(audio: AudioBuffer, start: number, end: number): AudioBuffer {
+  const context = Tone.getContext().rawContext as BaseAudioContext;
+  const from = Math.floor(start * audio.sampleRate);
+  const frames = Math.max(1, Math.floor((end - start) * audio.sampleRate));
+  const reversed = context.createBuffer(audio.numberOfChannels, frames, audio.sampleRate);
+  for (let channel = 0; channel < audio.numberOfChannels; channel += 1) {
+    const source = audio.getChannelData(channel);
+    const target = reversed.getChannelData(channel);
+    for (let i = 0; i < frames; i += 1) target[i] = source[from + frames - 1 - i] ?? 0;
+  }
+  return reversed;
+}
+
+/** Extra heads loop their own region through their own panner into the
+ * same card input, so wires/effects/mute treat the card as one. */
+function startHeadVoices(id: string, audio: AudioBuffer, settings: PlaybackSettings,
+  baseRate: number, startTime: number): HeadVoice[] {
+  return (settings.playheads ?? []).map((head) => {
+    const start = head.start * audio.duration;
+    const end = head.end * audio.duration;
+    const player = head.direction === -1
+      ? new Tone.Player({ url: reversedRegion(audio, start, end) })
+      : new Tone.Player({ url: new Tone.ToneAudioBuffer(audio) });
+    const panner = new Tone.Panner(head.pan / 100);
+    player.connect(panner);
+    Tone.connect(panner, getCardInput(id, true));
+    player.loop = true;
+    if (head.direction === 1) player.setLoopPoints(start, end);
+    player.playbackRate = baseRate * head.speed;
+    // Each extra head sits a little under head 1 so adding heads
+    // thickens instead of jumping in level.
+    player.volume.value = settings.volumeDb - 3;
+    player.start(startTime, head.direction === 1 ? start : 0);
+    return { player, panner, head, startedAt: startTime, baseRate };
+  });
+}
+
+function stopHeadVoices(heads: HeadVoice[], at?: number) {
+  for (const { player, panner } of heads) {
+    player.onstop = () => { if (!player.context.isOffline) { player.dispose(); panner.dispose(); } };
+    try { player.stop(at); } catch { /* already stopped */ }
+    if (at === undefined && !player.context.isOffline) { player.dispose(); panner.dispose(); }
+  }
 }
 
 function createActivePlayer(
@@ -556,6 +620,7 @@ function createActivePlayer(
   player.setLoopPoints(settings.sampleStart - sourceOffset, settings.sampleEnd - sourceOffset);
 
   const active: ActivePlayer = {
+    heads: startHeadVoices(soundThingId, buffer.get()!, settings, settings.playbackRate, handoff?.time ?? Tone.now()),
     player,
     buffer,
     startedAt: handoff?.time ?? Tone.now(),
@@ -568,6 +633,7 @@ function createActivePlayer(
   player.onstop = () => {
     if (players.get(soundThingId)?.player !== player) return;
     players.delete(soundThingId);
+    stopHeadVoices(active.heads);
     pausedOffsets.delete(soundThingId);
     // Tone advances its offline clock before rendering samples; disconnecting here would erase the render.
     if (!player.context.isOffline) player.dispose();
@@ -590,6 +656,7 @@ function handoffPlayer(id: string, active: ActivePlayer, buffer: Tone.ToneAudioB
   const fadeIn = pending ? active.player.toSeconds(active.player.fadeIn) : Math.max(0, Math.min(trimFade, naturalEnd - time));
   const position = currentPosition(active, time);
   createActivePlayer(id, buffer, settings, adjustPosition?.(position) ?? position, active.onStop, loopBuffer, { time, fadeIn });
+  stopHeadVoices(active.heads, time);
   const { player, settings: previous } = active;
   if (pending) {
     player.onstop = () => undefined;
@@ -616,6 +683,12 @@ function handoffSyncedLoop(id: string, active: { voice: SyncedLoop }, audio: Aud
   const position = pending && old.fadeIn === 0 ? undefined
     : planPlayback({ ...region, loop: true }, adjustPosition?.(oldPosition) ?? oldPosition).offset;
   const fadeIn = pending ? old.fadeIn : trimFade;
+  const entry = syncedLoops.get(id);
+  if (entry) {
+    stopHeadVoices(entry.heads, time);
+    entry.heads = startHeadVoices(id, audio, region as PlaybackSettings,
+      tempoClock.bpm / tempo.originalBpm, time);
+  }
   active.voice = startSyncedLoop(id, audio, region, tempo, repaired, { time, beat, position, fadeIn });
   if (pending) old.dispose();
   else old.fadeOut(time, trimFade);
@@ -712,7 +785,8 @@ export async function playSoundThing(
 
   if (config.loop && activeTempo?.sync === "repitch") {
     const voice = startSyncedLoop(soundThingId, buffer.get()!, config, activeTempo);
-    syncedLoops.set(soundThingId, { voice, onStop });
+    const heads = startHeadVoices(soundThingId, buffer.get()!, config, voice.playbackRate, voice.startedAt);
+    syncedLoops.set(soundThingId, { voice, heads, onStop });
     return true;
   }
 
@@ -736,6 +810,7 @@ export function pauseSoundThing(soundThingId: string): boolean {
 
   const offset = currentPosition(active);
   players.delete(soundThingId);
+  stopHeadVoices(active.heads);
   active.player.onstop = () => undefined;
   active.player.stop();
   active.player.dispose();
@@ -754,12 +829,14 @@ export function stopSoundThing(soundThingId: string): void {
   const synced = syncedLoops.get(soundThingId);
   if (synced) {
     syncedLoops.delete(soundThingId);
+    stopHeadVoices(synced.heads);
     synced.voice.dispose();
   }
   const active = players.get(soundThingId);
   pausedOffsets.delete(soundThingId);
   if (!active) return;
   players.delete(soundThingId);
+  stopHeadVoices(active.heads);
   active.player.onstop = () => undefined;
   active.player.stop();
   active.player.dispose();
@@ -781,6 +858,13 @@ export function updateSoundThingSettings(
   const synced = syncedLoops.get(soundThingId);
   if (synced) {
     const old = synced.voice;
+    if ("playheads" in settings && !samePlayheads(settings.playheads, (old.region as PlaybackSettings).playheads)) {
+      const region = normalizePlaybackSettings({ ...old.region, ...settings }, old.audio.duration);
+      (old.region as PlaybackSettings).playheads = region.playheads;
+      stopHeadVoices(synced.heads);
+      synced.heads = startHeadVoices(soundThingId, old.audio, region, old.playbackRate, Tone.now());
+      if (Object.keys(settings).length === 1) return;
+    }
     const region = normalizePlaybackSettings({ ...old.region, ...settings }, old.audio.duration);
     if (settings.loop === false) {
       stopSoundThing(soundThingId);
@@ -794,6 +878,14 @@ export function updateSoundThingSettings(
   }
   const active = players.get(soundThingId);
   if (!active) return;
+  if ("playheads" in settings && !samePlayheads(settings.playheads, active.settings.playheads)
+    && Object.keys(settings).length === 1) {
+    active.settings = normalizePlaybackSettings({ ...active.settings, ...settings }, active.buffer.duration);
+    stopHeadVoices(active.heads);
+    active.heads = startHeadVoices(soundThingId, active.buffer.get()!, active.settings,
+      active.settings.playbackRate, Tone.now());
+    return;
+  }
 
   const nextSettings = normalizePlaybackSettings(
     { ...active.settings, ...settings },
@@ -825,6 +917,7 @@ export function updateSoundThingSettings(
 
   active.settings = nextSettings;
   active.player.volume.value = nextSettings.volumeDb;
+  for (const head of active.heads) head.player.volume.value = nextSettings.volumeDb - 3;
 }
 
 export function disposeAudioEngine(masterBpm = defaultBpm): void {

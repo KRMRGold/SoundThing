@@ -17,6 +17,7 @@ import { delayDivisions, filterTypes, filterUsesGain, type EffectSettings } from
 import { resonatorModes } from "./resonator";
 import { normalizeRackSequence, type SequencerSettings } from "./sequencer";
 import type { SampleTempo } from "./tempo";
+import type { ExtraPlayhead } from "./playheads";
 import { creationTools, drawingPoints, noiseShapes, toneShapes, type CreationState } from "./creationState";
 
 export type Rng = () => number;
@@ -248,6 +249,7 @@ export type RandomizableCard = {
   fadeIn?: number;
   fadeOut?: number;
   loopCrossfadeMs?: number;
+  playheads?: ExtraPlayhead[];
   samplePitch?: number;
   pan?: number;
   width?: number;
@@ -306,5 +308,15 @@ export function randomizedCard(card: RandomizableCard, rng: Rng = Math.random,
     playbackRate: synced ? card.playbackRate
       : pick(rng, [0.5, 2 / 3, 0.75, 1, 1, 1, 1.25, 1.5, 2]),
     loopCrossfadeMs: card.loop ? pick(rng, [undefined, 0, 10, 30, 60, 120]) : card.loopCrossfadeMs,
+    // Existing extra heads roll too (count kept): musical region
+    // fractions, ratio speeds, mostly forward, spread pans.
+    ...(card.playheads?.length && { playheads: card.playheads.map(() => {
+      const headLength = pick(rng, [0.125, 0.25, 0.25, 0.5, 0.5, 1]);
+      const headStart = round(range(rng, 0, 1 - headLength));
+      return { start: headStart, end: round(headStart + headLength),
+        speed: round(pick(rng, [0.25, 0.5, 0.5, 2 / 3, 0.75, 1, 1.5, 2])),
+        direction: (rng() < 0.3 ? -1 : 1) as 1 | -1,
+        pan: int(rng, -80, 80) };
+    }) }),
     ...(card.tempo && { tempo: { ...card.tempo, offsetBeats: offsetBeats || undefined } }) };
 }

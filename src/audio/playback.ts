@@ -37,7 +37,12 @@ export function validLoopCrossfade(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= maxLoopCrossfadeMs;
 }
 
+import type { ExtraPlayhead } from "./playheads";
+export type { ExtraPlayhead } from "./playheads";
+
 export type PlaybackSettings = SampleFades & {
+  /** Extra playheads (heads 2-4); head 1 is the region above. */
+  playheads?: ExtraPlayhead[];
   playbackRate: number;
   volumeDb: number;
   loop: boolean;

@@ -161,7 +161,11 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
       // Merged sound cards: loop transport + keys/ADSR on every card.
       soundCard("demo-bass", bass, "Demo bass.wav", "blue", { x: col(0), y: rowY[0] }, -9),
       soundCard("demo-hats", hats, "Demo hats.wav", "gray", { x: col(1), y: rowY[0] }, -12),
-      soundCard("demo-arp", arp, "Demo arp.wav", "pink", { x: col(2), y: rowY[0] }, -9),
+      soundCard("demo-arp", arp, "Demo arp.wav", "pink", { x: col(2), y: rowY[0] }, -9, {
+        // Multi-playhead: head 2 loops the arp's second half backwards
+        // at half speed, panned right, under the main head.
+        playheads: [{ start: 0.5, end: 1, speed: 0.5, direction: -1, pan: 70 }],
+      }),
       // The keys card: one-shot note (Mode can flip it to a loop),
       // root A3 so the C3–C5 strip plays true pitches.
       soundCard("demo-pluck", pluckAudio, "Demo pluck.wav", "purple", { x: col(3), y: rowY[0] }, -8, {

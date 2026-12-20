@@ -1,3 +1,4 @@
+import { normalizePlayheads, type ExtraPlayhead } from "../audio/playheads";
 import { readScenes, type Scene } from "../audio/scenes";
 import { validCrossfader } from "../audio/crossfader";
 import { defaultStereoWidth, isCardColor, normalizeColorGroups, validSamplePitch, validStereoWidth, validBookmarks, type CardPresentation, type CardMix, type ColorGroups } from "../audio/cardPresentation";
@@ -49,6 +50,7 @@ export type StoredSoundThing = SampleFades & CardPresentation & CardMix & {
   loopStart: number;
   loopEnd: number;
   loopCrossfadeMs?: number;
+  playheads?: ExtraPlayhead[];
   mode?: "sample" | "instrument" | "sound" | "drumRack" | "empty" | "pattern" | "sequencer";
   instrument?: InstrumentSettings;
   tempo?: SampleTempo;
@@ -87,7 +89,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
   const sampleEnd = Math.min(Math.max(Number.isFinite(value.sampleEnd) ? value.sampleEnd : duration, sampleStart + minimumRegion), duration);
   const loopStart = Math.min(Math.max(Number.isFinite(value.loopStart) ? value.loopStart : sampleStart, sampleStart), sampleEnd - minimumRegion);
   const loopEnd = Math.min(Math.max(Number.isFinite(value.loopEnd) ? value.loopEnd : sampleEnd, loopStart + minimumRegion), sampleEnd);
-  const { crossfader, stretch, rack, parts, overdubs, overdubSource, midiBindings, loopRecording, pattern, sequencer, creation, imageSound, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
+  const { crossfader, stretch, playheads, rack, parts, overdubs, overdubSource, midiBindings, loopRecording, pattern, sequencer, creation, imageSound, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
   const blank = value.mode === "empty";
   const patternCard = value.mode === "pattern";
   const sequencerCard = value.mode === "sequencer";
@@ -140,6 +142,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     loopStart,
     loopEnd,
     loopCrossfadeMs: sample && validLoopCrossfade(value.loopCrossfadeMs) ? value.loopCrossfadeMs : undefined,
+    ...(sample && normalizePlayheads(playheads) && { playheads: normalizePlayheads(playheads) }),
     ...(sample && normalizeSampleFades({ fadeIn, fadeOut, fadeInCurve, fadeOutCurve })),
     mode: storedMode,
     instrument,

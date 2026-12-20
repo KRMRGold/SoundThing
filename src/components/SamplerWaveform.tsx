@@ -1,3 +1,4 @@
+import { playheadColors } from "../audio/playheads";
 import RangeSlider from "./RangeSlider";
 import { useContext } from "react";
 import { OverviewContext } from "./CardOverview";
@@ -81,6 +82,9 @@ type SamplerWaveformProps = {
   activeSlices?: (Region & { index: number })[];
   viewSwitch?: { label: string; onClick: () => void };
   readPlayhead: () => number | null;
+  /** Extra playheads 2-4: colored region bands + moving markers. */
+  playheads?: readonly { start: number; end: number }[];
+  readPlayheads?: () => number[];
   onRegionChange: (region: Region) => void;
   onDrawAudio?: (points: { time: number; value: number }[]) => void;
   onDragRegion?: (transfer: DataTransfer) => void;
@@ -117,6 +121,8 @@ export default function SamplerWaveform({
   activeSlices,
   viewSwitch,
   readPlayhead,
+  playheads,
+  readPlayheads,
   onRegionChange,
   onDrawAudio,
   onDragRegion,
@@ -132,6 +138,7 @@ export default function SamplerWaveform({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overview = useContext(OverviewContext);
   const playheadRef = useRef<HTMLDivElement>(null);
+  const headRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [view, setView] = useState<View | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [panning, setPanning] = useState(false);
@@ -257,10 +264,28 @@ export default function SamplerWaveform({
       const visiblePosition = paused && outsideRegion ? sampleStart : position;
       const hidden = visiblePosition === null || visiblePosition < viewStart || visiblePosition > viewEnd;
       if (marker.hidden !== hidden) marker.hidden = hidden;
-      if (hidden || visiblePosition === null) return;
+      if (hidden || visiblePosition === null) {
+        (readPlayheads?.() ?? []).forEach((headPosition, index) => {
+          const headMarker = headRefs.current[index];
+          if (!headMarker) return;
+          const headHidden = headPosition < viewStart || headPosition > viewEnd;
+          if (headMarker.hidden !== headHidden) headMarker.hidden = headHidden;
+          if (!headHidden) headMarker.style.transform =
+            `translateX(${(headPosition - viewStart) / viewLength * width - 1}px)`;
+        });
+        return;
+      }
       const x = (visiblePosition - viewStart) / viewLength * width;
       if (x !== previousX) marker.style.transform = `translateX(${x - 1}px)`;
       previousX = x;
+      (readPlayheads?.() ?? []).forEach((headPosition, index) => {
+        const headMarker = headRefs.current[index];
+        if (!headMarker) return;
+        const headHidden = headPosition < viewStart || headPosition > viewEnd;
+        if (headMarker.hidden !== headHidden) headMarker.hidden = headHidden;
+        if (!headHidden) headMarker.style.transform =
+          `translateX(${(headPosition - viewStart) / viewLength * width - 1}px)`;
+      });
     };
 
     draw();
@@ -274,7 +299,7 @@ export default function SamplerWaveform({
       resize.disconnect();
       stop?.();
     };
-  }, [overview, duration, playing, paused, readPlayhead, sampleStart, sampleEnd, viewEnd, viewLength, viewStart]);
+  }, [overview, duration, playing, paused, readPlayhead, readPlayheads, sampleStart, sampleEnd, viewEnd, viewLength, viewStart]);
 
   function positionAt(clientX: number, snapSourceEdges = false): number {
     const editor = waveformRef.current;
@@ -728,7 +753,20 @@ export default function SamplerWaveform({
           onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}
           style={{ left: `${startPercent}%`, width: `${endPercent - startPercent}%` }}
           onDragStart={(event) => { event.stopPropagation(); onDragRegion(event.dataTransfer); }} />}
+        {playheads?.map((head, index) => {
+          const left = Math.max(0, percent(head.start * duration));
+          const right = Math.min(100, percent(head.end * duration));
+          if (right <= left) return null;
+          return <div key={index} className="waveform-head-band" aria-hidden="true"
+            data-playhead-band={index + 2}
+            style={{ left: `${left}%`, width: `${right - left}%`,
+              background: playheadColors[index], borderColor: playheadColors[index] }} />;
+        })}
         {(playing || paused) && <div ref={playheadRef} className="waveform-playhead" aria-hidden="true" />}
+        {(playing || paused) && playheads?.map((_, index) =>
+          <div key={index} ref={(el) => { headRefs.current[index] = el; }}
+            className="waveform-playhead waveform-head-marker" aria-hidden="true"
+            data-playhead-marker={index + 2} style={{ background: playheadColors[index] }} />)}
         {beatOrigin && beatTime !== undefined && beatTime >= viewStart && beatTime <= viewEnd &&
           <div className="beat-origin-line" aria-hidden="true" data-beat-origin={beatTime}
             style={{ left: `${percent(beatTime)}%` }} />}

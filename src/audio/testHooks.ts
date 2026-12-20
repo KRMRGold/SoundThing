@@ -17,6 +17,15 @@ export function installAudioTestHooks() {
   // destination, so tests hear master EQ/limiter changes.
   setMasterLimiter();
   Tone.connect(masterLimiterNode() as never, analyser);
+  // Per-channel analysers so tests can hear stereo placement (pan).
+  const splitter = context.createChannelSplitter(2);
+  const channelAnalysers = [context.createAnalyser(), context.createAnalyser()];
+  channelAnalysers.forEach((channel, index) => {
+    channel.fftSize = 8192;
+    channel.smoothingTimeConstant = 0;
+    splitter.connect(channel, index);
+  });
+  Tone.connect(masterLimiterNode() as never, splitter as never);
 
   const waveform = new Float32Array(analyser.fftSize);
   const spectrum = new Float32Array(analyser.frequencyBinCount);
@@ -35,6 +44,12 @@ export function installAudioTestHooks() {
       analyser.getFloatTimeDomainData(waveform);
       const squares = waveform.reduce((sum, sample) => sum + sample * sample, 0);
       return Math.sqrt(squares / waveform.length);
+    },
+    channelRms() {
+      return channelAnalysers.map((channel) => {
+        channel.getFloatTimeDomainData(waveform);
+        return Math.sqrt(waveform.reduce((sum, sample) => sum + sample * sample, 0) / waveform.length);
+      });
     },
     inspectEngine: inspectAudioEngine,
     masterBeatPhase,
