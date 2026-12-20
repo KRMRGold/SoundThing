@@ -997,7 +997,10 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .transport-strip .loop-capture-row { order: 11; flex-basis: 100%; margin-top: 2px; }
 
 .card-performance { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; padding-bottom: 8px; }
-.card-performance .card-knob { min-width: 52px; }
+/* 46px knobs keep BPM, Stretch, Beat Offset, Pitch, Gate, Pan, Width,
+   Level and Mute/Solo on one line at the default 530px card width;
+   at 52px the Stretch button pushed Mute/Solo onto a second line. */
+.card-performance .card-knob { min-width: 46px; }
 .card-mute-solo { display: flex; flex-direction: column; gap: 3px; }
 .card-mute-solo .card-action { min-height: 20px; min-width: 30px; padding: 0 6px; }
 .linked-playback-bpm { color: #d6bda6; font-size: 11px; font-variant-numeric: tabular-nums; }

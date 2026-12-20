@@ -436,12 +436,16 @@ test("playground previews recent chrome and Theme/UI controls affect it", async 
   await expect(sequencer.getByRole("button",{name:"Drum rack step 1",exact:true})).toHaveAttribute("aria-pressed","true");
   // Bottom transport + toast + master EQ panel.
   const footer=page.locator(".playground-statusbar");
-  // Scenes menu (real panel): opens upward, outside click closes it.
+  // Scenes strip (real panel): portals into the strip host above the
+  // statusbar, stays open on canvas click, Scenes button collapses it.
   await footer.getByRole("button",{name:"Scenes",exact:true}).click();
-  await expect(footer.getByRole("group",{name:"Live scenes"})).toBeVisible();
-  await expect(footer.getByRole("button",{name:"Scene 1 · 2",exact:true})).toBeVisible();
+  const strip=page.locator("#scene-strip-host");
+  await expect(strip.getByRole("group",{name:"Live scenes"})).toBeVisible();
+  await expect(strip.getByRole("button",{name:/Scene 1 · 2/})).toBeVisible();
   await page.mouse.click(700,300);
-  await expect(footer.getByRole("group",{name:"Live scenes"})).toHaveCount(0);
+  await expect(strip.getByRole("group",{name:"Live scenes"})).toBeVisible();
+  await footer.getByRole("button",{name:"Scenes",exact:true}).click();
+  await expect(strip.getByRole("group",{name:"Live scenes"})).toHaveCount(0);
   // Record options popover opens upward from the bottom transport.
   await footer.locator(".record-menu summary").click();
   const recordOptions=footer.locator(".record-options");

@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 test("crossfader assigns multiple sounds and moves members between groups", async ({ page }) => {
   await page.goto("/?demo=1");
   await readyCanvas(page);
+  await demoOverview(page);
   test.setTimeout(60000);
   await page.locator(".card-overview").filter({ hasText: "Demo bass.wav" }).getByText("Play", { exact: true }).click();
   const rms = () => page.evaluate(() => window.__soundthingTest!.rms());
@@ -42,6 +43,7 @@ test("scene accepts color, immediate launch and a learned MIDI note", async ({ p
   });
   await page.goto("/?demo=1");
   await readyCanvas(page);
+  await demoOverview(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Enable MIDI", exact: true }).click();
   await page.getByRole("button", { name: "Close settings" }).click();
@@ -67,6 +69,7 @@ test("scene pads rename, reorder and automatically advance after a bar", async (
   test.setTimeout(60000);
   await page.goto("/?demo=1");
   await readyCanvas(page);
+  await demoOverview(page);
   const bass = page.locator(".card-overview").filter({ hasText: "Demo bass.wav" });
   const hats = page.locator(".card-overview").filter({ hasText: "Demo hats.wav" });
   await scenes(page);
@@ -89,6 +92,23 @@ test("scene pads rename, reorder and automatically advance after a bar", async (
   await expect(bass.getByText("Stop")).toBeVisible();
   await expect(page.locator(".live-pad[data-live]")).toContainText("Scene 1");
 });
+
+// The demo fit lands near the overview hysteresis midpoint (zoom ~0.40
+// at 1440x1000), so whether overview tiles appear depends on the
+// runner's font metrics: CI fit just above 0.40 and these tests waited
+// forever for .card-overview. Zoom out until the tiles exist instead
+// of assuming the fit produced them.
+async function demoOverview(page: Page) {
+  await expect(page.locator(".react-flow__node")).not.toHaveCount(0);
+  await expect(page.locator(".canvas-wrap")).toHaveAttribute("data-fitting-workspace", "false");
+  await page.waitForTimeout(300);
+  const tile = page.locator(".card-overview").first();
+  for (let i = 0; i < 4 && !(await tile.isVisible().catch(() => false)); i++) {
+    await page.getByRole("button", { name: "Zoom Out" }).click();
+    await page.waitForTimeout(250);
+  }
+  await expect(tile).toBeVisible();
+}
 
 async function scenes(page: Page) {
   const menu = page.getByRole("button", { name: "Scenes", exact: true });

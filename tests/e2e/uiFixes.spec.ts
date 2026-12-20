@@ -164,7 +164,10 @@ test("sample card knob order BPM, Beat Offset, Pitch, Gate, Pan, Width, Level", 
     boxes.push(await card.getByRole("slider", { name, exact: true }).boundingBox());
   }
   for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.x).toBeGreaterThan(boxes[i - 1]!.x);
+  // The Stretch toggle sits between BPM and Beat Offset, so that one gap
+  // is wider; the remaining knob gaps stay even.
+  await expect(card.getByRole("button", { name: "Stretch", exact: true })).toBeVisible();
   const gaps = boxes.slice(1).map((box, i) => box!.x - (boxes[i]!.x + boxes[i]!.width));
-  for (const gap of gaps) expect(Math.abs(gap - gaps[0])).toBeLessThan(25);
+  for (const gap of gaps.slice(1)) expect(Math.abs(gap - gaps[1])).toBeLessThan(25);
   await card.screenshot({ path: "test-results/knob-order.png" });
 });
