@@ -1,5 +1,18 @@
 # SoundThing test record
 
+## Candidate 0.177.0 — scenes, Sound layout and loop recording
+
+Local Windows checkout based on `6f157d0`. TypeScript, 166 unit tests and the Vite build passed. Vite warned that the main bundle exceeded 500 kB. Production Brave smoke at 1366 × 768 showed the Scenes panel and a 614 × 728 demo bass card with no horizontal overflow. Older projects with closely spaced cards can retain the narrower layout.
+
+Fourteen distinct focused Playwright cases passed in Brave across runs. The combined run passed 13 of 14. The cancellation test missed its bar under load. The test now reads the app's own master clock to time the click, waits four beats after cancellation and checks that the next recall does not stop a loop before the bar. All three scene-file tests then passed twice serially. The earlier merged layout check now waits for initial viewport movement before comparing coordinates.
+
+- Captured and saved a scene, read its references back from the downloaded project and verified it survived reload. Checked cancellation, continued playback, audio output, and simultaneous Pattern and Sequencer recall with a driven rack.
+- Verified stopped-loop Rec, cancellation, source isolation, stacked passes, undo/redo, repitched overdub reopen and silent input handling.
+- Verified merged playback, simulated MIDI, old projects, waveform Select all, overview playback, Arm and Fit View. Development browser logs included ResizeObserver notifications and React Flow's attribution warning.
+
+No full browser suite, physical MIDI or microphone, long live session, hosted CI or sample-level scene timing measurement. The scene scheduler follows the master bar with main-thread timers and may start late under load. No new loading benchmark was run.
+
+
 ## Candidate 0.150.0 — playable overview and feedback checks
 
 Local Windows checkout based on `5b01aca`, 2026-12-18. TypeScript, 144 Vitest tests and the production Vite build passed. Vite warned about the 1.12 MB minified main chunk. Twelve focused Playwright checks passed in headless Brave. The dev server also logged ResizeObserver notifications and a React Flow attribution warning.

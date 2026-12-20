@@ -1,3 +1,4 @@
+import { readScenes, type Scene } from "../audio/scenes";
 import { defaultStereoWidth, isCardColor, normalizeColorGroups, validSamplePitch, validStereoWidth, validBookmarks, type CardPresentation, type CardMix, type ColorGroups } from "../audio/cardPresentation";
 import { referencedSourceIds, remapRoutingSources, remapSources, unreferencedSourceIds } from "./sourceReferences";
 import { defaultInstrument, normalizeInstrumentSettings, type InstrumentSettings } from "../audio/instrumentSettings";
@@ -72,6 +73,7 @@ export type WorkspaceSnapshot = {
   projectHandle?: FileSystemFileHandle;
   downloadName?: string;
   colorGroups?: ColorGroups;
+  scenes?: Scene[];
 };
 
 type WorkspaceRecord = WorkspaceSnapshot & { id: "current" | "previous"; savedAt: string };
@@ -367,6 +369,7 @@ export function loadWorkspaces() {
       projectHandle: record.projectHandle?.kind === "file" ? record.projectHandle : undefined,
       downloadName: typeof record.downloadName === "string" ? record.downloadName : undefined,
       colorGroups: normalizeColorGroups(record.colorGroups),
+      scenes: readScenes(record.scenes, record.soundThings ?? []),
       masterBpm: isBpm(record.masterBpm) ? record.masterBpm : undefined,
       ...(isMasterLimiterSettings(record.masterLimiter) && { masterLimiter: record.masterLimiter }),
       ...(isEqSettings(record.masterEq) && { masterEq: record.masterEq }),

@@ -123,8 +123,8 @@ function soundCard(id: string, audio: DemoAudio, name: string, color: StoredSoun
   };
 }
 
-// Grid columns (84px pitch, ~530px cards + port gap) and pole rows.
-const col = (index: number) => index * 588;
+// Eight grid steps leave room for the wider Sound card and ports.
+const col = (index: number) => index * 672;
 const rowY = [0, 924];
 
 export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<WorkspaceSnapshot | null> {

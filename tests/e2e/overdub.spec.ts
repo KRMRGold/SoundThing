@@ -76,7 +76,7 @@ test("overdub keeps the base level, stacks one pass per press, and supports live
   const loop = await importTone(page, "loop.wav", 440);
   const layer = await importTone(page, "layer.wav", 660);
   const extra = await importTone(page, "extra.wav", 880);
-  await expect(button(loop, "Add layer")).toBeDisabled();
+  await expect(button(loop, "Add layer")).toBeEnabled();
   await button(loop, "Play").press("Enter");
   await expect.poll(async () => (await bandLevels(page, loop)).base).toBeGreaterThan(-35);
   const before = await bandLevels(page, loop);
@@ -196,6 +196,6 @@ test("a silent overdub adds no layer and stopping the loop cancels a pending tak
   await button(loop, "Add layer").press("Enter");
   await expect(button(loop, "Cancel take")).toBeVisible();
   await button(loop, "Stop").press("Enter");
-  await expect(button(loop, "Add layer")).toBeDisabled();
+  await expect(button(loop, "Add layer")).toBeEnabled();
   await expect(button(loop, "Cancel take")).toHaveCount(0);
 });

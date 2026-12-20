@@ -29,6 +29,8 @@ test("one merged card loops, plays pitched keys and MIDI, and feeds Sequencer + 
   await expect(card.getByRole("button", { name: "Arm", exact: true })).toBeVisible();
   await expect(card.getByRole("button", { name: "SYNC", exact: true })).toBeVisible();
   await expect(card.getByRole("button", { name: "Create instrument" })).toHaveCount(0);
+  // Compare coordinates after the initial reveal pan, in the same viewport.
+  await expect(page.locator(".canvas-wrap")).toHaveAttribute("data-fitting-workspace", "false");
   // Play area/buttons (transport strip) sit above the Start/End knob area.
   const transportBox = await card.getByRole("group", { name: "Transport", exact: true }).boundingBox();
   const startBox = await card.getByRole("slider", { name: "Start", exact: true }).boundingBox();

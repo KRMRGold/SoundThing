@@ -1,3 +1,5 @@
+import { ScenePanel } from "./components/ScenePanel";
+import { readScenes, type Scene } from "./audio/scenes";
 import ThemeEditor from "./components/ThemeEditor";
 import CardOverview, { noteGestureViewportMove, noteViewportMoveEnd, noteViewportMoveStart, OverviewContext, useOverview } from "./components/CardOverview";
 import RangeSlider from "./components/RangeSlider";
@@ -35,6 +37,7 @@ import {
   getFreeLoopPlaybackRate,
   getModulationClock,
   getSoundThingPlayhead,
+  masterBeatPhase,
   msUntilQuantizedLaunch,
   setLoopBend,
   hasAudioInUse,
@@ -159,6 +162,7 @@ import { openWorkspaceAccess } from "./storage/workspaceAccess";
 import { referencedSourceIds, remapRoutingSources, remapSources } from "./storage/sourceReferences";
 
 export type SoundThingData = PlaybackSettings & CardMix & {
+  narrowLayout?: boolean;
   previewOnly?: boolean;
   // Un-made New Sound state (drawing/tool/settings/staged file), saved
   // with the workspace and project until Make sample card converts it.
@@ -480,6 +484,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
 
   return (
     <article
+      data-narrow={data.narrowLayout || undefined}
       className={`sound-thing${rack ? " drum-rack" : empty ? " blank-card" : " sample-card instrument-card"}${compact ? " card-compact" : ""}`}
       data-capture-phase={capture?.cardId === id ? capture.phase : undefined}
       aria-label={rack ? `Drum rack ${data.sourceName}` : data.sourceName}
@@ -842,8 +847,8 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     ...(modulationLinks.length && { modulations: modulationLinks }) };
 }
 
-function snapshotKey({ soundThings, masterBpm: bpm, masterLimiter, masterEq, routing, colorGroups }: Omit<WorkspaceSnapshot, "hasUnsavedChanges">) {
-  return JSON.stringify([bpm ?? defaultBpm, masterLimiter ?? defaultMasterLimiter, masterEq ?? defaultMasterEq, soundThings, routing ?? null, colorGroups ?? null]);
+function snapshotKey({ soundThings, masterBpm: bpm, masterLimiter, masterEq, routing, colorGroups, scenes }: Omit<WorkspaceSnapshot, "hasUnsavedChanges">) {
+  return JSON.stringify([bpm ?? defaultBpm, masterLimiter ?? defaultMasterLimiter, masterEq ?? defaultMasterEq, soundThings, routing ?? null, colorGroups ?? null, scenes?.length ? scenes : null]);
 }
 
 function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
@@ -1224,6 +1229,18 @@ function Canvas() {
     lockedCardsRef.current = next;
     setLockedCards(next);
   }, []);
+  const [scenes, setScenes] = useState<Scene[]>([]);
+  const scenesRef = useRef(scenes);
+  scenesRef.current = scenes;
+  const [queuedScene, setQueuedScene] = useState<Scene | null>(null);
+  const sceneTimer = useRef<number | undefined>(undefined);
+  const sceneGeneration = useRef(0);
+  const cancelScene = useCallback(() => {
+    sceneGeneration.current++;
+    window.clearTimeout(sceneTimer.current);
+    setQueuedScene(null);
+  }, []);
+  useEffect(() => () => { sceneGeneration.current++; window.clearTimeout(sceneTimer.current); }, []);
   const [colorGroups, setColorGroups] = useState<ColorGroups | undefined>(undefined);
   const colorGroupsRef = useRef<ColorGroups | undefined>(undefined);
   const renameColorGroup = useCallback((color: CardColor, name: string) => {
@@ -1643,6 +1660,7 @@ function Canvas() {
         ));
       }, tempo);
       if (!started) return;
+      if (settings.loop) masterBeatPhase(); // Anchor the bar grid on the first free loop.
       setNodes((current) => current.map((node) =>
         node.id === id ? { ...node, data: { ...node.data, playing: true, paused: false } } : node,
       ));
@@ -1756,16 +1774,19 @@ function Canvas() {
     await startLoopCapture(id, "overdubId" in settings || "padIndex" in settings ? settings : { ...settings, countIn: countInRef.current });
   }, [cancelMidiLearning, captureActive, startLoopCapture]);
 
-  const overdub = useCallback((id: string) => {
-    const data = nodesRef.current.find((node) => node.id === id)?.data;
-    if (!data?.playing || !data.loop) return;
+  const overdub = useCallback(async (id: string) => {
+    const before = nodesRef.current.find(node => node.id === id)?.data;
+    if (!before?.loop || captureActive.current || operationInProgress.current) return;
+    if (!before.playing) await play(id, before.sourceId, before, before.tempo);
+    const data = nodesRef.current.find(node => node.id === id)?.data;
+    if (!data?.playing || !data.loop || data.sourceId !== before.sourceId) return;
     const source = data.overdubSource;
     if (source?.startsWith("card:")) {
       void startCapture(id, { source: "card", overdubId: id, sourceCardId: source.slice(5) });
     } else {
       void startCapture(id, { source: source === "mic" ? "mic" : "otherCards", overdubId: id });
     }
-  }, [startCapture]);
+  }, [captureActive, play, startCapture]);
 
   const changeLoopRecording = useCallback((id: string, settings: BlankLoopSettings) => {
     if (operationInProgress.current || captureActive.current?.cardId === id) return;
@@ -1951,7 +1972,7 @@ function Canvas() {
     };
   }, [play, stop]);
 
-  const playPattern = useCallback(async (id: string) => {
+  const playPattern = useCallback(async (id: string, sceneLaunch = false) => {
     if (operationInProgress.current || patternRuns.current.has(id)) return;
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!node?.data.pattern?.columns.length) return;
@@ -1970,7 +1991,8 @@ function Canvas() {
     }
     if (patternRuns.current.get(id) !== run) return;
     const djSync = nodesRef.current.find((entry) => entry.id === id)?.data.pattern?.djSync;
-    if (djSync) await new Promise((resolve) => window.setTimeout(resolve, msUntilQuantizedLaunch(djSync.quantize)));
+    if (!djSync) masterBeatPhase();
+    if (!sceneLaunch && djSync) await new Promise((resolve) => window.setTimeout(resolve, msUntilQuantizedLaunch(djSync.quantize)));
     if (patternRuns.current.get(id) !== run) return;
     const startedAt = performance.now();
     run.columns.forEach((columnRun, columnIndex) => {
@@ -2090,7 +2112,7 @@ function Canvas() {
     setSequenceState(id, false, undefined);
   }, [setSequenceState]);
 
-  const playRackSequence = useCallback(async (id: string, owner?: string) => {
+  const playRackSequence = useCallback(async (id: string, owner?: string, sceneLaunch = false) => {
     if (operationInProgress.current) return;
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!node?.data.rack?.sequence) return;
@@ -2100,7 +2122,8 @@ function Canvas() {
     try { await resumeAudioEngine(); } catch { stopRackSequence(id); setMessage("Could not start audio."); return; }
     if (rackRuns.current.get(id) !== run) return;
     const djSync = owner ? undefined : nodesRef.current.find((entry) => entry.id === id)?.data.rack?.sequence?.djSync;
-    if (djSync) await new Promise((resolve) => window.setTimeout(resolve, msUntilQuantizedLaunch(djSync.quantize)));
+    if (!djSync) masterBeatPhase();
+    if (!sceneLaunch && djSync) await new Promise((resolve) => window.setTimeout(resolve, msUntilQuantizedLaunch(djSync.quantize)));
     if (rackRuns.current.get(id) !== run) return;
     run.nextAt = performance.now();
     const tick = () => {
@@ -2149,7 +2172,7 @@ function Canvas() {
     return undefined;
   }, [playRackSequence, triggerPatternEntry]);
 
-  const playSequencer = useCallback(async (id: string) => {
+  const playSequencer = useCallback(async (id: string, sceneLaunch = false) => {
     if (operationInProgress.current || sequencerRuns.current.has(id)) return;
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!node?.data.sequencer?.rows.length) return;
@@ -2158,7 +2181,8 @@ function Canvas() {
     try { await resumeAudioEngine(); } catch { stopSequencer(id); setMessage("Could not start audio."); return; }
     if (sequencerRuns.current.get(id) !== run) return;
     const djSync = nodesRef.current.find((entry) => entry.id === id)?.data.sequencer?.djSync;
-    if (djSync) await new Promise((resolve) => window.setTimeout(resolve, msUntilQuantizedLaunch(djSync.quantize)));
+    if (!djSync) masterBeatPhase();
+    if (!sceneLaunch && djSync) await new Promise((resolve) => window.setTimeout(resolve, msUntilQuantizedLaunch(djSync.quantize)));
     if (sequencerRuns.current.get(id) !== run) return;
     run.nextAt = performance.now();
     const tick = () => {
@@ -2369,6 +2393,7 @@ function Canvas() {
   // players/loops stop (not pause), voices choke, effect tails flush,
   // metronome stops. Card playing flags reset so UI matches silence.
   const panic = useCallback(() => {
+    cancelScene();
     for (const id of [...patternRuns.current.keys()]) stopPattern(id);
     for (const id of [...sequencerRuns.current.keys()]) stopSequencer(id);
     for (const id of [...rackRuns.current.keys()]) stopRackSequence(id);
@@ -2381,13 +2406,14 @@ function Canvas() {
       ? { ...node, data: { ...node.data, playing: false, paused: false, patternCells: undefined,
           sequencePlaying: undefined, sequenceStep: undefined } } : node));
     setMessage("Panic — all sound stopped.");
-  }, [releaseAll, setNodes, stopPattern, stopRackSequence, stopSequencer]);
+  }, [cancelScene, releaseAll, setNodes, stopPattern, stopRackSequence, stopSequencer]);
 
   // Bottom transport Play/Stop: start/stop every loop, Pattern,
   // Sequencer and rack groove (cards a Pattern/Sequencer drives are
   // left to that card). Stop is the gentle version of Panic — effect
   // tails and the metronome keep going.
   const transportPlay = useCallback(() => {
+    cancelScene();
     const current = nodesRef.current;
     const patternCards = new Set(current.flatMap((node) => node.data.pattern?.columns
       .flatMap((column) => column.cells.map((cell) => cell.cardId)) ?? []));
@@ -2400,15 +2426,104 @@ function Canvas() {
         && !node.data.effect && !node.data.modulator && !node.data.playing && !patternCards.has(node.id))
         void play(node.id, node.data.sourceId, node.data, node.data.tempo);
     }
-  }, [play, playPattern, playRackSequence, playSequencer]);
+  }, [cancelScene, play, playPattern, playRackSequence, playSequencer]);
   const transportStop = useCallback(() => {
+    cancelScene();
     for (const id of [...patternRuns.current.keys()]) stopPattern(id);
     for (const id of [...sequencerRuns.current.keys()]) stopSequencer(id);
     for (const id of [...rackRuns.current.keys()]) stopRackSequence(id);
     patternOwned.current.clear();
     releaseAll();
     for (const node of nodesRef.current) if (node.data.playing && node.data.sourceId && !node.data.pattern) stop(node.id);
-  }, [releaseAll, stop, stopPattern, stopRackSequence, stopSequencer]);
+  }, [cancelScene, releaseAll, stop, stopPattern, stopRackSequence, stopSequencer]);
+
+  const sceneMembers = () => nodesRef.current.filter(({ id, data }) => {
+    if (data.pattern) return patternRuns.current.has(id);
+    if (data.sequencer) return sequencerRuns.current.has(id);
+    if (data.rack) return rackRuns.current.has(id) && !rackRuns.current.get(id)?.owner;
+    return data.sourceId && data.loop && data.playing && !patternOwned.current.has(id);
+  }).map(node => node.id);
+
+  const captureScene = (label: string) => {
+    const cards = sceneMembers();
+    if (!cards.length) { setMessage("Play a loop, Pattern, Sequencer or rack groove first."); return false; }
+    let number = 1;
+    while (scenes.some(scene => scene.name === "Scene " + number)) number++;
+    const name = label.trim() || "Scene " + number;
+    if (scenes.some(scene => scene.name === name)) { setMessage("Choose a different scene name."); return false; }
+    setScenes([...scenes, { name, cards }]);
+    return true;
+  };
+
+  const launchScene = async (scene: Scene) => {
+    cancelScene();
+    if (queuedScene === scene || captureActive.current || operationInProgress.current) return;
+    const generation = sceneGeneration.current;
+    setQueuedScene(scene);
+    const targets = () => nodesRef.current.filter(({ id, data }) => scene.cards.includes(id)
+      && (data.pattern?.columns.length || data.sequencer?.rows.length || data.rack?.sequence
+        || (data.sourceId && data.loop && !data.rack)));
+    try {
+      // Decode only this scene and its pattern/sequence targets before switching.
+      const ids = new Set(scene.cards);
+      for (const { data } of targets()) {
+        data.pattern?.columns.forEach(column => column.cells.forEach(cell => { if (cell.cardId) ids.add(cell.cardId); }));
+        data.sequencer?.rows.forEach(row => ids.add(row.cardId));
+      }
+      const links = nodesRef.current.flatMap(({ id: sourceId, data }) =>
+        (data.noteOutputIds ?? []).map(targetId => ({ sourceId, targetId })));
+      if (links.length) for (const id of [...ids]) {
+        for (const target of noteLinkTargets(links, id)) ids.add(target);
+      }
+      const sources = new Set<string>();
+      for (const { id, data } of nodesRef.current) if (ids.has(id)) {
+        if (data.sourceId) sources.add(data.sourceId);
+        for (const pad of Object.values(data.rack?.samples ?? {})) if (pad?.sourceId) sources.add(pad.sourceId);
+      }
+      await Promise.all([resumeAudioEngine(), ...Array.from(sources, async source => {
+        if (!await ensureAudioSource(source)) throw new Error("Missing audio");
+      })]);
+    } catch {
+      if (sceneGeneration.current === generation) {
+        cancelScene();
+        setMessage("Couldn't prepare this scene. Current playback kept.");
+      }
+      return;
+    }
+    if (sceneGeneration.current !== generation) return;
+    const now = masterBeatPhase();
+    const bar = (Math.floor(now.beat / 4) + 1) * 4;
+    const tick = () => {
+      if (sceneGeneration.current !== generation) return;
+      const { beat, bpm } = masterBeatPhase();
+      const remaining = (bar - beat) * 60000 / bpm;
+      if (remaining > 1) {
+        sceneTimer.current = window.setTimeout(tick, Math.min(100, remaining));
+        return;
+      }
+      cancelScene();
+      if (captureActive.current || operationInProgress.current) return;
+      const next = targets();
+      if (!next.length) { setMessage("No playable cards left in this scene."); return; }
+      const keep = new Set(next.map(node => node.id));
+      for (const id of sceneMembers()) {
+        if (keep.has(id)) continue;
+        if (patternRuns.current.has(id)) stopPattern(id);
+        else if (sequencerRuns.current.has(id)) stopSequencer(id);
+        else if (rackRuns.current.has(id)) stopRackSequence(id);
+        else stop(id);
+      }
+      const running = new Set(sceneMembers());
+      for (const { id, data } of next) {
+        if (running.has(id)) continue;
+        if (data.pattern) void playPattern(id, true);
+        else if (data.sequencer) void playSequencer(id, true);
+        else if (data.rack) void playRackSequence(id, undefined, true);
+        else void play(id, data.sourceId, data, data.tempo && { ...data.tempo, quantize: "none" });
+      }
+    };
+    tick();
+  };
 
   // Status text is a transient toast, not permanent footer text.
   useEffect(() => {
@@ -2758,7 +2873,7 @@ function Canvas() {
 
   const readWorkspace = useCallback((): WorkspaceSnapshot => {
     const snapshot = {
-      soundThings: storedSoundThings(nodesRef.current), masterBpm: masterBpmRef.current, masterLimiter: masterLimiterRef.current, masterEq: masterEqRef.current, routing: canvasRouting(nodesRef.current), colorGroups: colorGroupsRef.current,
+      soundThings: storedSoundThings(nodesRef.current), masterBpm: masterBpmRef.current, masterLimiter: masterLimiterRef.current, masterEq: masterEqRef.current, routing: canvasRouting(nodesRef.current), scenes: readScenes(scenesRef.current, nodesRef.current), colorGroups: colorGroupsRef.current,
     };
     return { ...snapshot, ...currentProject.current, hasUnsavedChanges: snapshotKey(snapshot) !== lastSavedWorkspace.current };
   }, []);
@@ -2793,7 +2908,7 @@ function Canvas() {
     window.clearTimeout(autosaveTimer.current);
     autosaveTimer.current = window.setTimeout(flushAutosave, 600);
     return () => window.clearTimeout(autosaveTimer.current);
-  }, [nodes, masterBpm, masterLimiter, masterEq, busy, colorGroups, flushAutosave]);
+  }, [nodes, masterBpm, masterLimiter, masterEq, busy, colorGroups, scenes, flushAutosave]);
   useEffect(() => {
     const flush = () => { window.clearTimeout(autosaveTimer.current); flushAutosave(); };
     const onVisibility = () => { if (document.visibilityState === "hidden") flush(); };
@@ -3512,6 +3627,17 @@ function Canvas() {
     cancelMapping();
     setTarget(null);
     setArmedId(null);
+    cancelScene();
+    scenesRef.current = readScenes(snapshot.scenes, nextNodes);
+    setScenes(scenesRef.current);
+    // Respect older, tightly spaced projects instead of pushing their neighbours.
+    for (const node of nextNodes) {
+      if (!node.data.sourceId || node.data.rack) continue;
+      const { x, y } = node.position;
+      node.data.narrowLayout = nextNodes.some(other => other.position.x > x
+        && other.position.x < x + defaultCardWidth + canvasGridPitch + 40
+        && Math.abs(other.position.y - y) < 900);
+    }
     colorGroupsRef.current = normalizeColorGroups(snapshot.colorGroups);
     setColorGroups(colorGroupsRef.current);
     const bpm = snapshot.masterBpm ?? defaultBpm;
@@ -3525,10 +3651,10 @@ function Canvas() {
     for (const [sourceId, source] of lazy ?? []) registerLazyAudioSource(sourceId, source);
     currentProject.current = { projectHandle: snapshot.projectHandle, downloadName: snapshot.downloadName };
     lastSavedWorkspace.current = snapshot.hasUnsavedChanges ? null
-      : snapshotKey({ masterBpm: bpm, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter, masterEq: snapshot.masterEq ?? defaultMasterEq, soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes), colorGroups: colorGroupsRef.current });
+      : snapshotKey({ masterBpm: bpm, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter, masterEq: snapshot.masterEq ?? defaultMasterEq, soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes), scenes: scenesRef.current, colorGroups: colorGroupsRef.current });
 
     lastAutosavedKey.current = snapshotKey({ masterBpm: bpm, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter, masterEq: snapshot.masterEq ?? defaultMasterEq,
-      soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes), colorGroups: colorGroupsRef.current });
+      soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes), scenes: scenesRef.current, colorGroups: colorGroupsRef.current });
     restoredUnmeasured.current = new Set(nextNodes.map(node => node.id));
     setNodes(nextNodes);
     setWorkspaceNeedsFit(nextNodes.length > 0);
@@ -3802,7 +3928,7 @@ function Canvas() {
       }
 
       const sources = await loadAudioSources([...referencedSourceIds(soundThings, routing)]);
-      const project = await createProjectFile(soundThings, sources, masterBpm ?? defaultBpm, routing, limiterSettings, snapshot.colorGroups, eqSettings ?? defaultMasterEq);
+      const project = await createProjectFile(soundThings, sources, masterBpm ?? defaultBpm, routing, limiterSettings, snapshot.colorGroups, eqSettings ?? defaultMasterEq, snapshot.scenes);
       const location = handle ? { projectHandle: handle } : { downloadName: filename };
       if (handle) {
         await writeFile(handle, project);
@@ -3810,7 +3936,7 @@ function Canvas() {
         lastSavedWorkspace.current = snapshotKey(snapshot);
       }
       try {
-        await saveWorkspace({ soundThings, masterBpm, masterLimiter: limiterSettings, masterEq: eqSettings, routing, colorGroups: snapshot.colorGroups, ...location, hasUnsavedChanges: false });
+        await saveWorkspace({ soundThings, masterBpm, masterLimiter: limiterSettings, masterEq: eqSettings, routing, scenes: snapshot.scenes, colorGroups: snapshot.colorGroups, ...location, hasUnsavedChanges: false });
         lastAutosavedKey.current = snapshotKey(snapshot);
       } catch (error) {
         if (!handle) throw error;
@@ -3920,7 +4046,7 @@ function Canvas() {
       const importedThings = project.soundThings.map((thing) => remapSources(thing, sourceIdMap));
       const routing = remapRoutingSources(project.routing, sourceIdMap);
       const result = await replaceWorkspace({ soundThings: importedThings, hasUnsavedChanges: false,
-        masterBpm: project.masterBpm, masterLimiter: project.masterLimiter, masterEq: project.masterEq, routing, colorGroups: project.colorGroups, projectHandle, downloadName: projectHandle ? undefined : file.name }, previous, importedSources);
+        masterBpm: project.masterBpm, masterLimiter: project.masterLimiter, masterEq: project.masterEq, routing, scenes: project.scenes, colorGroups: project.colorGroups, projectHandle, downloadName: projectHandle ? undefined : file.name }, previous, importedSources);
       applyWorkspace(result.current, new Map(), await lazyWorkspaceAudio(result.current));
       rememberProject(file.name, projectHandle);
       setSettingsOpen(false);
@@ -4766,6 +4892,12 @@ function Canvas() {
             disabled={busy !== null} onClick={transportPlay}>▶ Play</button>
           <button type="button" className="toolbar-button" aria-label="Stop all" title="Stop loops, Patterns, Sequencers and grooves (effect tails keep ringing; Panic silences everything)"
             onClick={transportStop}>■ Stop</button>
+          <ScenePanel scenes={scenes} queued={queuedScene} disabled={busy !== null || !!loopCapture.status}
+            capture={captureScene} launch={scene => void launchScene(scene)}
+            remove={scene => {
+              if (queuedScene === scene) cancelScene();
+              setScenes(scenes.filter(item => item !== scene));
+            }} />
           <button type="button" className="toolbar-button click-toggle" aria-label="Metronome" aria-pressed={metronome} disabled={busy !== null}
             title="Audible master BPM click (monitor only)" onClick={() => {
               if (metronome) { stopMetronome(); setMetronome(false); }

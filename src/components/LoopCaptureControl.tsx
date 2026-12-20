@@ -88,15 +88,15 @@ export function OverdubControl({ id, loop, playing, layerCount, source = "otherC
   const capture = status?.cardId === id ? status : null;
   const hint = !loop ? "Set Mode to Loop to record layers."
     : inputMissing ? "Choose a recording source." : status ? "A take is in progress."
-    : !playing ? "Play the loop to add a layer." : notice?.cardId === id ? notice.text : "Starts on the next loop and records one pass.";
+    : !playing ? "Rec starts playback and adds one layer on the next pass." : notice?.cardId === id ? notice.text : "Starts on the next loop and records one pass.";
   // R3 transport strip: Rec + From sit inline in the card transport row
   // (display:contents via .transport-strip .loop-overdub); hint/history and
   // active-capture rows wrap to a reserved full-width line below, so
   // toggling Mode/SYNC or starting a take never shifts the row.
   return <div className="loop-overdub nodrag nopan nowheel" role="group" aria-label="Overdub layers">
     <button type="button" className="card-action transport-rec" aria-label="Add layer"
-      title="Record a layer over the loop (overdub)"
-      disabled={!loop || !playing || status !== null || inputMissing}
+      title={playing ? "Record one layer on the next loop" : "Start playback and record one layer on the next loop"}
+      disabled={!loop || status !== null || inputMissing}
       aria-describedby={hintId} onClick={onRecord}>● Rec</button>
     <label className="overdub-source">From
       <select aria-label="Record from" disabled={!loop || status !== null} value={source} onChange={(event) => {

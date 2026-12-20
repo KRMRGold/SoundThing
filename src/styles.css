@@ -684,6 +684,17 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .transport-group .toolbar-button { padding: 6px 9px; font-size: 11px; }
 .transport-play { color: #a6e0c7; border-color: #4a6b5a; font-weight: 700; }
 .statusbar .master-meter { margin-left: auto; }
+.scene-control { position: relative; }
+.scene-list {
+  position: absolute; bottom: calc(100% + 12px); left: 0; width: 212px; padding: 8px;
+  background: var(--design-panel); border: 1px solid var(--design-border); border-radius: 8px;
+  display: grid; gap: 6px; max-height: 55vh; overflow: auto; box-shadow: 0 6px 30px #0006;
+}
+.scene-list form { display: grid; gap: 5px; min-width: 0; }
+.scene-list input { background: var(--design-canvas); color: var(--design-text); padding: 6px; min-width: 0; border: 1px solid var(--design-border); border-radius: 5px; }
+.scene-entry { display: flex; gap: 4px; min-width: 0; }
+.scene-entry button:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scene-entry button[aria-pressed=true] { background: var(--design-accent); color: var(--design-canvas); }
 .status-toast {
   position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 70;
   max-width: min(560px, calc(100vw - 32px)); padding: 8px 14px; border-radius: 9px;
@@ -1106,6 +1117,16 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .sample-performance { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 5px; }
 .sample-performance > :is(.card-performance, .card-mix) { margin-top: 0; }
 .sample-performance > .card-performance { flex: 1 1 100%; min-width: 0; }
+@media (min-width: 760px) {
+  .canvas-wrap .sample-card:not([data-narrow]) { --card-width: calc(var(--design-width, 530px) + 84px); }
+  .canvas-wrap .sample-card .card-performance { justify-content: space-between; gap: 4px; padding-bottom: 0; }
+  .canvas-wrap .sample-card .instrument-envelope {
+    display: grid; grid-template-columns: 38% 1fr; column-gap: 12px; margin-top: 6px;
+  }
+  .canvas-wrap .sample-card .envelope-controls { display: contents; }
+  .canvas-wrap .sample-card .envelope-graph { grid-column: 1; grid-row: 1 / 6; height: 100%; min-height: 0; }
+  .canvas-wrap .sample-card .envelope-control { grid-column: 2; }
+}
 
 .sound-thing.card-compact { min-height: 0; }
 .card-compact.sample-card .waveform-editor:not(.waveform-expanded) { height: var(--design-waveform, 80px); }

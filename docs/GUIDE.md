@@ -10,6 +10,15 @@ Zoom out below about 38% to see large names, source waveform previews and transp
 
 Click a card's **name** in this overview to zoom in and edit while the music keeps playing. Use **Fit View** to see the patch again. The overview follows the zoom level automatically. **Perform** still hides detailed controls when you zoom back in.
 
+## Switch scenes while playing
+
+1. Start any mix of loops, Patterns, Sequencers and independent rack grooves. Open **Scenes** beside Stop in the bottom transport. Enter a name if you like and click **Capture playing**.
+2. Change what's playing and capture another combination. The number beside each name counts the captured cards. Parts triggered by a Pattern or Sequencer stay under its control.
+3. Click a scene to queue it. After the audio is ready, the switch happens on the next four-beat master bar. Click the queued scene again to cancel, or choose another to replace it. Stop all and Panic cancel the queue.
+4. Shared parts continue. Other loops and sequences stop, leaving effect tails. One-shots and manually played notes aren't captured. The scene uses your current sounds, tempo settings, effects and knob positions. Missing cards are skipped. Use **×** to remove a scene without deleting any cards.
+
+Scenes save with the workspace and portable project (format 58). Finish recording before switching. For rehearsing a transition, sync your loops to the master tempo first. A free-running loop can drift from the bar.
+
 ## First prototype
 
 - Add samples from **Files** or drop audio files straight onto the canvas. Drop a picture (PNG, JPG, WebP, or GIF) to turn it into sound: the card shows a thumbnail and an **Image sound** mode picker — **Spectrogram** (rows become sine partials, default), **Brightness scan** (left to right, brightness becomes pitch/volume), or **Raw bytes** (Audacity-style glitch). Changing the mode regenerates the sound; mode and picture save with the project (format 56).
@@ -112,8 +121,8 @@ Once the take starts looping, the same button becomes **Overdub**. Each press ar
 
 ## Overdub a loop
 
-1. Set a sample card to **Loop** and play it. In the transport strip **From** menu, choose a named sound card or drum rack to record just that card. **Other cards** captures the rest of the canvas together. **Mic / audio input** records a connected input.
-2. Click **● Rec**. The card shows when it is armed, when it is recording one loop, and when the layer is added. Card inputs capture audio before filter routing. Deleting the selected input card during the take cancels it.
+1. Set a sound card to **Loop**. Playback can be stopped or running. In the transport strip **From** menu, choose a named sound card or drum rack to record just that card. **Other cards** captures the rest of the canvas together. **Mic / audio input** records a connected input.
+2. Click **● Rec**. If stopped, playback starts first. The next loop boundary begins a single recording pass. Stop cancels the take. The card shows when it is armed, when it is recording one loop, and when the layer is added. Card inputs capture audio before filter routing. Deleting the selected input card during the take cancels it.
 3. The loop shows how many layers you added. Click **Undo last layer** to remove the latest layer while the loop keeps playing. Repeat to step back through earlier layers. The toolbar undo and redo can also reverse those edits in the current session.
 
 Saved projects keep the overdub history in archive format 7 or newer.

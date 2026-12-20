@@ -1,5 +1,5 @@
 import * as Tone from "tone";
-import { inspectAudioEngine } from "./engine";
+import { inspectAudioEngine, masterBeatPhase } from "./engine";
 import { masterLimiterNode, setMasterLimiter } from "./masterLimiter";
 
 declare global {
@@ -37,6 +37,7 @@ export function installAudioTestHooks() {
       return Math.sqrt(squares / waveform.length);
     },
     inspectEngine: inspectAudioEngine,
+    masterBeatPhase,
     renderOffline: Tone.Offline,
   };
   window.__soundthingTest = hooks;
