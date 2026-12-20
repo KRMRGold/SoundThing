@@ -229,7 +229,7 @@ test("sample trim and fade knobs support normal bookmark controls",async({page})
   }
 });
 
-test("playground canvas background previews dots, grid, poles and none with color and spacing",async({page})=>{
+test("playground canvas background previews dots, grid, poles, tiles and none with color and spacing",async({page})=>{
   await page.goto("/?playground=1");
   await page.getByRole("tab",{name:"UI",exact:true}).click();
   const background=page.getByLabel("Canvas background",{exact:true});
@@ -246,9 +246,13 @@ test("playground canvas background previews dots, grid, poles and none with colo
   await expect(page.locator(".playground-canvas .react-flow__background path")).not.toHaveCount(0);
   await background.selectOption("poles");
   await expect.poll(() => page.locator(".playground-canvas .canvas-pole").count()).toBeGreaterThan(2);
+  await background.selectOption("tiles");
+  await expect(page.locator(".playground-canvas .canvas-tiles")).toHaveCount(1);
+  await expect(page.locator(".playground-canvas .canvas-tiles")).toHaveCSS("background-image",/conic-gradient/);
   await background.selectOption("none");
   await expect(page.locator(".playground-canvas .react-flow__background")).toHaveCount(0);
   await expect(page.locator(".playground-canvas .canvas-pole")).toHaveCount(0);
+  await expect(page.locator(".playground-canvas .canvas-tiles")).toHaveCount(0);
   // Grid color is a theme color, editable in the playground Theme tab.
   await page.getByRole("tab",{name:"Theme",exact:true}).click();
   await expect(page.getByLabel("Grid / dots",{exact:true})).toBeVisible();

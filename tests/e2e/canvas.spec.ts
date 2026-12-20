@@ -538,3 +538,26 @@ test("poles background: thick round poles, arranged cards sit on pole rows", asy
   }
   await page.screenshot({ path: "../../your_files/soundthing-poles-mode.png" });
 });
+
+test("tiles background: checker garage floor, arranged cards snap to 84px tile edges", async ({ page }) => {
+  await expect(cards(page)).toHaveCount(3);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByLabel("Canvas background").selectOption("tiles");
+  await page.getByRole("button", { name: "Close settings", exact: true }).click();
+  const tiles = page.locator(".canvas-wrap .canvas-tiles");
+  await expect(tiles).toHaveCount(1);
+  await expect(tiles).toHaveCSS("background-image", /conic-gradient/);
+  await expect(tiles).toHaveAttribute("data-tile-pitch", "84");
+  await page.getByRole("button", { name: "Arrange", exact: true }).click();
+  await page.waitForTimeout(700);
+  const positions = await page.locator(".react-flow__node").evaluateAll(els => els.map(el => {
+    const match = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec((el as HTMLElement).style.transform);
+    return match ? [Number(match[1]), Number(match[2])] : null;
+  }));
+  expect(positions.length).toBe(3);
+  for (const position of positions) {
+    expect(position).not.toBeNull();
+    for (const value of position!) expect(Math.abs(value / 84 - Math.round(value / 84))).toBeLessThan(0.01);
+  }
+  await page.screenshot({ path: "../../your_files/soundthing-tiles-mode.png" });
+});

@@ -51,6 +51,10 @@ button { cursor: pointer; }
 .canvas-wrap { flex: 1; min-height: 0; position: relative; }
 .canvas-wrap .react-flow { background: var(--design-canvas, #141210); }
 .canvas-poles { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.canvas-tiles { position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+  background-image: conic-gradient(from 90deg,
+    var(--tile-dark, #23252d) 90deg, var(--tile-light, #d7dae1) 90deg 180deg,
+    var(--tile-dark, #23252d) 180deg 270deg, var(--tile-light, #d7dae1) 270deg); }
 .canvas-pole { position: absolute; left: 0; right: 0; border-radius: 999px;
   background: linear-gradient(to bottom,
     color-mix(in srgb, var(--pole-color, #8a93a8) 45%, black) 0%,

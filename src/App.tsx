@@ -4,6 +4,7 @@ import ThemeEditor from "./components/ThemeEditor";
 import CardOverview, { noteGestureViewportMove, noteViewportMoveEnd, noteViewportMoveStart, OverviewContext, useOverview } from "./components/CardOverview";
 import RangeSlider from "./components/RangeSlider";
 import CanvasPoles from "./components/CanvasPoles";
+import CanvasTiles from "./components/CanvasTiles";
 import {
   applyNodeChanges,
   Background,
@@ -1173,9 +1174,9 @@ function Canvas() {
   const [autosaveFailed, setAutosaveFailed] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [demoDismissed, setDemoDismissed] = useState(false);
-  const [canvasBackground, setCanvasBackground] = useState<"dots" | "grid" | "poles" | "none">(() => {
+  const [canvasBackground, setCanvasBackground] = useState<"dots" | "grid" | "poles" | "tiles" | "none">(() => {
     try { const saved = localStorage.getItem("soundthing-canvas-background");
-      return saved === "grid" || saved === "poles" || saved === "none" ? saved : "dots"; } catch { return "dots"; }
+      return saved === "grid" || saved === "poles" || saved === "tiles" || saved === "none" ? saved : "dots"; } catch { return "dots"; }
   });
   const canvasBackgroundRef = useRef(canvasBackground);
   canvasBackgroundRef.current = canvasBackground;
@@ -4654,6 +4655,10 @@ function Canvas() {
             >
               {canvasBackground === "poles"
                 ? <CanvasPoles color="var(--design-grid, var(--design-border, #8a93a8))" />
+                : canvasBackground === "tiles"
+                ? <CanvasTiles
+                    dark="color-mix(in srgb, var(--design-canvas, #141210) 45%, #101114)"
+                    light="color-mix(in srgb, var(--design-canvas, #141210) 22%, #dde0e7)" />
                 : canvasBackground !== "none" && <Background color="var(--design-grid, var(--design-border))" gap={canvasGridPitch}
                 size={canvasDotSize} lineWidth={canvasBackground === "grid" ? 1 : 1.5}
                 offset={canvasBackground === "dots" ? canvasDotOffset : 0}
@@ -4755,15 +4760,16 @@ function Canvas() {
         <section aria-label="Canvas">
           <h2>Canvas</h2>
           <label>Background <select aria-label="Canvas background" value={canvasBackground}
-            onChange={event => { const value = event.currentTarget.value as "dots" | "grid" | "poles" | "none";
+            onChange={event => { const value = event.currentTarget.value as "dots" | "grid" | "poles" | "tiles" | "none";
               setCanvasBackground(value);
               try { localStorage.setItem("soundthing-canvas-background", value); } catch { /* private mode */ } }}>
             <option value="grid">Grid</option>
             <option value="dots">Dots</option>
             <option value="poles">Poles</option>
+            <option value="tiles">Tiles</option>
             <option value="none">None</option>
           </select></label>
-          <p>Dots sit exactly on the grid intersections; cards snap to the same intersections. Poles are thick round rails — cards sit on a pole row. None turns snapping off.</p>
+          <p>Dots sit exactly on the grid intersections; cards snap to the same intersections. Poles are thick round rails — cards sit on a pole row. Tiles is a checker-garage floor, one tile per snap square. None turns snapping off.</p>
         </section>
         <section className="midi-controls" aria-label="Metronome and recording">
           <h2>Metronome &amp; recording</h2>
