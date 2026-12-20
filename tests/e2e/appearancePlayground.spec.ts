@@ -146,7 +146,15 @@ test("accepted card appearance is the live and playground default", async ({page
   await expect(sample.locator(".waveform-editor").first()).toHaveCSS("height","80px");
   const rack=page.locator(".playground-canvas .react-flow__node[data-id=preview-rack]");
   await expect(rack.locator(".drum-pads")).toHaveCSS("gap","0px");
-  await expect(rack.locator(".drum-pads button").first()).toHaveCSS("min-height","50px");
+  await expect(rack.locator(".drum-pads button").first()).toHaveCSS("height","50px");
+  // Pad height is a real height, not a min-height under 1fr rows stretched
+  // to the side panel: 28px must visibly shrink pads below the old ~75px floor.
+  const padHeight=page.getByRole("slider",{name:"Drum pad height",exact:true});
+  const measuredPadHeight=()=>rack.locator(".drum-pads button").first().evaluate(el=>(el as HTMLElement).offsetHeight);
+  await padHeight.fill("28");
+  await expect.poll(measuredPadHeight).toBe(28);
+  await padHeight.fill("50");
+  await expect.poll(measuredPadHeight).toBe(50);
   await expect(page.locator(".appearance-playground")).toHaveAttribute("data-stacked","true");
 });
 

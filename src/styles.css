@@ -353,7 +353,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .waveform-editor[data-panning], .waveform-editor[data-panning] * { cursor: grabbing; }
 .drum-pads button[data-empty="true"] { background: #25211e; border-style: dashed; color: #b9a89b; }
 .drum-pads button > span { min-width: 0; }
-.drum-pads button small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 8px; }
+.drum-pads button small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 8px; line-height: 1.1; }
 .empty-sound, .combined-parts, .pad-navigation { color: #d6bda6; font-size: 11px; }
 .empty-sound details, .combined-parts { margin-top: 10px; }
 .empty-sound summary, .combined-parts summary, .record-menu summary { cursor: pointer; }
@@ -442,8 +442,8 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .recording-active { color: #ffdfd9; background: #74372e; border-color: #bf786c; }
 .drum-pads { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--design-padGap, 0px); margin-top: 6px; }
 .drum-pads button {
-  position: relative; display: flex; justify-content: space-between; align-items: end; padding: 4px;
-  min-height: var(--design-padHeight, 50px); border-radius: 5px; border: 1px solid #77563f; background: #392b23;
+  position: relative; display: flex; justify-content: space-between; align-items: end; padding: 3px 4px;
+  height: var(--design-padHeight, 50px); min-height: 0; overflow: hidden; line-height: 1.1; border-radius: 5px; border: 1px solid #77563f; background: #392b23;
   color: #f1ddcb; font-size: 11px; font-variant-numeric: tabular-nums;
 }
 .drum-pads button:hover:not(:disabled), .drum-pads button[aria-pressed="true"] { border-color: #d9a784; background: #5b3d2e; }
@@ -452,8 +452,8 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .drum-pads button[data-drop-target="true"] { background: #594334; border-color: #f5cf9e; box-shadow: inset 0 0 0 1px #f5cf9e; }
 .drum-pads button:disabled { opacity: .4; cursor: default; }
 .drum-pads .pad-keys { display: grid; justify-items: end; gap: 1px; flex-shrink: 0; }
-.drum-pads .pad-note { font-size: 11px; font-weight: 600; white-space: nowrap; }
-.drum-pads kbd { color: inherit; font-size: 9px; opacity: .8; }
+.drum-pads .pad-note { font-size: 11px; font-weight: 600; white-space: nowrap; line-height: 1.1; }
+.drum-pads kbd { color: inherit; font-size: 9px; opacity: .8; line-height: 1.1; }
 .drum-pads button[draggable="true"] { cursor: grab; user-select: none; min-width: 0; }
 .drum-pads button[draggable="true"]:active { cursor: grabbing; }
 .drum-settings { margin-top: 8px; color: #d6bda6; font-size: 10px; }
@@ -1288,7 +1288,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .playground-canvas .waveform-editor:not(.waveform-expanded) { height:var(--pg-waveform); }
 .playground-canvas .waveform-selection { background:color-mix(in srgb,var(--pg-accent) 15%,transparent); border-color:var(--pg-accent); }
 .playground-canvas .drum-pads { gap:var(--pg-padGap); }
-.playground-canvas .drum-pads button { min-height:var(--pg-padHeight); background:var(--pg-panel); border-color:var(--pg-border); color:var(--pg-text); }
+.playground-canvas .drum-pads button { height:var(--pg-padHeight); background:var(--pg-panel); border-color:var(--pg-border); color:var(--pg-text); }
 .playground-canvas .drum-pads button[aria-pressed=true] { border-color:var(--pg-accent); background:color-mix(in srgb,var(--pg-accent) 24%,var(--pg-panel)); }
 .playground-canvas .modulation-curve { stroke:var(--pg-modulation); }
 .playground-canvas .audio-wire .react-flow__edge-path { stroke:var(--pg-audioWire,var(--pg-effect)); }
@@ -1399,11 +1399,11 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 /* Drum rack A1 layout: pads left, ADSR + pad controls right, groove bottom. */
 .sound-thing.drum-rack { --card-width: calc(var(--design-width, 530px) + 270px); }
 .rack-body { display: grid; grid-template-columns: minmax(0, 1fr) 422px; gap: 12px; align-items: stretch; margin-top: 6px; min-height: 404px; }
-.rack-body .drum-pads { margin-top: 0; grid-template-rows: repeat(8, 1fr); }
-.rack-body .drum-pads button { min-height: 0; }
-/* The A1 rule above is later than, and equal in specificity to, the playground
-   pad-height rule, so restore the playground slider's effect on the preview rack. */
-.playground-canvas .rack-body .drum-pads button { min-height: var(--pg-padHeight); }
+/* Pad rows are exactly the pad-height setting (not 1fr stretched to the
+   side panel, which made the playground slider a no-op below ~75px). */
+.rack-body .drum-pads { margin-top: 0; grid-template-rows: repeat(8, var(--design-padHeight, 50px)); align-content: start; }
+.playground-canvas .rack-body .drum-pads { grid-template-rows: repeat(8, var(--pg-padHeight)); }
+.playground-canvas .rack-body .drum-pads button { height: var(--pg-padHeight); }
 .rack-side { min-width: 0; display: flex; flex-direction: column; }
 .rack-side .rack-performance { display: block; margin-top: 0; padding-bottom: 0; }
 .rack-side .rack-details { display: block; }
