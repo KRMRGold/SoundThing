@@ -3,7 +3,8 @@ import { isAudioEngineRunning, resumeAudioEngine } from "../audio/engine";
 import { instrumentRanges, type InstrumentSettings } from "../audio/instrumentSettings";
 import { instrumentKeys, midiNoteName, useNoteInputFeedback } from "../audio/noteInputFeedback";
 import { applyModulatedVoice, canRetuneInstrument, openInstrumentBank, type InstrumentTarget } from "../audio/useInstrumentPlayer";
-import EnvelopeControls, { EnvelopeSlider } from "./EnvelopeControls";
+import EnvelopeControls from "./EnvelopeControls";
+import CardKnob from "./CardKnob";
 
 const notes = Array.from({ length: 128 }, (_, note) => midiNoteName(note));
 const voiceCounts = Array.from({ length: instrumentRanges.polyphony[1] }, (_, index) => index + 1);
@@ -154,9 +155,14 @@ export default function InstrumentControls({ target, onError, onChange, previewO
         })}
       </div>
       <section className="instrument-envelope" aria-label="Envelope and velocity">
-        <EnvelopeControls settings={settings} onChange={onChange} />
-        <EnvelopeSlider label="Velocity sensitivity" percent max={1} value={settings.velocitySensitivity}
-          onChange={(velocitySensitivity) => onChange({ velocitySensitivity })} />
+        <EnvelopeControls settings={settings} onChange={onChange} extra={
+          <CardKnob label="Velocity" title="Velocity sensitivity: how much note velocity changes loudness"
+            min={0} max={1} step={0.01} fineStep={0.001} pageStep={0.1} exactValue
+            value={settings.velocitySensitivity} resetValue={1}
+            display={(value) => `${Math.round(value * 100)}%`}
+            valueText={`Velocity sensitivity ${Math.round(settings.velocitySensitivity * 100)} percent`}
+            onChange={(velocitySensitivity) => onChange({ velocitySensitivity })} />
+        } />
       </section>
     </div>
   );

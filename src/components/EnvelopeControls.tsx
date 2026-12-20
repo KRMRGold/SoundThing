@@ -1,40 +1,9 @@
-import { useCallback, useSyncExternalStore } from "react";
-import { useNodeId } from "@xyflow/react";
-import RangeSlider from "./RangeSlider";
-import { envelopeKeys, instrumentRanges, type AmpEnvelope } from "../audio/instrumentSettings";
-import { modulationTargetKey, type ParameterId } from "../audio/modulation";
-import { readModulationFeedback, subscribeModulationFeedback } from "../audio/modulationEngine";
+import type { ReactNode } from "react";
+import CardKnob from "./CardKnob";
+import { defaultInstrument, defaultPadEnvelope, envelopeKeys, instrumentRanges, type AmpEnvelope } from "../audio/instrumentSettings";
+import type { ParameterId } from "../audio/modulation";
 
-export function EnvelopeSlider({ label, value, max, percent = false, modulationParameter, onChange }: {
-  label: string;
-  value: number;
-  max: number;
-  percent?: boolean;
-  modulationParameter?: ParameterId;
-  onChange: (value: number) => void;
-}) {
-  const scale = percent ? 100 : 1000;
-  const display = Math.round(value * scale);
-  const nodeId = useNodeId();
-  const feedbackKey = nodeId && modulationParameter
-    ? modulationTargetKey({ targetId: nodeId, parameter: modulationParameter }) : undefined;
-  const subscribe = useCallback((listener: () => void) =>
-    feedbackKey ? subscribeModulationFeedback(feedbackKey, listener) : () => {}, [feedbackKey]);
-  const read = useCallback(() => feedbackKey ? readModulationFeedback(feedbackKey) : undefined, [feedbackKey]);
-  const live = useSyncExternalStore(subscribe, read);
-  return <label className="envelope-control">
-    <span>{label}</span>
-    <RangeSlider min={0} max={max * scale} step={1} value={display} aria-label={label}
-      aria-valuetext={`${display} ${percent ? "percent" : "milliseconds"}`}
-      data-modulation-parameter={modulationParameter}
-      onChange={(event) => onChange(event.currentTarget.valueAsNumber / scale)} />
-    <output data-modulation-value={live !== undefined ? Math.round(live) : undefined}
-      title={live !== undefined ? `Live: ${Math.round(live)}${percent ? "%" : "ms"} · Saved: ${display}${percent ? "%" : "ms"}` : undefined}>
-      {live !== undefined ? Math.round(live) : display}{percent ? "%" : "ms"}</output>
-  </label>;
-}
-
-/** C1 envelope read: short shape graph above the slim fill bars.
+/** C1 envelope read: short shape graph above the ADSR knobs.
  * Segment widths scale with sqrt(time) so short attacks still read. */
 function EnvelopeGraph({ settings, prefix }: { settings: AmpEnvelope; prefix: string }) {
   const width = 320;
@@ -60,18 +29,39 @@ function EnvelopeGraph({ settings, prefix }: { settings: AmpEnvelope; prefix: st
   </svg>;
 }
 
-const envelopeParameters = { attack: "attack", decay: "decay", sustain: "sustain", release: "envRelease" } as const;
+const envelopeParameters: Record<typeof envelopeKeys[number], ParameterId> = {
+  attack: "attack", decay: "decay", sustain: "sustain", release: "envRelease",
+};
 
-export default function EnvelopeControls({ settings, prefix = "", onChange }: {
+export default function EnvelopeControls({ settings, prefix = "", extra, onChange }: {
   settings: AmpEnvelope;
   prefix?: string;
+  // Extra knob(s) sharing the ADSR knob row (e.g. Velocity on sound cards).
+  extra?: ReactNode;
   onChange: (changes: Partial<AmpEnvelope>) => void;
 }) {
+  const defaults = prefix ? defaultPadEnvelope : defaultInstrument;
   return <div className="envelope-controls">
     <EnvelopeGraph settings={settings} prefix={prefix} />
-    {envelopeKeys.map((key) => <EnvelopeSlider key={key} label={prefix ? `${prefix} ${key}` : key[0].toUpperCase() + key.slice(1)}
-      value={settings[key]} max={instrumentRanges[key][1]} percent={key === "sustain"}
-      modulationParameter={prefix ? undefined : envelopeParameters[key]}
-      onChange={(value) => onChange({ [key]: value })} />)}
+    <div className="envelope-knobs">
+      {envelopeKeys.map((key) => {
+        const percent = key === "sustain";
+        const label = prefix ? `${prefix} ${key}` : key[0].toUpperCase() + key.slice(1);
+        return <CardKnob key={key} label={label}
+          min={0} max={instrumentRanges[key][1]} step={percent ? 0.01 : 0.001}
+          fineStep={percent ? 0.001 : 0.0001} pageStep={percent ? 0.1 : 0.1}
+          dragRange={percent ? 1 : 0.4} exactValue
+          value={settings[key]} resetValue={defaults[key]}
+          // Sound-card ADSR knobs are modulation targets (right-click to
+          // assign an LFO/automation; live value rides the knob readout and
+          // applies to the next notes). Pad envelopes stay per-pad.
+          modulationParameter={prefix ? undefined : envelopeParameters[key]}
+          modulationScale={percent ? 0.01 : 0.001}
+          display={(value) => percent ? `${Math.round(value * 100)}%` : `${Math.round(value * 1000)}ms`}
+          valueText={`${label} ${percent ? `${Math.round(settings[key] * 100)} percent` : `${Math.round(settings[key] * 1000)} milliseconds`}`}
+          onChange={(value) => onChange({ [key]: value })} />;
+      })}
+      {extra}
+    </div>
   </div>;
 }

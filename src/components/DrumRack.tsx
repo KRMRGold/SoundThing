@@ -1,4 +1,3 @@
-import RangeSlider from "./RangeSlider";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { makePad, maxDrumBanks, maxDrumPads, midiNoteForPad, minimumSlice, moveRackPad, padForMidiNote, padKeys, padsPerPage,
   padAudible, padTriggerMode, padUsesGate, rackPadCount, visibleDrumPads, rackPadSequence, rackSlices, sliceRack, withRackSlices, type DrumRackSettings, type DrumSlice, type PadBookmarks, type PadTriggerMode, type SliceMode } from "../audio/drumRack";
@@ -498,12 +497,12 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
             : <button type="button" className="card-action" disabled={rack.mode === "transient" && !audio}
               onClick={() => { onChange(sliceRack(rack, start, end, audio)); select(0); }}>Slice</button>}
         </div>
-        {rack.mode === "transient" && <label className="envelope-control sensitivity-control">
-          <span>Sensitivity</span>
-          <RangeSlider aria-label="Sensitivity" min={0} max={100} value={rack.sensitivity}
-            onChange={(event) => onChange({ ...rack, sensitivity: event.target.valueAsNumber })} />
-          <output>{rack.sensitivity}</output>
-        </label>}
+        {rack.mode === "transient" && <div className="sensitivity-knob">
+          <CardKnob label="Sensitivity" title="Transient detection sensitivity for slicing"
+            min={0} max={100} step={1} value={rack.sensitivity} resetValue={60}
+            display={(value) => `${Math.round(value)}`}
+            onChange={(sensitivity) => onChange({ ...rack, sensitivity })} />
+        </div>}
         <div className="drum-options">
           <label>Pad <select aria-label="Edit pad" value={index} onChange={(event) => selectPad(Number(event.target.value))}>
             {Array.from({ length: count }, (_, padIndex) => <option value={padIndex} key={padIndex}>{padIndex + 1}</option>)}

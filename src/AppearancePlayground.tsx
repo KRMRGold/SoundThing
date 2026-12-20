@@ -12,6 +12,7 @@ import { appendCard, canvasDotSize } from "./cardLayout";
 import CanvasPoles from "./components/CanvasPoles";
 import CanvasTiles from "./components/CanvasTiles";
 import RangeSlider from "./components/RangeSlider";
+import CardKnob from "./components/CardKnob";
 import { patternSourcesContext } from "./components/PatternCard";
 import { defaultAppearance } from "./appearanceDefaults";
 import { themeColors, readThemes, normalizeTheme, saveTheme, themeEvent, themeStorageKey } from "./themes";
@@ -380,9 +381,8 @@ function Playground() {
               <small>Zoom the preview canvas out — real tiles take over below 0.38 zoom.</small>
             </div>
             <div className="component-row component-stack"><span>Sensitivity</span>
-              <label className="envelope-control sensitivity-control"><span>Sensitivity</span>
-                <RangeSlider aria-label="Sensitivity example" min={0} max={100} value={exampleSensitivity}
-                  onChange={e=>setExampleSensitivity(e.currentTarget.valueAsNumber)}/><output>{exampleSensitivity}</output></label>
+              <CardKnob label="Sensitivity example" min={0} max={100} step={1} value={exampleSensitivity} resetValue={60}
+                display={value=>`${Math.round(value)}`} onChange={setExampleSensitivity}/>
             </div>
             <div className="component-row component-stack"><span>Sequencer steps</span>
               <div className="step-grid playground-step-grid" role="group" aria-label="Sequencer steps example">

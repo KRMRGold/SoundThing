@@ -14,7 +14,7 @@ test("UI fixes: red Arm/Bypass, visible envelope, MIDI label, outside-click pick
 
   // Envelope + velocity always visible; since 0.169 the root/last-note
   // readout sits beside Hold instead of the old MIDI text.
-  await expect(card.getByRole("slider", { name: "Velocity sensitivity" })).toBeVisible();
+  await expect(card.getByRole("slider", { name: "Velocity", exact: true })).toBeVisible();
   await expect(card.getByRole("img", { name: /Envelope graph/ })).toBeVisible();
   await expect(card.locator(".instrument-midi")).toHaveCount(0);
   await expect(card.getByLabel("Last note")).toHaveText("C4 · Root note");

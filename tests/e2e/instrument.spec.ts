@@ -553,7 +553,7 @@ test("restores instrument settings across reload and portable reopen", async ({ 
   await card.getByRole("slider", { name: "Decay" }).press("End");
   await card.getByRole("slider", { name: "Sustain" }).press("Home");
   await expect(card.getByRole("img", { name: /Envelope graph:.*decay 2000 milliseconds, sustain 0 percent/ })).toBeVisible();
-  await card.getByRole("slider", { name: "Velocity sensitivity" }).press("Home");
+  await card.getByRole("slider", { name: "Velocity", exact: true }).press("Home");
   const pendingDownload = page.waitForEvent("download");
   await projectAction(page, "Save");
   const path = await (await pendingDownload).path();
@@ -567,9 +567,9 @@ test("restores instrument settings across reload and portable reopen", async ({ 
   await expect(card.getByRole("combobox", { name: "Hold" })).toHaveValue("loop");
   await expect(card.getByRole("slider", { name: "Pitch", exact: true })).toHaveValue("-1");
   await expect(card.getByRole("slider", { name: "Fade Out", exact: true })).toHaveValue("0.005");
-  await expect(card.getByRole("slider", { name: "Decay" })).toHaveValue("2000");
+  await expect(card.getByRole("slider", { name: "Decay", exact: true })).toHaveValue("2");
   await expect(card.getByRole("slider", { name: "Sustain" })).toHaveValue("0");
-  await expect(card.getByRole("slider", { name: "Velocity sensitivity" })).toHaveValue("0");
+  await expect(card.getByRole("slider", { name: "Velocity", exact: true })).toHaveValue("0");
 });
 
 test("reports unavailable MIDI and still lets a computer key play", async ({ page }) => {
@@ -595,7 +595,7 @@ test("MIDI velocity changes the level and sensitivity zero gives a fixed level",
   expect(await rms()).toBeLessThan(0.025);
   await send(page, [0x80, 60, 0]);
   await voices(page, 0);
-  await card.getByRole("slider", { name: "Velocity sensitivity" }).press("Home");
+  await card.getByRole("slider", { name: "Velocity", exact: true }).press("Home");
   await send(page, [0x90, 60, 20]);
   await expect.poll(rms).toBeGreaterThan(0.045);
   await send(page, [0x80, 60, 0]);

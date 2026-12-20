@@ -341,3 +341,45 @@ test("one LFO maps to Start, effect Gain and its own Depth", async ({ page }) =>
     { timeout: 20_000 }).not.toBe(first);
   await page.screenshot({ path: "test-results/modulation-multi-target.png" });
 });
+
+test("ADSR knobs drag and an LFO wired to Attack moves the live value without overwriting the base", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  const sound = await addLoop(page);
+  await sound.getByRole("button", { name: "Stop", exact: true }).click();
+  // ADSR + Velocity are knobs in one row under the envelope graph.
+  const knobBoxes = await Promise.all(["Attack", "Decay", "Sustain", "Release", "Velocity"].map(async (name) =>
+    (await sound.locator(".card-knob").filter({ has: page.getByRole("slider", { name, exact: true }) }).boundingBox())!));
+  for (let i = 1; i < knobBoxes.length; i++) {
+    expect(knobBoxes[i].x).toBeGreaterThan(knobBoxes[i - 1].x);
+    expect(Math.abs(knobBoxes[i].y - knobBoxes[0].y)).toBeLessThan(2);
+  }
+  // Dragging the Attack knob up raises its value.
+  const attack = sound.getByRole("slider", { name: "Attack", exact: true });
+  const before = Number(await attack.inputValue());
+  const attackBox = (await attack.boundingBox())!;
+  await page.mouse.move(attackBox.x + attackBox.width / 2, attackBox.y + attackBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(attackBox.x + attackBox.width / 2, attackBox.y - 40, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await attack.inputValue())).toBeGreaterThan(before + 0.05);
+  const base = await attack.inputValue();
+
+  // Wire an LFO to Attack: live readout swings, saved base stays put.
+  await page.getByRole("button", { name: "LFO", exact: true }).click();
+  await page.getByRole("button", { name: "Fit View" }).click();
+  const lfo = page.getByRole("article", { name: "LFO 1", exact: true });
+  await lfo.getByRole("combobox", { name: "LFO rate mode" }).selectOption("hz");
+  await lfo.getByRole("slider", { name: "Rate", exact: true }).fill("2");
+  await connect(page, lfo.getByLabel("Modulation output for LFO 1"), sound.getByLabel("Modulation input for mod-tone.wav"));
+  await lfo.getByRole("combobox", { name: "Modulation target" }).selectOption({ label: "Attack" });
+  await expect(lfo.getByRole("list", { name: "Mapped parameters" })).toContainText("mod-tone.wav · Attack");
+  const live = sound.locator(".card-knob").filter({ has: page.getByRole("slider", { name: "Attack", exact: true }) }).locator("output");
+  await expect.poll(async () => Number(await live.getAttribute("data-modulation-value")),
+    { timeout: 10_000 }).toBeGreaterThan(300);
+  await expect(live).toHaveText(/^\d+ms$/);
+  await expect(attack).toHaveValue(base);
+  // Removing the mapping restores the saved readout.
+  await lfo.getByRole("button", { name: "Remove mod-tone.wav · Attack modulation", exact: true }).click();
+  await expect(live).toHaveText(`${Math.round(Number(base) * 1000)}ms`);
+});

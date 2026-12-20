@@ -170,7 +170,7 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
   useEffect(() => () => { dragMapping.current?.hover?.classList.remove("modulation-drop-hover"); }, []);
   function mappingAt(x: number, y: number) {
     const element = document.elementFromPoint(x, y);
-    const knob = element?.closest<HTMLElement>(".card-knob, .envelope-control");
+    const knob = element?.closest<HTMLElement>(".card-knob");
     const control = knob?.querySelector<HTMLInputElement>("input[data-modulation-parameter]");
     const targetId = element?.closest(".react-flow__node")?.getAttribute("data-id");
     if (!targetId) return;

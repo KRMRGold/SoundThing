@@ -64,20 +64,20 @@ async function addRack(page: Page, wav = makeToneWav({ segments: [440, 880].map(
   expect(fadeOut.x).toBeLessThan(padStart.x);
   expect(padStart.x).toBeLessThan(padEnd.x);
   for (const box of [fadeOut, padStart, padEnd]) expect(Math.abs(box.y - fadeIn.y)).toBeLessThan(40);
-  // Sensitivity is its own full-width fill-bar row under Slice by, matching
-  // the ADSR sliders: label left, bar, value right, same height and width.
+  // Sensitivity is a knob under Slice by; pad ADSR are knobs in one row.
   const sliceBy = (await rack.getByRole("combobox", { name: "Slice by" }).boundingBox())!;
-  const sensitivity = (await rack.getByRole("slider", { name: "Sensitivity", exact: true }).boundingBox())!;
-  const adsr = (await rack.getByRole("slider", { name: "Pad attack", exact: true }).boundingBox())!;
-  const sensitivityRow = (await rack.locator(".sensitivity-control").boundingBox())!;
-  const sensitivityLabel = (await rack.locator(".sensitivity-control > span").boundingBox())!;
-  const sensitivityValue = (await rack.locator(".sensitivity-control output").boundingBox())!;
+  const sensitivityKnob = rack.locator(".card-knob").filter({
+    has: page.getByRole("slider", { name: "Sensitivity", exact: true }) });
+  const sensitivity = (await sensitivityKnob.boundingBox())!;
   expect(sensitivity.y).toBeGreaterThan(sliceBy.y + sliceBy.height);
-  expect(Math.abs(sensitivity.width - adsr.width)).toBeLessThan(2);
-  expect(Math.abs(sensitivity.height - adsr.height)).toBeLessThan(2);
-  expect(sensitivityLabel.x).toBeLessThan(sensitivity.x);
-  expect(sensitivityValue.x).toBeGreaterThan(sensitivity.x + sensitivity.width);
-  expect(Math.abs(sensitivityRow.width - (sensitivityValue.x + sensitivityValue.width - sensitivityLabel.x))).toBeLessThan(2);
+  await expect(sensitivityKnob.locator("output")).toHaveText("60");
+  const padKnobs = ["Pad attack", "Pad decay", "Pad sustain", "Pad release"].map(async (name) =>
+    (await rack.locator(".card-knob").filter({ has: page.getByRole("slider", { name, exact: true }) }).boundingBox())!);
+  const [attackBox, decayBox, sustainBox, releaseBox] = await Promise.all(padKnobs);
+  expect(attackBox.x).toBeLessThan(decayBox.x);
+  expect(decayBox.x).toBeLessThan(sustainBox.x);
+  expect(sustainBox.x).toBeLessThan(releaseBox.x);
+  for (const box of [decayBox, sustainBox, releaseBox]) expect(Math.abs(box.y - attackBox.y)).toBeLessThan(2);
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
   await rack.getByRole("button", { name: "Slice", exact: true }).click();

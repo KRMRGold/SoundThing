@@ -11,7 +11,7 @@ const keySteps = new Map([["ArrowLeft", -1], ["ArrowDown", -1], ["ArrowRight", 1
 export type KnobBookmarkControl = { positions?: number[]; onChange: (positions: number[]) => void };
 
 export default function CardKnob({ id, label, min, max, step, value, display, valueText, renderValue, dragRange, exactValue, commitOnRelease,
-  fineStep, pageStep, resetValue, modulationParameter, bookmark, disabled, title = "Drag up or down. Arrow keys adjust; double-click or press 0 to reset.", onChange }: {
+  fineStep, pageStep, resetValue, modulationParameter, modulationScale = 1, bookmark, disabled, title = "Drag up or down. Arrow keys adjust; double-click or press 0 to reset.", onChange }: {
   id?: string;
   label: string;
   min: number;
@@ -28,6 +28,9 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
   pageStep?: number;
   resetValue: number;
   modulationParameter?: ParameterId;
+  // Live modulation values arrive in registry units; multiply by this to
+  // get knob units (e.g. ADSR registry ms -> knob seconds: 0.001).
+  modulationScale?: number;
   bookmark?: KnobBookmarkControl;
   disabled?: boolean;
   title?: string;
@@ -59,7 +62,7 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
     : position;
   const liveReadout = live !== undefined && spec
     ? typeof display === "function"
-      ? display(Math.round(live / step) * step)
+      ? display(Math.round(live * modulationScale / step) * step)
       : spec.unit === "Hz" ? `${live >= 100 ? Math.round(live).toLocaleString() : live.toFixed(2)} Hz`
       : spec.unit === "Q" ? live.toFixed(1)
       : spec.unit === "s" ? `${live.toFixed(2)} s`
