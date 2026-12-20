@@ -17,6 +17,8 @@ The canvas is the shared spatial workspace where sound things live. It provides 
 
 The goal is not to recreate an existing DAW feature for feature. Soundthing draws inspiration from the immediacy of DJ stations and instruments, the creative depth and routing of Ableton Live and Reason, the sample-focused workflows of Renoise, and the sequencing and production flexibility of FL Studio. It should bring these ideas together in a spatial, approachable interface that is easy to begin using and reveals deeper capabilities as users need them.
 
+SoundThing prioritizes creative capabilities the user finds missing, awkward, or financially inaccessible in existing DAWs and hardware loopers. It is a personal experimental musical playground as well as a practical instrument; playful features are welcome for their own creative value. Conventional DAW feature parity is not a goal.
+
 ### Live-looping workflow
 
 SoundThing should feel like an instrument you can sit down and play. The core experience is a flexible multilooper. Record or bring in a sound, loop it, and build new layers while the rest keep playing. Let each loop use its own length and choose whether it plays freely or follows the shared clock. Add loops as the performance needs them, with practical limits guided by audio stability and available resources.
@@ -822,6 +824,13 @@ Allow a user to save named snapshots of a workspace and explore alternative vers
 ### Later-stage refinement — Hardware-inspired instrument cards
 
 Once the core musical functions and parameter model are stable, refine sound cards toward the compact, squarish, knob-oriented instrument/rack presentation described in Section 3. Preserve established playback, editing, routing and persistence behavior. Schedule the work based on functional maturity rather than a fixed release number.
+
+### Granular and tape manipulation — future exploration
+
+- Retain the existing granular sampling proposal. Explore granular freeze and live-input granular processing as optional extensions, with independent routing and bounded audio buffers. Mutable Instruments Clouds is a candidate prior-art reference.
+- Explore a wireable tape-stop effect with controllable deceleration to silence and restart/acceleration. Optional extensions include reverse, variable speed, wow/flutter and saturation. Chase Bliss Generation Loss is a candidate reference for tape character.
+- Explore a playable tape recorder card with independently routed input, recording and playback transport, looping, overdubbing and variable-speed playback. Reuse managed audio and existing recording/resampling paths where appropriate; keep it distinct from the master recorder. Teenage Engineering OP-1 tape is a candidate interaction reference.
+- Preserve uninterrupted unrelated playback, safe feedback behavior, reversible editing and project recall. Exact controls, implementation and priority remain open; these are future feature ideas, not implemented behavior. Prior-art references require further verification before implementation.
 
 ## 15. Open Design Questions
 
