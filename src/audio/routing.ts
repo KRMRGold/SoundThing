@@ -6,6 +6,7 @@ import { isDynamicsSettings, type DynamicsSettings } from "./dynamics";
 import { isEqSettings, type EqSettings } from "./eq";
 import { isResonatorSettings, type ResonatorSettings } from "./resonator";
 import { isTapeSettings, type TapeSettings } from "./tape";
+import { isRecorderSettings, type RecorderSettings } from "./recorder";
 import { validEffectGainDb } from "./effectGain";
 import { acceptsModulation, expandedParameters, isStoredModulator, modulationRouteKey, modulationTargetKey, parameterRegistry, validModulationAmount,
   type ModulationRoute, type ParameterTarget, type StoredModulator } from "./modulation";
@@ -52,11 +53,11 @@ export const minDuckerRelease = parameterRegistry.release.min;
 export const maxDuckerRelease = parameterRegistry.release.max;
 export type DuckerSettings = { type: "ducker"; amount: number; releaseMs: number; outputGainDb?: number; bypass: boolean };
 export const defaultDucker: DuckerSettings = { type: "ducker", amount: 70, releaseMs: 180, bypass: false };
-export type EffectSettings = FilterSettings | DelaySettings | ReverbSettings | DuckerSettings | DynamicsSettings | EqSettings | ResonatorSettings | TapeSettings;
+export type EffectSettings = FilterSettings | DelaySettings | ReverbSettings | DuckerSettings | DynamicsSettings | EqSettings | ResonatorSettings | TapeSettings | RecorderSettings;
 
 export function effectParameterTarget({ type }: EffectSettings): ParameterTarget {
   return type === "delay" || type === "reverb" || type === "ducker"
-    || type === "distortion" || type === "compressor" || type === "limiter" || type === "eq" || type === "resonator" || type === "tape" ? type : "filter";
+    || type === "distortion" || type === "compressor" || type === "limiter" || type === "eq" || type === "resonator" || type === "tape" || type === "recorder" ? type : "filter";
 }
 
 // Expanded modulation (format 44): new parameters, dynamics/modulator
@@ -64,7 +65,7 @@ export function effectParameterTarget({ type }: EffectSettings): ParameterTarget
 export function usesExpandedModulation(routing: RoutingGraph | undefined) {
   if (!routing?.modulations?.length) return false;
   const modulatorIds = new Set(routing.modulators?.map(({ id }) => id));
-  const dynamicsIds = new Set([...(routing.dynamics ?? []), ...(routing.eqs ?? []), ...(routing.resonators ?? []), ...(routing.tapes ?? [])].map(({ id }) => id));
+  const dynamicsIds = new Set([...(routing.dynamics ?? []), ...(routing.eqs ?? []), ...(routing.resonators ?? []), ...(routing.tapes ?? []), ...(routing.recorders ?? [])].map(({ id }) => id));
   const filterIds = new Set(routing.filters.map(({ id }) => id));
   const seenTargets = new Set<string>();
   for (const link of routing.modulations) {
@@ -108,6 +109,7 @@ export type RoutingGraph = {
   eqs?: StoredEffect<EqSettings>[];
   resonators?: StoredEffect<ResonatorSettings>[];
   tapes?: StoredEffect<TapeSettings>[];
+  recorders?: StoredEffect<RecorderSettings>[];
   routes: AudioRoute[];
   // Sources that also send to Master alongside their effect routes.
   // Absent/empty keeps the legacy rule: Master only when unrouted.
@@ -119,7 +121,7 @@ export type RoutingGraph = {
 };
 
 export function routingEffects(routing: RoutingGraph | undefined): StoredEffect[] {
-  return routing ? [...routing.filters, ...(routing.delays ?? []), ...(routing.reverbs ?? []), ...(routing.duckers ?? []), ...(routing.dynamics ?? []), ...(routing.eqs ?? []), ...(routing.resonators ?? []), ...(routing.tapes ?? [])] : [];
+  return routing ? [...routing.filters, ...(routing.delays ?? []), ...(routing.reverbs ?? []), ...(routing.duckers ?? []), ...(routing.dynamics ?? []), ...(routing.eqs ?? []), ...(routing.resonators ?? []), ...(routing.tapes ?? []), ...(routing.recorders ?? [])] : [];
 }
 
 type SignalOutputs = ReadonlyMap<string, ReadonlySet<string>>;
@@ -266,9 +268,9 @@ function isStoredEffect<T extends EffectSettings>(value: unknown, validate: (set
 // acyclic rules for older project formats.
 export function validateRouting(value: unknown, soundIds: Set<string>, cardIds = soundIds, allowEffectRoutes = true, allowDelays = true,
   allowReverbs = true, allowControls = true, allowModulation = true, allowDynamics = true, allowMultiRouting = true, allowExpandedModulation = true,
-  allowNoteLinks = true, playableIds: ReadonlySet<string> = soundIds, allowEq = true, allowResonators = true, allowTapes = true): RoutingGraph {
+  allowNoteLinks = true, playableIds: ReadonlySet<string> = soundIds, allowEq = true, allowResonators = true, allowTapes = true, allowRecorders = true): RoutingGraph {
   if (!value || typeof value !== "object") throw new Error("This project has no valid audio routing.");
-  const { filters, delays, reverbs, duckers, dynamics, eqs, resonators, tapes, routes, masterSends, controls, noteLinks, modulators, modulations } = value as Partial<RoutingGraph>;
+  const { filters, delays, reverbs, duckers, dynamics, eqs, resonators, tapes, recorders, routes, masterSends, controls, noteLinks, modulators, modulations } = value as Partial<RoutingGraph>;
   if (!Array.isArray(filters) || !filters.every((filter) => isStoredEffect(filter, isFilterSettings)) || !Array.isArray(routes)
     || (delays !== undefined && (!allowDelays || !Array.isArray(delays) || !delays.every((delay) => isStoredEffect(delay, isDelaySettings))))
     || (reverbs !== undefined && (!allowReverbs || !Array.isArray(reverbs) || !reverbs.every((reverb) => isStoredEffect(reverb, isReverbSettings))))
@@ -277,6 +279,7 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
     || (eqs !== undefined && (!allowEq || !Array.isArray(eqs) || !eqs.every(effect => isStoredEffect(effect, isEqSettings))))
     || (resonators !== undefined && (!allowResonators || !Array.isArray(resonators) || !resonators.every(effect => isStoredEffect(effect, isResonatorSettings))))
     || (tapes !== undefined && (!allowTapes || !Array.isArray(tapes) || !tapes.every(effect => isStoredEffect(effect, isTapeSettings))))
+    || (recorders !== undefined && (!allowRecorders || !Array.isArray(recorders) || !recorders.every(effect => isStoredEffect(effect, isRecorderSettings))))
     || (controls !== undefined && (!allowControls || !Array.isArray(controls)))
     || (noteLinks !== undefined && (!allowNoteLinks || !Array.isArray(noteLinks)))
     || (modulators !== undefined && (!allowModulation || !Array.isArray(modulators) || !modulators.every(isStoredModulator)))
@@ -288,7 +291,7 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
 
   const effectIds = new Set<string>();
   const routing = { filters, ...(delays?.length && { delays }), ...(reverbs?.length && { reverbs }), ...(duckers?.length && { duckers }),
-    ...(dynamics?.length && { dynamics }), ...(eqs?.length && { eqs }), ...(resonators?.length && { resonators }), ...(tapes?.length && { tapes }),
+    ...(dynamics?.length && { dynamics }), ...(eqs?.length && { eqs }), ...(resonators?.length && { resonators }), ...(tapes?.length && { tapes }), ...(recorders?.length && { recorders }),
     routes, ...(masterSends?.length && { masterSends }), ...(controls?.length && { controls }), ...(noteLinks?.length && { noteLinks }),
     ...(modulators?.length && { modulators }), ...(modulations?.length && { modulations }) };
   const parameterTargets = new Map<string, ParameterTarget>([...soundIds].map((id) => [id, "sound"]));
@@ -349,7 +352,7 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
       || !acceptsModulation(parameterTargets.get(link.targetId), link.parameter) || !validModulationAmount(link)
       || (!allowExpandedModulation && (expandedParameters.has(link.parameter)
         || parameterTargets.get(link.targetId) === "modulator"
-        || ["distortion", "compressor", "limiter", "eq", "resonator", "tape"].includes(parameterTargets.get(link.targetId) ?? "")
+        || ["distortion", "compressor", "limiter", "eq", "resonator", "tape", "recorder"].includes(parameterTargets.get(link.targetId) ?? "")
         || (link.parameter === "mix" && parameterTargets.get(link.targetId) !== "delay"
           && parameterTargets.get(link.targetId) !== "reverb")))) {
       throw new Error("This project has an incompatible modulation connection.");

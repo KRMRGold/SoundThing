@@ -22,6 +22,9 @@ export function referencedSourceIds(soundThings: readonly SourceReference[], rou
   for (const { settings: { impulse } } of routing?.reverbs ?? []) {
     if (typeof impulse !== "string") ids.add(impulse.sourceId);
   }
+  for (const { settings } of routing?.recorders ?? []) {
+    for (const track of settings.tracks) if (track.sourceId) ids.add(track.sourceId);
+  }
   return ids;
 }
 
@@ -40,15 +43,20 @@ export function remapSources<T extends SourceReference>(thing: T, ids: ReadonlyM
 }
 
 export function remapRoutingSources(routing: RoutingGraph | undefined, ids: ReadonlyMap<string, string>) {
-  if (!routing?.reverbs?.length) return routing;
-  const reverbs = routing.reverbs.map((card) => {
+  if (!routing?.reverbs?.length && !routing?.recorders?.length) return routing;
+  const reverbs = (routing.reverbs ?? []).map((card) => {
     const { impulse } = card.settings;
     const sourceId = typeof impulse === "string" ? undefined : ids.get(impulse.sourceId);
     return sourceId && typeof impulse !== "string"
       ? { ...card, settings: { ...card.settings, impulse: { ...impulse, sourceId } } }
       : card;
   });
-  return { ...routing, reverbs };
+  const recorders = routing.recorders?.map((card) => ({
+    ...card,
+    settings: { ...card.settings, tracks: card.settings.tracks.map((track) => track.sourceId && ids.has(track.sourceId)
+      ? { ...track, sourceId: ids.get(track.sourceId)! } : track) },
+  }));
+  return { ...routing, reverbs, ...(recorders && { recorders }) };
 }
 
 export function unreferencedSourceIds(

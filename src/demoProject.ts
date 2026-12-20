@@ -2,6 +2,7 @@ import { encodeWave } from "./audio/sampleEditing";
 import { defaultDelay, defaultFilter } from "./audio/routing";
 import { defaultLfo } from "./audio/modulation";
 import { defaultResonator } from "./audio/resonator";
+import { defaultRecorder } from "./audio/recorder";
 import { defaultInstrument } from "./audio/instrumentSettings";
 import type { StoredSoundThing, WorkspaceSnapshot } from "./storage/workspace";
 
@@ -254,10 +255,15 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
       // Hats excite an A-minor resonator chord under the LFO.
       resonators: [{ id: "demo-resonator", name: "Resonator 1", position: { x: col(3), y: 1440 }, color: "purple",
         settings: { ...defaultResonator } }],
+      // Empty OP-1-style deck: the arp is wired in, ready to record
+      // onto track 1, scrub, overdub with feedback, and lift regions.
+      recorders: [{ id: "demo-recorder", name: "Recorder 1", position: { x: col(0), y: 1440 }, color: "green",
+        settings: { ...defaultRecorder, loopEnd: 4 } }],
       routes: [
         { soundId: "demo-bass", filterId: "demo-filter" },
         { soundId: "demo-arp", filterId: "demo-delay" },
         { soundId: "demo-hats", filterId: "demo-resonator" },
+        { soundId: "demo-arp", filterId: "demo-recorder" },
       ],
       masterSends: ["demo-arp", "demo-hats"],
       modulators: [{ id: "demo-lfo", name: "LFO 1", position: { x: col(3), y: rowY[1] }, color: "purple",
