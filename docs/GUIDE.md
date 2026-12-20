@@ -137,7 +137,7 @@ Mappings and the chosen overdub input are saved with the project in archive form
 
 ## Route sound through effects
 
-1. Choose an effect in **Effects & modulation**. Drag a wire from the right edge of a sound card to the left edge of the effect, or use the sound card's **Output** menu.
+1. Choose an effect in **Effects & modulation**. Drag a wire from the right edge of a sound card onto the effect card — dropping anywhere on the card body connects it (the card highlights while you drag), no need to land exactly on its input port — or use the sound card's **Output** menu. The same body-drop works for note, modulation, sync, and sidechain wires, in either drag direction.
 2. Use the same wire or menu to chain effects, such as **Sound → Delay → Reverb**. Several cards can feed the same effect.
 3. A filter gives you low-pass, high-pass and band-pass modes with **Cutoff** and **Resonance**. On a Delay card, **Time** sets the note division and shows its interval at the master BPM. **Feedback** sets how much of each echo repeats. **Mix** blends the echoes with the incoming sound.
 4. **Bypass** passes audio dry through that stage. Choose **Master** in an **Output** menu to send that card directly to the mix. Deleting an effect connects its inputs to the next stage. Chains and settings save with the project.
@@ -158,7 +158,7 @@ Choose **Ducker** in **Effects & modulation** and send the sound you want to tur
 
 ### Layer instruments with note wires
 
-Drag the orange dotted **note output** on an instrument or drum rack to the note input of another instrument or rack, or use the card's **Notes** menu. Playing the first card (computer keys, MIDI, or a Pattern trigger) plays every linked card with the same notes and velocity, each through its own audio routing and effects. Links can fan out and chain; cycles are safe and never retrigger a card. Note wires save with the project (format 48).
+Drag the orange dotted **note output** on an instrument or drum rack onto another instrument or rack card (anywhere on its body), or use the card's **Notes** menu. Playing the first card (computer keys, MIDI, or a Pattern trigger) plays every linked card with the same notes and velocity, each through its own audio routing and effects. Links can fan out and chain; cycles are safe and never retrigger a card. Note wires save with the project (format 48).
 
 ### Modulate knobs
 

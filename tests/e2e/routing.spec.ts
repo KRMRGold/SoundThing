@@ -312,6 +312,48 @@ test("deleting two selected filters reroutes a live loop to Master and Undo rest
   await expect.poll(() => masterRms(page)).toBeLessThan(0.005);
 });
 
+test("dropping a wire on a card body connects it, with a drop-target highlight", async ({ page }) => {
+  await page.goto("/");
+  const sound = await importTone(page);
+  await sound.getByRole("combobox", { name: "Mode" }).selectOption("loop");
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Filter");
+  await fit(page);
+  const effect = page.getByRole("article", { name: "Filter 1", exact: true });
+  await effect.getByRole("slider", { name: "Cutoff" }).press("Home");
+  await sound.getByRole("button", { name: "Play", exact: true }).click();
+  const dry = 0.25 * 10 ** (-6 / 20) / Math.SQRT2;
+  await expect.poll(async () => Math.abs(await masterRms(page) - dry)).toBeLessThan(0.01);
+
+  // Drag the audio output onto the middle of the effect card body,
+  // nowhere near its input port.
+  const from = (await sound.locator('[data-handleid="audio-out"]').boundingBox())!;
+  const body = (await effect.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2, { steps: 12 });
+  await expect(page.locator(".react-flow__node.wire-drop-target")).toHaveCount(1);
+  await page.mouse.up();
+  await expect(page.locator(".react-flow__edge.audio-wire")).toHaveCount(1);
+  await expect(sound.locator("details.card-output summary[aria-label='Audio output']")).toContainText("Filter 1");
+  // The wire is live: the 20 Hz filter swallows the playing tone.
+  await expect.poll(() => masterRms(page)).toBeLessThan(dry / 20);
+});
+
+test("dropping a note wire on another card body connects it", async ({ page }) => {
+  await page.goto("/");
+  const first = await importTone(page, "note-one.wav");
+  const second = await importTone(page, "note-two.wav");
+  await fit(page);
+  const from = (await first.locator('[data-handleid="note-out"]').boundingBox())!;
+  const body = (await second.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2, { steps: 12 });
+  await expect(page.locator(".react-flow__node.wire-drop-target")).toHaveCount(1);
+  await page.mouse.up();
+  await expect(page.locator(".react-flow__edge.note-wire")).toHaveCount(1);
+});
+
 test("chains filters live, allows protected feedback, and restores the chain on reopen", async ({ page }, testInfo) => {
   test.setTimeout(60_000);
   await page.goto("/");

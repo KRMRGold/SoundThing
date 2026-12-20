@@ -1131,6 +1131,12 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .sound-thing.card-compact { min-height: 0; }
 .card-compact.sample-card .waveform-editor:not(.waveform-expanded) { height: var(--design-waveform, 80px); }
 .wire-endpoint-highlight .sound-thing { outline: 2px solid #a6ccd8; outline-offset: 2px; }
+/* A dragged wire over a card body that would accept it: dropping
+   anywhere on the card connects to its matching port. */
+.wire-drop-target .sound-thing {
+  outline: 3px solid var(--design-audioWire, #a6e0c7); outline-offset: 3px;
+  box-shadow: 0 0 0 6px rgb(166 224 199 / .25), 0 12px 35px rgb(0 0 0 / var(--design-shadowAlpha, .35));
+}
 .react-flow__edge.inactive .react-flow__edge-interaction { pointer-events: stroke; stroke-width: 12; }
 .react-flow__edge .react-flow__edge-interaction { cursor: pointer; }
 .wire-hovered .react-flow__edge-path { stroke-width: 5; filter: drop-shadow(0 0 5px rgb(255 243 223 / .65)); }

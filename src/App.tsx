@@ -1252,6 +1252,10 @@ function Canvas() {
   const cardView = useMemo(() => ({ locked: lockedCards, toggleLock: toggleCardLock, colorGroups, renameColorGroup }),
     [lockedCards, toggleCardLock, colorGroups, renameColorGroup]);
   const [wireHover, setWireHover] = useState<{ id: string; x: number; y: number } | null>(null);
+  // While a wire is being dragged, the card body under the pointer that
+  // would accept it (dropping anywhere on the card connects, not just
+  // on its exact port).
+  const [wireDrag, setWireDrag] = useState<{ nodeId: string; handleId: string; handleType: "source" | "target"; overId: string | null } | null>(null);
   const [selectedWireId, setSelectedWireId] = useState<string | null>(null);
   const [portMenu, setPortMenu] = useState<{ x: number; y: number; nodeId: string; handleId: string } | null>(null);
   const [wireContextMenu, setWireContextMenu] = useState<{ x: number; y: number; edgeId: string } | null>(null);
@@ -2366,6 +2370,31 @@ function Canvas() {
     }
     else addOutput(wire.source, wire.target);
   }, [addOutput, availableParameters, linkTempo, mapParameter, setControlSource, setNoteOutputs, validConnection]);
+
+  // Dropping a dragged wire anywhere on a card body connects it to that
+  // card's matching port — no need to land exactly on the port ring.
+  // Works for every wire kind, in either drag direction (from an output
+  // onto the receiving card, or from an input onto the sending card).
+  const wireDropConnection = useCallback((fromNodeId: string, fromHandleId: string,
+    handleType: "source" | "target", overNodeId: string): Connection | null => {
+    const kind = fromHandleId.replace(/-(?:in|out)$/, "");
+    if (!["audio", "control", "modulation", "note", "sync"].includes(kind)) return null;
+    const wire: Connection = handleType === "source"
+      ? { source: fromNodeId, target: overNodeId, sourceHandle: `${kind}-out`, targetHandle: `${kind}-in` }
+      : { source: overNodeId, target: fromNodeId, sourceHandle: `${kind}-out`, targetHandle: `${kind}-in` };
+    return validConnection(wire) ? wire : null;
+  }, [validConnection]);
+  const cardIdAtPoint = useCallback((x: number, y: number) =>
+    document.elementFromPoint(x, y)?.closest(".react-flow__node")?.getAttribute("data-id") ?? null, []);
+  const trackWireDrag = useCallback((x: number, y: number) => {
+    setWireDrag((current) => {
+      if (!current) return current;
+      const overId = cardIdAtPoint(x, y);
+      const accepts = overId && wireDropConnection(current.nodeId, current.handleId, current.handleType, overId)
+        ? overId : null;
+      return accepts === current.overId ? current : { ...current, overId: accepts };
+    });
+  }, [cardIdAtPoint, wireDropConnection]);
 
   // One removal path for every wire kind: the x on a hovered/selected
   // wire, the port menu, Delete key, and drag-off all land here.
@@ -4550,6 +4579,7 @@ function Canvas() {
           if (!port && !(event.target instanceof Element && event.target.closest(".port-wire-menu"))) setPortMenu(null);
           if (!(event.target instanceof Element && event.target.closest(".wire-context-menu"))) setWireContextMenu(null);
         }}
+        onPointerMoveCapture={(event) => { if (wireDrag) trackWireDrag(event.clientX, event.clientY); }}
         onPointerUpCapture={(event) => {
           const press = portPress.current;
           portPress.current = null;
@@ -4599,7 +4629,9 @@ function Canvas() {
                 draggable: canvasInteractive && !lockedCards.has(node.id),
                 selectable: canvasInteractive,
                 connectable: canvasInteractive,
-                className: [node.className, hoveredWire && (hoveredWire.source === node.id || hoveredWire.target === node.id) ? "wire-endpoint-highlight" : ""].filter(Boolean).join(" ") }))}
+                className: [node.className,
+                  hoveredWire && (hoveredWire.source === node.id || hoveredWire.target === node.id) ? "wire-endpoint-highlight" : "",
+                  wireDrag?.overId === node.id ? "wire-drop-target" : ""].filter(Boolean).join(" ") }))}
               edges={edges.map(edge => ({ ...edge,
                 selected: edge.id === selectedWireId,
                 data: { ...edge.data, hovered: edge.id === hoveredWire?.id },
@@ -4619,6 +4651,22 @@ function Canvas() {
               onMoveEnd={() => noteViewportMoveEnd(viewportMove.current)}
               isValidConnection={validConnection}
               onConnect={connectWire}
+              onConnectStart={(_event, { nodeId, handleId, handleType }) => {
+                if (nodeId && handleId && handleType)
+                  setWireDrag({ nodeId, handleId, handleType, overId: null });
+              }}
+              onConnectEnd={(event, state) => {
+                setWireDrag(null);
+                // A drop on the exact port already connected via onConnect.
+                if (state.isValid || !state.fromNode || !state.fromHandle) return;
+                const point = "changedTouches" in event ? event.changedTouches[0] : event;
+                if (!point) return;
+                const overId = cardIdAtPoint(point.clientX, point.clientY);
+                if (!overId) return;
+                const wire = wireDropConnection(state.fromNode.id, state.fromHandle.id ?? "",
+                  state.fromHandle.type, overId);
+                if (wire) connectWire(wire);
+              }}
               onReconnect={() => { /* Dropping on a port leaves the old connection intact. */ }}
               onReconnectEnd={(event, edge, _handle, state) => {
                 if (state.isValid || operationInProgress.current) return;
