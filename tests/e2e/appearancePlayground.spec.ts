@@ -133,12 +133,12 @@ test("accepted card appearance is the live and playground default", async ({page
   await expect(filter).toHaveCSS("width","530px");
   await expect(filter.locator(".card-knob-body").first()).toHaveCSS("width","34px");
   await expect(filter.locator(".card-knob").first()).toHaveCSS("font-size","11px");
-  await expect.poll(()=>filter.locator(".effect-knobs:not(.effect-gain)").evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(4);
+  await expect.poll(()=>filter.locator(".effect-knobs:not(.effect-gain)").evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(5);
 
   await page.goto("/?playground=1");
   await page.getByRole("button",{name:"Reset appearance",exact:true}).click();
   await page.getByRole("tab",{name:"UI",exact:true}).click();
-  for(const [name,value] of [["Card width","530"],["Minimum card height","100"],["Card padding","9"],["Corner radius","0"],["Knob diameter","34"],["Button height","28"],["Waveform height","80"],["Label size","11"],["Card spacing","20"],["Arrange columns","5"],["Effect knob columns","4"],["Drum pad height","50"],["Drum pad gap","0"],["Shadow strength","35"]]){
+  for(const [name,value] of [["Card width","530"],["Minimum card height","100"],["Card padding","9"],["Corner radius","0"],["Knob diameter","34"],["Button height","28"],["Waveform height","80"],["Label size","11"],["Card spacing","20"],["Arrange columns","5"],["Effect knob columns","5"],["Drum pad height","75"],["Drum pad gap","0"],["Shadow strength","35"]]){
     await expect(page.getByRole("slider",{name,exact:true})).toHaveValue(value);
   }
   const sample=page.getByRole("article",{name:"Sound",exact:true});
@@ -146,15 +146,21 @@ test("accepted card appearance is the live and playground default", async ({page
   await expect(sample.locator(".waveform-editor").first()).toHaveCSS("height","80px");
   const rack=page.locator(".playground-canvas .react-flow__node[data-id=preview-rack]");
   await expect(rack.locator(".drum-pads")).toHaveCSS("gap","0px");
-  await expect(rack.locator(".drum-pads button").first()).toHaveCSS("height","50px");
+  await expect(rack.locator(".drum-pads button").first()).toHaveCSS("height","75px");
   // Pad height is a real height, not a min-height under 1fr rows stretched
   // to the side panel: 28px must visibly shrink pads below the old ~75px floor.
   const padHeight=page.getByRole("slider",{name:"Drum pad height",exact:true});
   const measuredPadHeight=()=>rack.locator(".drum-pads button").first().evaluate(el=>(el as HTMLElement).offsetHeight);
   await padHeight.fill("28");
   await expect.poll(measuredPadHeight).toBe(28);
-  await padHeight.fill("50");
-  await expect.poll(measuredPadHeight).toBe(50);
+  await padHeight.fill("75");
+  await expect.poll(measuredPadHeight).toBe(75);
+  // Effect knob columns go up to 10 in the playground.
+  const knobColumns=page.getByRole("slider",{name:"Effect knob columns",exact:true});
+  await expect(knobColumns).toHaveAttribute("max","10");
+  await knobColumns.fill("10");
+  const playgroundFilter=page.getByRole("article",{name:"Filter",exact:true});
+  await expect.poll(()=>playgroundFilter.locator(".effect-knobs").first().evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(10);
   await expect(page.locator(".appearance-playground")).toHaveAttribute("data-stacked","true");
 });
 

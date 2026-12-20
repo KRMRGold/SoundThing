@@ -114,7 +114,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .limiter-gr-track { position: relative; width: 22px; flex: 1; min-height: 110px; background: #14100d; box-shadow: inset 0 0 0 1px var(--design-border, #3a322b); overflow: hidden; }
 .limiter-gr-fill { position: absolute; left: 0; right: 0; top: 0; height: 0; background: linear-gradient(to bottom, #bc4b51, #e0b458); }
 .effect-knobs {
-  display: grid; grid-template-columns: repeat(var(--design-knobColumns, 4), minmax(0, 1fr)); gap: 2px; margin-top: 16px;
+  display: grid; grid-template-columns: repeat(var(--design-knobColumns, 5), minmax(0, 1fr)); gap: 2px; margin-top: 16px;
   padding: 18px 8px; border: 1px solid #465347; border-radius: 6px; background: #1a211c;
 }
 .delay-time { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
@@ -123,7 +123,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .reverb-impulse .effect-option { flex: 1; min-width: 0; margin-top: 0; }
 .reverb-impulse select { flex: 1; text-overflow: ellipsis; }
 .reverb-impulse button { flex: none; }
-.reverb-card .effect-knobs { grid-template-columns: repeat(var(--design-knobColumns, 4), minmax(0, 1fr)); }
+.reverb-card .effect-knobs { grid-template-columns: repeat(var(--design-knobColumns, 5), minmax(0, 1fr)); }
 .react-flow__handle.audio-port { --port-color: var(--design-audioWire,#a2c1a5); }
 .audio-wire .react-flow__edge-path { stroke: var(--design-audioWire,#a2c1a5); stroke-width: 2; }
 .react-flow__handle.sync-port { top: 25%; --port-color: var(--design-syncWire,#bdaccf); border-radius: 5px; }
@@ -443,7 +443,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .drum-pads { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--design-padGap, 0px); margin-top: 6px; }
 .drum-pads button {
   position: relative; display: flex; justify-content: space-between; align-items: end; padding: 3px 4px;
-  height: var(--design-padHeight, 50px); min-height: 0; overflow: hidden; line-height: 1.1; border-radius: 5px; border: 1px solid #77563f; background: #392b23;
+  height: var(--design-padHeight, 75px); min-height: 0; overflow: hidden; line-height: 1.1; border-radius: 5px; border: 1px solid #77563f; background: #392b23;
   color: #f1ddcb; font-size: 11px; font-variant-numeric: tabular-nums;
 }
 .drum-pads button:hover:not(:disabled), .drum-pads button[aria-pressed="true"] { border-color: #d9a784; background: #5b3d2e; }
@@ -1401,7 +1401,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .rack-body { display: grid; grid-template-columns: minmax(0, 1fr) 422px; gap: 12px; align-items: stretch; margin-top: 6px; min-height: 404px; }
 /* Pad rows are exactly the pad-height setting (not 1fr stretched to the
    side panel, which made the playground slider a no-op below ~75px). */
-.rack-body .drum-pads { margin-top: 0; grid-template-rows: repeat(8, var(--design-padHeight, 50px)); align-content: start; }
+.rack-body .drum-pads { margin-top: 0; grid-template-rows: repeat(8, var(--design-padHeight, 75px)); align-content: start; }
 .playground-canvas .rack-body .drum-pads { grid-template-rows: repeat(8, var(--pg-padHeight)); }
 .playground-canvas .rack-body .drum-pads button { height: var(--pg-padHeight); }
 .rack-side { min-width: 0; display: flex; flex-direction: column; }
