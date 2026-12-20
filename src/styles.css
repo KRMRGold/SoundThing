@@ -50,8 +50,11 @@ button { cursor: pointer; }
 .hidden-input { display: none; }
 .canvas-wrap { flex: 1; min-height: 0; position: relative; }
 .canvas-wrap .react-flow { background: var(--design-canvas, #141210); }
-.canvas-poles { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.canvas-tiles { position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+/* Tiles are the theme layer underneath: checker floor first, then the
+   grid/dots/poles overlay over it, cards (viewport z-index 2) over both. */
+.canvas-poles { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
+.canvas-wrap .react-flow__background, .playground-canvas .react-flow__background { z-index: 1; }
+.canvas-tiles { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0;
   background-image: conic-gradient(from 90deg,
     var(--tile-dark, #23252d) 90deg, var(--tile-light, #d7dae1) 90deg 180deg,
     var(--tile-dark, #23252d) 180deg 270deg, var(--tile-light, #d7dae1) 270deg); }

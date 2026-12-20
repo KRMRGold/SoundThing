@@ -47,6 +47,12 @@ export default function ThemeEditor() {
       <option value="custom" disabled>Custom (unsaved)</option>
       {state.saved.length>0&&<optgroup label="My themes">{state.saved.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</optgroup>}
     </select></label>
+    <label>Canvas style <select aria-label="Canvas style" value={state.colors.tiledCanvas?"tiled":"canvas"}
+      onChange={event=>edit("tiledCanvas",event.currentTarget.value==="tiled")}>
+      <option value="canvas">Canvas</option>
+      <option value="tiled">Canvas tiled</option>
+    </select></label>
+    <p>Canvas tiled puts a checker floor (Tile dark / Tile light in the editor below) behind the grid, dots or poles overlay — with None, just the tiles.</p>
     <details><summary>Theme editor</summary>
       <p>App themes ship with SoundThing and can't be deleted; editing one makes an unsaved custom copy. My themes are saved in this browser only.</p>
       {themeColors.map(([key,label])=><div className="theme-color-row" key={key}>

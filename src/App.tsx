@@ -1184,17 +1184,22 @@ function Canvas() {
   const [autosaveFailed, setAutosaveFailed] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [demoDismissed, setDemoDismissed] = useState(false);
-  // The canvas background is part of the theme (Tiles colors too): choosing
-  // a theme switches it, and changing it here edits the current theme.
+  // The canvas overlay (grid/dots/poles/none) and the tiled-canvas layer
+  // under it are both part of the theme: choosing a theme switches them,
+  // and changing them here edits the current theme. Tiles are not an
+  // overlay mode — Canvas tiled sits behind whichever overlay is chosen.
   const [canvasBackground, setCanvasBackground] = useState<CanvasBackground>(() => readThemes().colors.background);
+  const [canvasTiled, setCanvasTiled] = useState(() => readThemes().colors.tiledCanvas);
   useEffect(() => {
-    const sync = () => setCanvasBackground(readThemes().colors.background);
+    const sync = () => { const colors = readThemes().colors; setCanvasBackground(colors.background); setCanvasTiled(colors.tiledCanvas); };
     const storage = (event: StorageEvent) => { if (event.key === themeStorageKey) sync(); };
     window.addEventListener(themeEvent, sync); window.addEventListener("storage", storage);
     return () => { window.removeEventListener(themeEvent, sync); window.removeEventListener("storage", storage); };
   }, []);
   const canvasBackgroundRef = useRef(canvasBackground);
   canvasBackgroundRef.current = canvasBackground;
+  const canvasTiledRef = useRef(canvasTiled);
+  canvasTiledRef.current = canvasTiled;
   const [filesOpen, setFilesOpen] = useState(false);
   const [recentProjects, setRecentProjects] = useState<RecentProject[]>([]);
   useEffect(() => {
@@ -2780,7 +2785,7 @@ function Canvas() {
     const snapDistance = Math.min(42, 22 / getZoom());
     let next = applyNodeChanges(changes, current);
     if (moving.size && canvasBackgroundRef.current === "poles") next = snapCardsToPoles(next, moving);
-    else if (moving.size && canvasBackgroundRef.current !== "none") next = snapCardsToGrid(next, moving);
+    else if (moving.size && (canvasBackgroundRef.current !== "none" || canvasTiledRef.current)) next = snapCardsToGrid(next, moving);
     if (moving.size) next = constrainCardMoves(current, next, moving, snapDistance);
     const removed = new Set(changes.flatMap((change) => change.type === "remove" ? [change.id] : []));
     if (removed.size) {
@@ -4729,10 +4734,9 @@ function Canvas() {
               maxZoom={2}
               proOptions={{ hideAttribution: true }}
             >
+              {canvasTiled && <CanvasTiles dark="var(--design-tileDark, #121112)" light="var(--design-tileLight, #b1b3b8)" />}
               {canvasBackground === "poles"
                 ? <CanvasPoles color="var(--design-grid, var(--design-border, #8a93a8))" />
-                : canvasBackground === "tiles"
-                ? <CanvasTiles dark="var(--design-tileDark, #121112)" light="var(--design-tileLight, #b1b3b8)" />
                 : canvasBackground !== "none" && <Background color="var(--design-grid, var(--design-border))" gap={canvasGridPitch}
                 size={canvasDotSize} lineWidth={canvasBackground === "grid" ? 1 : 1.5}
                 offset={canvasBackground === "dots" ? canvasDotOffset : 0}
@@ -4843,10 +4847,9 @@ function Canvas() {
             <option value="grid">Grid</option>
             <option value="dots">Dots</option>
             <option value="poles">Poles</option>
-            <option value="tiles">Tiles</option>
             <option value="none">None</option>
           </select></label>
-          <p>Dots sit exactly on the grid intersections; cards snap to the same intersections. Poles are thick round rails — cards sit on a pole row. Tiles is a checker-garage floor, one tile per snap square, in the theme Tile dark / Tile light colors (Theme editor above). The background is part of the theme, so choosing a theme switches it. None turns snapping off.</p>
+          <p>Dots sit exactly on the grid intersections; cards snap to the same intersections. Poles are thick round rails — cards sit on a pole row. This overlay is drawn over the canvas: pick <strong>Canvas tiled</strong> in the Theme section above for a checker-garage floor behind the grid, dots or poles (None = just the tiles, still snapping to tile edges). The overlay is part of the theme, so choosing a theme switches it. None on a plain canvas turns snapping off.</p>
         </section>
         <section className="midi-controls" aria-label="Metronome and recording">
           <h2>Metronome &amp; recording</h2>

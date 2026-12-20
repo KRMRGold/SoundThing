@@ -539,15 +539,46 @@ test("poles background: thick round poles, arranged cards sit on pole rows", asy
   await page.screenshot({ path: "../../your_files/soundthing-poles-mode.png" });
 });
 
-test("tiles background: checker garage floor, arranged cards snap to 84px tile edges", async ({ page }) => {
+test("canvas tiled is a theme layer behind grid, dots and none; arranged cards snap to tile edges", async ({ page }) => {
   await expect(cards(page)).toHaveCount(3);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByLabel("Canvas background").selectOption("tiles");
+  // Tiles is not a background mode any more.
+  await expect(page.getByLabel("Canvas background").locator("option[value=tiles]")).toHaveCount(0);
+  // Bright overlay color so grid/dots visibly draw over the checker in shots.
+  await page.getByText("Theme editor", { exact: true }).click();
+  await page.getByLabel("Grid / dots", { exact: true }).fill("#ff2d78");
+  await page.getByLabel("Canvas style", { exact: true }).selectOption("tiled");
+  await page.getByLabel("Canvas background").selectOption("grid");
   await page.getByRole("button", { name: "Close settings", exact: true }).click();
   const tiles = page.locator(".canvas-wrap .canvas-tiles");
   await expect(tiles).toHaveCount(1);
   await expect(tiles).toHaveCSS("background-image", /conic-gradient/);
   await expect(tiles).toHaveAttribute("data-tile-pitch", "84");
+  // Grid overlay draws over the tiles.
+  const overlay = page.locator(".canvas-wrap .react-flow__background");
+  await expect(overlay).toHaveCount(1);
+  await expect(page.locator(".canvas-wrap .react-flow__background path")).not.toHaveCount(0);
+  const layering = await page.evaluate(() => {
+    const tile = document.querySelector(".canvas-wrap .canvas-tiles")!;
+    const bg = document.querySelector(".canvas-wrap .react-flow__background")!;
+    return { tile: getComputedStyle(tile).zIndex, overlay: getComputedStyle(bg).zIndex };
+  });
+  expect(Number(layering.overlay)).toBeGreaterThan(Number(layering.tile));
+  await page.screenshot({ path: "../../your_files/soundthing-tiles-grid.png" });
+  // Dots over tiles.
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByLabel("Canvas background").selectOption("dots");
+  await page.getByRole("button", { name: "Close settings", exact: true }).click();
+  await expect(tiles).toHaveCount(1);
+  await expect(page.locator(".canvas-wrap .react-flow__background pattern")).toHaveCount(1);
+  await page.screenshot({ path: "../../your_files/soundthing-tiles-dots.png" });
+  // None = just the tiles.
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByLabel("Canvas background").selectOption("none");
+  await page.getByRole("button", { name: "Close settings", exact: true }).click();
+  await expect(tiles).toHaveCount(1);
+  await expect(overlay).toHaveCount(0);
+  await page.screenshot({ path: "../../your_files/soundthing-tiles-only.png" });
   await page.getByRole("button", { name: "Arrange", exact: true }).click();
   await page.waitForTimeout(700);
   const positions = await page.locator(".react-flow__node").evaluateAll(els => els.map(el => {
@@ -559,5 +590,21 @@ test("tiles background: checker garage floor, arranged cards snap to 84px tile e
     expect(position).not.toBeNull();
     for (const value of position!) expect(Math.abs(value / 84 - Math.round(value / 84))).toBeLessThan(0.01);
   }
-  await page.screenshot({ path: "../../your_files/soundthing-tiles-mode.png" });
+});
+
+test("old Tiles background choice migrates to Canvas tiled + None", async ({ page }) => {
+  await page.evaluate(() => {
+    localStorage.setItem("soundthing-canvas-background", "tiles");
+    localStorage.setItem("soundthing-themes-v1", JSON.stringify({
+      activeId: "custom",
+      colors: { background: "tiles", tileDark: "#123456", tileLight: "#fedcba" },
+      saved: [],
+    }));
+  });
+  await page.reload();
+  await expect(page.locator(".canvas-wrap .canvas-tiles")).toHaveCount(1);
+  await expect(page.locator(".canvas-wrap .react-flow__background")).toHaveCount(0);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByLabel("Canvas style", { exact: true })).toHaveValue("tiled");
+  await expect(page.getByLabel("Canvas background")).toHaveValue("none");
 });

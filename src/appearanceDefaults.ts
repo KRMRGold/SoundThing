@@ -8,7 +8,7 @@ export const defaultAppearance = {
   width:530,height:100,padding:9,radius:0,knob:34,control:28,waveform:80,
   filterGraphWidth:100,filterGraphHeight:112,filterGraphPadding:6,filterGraphOffset:4,
   font:11,gap:20,columns:5,knobColumns:5,padHeight:75,padWidth:86,padGap:0,shadow:35,
-  gradient:true,knobGradient:true,stacked:true,background:"dots",gridPitch:84,wires:true
+  gradient:true,knobGradient:true,stacked:true,background:"dots",tiledCanvas:false,gridPitch:84,wires:true
 };
 
 export function installAppearanceDefaults(root: HTMLElement) {

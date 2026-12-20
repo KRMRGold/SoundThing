@@ -8,28 +8,42 @@ export const themeColors = [
   ["audioWire","Audio wire"], ["modulationWire","Modulation wire"], ["syncWire","Sync wire"], ["sidechainWire","Sidechain wire"], ["selectedCard","Selected card color"]
 ] as const;
 export type ThemeColor = typeof themeColors[number][0];
-export type CanvasBackground = "dots" | "grid" | "poles" | "tiles" | "none";
-export const canvasBackgrounds: CanvasBackground[] = ["dots","grid","poles","tiles","none"];
-export type Theme = Record<ThemeColor,string> & { gradient:boolean; knobGradient:boolean; background:CanvasBackground };
+// The overlay drawn over the canvas: grid lines, dots, poles, or nothing.
+// Tiles are NOT an overlay mode — they are a theme layer underneath it
+// (tiledCanvas below): Canvas vs Canvas tiled, with grid/dots/poles drawn
+// over the checker, or None for just the tiles.
+export type CanvasBackground = "dots" | "grid" | "poles" | "none";
+export const canvasBackgrounds: CanvasBackground[] = ["dots","grid","poles","none"];
+export type Theme = Record<ThemeColor,string> & { gradient:boolean; knobGradient:boolean; background:CanvasBackground; tiledCanvas:boolean };
 // Themes saved before the background became part of the theme inherit the
 // workspace's legacy background choice instead of snapping back to dots.
-export function legacyCanvasBackground(): CanvasBackground {
+// A legacy "tiles" choice migrates to Canvas tiled + None overlay (just
+// the tiles, as it looked before).
+function legacyCanvasChoice(): { background:CanvasBackground; tiledCanvas:boolean } {
   try { const saved = localStorage.getItem("soundthing-canvas-background");
-    return canvasBackgrounds.includes(saved as CanvasBackground) ? saved as CanvasBackground : "dots";
-  } catch { return "dots"; }
+    if (saved === "tiles") return { background:"none", tiledCanvas:true };
+    return { background: canvasBackgrounds.includes(saved as CanvasBackground) ? saved as CanvasBackground : "dots", tiledCanvas:false };
+  } catch { return { background:"dots", tiledCanvas:false }; }
 }
+export function legacyCanvasBackground(): CanvasBackground { return legacyCanvasChoice().background; }
 export type SavedTheme = { id:string; name:string; colors:Theme };
 export type ThemeState = { activeId:string; colors:Theme; saved:SavedTheme[] };
 export const themeStorageKey = "soundthing-themes-v1";
 export const themeEvent = "soundthing-theme-change";
 export function normalizeTheme(value:unknown):Theme {
   const colors = Object.fromEntries(themeColors.map(([key])=>[key,defaultAppearance[key]])) as Record<ThemeColor,string>;
-  const result:Theme = {...colors,gradient:defaultAppearance.gradient,knobGradient:defaultAppearance.knobGradient,background:legacyCanvasBackground()};
+  const legacy = legacyCanvasChoice();
+  const result:Theme = {...colors,gradient:defaultAppearance.gradient,knobGradient:defaultAppearance.knobGradient,background:legacy.background,tiledCanvas:legacy.tiledCanvas};
   if(value && typeof value==="object") {
     const source=value as Record<string,unknown>;
     for(const [key] of themeColors) if(typeof source[key]==="string" && /^#[0-9a-f]{6}$/i.test(source[key] as string)) result[key]=source[key] as string;
     for(const key of ["gradient","knobGradient"] as const) if(typeof source[key]==="boolean") result[key]=source[key] as boolean;
-    if(canvasBackgrounds.includes(source.background as CanvasBackground)) result.background=source.background as CanvasBackground;
+    // An explicit overlay means the theme predates tiledCanvas (or carries
+    // it below): start untiled instead of inheriting the legacy choice.
+    // The old "tiles" overlay migrates to Canvas tiled + None.
+    if(source.background==="tiles") { result.background="none"; result.tiledCanvas=true; }
+    else if(canvasBackgrounds.includes(source.background as CanvasBackground)) { result.background=source.background as CanvasBackground; result.tiledCanvas=false; }
+    if(typeof source.tiledCanvas==="boolean") result.tiledCanvas=source.tiledCanvas;
   }
   return result;
 }
@@ -59,7 +73,7 @@ export function appThemeCode(name:string,colors:Theme):string {
   return `appTheme(${JSON.stringify(id)},${JSON.stringify(clean)},{${body}}),`;
 }
 export function readThemes():ThemeState {
-  const fallback:ThemeState={activeId:"original",colors:{...normalizeTheme(defaultAppearance),background:legacyCanvasBackground()},saved:[]};
+  const fallback:ThemeState={activeId:"original",colors:normalizeTheme(undefined),saved:[]};
   try {
     const raw=JSON.parse(localStorage.getItem(themeStorageKey)??"null");
     if(!raw || typeof raw!=="object") return fallback;
