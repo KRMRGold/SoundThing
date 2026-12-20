@@ -726,8 +726,17 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .app-shell:has(.live-strip) .status-toast { bottom: 145px; }
 .live-pads .pad-launch span:first-child { min-width: 0; }
 .live-pads .pad-launch { grid-template-columns: minmax(0,1fr); }
+/* Compact Chain fields: hide native increment arrows (Firefox crowds
+   two-digit beat/repeat values at reduced zoom); typing, arrow keys and
+   Enter still work. Covers cell beats/repeat, lane length and Chain BPM. */
+.pattern-card :is(.pattern-bpm, .pattern-entry-field) input[type="number"] {
+  appearance: textfield; -moz-appearance: textfield; text-align: center;
+}
+.pattern-card :is(.pattern-bpm, .pattern-entry-field) input[type="number"]::-webkit-inner-spin-button,
+.pattern-card :is(.pattern-bpm, .pattern-entry-field) input[type="number"]::-webkit-outer-spin-button {
+  appearance: none; -webkit-appearance: none; margin: 0;
+}
 .pattern-card .pattern-cell-controls .pattern-entry-field input { width: 30px; }
-.pattern-card .pattern-cell-controls .pattern-entry-field input::-webkit-inner-spin-button { appearance: none; }
 .blend-control, .blend-groups { display: grid; gap: 12px; align-items: center; margin: 12px 0; grid-template-columns: auto 1fr auto; }
 .blend-card input { accent-color: var(--design-accent); vertical-align: middle; }
 .blend-control input { width: 100%; cursor: ew-resize; }

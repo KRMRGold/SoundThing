@@ -25,6 +25,41 @@ test.beforeEach(async ({ page }) => {
   await readyCanvas(page);
 });
 
+test("compact Chain number fields hide native increment arrows and keep keyboard entry", async ({ page }) => {
+  await dropAudio(page, { name: "tone.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })) });
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
+  const pattern = page.locator(".pattern-card");
+  await pattern.getByLabel("Add column").selectOption({ label: "Sound · tone.wav" });
+  const fields = [
+    pattern.getByLabel("Chain BPM"),
+    pattern.getByLabel("Length for column 1"),
+    pattern.getByLabel("Beats for tone.wav in column 1"),
+    pattern.getByLabel("Repeat tone.wav"),
+  ];
+  for (const field of fields) {
+    // Firefox needs -moz-appearance: textfield (computed as textfield there);
+    // Chromium/Brave take appearance: textfield plus the spin-button rules.
+    await expect(field).toHaveCSS("appearance", "textfield");
+  }
+  const repeat = fields[3];
+  await repeat.fill("11");
+  await repeat.press("ArrowUp");
+  await repeat.press("Enter");
+  await expect(repeat).toHaveValue("12");
+  await repeat.fill("1");
+  await repeat.press("Enter");
+  const beats = fields[2];
+  await beats.fill("12");
+  await beats.press("Enter");
+  await expect(beats).toHaveValue("12");
+  const length = fields[1];
+  await length.fill("16");
+  await length.press("ArrowUp");
+  await length.press("Enter");
+  await expect(length).toHaveValue("16.25");
+});
+
 test("a parent starts a Sequencer through a child Chain and releases it on Stop", async ({ page }) => {
   test.setTimeout(60000);
   await dropAudio(page, { name: "step.wav", mimeType: "audio/wav",
