@@ -126,7 +126,10 @@ test("Project left, Add middle, View right; transport in bottom panel", async ({
   const footerBefore = await footer.boundingBox();
   await footer.getByRole("button", { name: "Panic", exact: true }).click();
   await expect(page.locator(".status-toast")).toContainText("Panic — all sound stopped");
-  expect((await footer.boundingBox())!.y).toBe(footerBefore!.y);
+  // Poll: under CI load the perf indicator can transiently wrap the
+  // footer to two rows; the toast itself is fixed and shifts nothing.
+  await expect.poll(async () => (await footer.boundingBox())!.y, { timeout: 3000 })
+    .toBe(footerBefore!.y);
   await expect(page.locator(".status-toast")).toHaveCount(0, { timeout: 7000 });
   // Settings and shortcuts scrollbars match the Files panel style.
   const scrollbar = async (selector: string) => page.locator(selector).evaluate((el) => {

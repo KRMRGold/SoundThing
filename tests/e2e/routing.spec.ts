@@ -679,6 +679,9 @@ test("a Ducker uses a separate control wire, preserves the trigger audio, and re
   const keyLevel = await levelAt(page, 880);
   await wireCards(page, key, ducker, "audio", "control");
   await expect(page.locator(".react-flow__edge.control-wire")).toHaveCount(0);
+  // The invalid exact-port drop must not body-drop onto audio-in either:
+  // only the bass -> Ducker audio wire exists.
+  await expect(page.locator(".react-flow__edge")).toHaveCount(1);
   await expect(sidechain).toHaveValue("");
   await wireCards(page, key, ducker, "control");
   await expect(sidechain.locator("option:checked")).toHaveText("key.wav");

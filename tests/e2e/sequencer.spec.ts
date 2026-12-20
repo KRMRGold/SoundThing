@@ -88,7 +88,7 @@ test("64 steps, drag-paint steps, pad start/end knobs, sensitivity row", async (
   await page.getByRole("button", { name: /fit view/i }).click();
   const rack = page.getByRole("article", { name: "Drum rack paint.wav" });
   await expect(rack.getByRole("slider", { name: "Sensitivity", exact: true })).toBeVisible();
-  await expect(rack.locator(".sensitivity-control output")).toBeVisible();
+  await expect(rack.locator(".sensitivity-knob")).toBeVisible();
   await expect(rack.getByRole("slider", { name: "Pad start", exact: true })).toBeVisible();
   await expect(rack.getByRole("slider", { name: "Pad end", exact: true })).toBeVisible();
   await rack.getByRole("combobox", { name: "Rack sequence steps" }).selectOption("64");

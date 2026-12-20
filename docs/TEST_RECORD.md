@@ -1,5 +1,9 @@
 # SoundThing test record
 
+## Candidate 0.188.0 — CI #344-#346 fix (exact-port drop, stale e2e)
+
+Hosted CI #344 (0.185.0), #345 (0.186.0), #346 (0.187.0) all failed in e2e. Three deterministic failures reproduced locally on 4c9a79e: sequencer sensitivity-row (stale `.sensitivity-control output` after the Sensitivity knob), drumRack fade-strip height 19.8px < 20 (26px strip scaled by smaller fit zoom after rack grew), routing Ducker (real 0.186 bug: audio wire dropped exactly on the control port fell through to body-drop and connected to audio-in, ducking the trigger -18 -> -31 dB). simpleStuff footer-shift was flaky (passes locally; perf indicator transiently wraps the footer under CI load, toast is fixed). Fix: exact-port drops no longer body-drop/highlight, stale assertions updated, footer assertion polls. After: typecheck pass; the four named tests plus both wire body-drop tests pass locally. Full e2e not run locally; hosted CI is that proof.
+
 ## Candidate 0.180.0 — CI #335 fix (wide-card placement, demo fit)
 
 Local worktree based on `4a604a9`. The six #335 failures reproduced locally on current main (40 passed / 6 failed across the six files). Root cause: 0.177 wide sound cards (614px) with placement math still assuming 530px, plus demo columns widened to 672px pushing the demo fit zoom to 0.376 (overview tiles) at 1440x1000. After the fix: typecheck, 166 unit tests, production build, the six named e2e tests, and overview/scenes/arrangeLayout/recentFiles/fixBundle/bundle0146 (23 tests) pass locally. Full e2e suite not run locally; hosted CI is that proof.

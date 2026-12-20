@@ -2396,15 +2396,22 @@ function Canvas() {
   }, [validConnection]);
   const cardIdAtPoint = useCallback((x: number, y: number) =>
     document.elementFromPoint(x, y)?.closest(".react-flow__node")?.getAttribute("data-id") ?? null, []);
+  const handleIdAtPoint = useCallback((x: number, y: number) =>
+    document.elementFromPoint(x, y)?.closest("[data-handleid]")?.getAttribute("data-handleid") ?? null, []);
   const trackWireDrag = useCallback((x: number, y: number) => {
     setWireDrag((current) => {
       if (!current) return current;
       const overId = cardIdAtPoint(x, y);
-      const accepts = overId && wireDropConnection(current.nodeId, current.handleId, current.handleType, overId)
+      // Over an exact port of a different kind the body-drop would not
+      // apply (see onConnectEnd), so don't highlight the card either.
+      const overHandle = handleIdAtPoint(x, y);
+      const matching = `${current.handleId.replace(/-(?:in|out)$/, "")}-${current.handleType === "source" ? "in" : "out"}`;
+      const accepts = overId && (!overHandle || overHandle === matching) &&
+        wireDropConnection(current.nodeId, current.handleId, current.handleType, overId)
         ? overId : null;
       return accepts === current.overId ? current : { ...current, overId: accepts };
     });
-  }, [cardIdAtPoint, wireDropConnection]);
+  }, [cardIdAtPoint, handleIdAtPoint, wireDropConnection]);
 
   // One removal path for every wire kind: the x on a hovered/selected
   // wire, the port menu, Delete key, and drag-off all land here.
@@ -4671,6 +4678,11 @@ function Canvas() {
                 if (state.isValid || !state.fromNode || !state.fromHandle) return;
                 const point = "changedTouches" in event ? event.changedTouches[0] : event;
                 if (!point) return;
+                // Dropped on an exact port: a valid drop already connected
+                // via onConnect, and an invalid one (e.g. audio onto a
+                // control port) stays invalid — body-drop must not reroute
+                // it to the matching port instead.
+                if (handleIdAtPoint(point.clientX, point.clientY)) return;
                 const overId = cardIdAtPoint(point.clientX, point.clientY);
                 if (!overId) return;
                 const wire = wireDropConnection(state.fromNode.id, state.fromHandle.id ?? "",
