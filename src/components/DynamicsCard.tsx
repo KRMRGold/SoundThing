@@ -6,7 +6,7 @@ const parameterIds: Partial<Record<keyof typeof dynamicsControls, ParameterId>> 
   drive: "drive", tone: "tone", mix: "mix", threshold: "threshold", ratio: "ratio",
   attack: "dynamicsAttack", release: "dynamicsRelease", makeup: "makeup", ceiling: "ceiling",
 };
-import EffectCard, { type EffectCardPorts } from "./EffectCard";
+import EffectCard, { EffectGainKnob, type EffectCardPorts } from "./EffectCard";
 import LimiterVisual from "./LimiterVisual";
 
 export default function DynamicsCard({ settings, onChange, ...ports }: EffectCardPorts & {
@@ -28,6 +28,7 @@ export default function DynamicsCard({ settings, onChange, ...ports }: EffectCar
         : settings.type === "limiter"
           ? limiterControls.map(key => knob(key, settings[key], defaultLimiter[key]))
           : compressorControls.map(key => knob(key, settings[key], defaultCompressor[key]))}
+      <EffectGainKnob />
     </div>
   </EffectCard>;
 }

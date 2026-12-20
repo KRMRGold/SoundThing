@@ -4,7 +4,7 @@ import { getDecodedAudio } from "../audio/engine";
 import { drawWaveform, observeWaveformAppearance } from "../audio/waveform";
 import { carriesAudio } from "./audioDrop";
 import CardKnob from "./CardKnob";
-import EffectCard, { type EffectCardPorts } from "./EffectCard";
+import EffectCard, { EffectGainKnob, type EffectCardPorts } from "./EffectCard";
 
 function acceptImpulseDrop(event: DragEvent<HTMLElement>) {
   if (!carriesAudio(event.dataTransfer)) return false;
@@ -86,6 +86,7 @@ export default function ReverbCard({ settings, onChange, onLoad, onImpulseDrop, 
         onChange={(value) => onChange({ dry: value })} />
       <CardKnob label="Wet" modulationParameter="mix" resetValue={defaultReverb.mix} min={0} max={100} step={1} value={mix} display={`${mix}%`}
         onChange={(value) => onChange({ mix: value, dry })} />
+      <EffectGainKnob />
     </div>
   </EffectCard>;
 }

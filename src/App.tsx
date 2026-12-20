@@ -655,11 +655,11 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           value={data.samplePitch ?? 0} display={value => `${value > 0 ? "+" : ""}${value} st`}
           title="Shift pitch in semitones without changing Rate or BPM"
           onChange={samplePitch => data.onCardChange(id, { samplePitch: samplePitch || undefined })} />
-        {level}
         {instrument && <CardKnob label="Gate" resetValue={100} min={5} max={100} step={1} value={instrument.gateLength ?? 100}
           display={(value) => `${Math.round(value)}%`} valueText={`${instrument.gateLength ?? 100}% gate length`}
           onChange={(gateLength) => data.onInstrumentChange(id, { gateLength })} />}
         {panWidth}
+        {level}
         <span className="card-mute-solo nodrag nopan nowheel">{muteSolo}</span>
         {data.loop && <CardKnob label="Loop crossfade" min={-1} max={maxLoopCrossfadeMs} step={1} resetValue={-1}
           value={data.loopCrossfadeMs ?? -1} display={value => value < 0 ? "Auto" : `${value} ms`}

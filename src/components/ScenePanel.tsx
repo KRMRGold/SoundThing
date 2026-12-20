@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Scene } from "../audio/scenes";
 
 export function ScenePanel({ scenes, queued, disabled, capture, launch, remove }: {
@@ -7,7 +7,18 @@ export function ScenePanel({ scenes, queued, disabled, capture, launch, remove }
 }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
-  return <div className="scene-control" onKeyDown={event => {
+  const root = useRef<HTMLDivElement>(null);
+  // Clicking anywhere else (canvas included, which takes no focus, so
+  // blur alone misses it) closes the menu.
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: PointerEvent) => {
+      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", close, true);
+    return () => document.removeEventListener("pointerdown", close, true);
+  }, [open ]);
+  return <div ref={root} className="scene-control" onKeyDown={event => {
     if (event.key === "Escape") setOpen(false);
   }} onBlur={event => {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);

@@ -190,15 +190,15 @@ export default function EmptySound({ onStageFile, onMakeStaged, onGenerate, prev
         value={knobs.pitch} display={(value) => `${value > 0 ? "+" : ""}${value} st`}
         title="Shift pitch in semitones without changing Rate or BPM"
         onChange={(pitch) => onKnobs({ pitch })} />
-      <CardKnob label="Level" resetValue={-6} min={-30} max={parameterRegistry.level.max} step={1}
-        value={knobs.level} display={`${knobs.level > 0 ? "+" : ""}${knobs.level} dB`}
-        onChange={(level) => onKnobs({ level })} />
       <CardKnob label="Pan" min={-1} max={1} step={0.01} value={knobs.pan} resetValue={0}
         display={(value) => value === 0 ? "C" : `${Math.round(Math.abs(value) * 100)}${value < 0 ? "L" : "R"}`}
         onChange={(pan) => onKnobs({ pan })} />
       <CardKnob label="Width" min={0} max={maxStereoWidth} step={1} value={knobs.width} resetValue={defaultStereoWidth}
         display={(value) => `${value}%`} title="Stereo width. 0% mono, 100% original width. Double-click to reset."
         onChange={(width) => onKnobs({ width })} />
+      <CardKnob label="Level" resetValue={-6} min={-30} max={parameterRegistry.level.max} step={1}
+        value={knobs.level} display={`${knobs.level > 0 ? "+" : ""}${knobs.level} dB`}
+        onChange={(level) => onKnobs({ level })} />
     </div>
   </div>;
 }

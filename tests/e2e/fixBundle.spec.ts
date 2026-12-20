@@ -29,17 +29,33 @@ const masterRms = (page: Page) => page.evaluate(() => window.__soundthingTest!.r
 async function wireMidpoint(page: Page, wire: Locator) {
   return wire.locator(".react-flow__edge-path").evaluate((path: SVGPathElement) => {
     const matrix = path.getScreenCTM()!;
+    const toScreen = (x: number, y: number) => ({ x: x * matrix.a + matrix.e, y: y * matrix.d + matrix.f });
+    // The x remove button appears at the cubic midpoint on hover/selection
+    // (the WireEdge label anchor). It is not in the DOM yet when this runs,
+    // so elementFromPoint cannot reject points it will cover: a click there
+    // removes the wire, or is swallowed straddling its insertion, instead
+    // of selecting it (CI #334). Keep clear of that anchor by geometry.
+    const nums = (path.getAttribute("d") ?? "").match(/-?[\d.]+/g)?.map(Number) ?? [];
+    const label = nums.length === 8
+      ? toScreen((nums[0] + 3 * nums[2] + 3 * nums[4] + nums[6]) / 8,
+                 (nums[1] + 3 * nums[3] + 3 * nums[5] + nums[7]) / 8)
+      : null;
+    let best: { x: number; y: number; clearance: number } | null = null;
     for (const t of [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9]) {
       const point = path.getPointAtLength(path.getTotalLength() * t);
-      const x = point.x * matrix.a + matrix.e, y = point.y * matrix.d + matrix.f;
+      const { x, y } = toScreen(point.x, point.y);
       // The invisible edge-updater circles at the wire ends also live
       // inside .react-flow__edge, but clicking one starts a reconnect
       // drag instead of selecting the wire; require the wire itself.
       const top = document.elementFromPoint(x, y);
-      if (top?.closest(".react-flow__edge") && /edge-(interaction|path)/.test(top.className.baseVal ?? "")) return { x, y };
+      if (!top?.closest(".react-flow__edge") || !/edge-(interaction|path)/.test(top.className.baseVal ?? "")) continue;
+      const clearance = label ? Math.hypot(x - label.x, y - label.y) : Infinity;
+      if (clearance >= 22) return { x, y };
+      if (!best || clearance > best.clearance) best = { x, y, clearance };
     }
+    if (best) return { x: best.x, y: best.y };
     const point = path.getPointAtLength(path.getTotalLength() / 2);
-    return { x: point.x * matrix.a + matrix.e, y: point.y * matrix.d + matrix.f };
+    return toScreen(point.x, point.y);
   });
 }
 
@@ -103,9 +119,11 @@ test("wires hang, and click wire / port menu / Delete each remove them", async (
   // Recreate, select the wire, Delete removes it (cards untouched).
   await chooseOutput(sound, "Filter 1");
   await expect(wires).toHaveCount(1);
-  mid = await wireMidpoint(page, wires.first());
-  await page.mouse.click(mid.x, mid.y);
-  await expect(wires.first()).toHaveClass(/selected/);
+  await expect(async () => {
+    mid = await wireMidpoint(page, wires.first());
+    await page.mouse.click(mid.x, mid.y);
+    await expect(wires.first()).toHaveClass(/selected/, { timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
   await page.keyboard.press("Delete");
   await expect(wires).toHaveCount(0);
   await expect(sound).toBeVisible();

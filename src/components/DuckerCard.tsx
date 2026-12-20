@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { isSidechainAvailable, subscribeSidechainAvailability } from "../audio/ducker";
 import { defaultDucker, maxDuckerRelease, minDuckerRelease, type DuckerSettings } from "../audio/routing";
 import CardKnob from "./CardKnob";
-import EffectCard, { type EffectCardPorts } from "./EffectCard";
+import EffectCard, { EffectGainKnob, type EffectCardPorts } from "./EffectCard";
 
 export default function DuckerCard({ settings, keyId, keys, onKey, onChange, ...ports }: EffectCardPorts & {
   settings: DuckerSettings;
@@ -25,6 +25,7 @@ export default function DuckerCard({ settings, keyId, keys, onKey, onChange, ...
         onChange={(amount) => onChange({ amount })} />
       <CardKnob label="Release" modulationParameter="release" resetValue={defaultDucker.releaseMs} min={minDuckerRelease} max={maxDuckerRelease} step={1} value={settings.releaseMs}
         display={`${settings.releaseMs} ms`} onChange={(releaseMs) => onChange({ releaseMs })} />
+      <EffectGainKnob />
     </div>
   </EffectCard>;
 }

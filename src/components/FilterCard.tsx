@@ -3,7 +3,7 @@ import { defaultFilter, filterTypes, filterUsesGain, filterUsesResonance, maxFil
 import { defaultComb, defaultFormant, maxCombFeedback, vowelNames, formantFrequencies, formantWeights, type CombSettings, type FormantSettings } from "../audio/creativeFilterSettings";
 import { isCombAvailable, subscribeCombAvailability } from "../audio/creativeFilters";
 import CardKnob from "./CardKnob";
-import EffectCard, { type EffectCardPorts } from "./EffectCard";
+import EffectCard, { EffectGainKnob, type EffectCardPorts } from "./EffectCard";
 
 const labels = { lowpass: "Low-pass", highpass: "High-pass", bandpass: "Band-pass", notch: "Notch", allpass: "All-pass", lowshelf: "Low shelf", highshelf: "High shelf", peaking: "Peaking EQ", comb: "Resonant comb", formant: "Formant" };
 const hints = { lowpass: "Passes low frequencies", highpass: "Passes high frequencies", bandpass: "Passes a frequency band", notch: "Removes a frequency band", allpass: "Changes phase without changing magnitude", lowshelf: "Boosts or cuts low frequencies", highshelf: "Boosts or cuts high frequencies", peaking: "Boosts or cuts a frequency band", comb: "Tuned echoes create pitched ringing", formant: "Blends vowel-like resonances" };
@@ -86,6 +86,7 @@ function CombControls({ settings, onChange }: { settings: CombSettings; onChange
         value={settings.damping} display={settings.damping+"%"} onChange={damping=>onChange({...settings,damping})}/>
       <CardKnob label="Mix" modulationParameter="mix" min={0} max={100} step={1} resetValue={defaultComb.mix}
         value={settings.mix} display={settings.mix+"%"} onChange={mix=>onChange({...settings,mix})}/>
+      <EffectGainKnob />
     </div>
   </>;
 }
@@ -101,6 +102,7 @@ function FormantControls({ settings, onChange }: { settings: FormantSettings; on
       <CardKnob label="Shift" modulationParameter="formantShift" min={-12} max={12} step={0.1} resetValue={0} value={settings.shift} display={v=>v.toFixed(1)+" st"} onChange={shift=>onChange({...settings,shift})}/>
       <CardKnob label="Focus" modulationParameter="formantFocus" min={2} max={20} step={0.1} resetValue={8} value={settings.focus} display={v=>v.toFixed(1)} onChange={focus=>onChange({...settings,focus})}/>
       <CardKnob label="Mix" modulationParameter="mix" min={0} max={100} step={1} resetValue={100} value={settings.mix} display={settings.mix+"%"} onChange={mix=>onChange({...settings,mix})}/>
+      <EffectGainKnob />
     </div>
   </>;
 }
@@ -124,6 +126,7 @@ export default function FilterCard({ settings, onChange, ...ports }: EffectCardP
         value={settings.resonance} display={settings.resonance.toFixed(1)} onChange={(resonance) => onChange({ resonance })} />}
       {filterUsesGain(settings.type) && <CardKnob label={settings.type === "peaking" ? "Peak gain" : "Shelf gain"} modulationParameter="filterGain" min={-maxFilterGain} max={maxFilterGain} step={0.5} resetValue={0}
         value={settings.gainDb ?? 0} display={value => `${value > 0 ? "+" : ""}${value} dB`} onChange={gainDb => onChange({ gainDb })} />}
+      <EffectGainKnob />
     </div>}
     {(settings.type === "comb" || settings.type === "formant") && ports.modulationInput && <small className="effect-option">Cutoff/resonance mappings are inactive in this mode; comb/formant controls can be modulated.</small>}
     <FilterResponse settings={settings} />

@@ -1,9 +1,22 @@
 import { Handle, Position, useReactFlow, useUpdateNodeInternals } from "@xyflow/react";
-import { useContext, useLayoutEffect, type DragEvent, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, type DragEvent, type ReactNode } from "react";
 import { defaultDelay, delayDivisions, delaySeconds, maxDelayFeedback, type DelaySettings, type StoredEffect } from "../audio/routing";
 import CardKnob from "./CardKnob";
 import CardHeading, { CardIdentity } from "./CardHeading";
 import { maxEffectGainDb } from "../audio/effectGain";
+
+// The Gain knob lives in the effect's own knob grid (shorter cards);
+// EffectCard provides it and each card drops <EffectGainKnob /> into its
+// .effect-knobs row.
+const EffectGain = createContext<{ gainDb?: number; onGainChange: (outputGainDb: number) => void } | null>(null);
+
+export function EffectGainKnob() {
+  const gain = useContext(EffectGain);
+  if (!gain) return null;
+  return <CardKnob label="Gain" modulationParameter="outputGain" min={-maxEffectGainDb} max={maxEffectGainDb} step={0.5} resetValue={0}
+    value={gain.gainDb ?? 0} display={value => `${value > 0 ? "+" : ""}${value} dB`}
+    onChange={gain.onGainChange} />;
+}
 
 export type EffectCardPorts = {
   id: string;
@@ -88,12 +101,7 @@ export default function EffectCard({ id, name, outputIds, masterOutput, destinat
         actions={<button type="button" className="header-glyph delete-card nodrag nopan nowheel" title="Delete card" aria-label="Delete card"
           onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>} />
     </div>
-    {children}
-    <div className="effect-knobs effect-gain">
-      <CardKnob label="Gain" modulationParameter="outputGain" min={-maxEffectGainDb} max={maxEffectGainDb} step={0.5} resetValue={0}
-        value={gainDb ?? 0} display={value => `${value > 0 ? "+" : ""}${value} dB`}
-        onChange={onGainChange} />
-    </div>
+    <EffectGain.Provider value={{ gainDb, onGainChange }}>{children}</EffectGain.Provider>
     <OutputPicker selfId={id} destinations={destinations} outputIds={outputIds} masterOutput={masterOutput} onOutputs={onOutputs} />
   </article>;
 }
@@ -120,6 +128,7 @@ export function DelayCard({ settings, bpm, onChange, ...ports }: EffectCardPorts
         display={`${settings.feedback}%`} onChange={(feedback) => onChange({ feedback })} />
       <CardKnob label="Mix" modulationParameter="mix" resetValue={defaultDelay.mix} min={0} max={100} step={1} value={settings.mix}
         display={`${settings.mix}%`} onChange={(mix) => onChange({ mix })} />
+      <EffectGainKnob />
     </div>
   </EffectCard>;
 }

@@ -979,6 +979,9 @@ test("every effect card has a Gain knob that changes value", async ({ page }) =>
     const card = page.getByRole("article", { name: `${kind} 1`, exact: true });
     const gain = card.getByRole("slider", { name: "Gain", exact: true });
     await expect(gain).toBeVisible();
+    // Gain shares the effect's knob grid; no separate gain row.
+    await expect(card.locator(".effect-knobs .card-knob:has(input[aria-label='Gain'])")).toHaveCount(1);
+    await expect(card.locator(".effect-gain")).toHaveCount(0);
     await expect(gain).toHaveValue("0");
     await gain.fill("6");
     await expect(gain).toHaveValue("6");

@@ -431,7 +431,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .combined-parts li span { display: inline-block; width: calc(100% - 56px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 .record-menu { position: relative; }
 .record-menu summary { display: block; list-style: none; }
-.record-options { position: absolute; z-index: 6; right: 0; top: calc(100% + 4px); min-width: 200px; display: grid; gap: 9px; padding: 9px; background: #241e19; border: 1px solid #685341; border-radius: 6px; color: #eee8df; font-size: 11px; }
+.record-options { position: absolute; z-index: 6; right: 0; bottom: calc(100% + 4px); min-width: 200px; display: grid; gap: 9px; padding: 9px; background: #241e19; border: 1px solid #685341; border-radius: 6px; color: #eee8df; font-size: 11px; }
 .record-options label { display: flex; gap: 6px; align-items: center; }
 .recording-active { color: #ffdfd9; background: #74372e; border-color: #bf786c; }
 .drum-pads { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--design-padGap, 0px); margin-top: 6px; }
@@ -1025,7 +1025,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
   .brand { min-height: 32px; margin-inline-end: 4px; }
   .brand small { display: none; }
   .toolbar-button { padding: 8px 9px; font-size: 10px; }
-  .record-options { position: fixed; inset: auto 12px auto auto; }
+  .record-options { position: fixed; inset: auto 12px 76px auto; }
   .statusbar { flex-wrap: wrap; }
   .react-flow__minimap { width: 110px; height: 82px; }
   .react-flow__minimap svg { display: block; width: 100%; height: 100%; }

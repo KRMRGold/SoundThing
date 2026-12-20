@@ -92,3 +92,23 @@ test("Rec from a stopped loop starts playback and arms one layer", async ({ page
   await expect(loop.getByRole("button", { name: "Cancel take" })).toHaveCount(0);
   await expect(loop.getByRole("button", { name: "Add layer" })).toBeEnabled();
 });
+
+test("Scenes menu closes on outside click and Record options open upward", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto("/?demo=1");
+  await readyCanvas(page);
+  await scenes(page);
+  await expect(page.getByLabel("Scene name", { exact: true })).toBeVisible();
+  await page.mouse.click(680, 300);
+  await expect(page.getByLabel("Scene name", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Scenes", exact: true })).toHaveAttribute("aria-expanded", "false");
+  const record = page.locator(".record-menu summary");
+  await record.click();
+  const options = page.locator(".record-options");
+  await expect(options).toBeVisible();
+  const recordBox = await record.boundingBox();
+  const optionsBox = await options.boundingBox();
+  expect(optionsBox!.y + optionsBox!.height).toBeLessThanOrEqual(recordBox!.y);
+  expect(optionsBox!.y).toBeGreaterThanOrEqual(0);
+  await page.screenshot({ path: "../../your_files/soundthing-record-scenes.png" });
+});

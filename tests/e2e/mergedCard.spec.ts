@@ -41,16 +41,16 @@ test("one merged card loops, plays pitched keys and MIDI, and feeds Sequencer + 
   expect(playBox!.y + playBox!.height).toBeLessThanOrEqual(endBox!.y);
   const knobNames = await card.locator(".card-performance input[type=range]")
     .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
-  expect(knobNames.slice(0, 7)).toEqual(["BPM", "Beat Offset", "Pitch", "Level", "Gate", "Pan", "Width"]);
-  // Pan/Width beside Gate and Mute/Solo share the knob row (same y band, x order).
+  expect(knobNames.slice(0, 7)).toEqual(["BPM", "Beat Offset", "Pitch", "Gate", "Pan", "Width", "Level"]);
+  // Level after Width; Pan/Width beside Gate and Mute/Solo share the knob row.
   const rowBoxes = [];
-  for (const name of ["Gate", "Pan", "Width"]) {
+  for (const name of ["Gate", "Pan", "Width", "Level"]) {
     rowBoxes.push(await card.getByRole("slider", { name, exact: true }).boundingBox());
   }
   const muteBox = await card.getByRole("button", { name: "Mute", exact: true }).boundingBox();
   const soloBox = await card.getByRole("button", { name: "Solo", exact: true }).boundingBox();
   for (let i = 1; i < rowBoxes.length; i++) expect(rowBoxes[i]!.x).toBeGreaterThan(rowBoxes[i - 1]!.x);
-  expect(muteBox!.x).toBeGreaterThan(rowBoxes[2]!.x);
+  expect(muteBox!.x).toBeGreaterThan(rowBoxes[3]!.x);
   expect(Math.abs(muteBox!.y - rowBoxes[0]!.y)).toBeLessThan(40);
   expect(soloBox!.y).toBeGreaterThan(muteBox!.y);
   await expect(card.locator(".card-mix")).toHaveCount(0);

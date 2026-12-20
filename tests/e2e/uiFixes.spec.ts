@@ -151,16 +151,16 @@ test("selected ring uses the card's own color, accent fallback, no geometry shif
   expect((await ring(plain)).border).toBe("rgb(201, 154, 117)"); // #c99a75
 });
 
-test("sample card knob order BPM, Beat Offset, Pitch, Level", async ({ page }) => {
+test("sample card knob order BPM, Beat Offset, Pitch, Gate, Pan, Width, Level", async ({ page }) => {
   await page.goto("/");
   await readyCanvas(page);
   await dropAudio(page, { name: "knobs.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 2 }] })) });
   const card = page.locator(".sample-card").first();
   await expect(card).toBeVisible();
   const labels = await card.locator(".card-performance .card-knob-label").allTextContents();
-  expect(labels.slice(0, 4)).toEqual(["BPM", "Beat Offset", "Pitch", "Level"]);
+  expect(labels.slice(0, 7)).toEqual(["BPM", "Beat Offset", "Pitch", "Gate", "Pan", "Width", "Level"]);
   const boxes = [];
-  for (const name of ["BPM", "Beat Offset", "Pitch", "Level"]) {
+  for (const name of ["BPM", "Beat Offset", "Pitch", "Gate", "Pan", "Width", "Level"]) {
     boxes.push(await card.getByRole("slider", { name, exact: true }).boundingBox());
   }
   for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.x).toBeGreaterThan(boxes[i - 1]!.x);

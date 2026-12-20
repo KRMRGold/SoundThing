@@ -7,7 +7,7 @@ import {
 import { createLiveScope } from "../audio/liveScope";
 import type { ParameterId } from "../audio/modulation";
 import CardKnob from "./CardKnob";
-import EffectCard, { type EffectCardPorts } from "./EffectCard";
+import EffectCard, { EffectGainKnob, type EffectCardPorts } from "./EffectCard";
 import { observeVisibility } from "./visibility";
 
 const width = 512;
@@ -189,6 +189,7 @@ export function EqEditor({ settings, onChange, spectrumCardId, modulation = fals
       {showGain && <CardKnob label="Gain" min={-24} max={24} step={0.5} resetValue={0}
         value={settings.outputGainDb ?? 0} display={value => `${value > 0 ? "+" : ""}${value} dB`}
         onChange={outputGainDb => onChange({ ...settings, outputGainDb })} />}
+      <EffectGainKnob />
     </div>
   </>;
 }
