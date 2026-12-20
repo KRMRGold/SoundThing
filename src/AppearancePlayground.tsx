@@ -108,7 +108,8 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-blank",name:"Blank sound",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[]}},
   {id:"preview-sequencer",name:"Sequencer",data:{color:"amber",sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],sequencer:{length:16,rows:[
     {cardId:"preview-rack",steps:Array.from({length:16},(_,i)=>i%4===0||i===14)},
-    {cardId:"preview-instrument",steps:Array.from({length:16},(_,i)=>i%8===4)}]}}},
+    {cardId:"preview-instrument",steps:Array.from({length:16},(_,i)=>i%8===4)},
+    {cardId:"preview-delay",steps:Array.from({length:16},(_,i)=>i%4===2),effect:{mode:"gate",parameter:"mix"}}]}}},
   {id:"preview-pattern",name:"Chain 1",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],pattern:{columns:[{cells:[{cardId:"preview-sample",beats:4},{cardId:"preview-rack",beats:2}],lengthBeats:6},{cells:[{cardId:"preview-instrument",beats:3},{cardId:null,beats:1}],lengthBeats:4}]}}}
 ];
 const noop = () => {};
@@ -508,7 +509,7 @@ function Playground() {
         <div className="playground-canvas" aria-label="Preview canvas" data-performance-mode={perform||undefined}>
           <instrumentRouting.Provider value={{armedId,receiverId:armedId??undefined,midiInput:false,resonatorHeld,setResonatorHeld:(id,notes)=>setResonatorHeld(current=>new Map(current).set(id,notes))}}>
           <routingControls.Provider value={context}>
-          <patternSourcesContext.Provider value={[{id:"preview-sample",name:"Sound",kind:"Sound",color:"green"},{id:"preview-rack",name:"Drum rack",kind:"Drum rack",color:"blue"},{id:"preview-instrument",name:"Sound 2",kind:"Sound",color:"purple"}]}>
+          <patternSourcesContext.Provider value={[{id:"preview-sample",name:"Sound",kind:"Sound",color:"green"},{id:"preview-rack",name:"Drum rack",kind:"Drum rack",color:"blue"},{id:"preview-instrument",name:"Sound 2",kind:"Sound",color:"purple"},{id:"preview-delay",name:"Delay",kind:"Effect",color:"amber",effect:defaultDelay,parameters:["feedback","mix","outputGain"]}]}>
             <cardViewContext.Provider value={{locked,toggleLock:id=>setLocked(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;})}}>
               <ReactFlow<SoundThingNode> nodes={nodes.map(n=>({...n,draggable:!locked.has(n.id)}))} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onConnect={connect} defaultViewport={{x:24,y:24,zoom:0.62}} minZoom={0.1} maxZoom={2} panOnDrag={[1,2]} selectionOnDrag>
                 {appearance.tiledCanvas&&<CanvasTiles pitch={appearance.gridPitch} dark={appearance.tileDark} light={appearance.tileLight}/>}

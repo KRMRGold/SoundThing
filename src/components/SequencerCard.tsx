@@ -1,9 +1,12 @@
 import { useReactFlow } from "@xyflow/react";
 import { useContext, useRef, type CSSProperties } from "react";
 import {
-  addSequencerRow, maxSequencerRows, removeSequencerRow, resizeSequencer,
-  setSequencerStep, stepLengths, toggleSequencerRowMuted, toggleSequencerStep, type SequencerSettings,
+  addSequencerRow, effectRowModes, maxSequencerRows, removeSequencerRow, resizeSequencer,
+  setSequencerStep, stepLengths, toggleSequencerRowMuted, toggleSequencerStep,
+  updateSequencerEffectRow, type EffectRowMode, type SequencerSettings,
 } from "../audio/sequencer";
+import { defaultEffectParameter, effectRowModeLabels } from "../audio/effectSequencer";
+import { parameterRegistry, type ParameterId } from "../audio/modulation";
 import { cardColorHex } from "../audio/cardPresentation";
 import { cardAudioType, carriesAudio } from "./audioDrop";
 import CardHeading, { CardIdentity } from "./CardHeading";
@@ -11,8 +14,9 @@ import { patternSourcesContext } from "./PatternCard";
 import DjSyncStrip from "./DjSyncStrip";
 
 /**
- * FL-style channel rack: each row is a drum rack or instrument, steps
- * trigger it (rack groove restart / instrument root note). Pattern
+ * FL-style channel rack: each row is a drum rack, sound, or effect
+ * card. Sound/rack steps trigger it (groove restart / root note);
+ * effect steps gate, toggle, or parameter-lock the effect. Pattern
  * cards stay the loop launcher; this is the step layer.
  */
 export default function SequencerCard({ id, name, settings, playing, currentStep, armed, onChange, onPlay, onStop, onDuplicate, onArm, onDjNudge, onDjBend }: {
@@ -33,7 +37,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
   const { deleteElements } = useReactFlow();
   const { compact } = useContext(CardIdentity);
   const sources = useContext(patternSourcesContext)
-    .filter((source) => source.kind === "Drum rack" || source.kind === "Sound");
+    .filter((source) => source.kind === "Drum rack" || source.kind === "Sound" || source.kind === "Effect");
   const names = new Map(sources.map((source) => [source.id, source]));
   const available = sources; // already-added cards stay pickable: duplicate rows are allowed
   const stepPaint = useRef<boolean | undefined>(undefined);
@@ -48,6 +52,12 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
     latestSettings.current = next;
     onChange(next);
   };
+  const addRow = (cardId: string) => {
+    const source = names.get(cardId);
+    if (!source) return;
+    onChange(addSequencerRow(settings, cardId,
+      source.effect ? { mode: "gate", parameter: defaultEffectParameter(source.effect) } : undefined));
+  };
 
   return (
     <article className={`sound-thing sequencer-card${compact ? " card-compact" : ""}`} aria-label={`Sequencer ${name}`}
@@ -59,7 +69,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
         if (!carriesAudio(event.dataTransfer)) return;
         event.preventDefault(); event.stopPropagation();
         const cardId = event.dataTransfer.getData(cardAudioType);
-        if (names.has(cardId)) onChange(addSequencerRow(settings, cardId));
+        addRow(cardId);
       }}>
       <div className="sound-thing-top">
         <CardHeading name={name} mode={
@@ -97,18 +107,55 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
           const occurrence = settings.rows.slice(0, rowIndex).filter((entry) => entry.cardId === row.cardId).length;
           const label = occurrence ? `${baseLabel} ${occurrence + 1}` : baseLabel;
           const tint = source?.color ? cardColorHex[source.color] : undefined;
+          const effectRow = row.effect;
+          const lockParameters = (source?.parameters ?? []).filter((parameter) => parameter !== "delayTime");
+          const lockParameter = effectRow?.parameter && (lockParameters as readonly ParameterId[]).includes(effectRow.parameter)
+            ? effectRow.parameter
+            : source?.effect ? defaultEffectParameter(source.effect) : undefined;
           return (
-            <div key={rowIndex} className={`sequencer-row${row.muted ? " sequencer-row-muted" : ""}`}
+            <div key={rowIndex} className={`sequencer-row${row.muted ? " sequencer-row-muted" : ""}${effectRow ? " sequencer-row-effect" : ""}`}
               style={tint ? { "--cell-tint": tint } as CSSProperties : undefined}>
               <span className="sequencer-row-name" title={source ? `${source.kind} · ${label}` : label}>
                 {tint && <span className="pattern-cell-dot" aria-hidden="true" />}{label}
               </span>
+              {effectRow && (
+                <span className="sequencer-effect-controls">
+                  <select aria-label={`${label} effect mode`} value={effectRow.mode}
+                    title="Gate: effect on only on steps · Toggle: step flips bypass · Lock: step sets a parameter"
+                    onChange={(event) => onChange(updateSequencerEffectRow(settings, rowIndex,
+                      { mode: event.currentTarget.value as EffectRowMode, parameter: lockParameter }))}>
+                    {effectRowModes.map((mode) => (
+                      <option key={mode} value={mode}>{effectRowModeLabels[mode]}</option>
+                    ))}
+                  </select>
+                  {effectRow.mode === "lock" && lockParameter && (<>
+                    <select aria-label={`${label} lock parameter`} value={lockParameter}
+                      onChange={(event) => onChange(updateSequencerEffectRow(settings, rowIndex,
+                        { parameter: event.currentTarget.value as ParameterId }))}>
+                      {lockParameters.map((parameter) => (
+                        <option key={parameter} value={parameter}>{parameterRegistry[parameter].label}</option>
+                      ))}
+                    </select>
+                    <input type="range" min={0} max={100} step={1} value={effectRow.lockValue ?? 75}
+                      aria-label={`${label} lock value`}
+                      title={`Paint value: ${effectRow.lockValue ?? 75}% of ${parameterRegistry[lockParameter].label} range`}
+                      onChange={(event) => onChange(updateSequencerEffectRow(settings, rowIndex,
+                        { lockValue: Number(event.currentTarget.value) }))} />
+                    <span className="sequencer-lock-value">{effectRow.lockValue ?? 75}</span>
+                  </>)}
+                </span>
+              )}
               <div className="step-grid" role="group" aria-label={`Steps for ${label}`}>
-                {row.steps.map((on, step) => (
+                {row.steps.map((on, step) => {
+                  const lock = effectRow?.mode === "lock" ? effectRow.locks?.[step] ?? null : null;
+                  return (
                   <button key={step} type="button"
-                    className={`step-button${step % 4 === 0 ? " step-beat" : ""}${playing && currentStep === step ? " step-current" : ""}`}
+                    className={`step-button${step % 4 === 0 ? " step-beat" : ""}${playing && currentStep === step ? " step-current" : ""}${lock !== null ? " step-lock" : ""}`}
+                    style={lock !== null ? { "--lock-height": `${Math.max(12, lock)}%` } as CSSProperties : undefined}
                     aria-label={`${label} step ${step + 1}`} aria-pressed={on}
-                    title={`${label} · step ${step + 1} · click-drag to paint`}
+                    title={lock !== null
+                      ? `${label} · step ${step + 1} · ${lockParameter ? parameterRegistry[lockParameter].label : "Lock"} ${lock}% · click-drag to paint`
+                      : `${label} · step ${step + 1} · click-drag to paint`}
                     onPointerDown={(event) => {
                       if (event.button !== 0) return;
                       const next = !on;
@@ -121,21 +168,22 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                     }}
                     onPointerUp={() => { stepPaint.current = undefined; }}
                     onClick={(event) => { if (event.detail === 0) onChange(toggleSequencerStep(settings, rowIndex, step)); }} />
-                ))}
+                  );
+                })}
               </div>
               <button type="button" className="card-action sequencer-row-mute"
                 aria-label={`Mute ${label} row`} aria-pressed={Boolean(row.muted)}
                 title={row.muted ? "Muted — click to unmute" : "Mute just this row"}
                 onClick={() => onChange(toggleSequencerRowMuted(settings, rowIndex))}>M</button>
-              <button type="button" className="card-action" aria-label={`Remove ${label} row`}
+              <button type="button" className="card-action sequencer-row-remove" aria-label={`Remove ${label} row`}
                 onClick={() => onChange(removeSequencerRow(settings, rowIndex))}>×</button>
             </div>
           );
         })}
         {settings.rows.length < maxSequencerRows && (
           <select aria-label="Add row" value="" disabled={available.length === 0}
-            title={available.length ? "Add a drum rack or sound row" : "No drum racks or sounds yet"}
-            onChange={(event) => onChange(addSequencerRow(settings, event.currentTarget.value))}>
+            title={available.length ? "Add a drum rack, sound, or effect row" : "No drum racks, sounds, or effects yet"}
+            onChange={(event) => addRow(event.currentTarget.value)}>
             <option value="" disabled hidden>+ Row</option>
             {available.map((source) => (
               <option key={source.id} value={source.id}>{source.kind} · {source.name}</option>
@@ -145,8 +193,9 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
       </div>
 
       <p className="pattern-hint nodrag nopan nowheel">
-        Rows trigger on their steps at the master BPM: a rack row restarts its groove,
-        a sound row plays its root note. Arm for MIDI — note 36 is row 1.
+        Rows run on their steps at the master BPM: a rack row restarts its groove,
+        a sound row plays its root note, an effect row gates, toggles, or locks
+        its effect (Lock paints the slider value per step). Arm for MIDI — note 36 is row 1.
       </p>
     </article>
   );

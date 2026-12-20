@@ -1,11 +1,13 @@
 import { expect, test } from "vitest";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   addSequencerRow, isRackSequence, isSequencerSettings, normalizeRackSequence,
   normalizeSequencerSettings, removeSequencerRow, resizeRackSequence, resizeSequencer,
   setRackStep, setSequencerStep, stepSeconds, swapRackSequencePads, toggleRackStep, toggleSequencerRowMuted,
-  toggleSequencerStep,
+  toggleSequencerStep, updateSequencerEffectRow,
 } from "../../src/audio/sequencer";
+import { applyEffectLock, defaultEffectParameter, lockParameterValue } from "../../src/audio/effectSequencer";
+import { defaultDelay, defaultFilter } from "../../src/audio/routing";
 import { moveRackPad, normalizeDrumRack, sameRackVoiceSettings } from "../../src/audio/drumRack";
 import { createProjectFile, readProjectFile } from "../../src/storage/projectFile";
 import { normalizeStoredSoundThing, type AudioSourceRecord, type StoredSoundThing } from "../../src/storage/workspace";
@@ -152,4 +154,65 @@ test("paint setters set steps idempotently and 64-step sequences validate", () =
   expect(setSequencerStep(settings, 0, 63, true)).toBe(settings);
   expect(isSequencerSettings(settings)).toBe(true);
   expect(normalizeSequencerSettings(settings).length).toBe(64);
+});
+
+test("effect rows gate/toggle/lock: paint values, resize tiles locks, normalize clamps", () => {
+  let settings = addSequencerRow({ rows: [], length: 16 }, "delay-1", { mode: "gate", parameter: "mix" });
+  expect(settings.rows[0].effect).toEqual({ mode: "gate", parameter: "mix" });
+  settings = updateSequencerEffectRow(settings, 0, { mode: "lock", lockValue: 40 });
+  settings = setSequencerStep(settings, 0, 2, true);
+  expect(settings.rows[0].effect?.locks?.[2]).toBe(40);
+  settings = updateSequencerEffectRow(settings, 0, { lockValue: 90 });
+  settings = setSequencerStep(settings, 0, 6, true);
+  expect(settings.rows[0].effect?.locks?.[6]).toBe(90);
+  expect(settings.rows[0].effect?.locks?.[2]).toBe(40); // per-step values stick
+  settings = setSequencerStep(settings, 0, 2, false);
+  expect(settings.rows[0].effect?.locks?.[2]).toBeNull();
+  expect(isSequencerSettings(settings)).toBe(true);
+  const long = resizeSequencer(settings, 32);
+  expect(long.rows[0].effect?.locks?.[22]).toBe(90); // tiled
+  expect(normalizeSequencerSettings({ length: 16, rows: [{ cardId: "x", steps: [],
+    effect: { mode: "lock", parameter: "nope", lockValue: 140, locks: [150, -5] } }] }).rows[0].effect)
+    .toEqual({ mode: "lock", lockValue: 100, locks: [100, 0, ...Array(14).fill(null)] });
+  expect(isSequencerSettings({ length: 16, rows: [{ cardId: "x", steps: Array(16).fill(false),
+    effect: { mode: "tape" } }] })).toBe(false);
+});
+
+test("applyEffectLock maps normalized positions and un-bypasses", () => {
+  expect(defaultEffectParameter(defaultDelay)).toBe("mix");
+  expect(defaultEffectParameter(defaultFilter)).toBe("cutoff");
+  expect(lockParameterValue("mix", 25)).toBe(25);
+  expect(lockParameterValue("cutoff", 50)).toBeCloseTo(Math.sqrt(20 * 20_000));
+  const locked = applyEffectLock({ ...defaultDelay, bypass: true }, "mix", 80);
+  expect(locked).toMatchObject({ type: "delay", mix: 80, bypass: false });
+  const filtered = applyEffectLock(defaultFilter, "cutoff", 0);
+  expect(filtered).toMatchObject({ cutoff: 20, bypass: false });
+  // Saved settings are never mutated by a lock.
+  expect(defaultDelay.mix).toBe(30);
+});
+
+test("effect sequencer rows persist at format 63 and are rejected below it", async () => {
+  const wav = makeToneWav({ segments: [{ freq: 440, seconds: 1 }] });
+  const source: AudioSourceRecord = { id: "src", name: "tone.wav", mimeType: "audio/wav",
+    size: wav.byteLength, blob: new Blob([wav.buffer as ArrayBuffer], { type: "audio/wav" }),
+    duration: 1, waveform: [0.5] };
+  const sequencer = card({ id: "seq-1", sourceId: "", sourceName: "Sequencer 1", mode: "sequencer",
+    sequencer: { length: 16, rows: [{ cardId: "delay-1",
+      steps: Array.from({ length: 16 }, (_, step) => step % 4 === 2),
+      effect: { mode: "lock", parameter: "mix", lockValue: 90,
+        locks: Array.from({ length: 16 }, (_, step) => step % 4 === 2 ? 90 : null) } }] } });
+  const routing = { filters: [], delays: [{ id: "delay-1", name: "Delay 1",
+    position: { x: 0, y: 0 }, settings: defaultDelay }],
+    routes: [{ soundId: "card", filterId: "delay-1" }] };
+  const file = await createProjectFile([card({}), sequencer], [source], 120, routing);
+  const files = unzipSync(new Uint8Array(await file.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(files["manifest.json"]));
+  expect(manifest.version).toBe(63);
+  const imported = await readProjectFile(new File([file], "project.soundthing"));
+  expect(imported.soundThings.find((thing) => thing.id === "seq-1")?.sequencer?.rows[0].effect)
+    .toMatchObject({ mode: "lock", parameter: "mix" });
+  manifest.version = 62;
+  files["manifest.json"] = strToU8(JSON.stringify(manifest));
+  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
+    .rejects.toThrow(/format 63/);
 });

@@ -4,6 +4,9 @@
 // cards stay the DJ/multilooper launcher; this is the step layer.
 // Steps are 16th notes on the master BPM clock.
 import { isDjSync, normalizeDjSync, type DjSync } from "./tempo";
+import { parameterRegistry, type ParameterId } from "./modulation";
+export type EffectRowMode = "gate" | "toggle" | "lock";
+export const effectRowModes: readonly EffectRowMode[] = ["gate", "toggle", "lock"];
 export type { DjSync };
 
 export const stepLengths = [4, 8, 12, 16, 24, 32, 48, 64] as const;
@@ -17,10 +20,26 @@ export type RackSequence = {
   djSync?: DjSync;
 };
 
+/**
+ * Effect row (idea 9): steps drive an effect card instead of triggering
+ * a sound. Gate = effect active only on on-steps; Toggle = each on-step
+ * flips bypass; Lock = on-steps parameter-lock `parameter` to that
+ * step's `locks` position (0..100, painted at `lockValue`). Overrides
+ * are transient while the Sequencer plays; saved effect settings and
+ * the card's own Bypass button are untouched.
+ */
+export type SequencerEffectRow = {
+  mode: EffectRowMode;
+  parameter?: ParameterId;
+  lockValue?: number;
+  locks?: (number | null)[];
+};
+
 export type SequencerRow = {
   cardId: string;
   steps: boolean[];
   muted?: boolean;
+  effect?: SequencerEffectRow;
 };
 
 export type SequencerSettings = {
@@ -103,16 +122,48 @@ export function swapRackSequencePads(sequence: RackSequence | undefined, from: n
   });
 }
 
+const lockPosition = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : null;
+
+export function normalizeSequencerEffectRow(value: unknown, length: number): SequencerEffectRow | undefined {
+  if (!isRecord(value) || !effectRowModes.includes(value.mode as EffectRowMode)) return undefined;
+  const mode = value.mode as EffectRowMode;
+  const parameter = typeof value.parameter === "string" && Object.hasOwn(parameterRegistry, value.parameter)
+    ? value.parameter as ParameterId : undefined;
+  const lockValue = lockPosition(value.lockValue);
+  const rawLocks = Array.isArray(value.locks) ? value.locks : [];
+  const locks = Array.from({ length }, (_, step) => lockPosition(rawLocks[step]));
+  return {
+    mode,
+    ...(parameter && { parameter }),
+    ...(lockValue !== null && lockValue !== 75 && { lockValue }),
+    ...(locks.some((lock) => lock !== null) && { locks }),
+  };
+}
+
+export function isSequencerEffectRow(value: unknown, length: number): value is SequencerEffectRow {
+  if (!isRecord(value) || !effectRowModes.includes(value.mode as EffectRowMode)) return false;
+  if (value.parameter !== undefined
+    && (typeof value.parameter !== "string" || !Object.hasOwn(parameterRegistry, value.parameter))) return false;
+  if (value.lockValue !== undefined
+    && (typeof value.lockValue !== "number" || !(value.lockValue >= 0 && value.lockValue <= 100))) return false;
+  return value.locks === undefined || (Array.isArray(value.locks) && value.locks.length === length
+    && value.locks.every((lock) => lock === null
+      || (typeof lock === "number" && lock >= 0 && lock <= 100)));
+}
+
 export function normalizeSequencerSettings(value: unknown): SequencerSettings {
   if (!isRecord(value)) return { rows: [], length: defaultStepLength };
   const length = normalizeStepLength(value.length);
   const rows = (Array.isArray(value.rows) ? value.rows : []).flatMap((row): SequencerRow[] => {
     if (!isRecord(row) || typeof row.cardId !== "string" || !row.cardId || !Array.isArray(row.steps)) return [];
     const rawSteps = row.steps as unknown[];
+    const effect = normalizeSequencerEffectRow(row.effect, length);
     return [{
       cardId: row.cardId,
       steps: Array.from({ length }, (_, step) => rawSteps[step] === true),
       ...(row.muted === true && { muted: true }),
+      ...(effect && { effect }),
     }];
   }).slice(0, maxSequencerRows);
   const djSync = normalizeDjSync(value.djSync);
@@ -128,10 +179,11 @@ export function isSequencerSettings(value: unknown): value is SequencerSettings 
     && typeof row.cardId === "string" && row.cardId.length > 0
     && Array.isArray(row.steps) && row.steps.length === value.length
     && row.steps.every((step) => typeof step === "boolean")
-    && (row.muted === undefined || typeof row.muted === "boolean"));
+    && (row.muted === undefined || typeof row.muted === "boolean")
+    && (row.effect === undefined || isSequencerEffectRow(row.effect, value.length as number)));
 }
 
-export function addSequencerRow(settings: SequencerSettings, cardId: string): SequencerSettings {
+export function addSequencerRow(settings: SequencerSettings, cardId: string, effect?: SequencerEffectRow): SequencerSettings {
   // Same card may appear in several rows; each row keeps its own
   // steps/mute, so one rack/instrument can be chopped several ways.
   if (!cardId || settings.rows.length >= maxSequencerRows) return settings;
@@ -139,6 +191,7 @@ export function addSequencerRow(settings: SequencerSettings, cardId: string): Se
     cardId,
     // New rows start on the beat so adding one is audible immediately.
     steps: Array.from({ length: settings.length }, (_, step) => step % 4 === 0),
+    ...(effect && { effect }),
   }] };
 }
 
@@ -150,8 +203,18 @@ export function removeSequencerRow(settings: SequencerSettings, rowIndex: number
 export function toggleSequencerStep(settings: SequencerSettings, rowIndex: number, step: number): SequencerSettings {
   const row = settings.rows[rowIndex];
   if (!row || step < 0 || step >= settings.length) return settings;
+  return setSequencerStep(settings, rowIndex, step, !row.steps[step]);
+}
+
+/** Mode/parameter/paint-value edits for an effect row; steps and locks stay. */
+export function updateSequencerEffectRow(settings: SequencerSettings, rowIndex: number,
+  update: Partial<SequencerEffectRow>): SequencerSettings {
+  const row = settings.rows[rowIndex];
+  if (!row?.effect) return settings;
+  const effect = normalizeSequencerEffectRow({ ...row.effect, ...update }, settings.length);
+  if (!effect || JSON.stringify(effect) === JSON.stringify(row.effect)) return settings;
   return { ...settings, rows: settings.rows.map((entry, index) => index !== rowIndex ? entry
-    : { ...entry, steps: entry.steps.map((on, at) => at === step ? !on : on) }) };
+    : { ...entry, effect }) };
 }
 
 export function toggleSequencerRowMuted(settings: SequencerSettings, rowIndex: number): SequencerSettings {
@@ -169,6 +232,10 @@ export function resizeSequencer(settings: SequencerSettings, length: number): Se
     rows: settings.rows.map((row) => ({
       ...row,
       steps: Array.from({ length: next }, (_, step) => row.steps[step % settings.length] ?? false),
+      ...(row.effect && { effect: normalizeSequencerEffectRow({
+        ...row.effect,
+        locks: Array.from({ length: next }, (_, step) => row.effect?.locks?.[step % settings.length] ?? null),
+      }, next) }),
     })),
   };
 }
@@ -182,6 +249,19 @@ export function setRackStep(sequence: RackSequence | undefined, step: number, pa
 
 export function setSequencerStep(settings: SequencerSettings, rowIndex: number, step: number, on: boolean): SequencerSettings {
   const row = settings.rows[rowIndex];
-  if (!row || step < 0 || step >= settings.length || row.steps[step] === on) return settings;
-  return toggleSequencerStep(settings, rowIndex, step);
+  if (!row || step < 0 || step >= settings.length) return settings;
+  // Lock rows paint the current lock value onto on-steps and clear it
+  // from off-steps, so drag-paint writes per-step values in one pass.
+  const locking = row.effect?.mode === "lock";
+  const lockAt = row.effect?.locks?.[step] ?? null;
+  const paint = row.effect?.lockValue ?? 75;
+  if (row.steps[step] === on && (!locking || (on ? lockAt === paint : lockAt === null))) return settings;
+  return { ...settings, rows: settings.rows.map((entry, index) => {
+    if (index !== rowIndex) return entry;
+    const steps = entry.steps.map((was, at) => at === step ? on : was);
+    if (!locking || !entry.effect) return { ...entry, steps };
+    const locks = Array.from({ length: settings.length }, (_, at) =>
+      at === step ? (on ? paint : null) : entry.effect?.locks?.[at] ?? null);
+    return { ...entry, steps, effect: normalizeSequencerEffectRow({ ...entry.effect, locks }, settings.length) };
+  }) };
 }

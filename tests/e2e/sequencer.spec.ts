@@ -123,3 +123,76 @@ test("64 steps, drag-paint steps, pad start/end knobs, sensitivity row", async (
     await page.screenshot({ path: "../../your_files/soundthing-rack-sequencer-footer.png" });
   }
 });
+
+test("effect row gates and parameter-locks a filter per step, stop restores it", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  await readyCanvas(page);
+  await dropAudio(page, {
+    name: "gate-tone.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 4 }] })),
+  });
+  const sound = page.getByRole("article", { name: "gate-tone.wav", exact: true });
+  await sound.getByRole("combobox", { name: "Mode" }).selectOption("loop");
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Filter");
+  await page.getByRole("button", { name: /fit view/i }).click();
+  const filter = page.getByRole("article", { name: "Filter 1", exact: true });
+  await filter.getByRole("slider", { name: "Cutoff" }).press("Home"); // 20 Hz: silent when active
+  const summary = sound.locator("details.card-output summary[aria-label='Audio output']");
+  await summary.press("Enter");
+  await sound.getByRole("checkbox", { name: "Filter 1", exact: true }).press("Space");
+  await summary.press("Enter");
+  await sound.getByRole("button", { name: "Play", exact: true }).click();
+  await expectRms(page, false);
+
+  await page.getByRole("button", { name: "Sequencer", exact: true }).click();
+  const sequencer = page.locator(".sequencer-card");
+  await sequencer.getByLabel("Add row").selectOption({ label: "Effect · Filter 1" });
+  await expect(sequencer.locator(".sequencer-row-effect")).toHaveCount(1);
+  await expect(sequencer.getByLabel("Filter 1 effect mode")).toHaveValue("gate");
+  // Drag-paint steps 2-4 on (beat steps 1/5/9/13 start on).
+  const step = (n: number) => sequencer.getByRole("button", { name: `Filter 1 step ${n}`, exact: true });
+  const a = (await step(2).boundingBox())!; const b = (await step(4).boundingBox())!;
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+  await page.mouse.up();
+  for (const n of [2, 3, 4]) await expect(step(n)).toHaveAttribute("aria-pressed", "true");
+
+  const rmsRange = async () => {
+    let min = Infinity, max = 0;
+    const until = Date.now() + 2600;
+    while (Date.now() < until) {
+      const rms = await page.evaluate(() => window.__soundthingTest!.rms());
+      min = Math.min(min, rms); max = Math.max(max, rms);
+      await page.waitForTimeout(30);
+    }
+    return { min, max };
+  };
+
+  // Gate: on-steps run the 20 Hz filter (silent), off-steps bypass it (tone).
+  await sequencer.getByRole("button", { name: "Play", exact: true }).click();
+  const gated = await rmsRange();
+  expect(gated.max).toBeGreaterThan(0.03);
+  expect(gated.min).toBeLessThan(0.01);
+
+  // Lock: Cutoff locked open on on-steps, base 20 Hz elsewhere.
+  await sequencer.getByLabel("Filter 1 effect mode").selectOption("lock");
+  await expect(sequencer.getByLabel("Filter 1 lock parameter")).toHaveValue("cutoff");
+  await sequencer.getByLabel("Filter 1 lock value").press("End");
+  await expect(sequencer.getByLabel("Filter 1 lock value")).toHaveValue("100");
+  const locked = await rmsRange();
+  expect(locked.max).toBeGreaterThan(0.03);
+  expect(locked.min).toBeLessThan(0.01);
+
+  await page.getByRole("button", { name: /fit view/i }).click();
+  if (process.env.SCREENSHOT === "1") {
+    await page.screenshot({ path: "../../your_files/soundthing-sequencer-effect-row.png" });
+  }
+
+  // Stop hands the filter back exactly as saved: active, 20 Hz, silent.
+  await sequencer.getByRole("button", { name: "Stop", exact: true }).click();
+  await expectRms(page, false);
+  await expect(filter.getByRole("button", { name: "Bypass" })).toHaveAttribute("aria-pressed", "false");
+  await expect(filter.getByRole("slider", { name: "Cutoff" })).toHaveAttribute("aria-valuetext", "20 Hz");
+});

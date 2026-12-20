@@ -103,7 +103,8 @@ import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
 import DjSyncStrip from "./components/DjSyncStrip";
 import SequencerCard from "./components/SequencerCard";
-import { normalizeSequencerSettings, stepSeconds, type SequencerSettings } from "./audio/sequencer";
+import { normalizeSequencerSettings, stepSeconds, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
+import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer";
 import { addPatternColumn, updatePatternCellBeats, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, patternStructure, type PatternSettings } from "./audio/patternCard";
 import EmptySound from "./components/EmptySound";
 import { buildDemoWorkspace } from "./demoProject";
@@ -1500,6 +1501,27 @@ function Canvas() {
 
   const routing = useMemo(() => canvasRouting(cardContents), [cardContents]);
   const effectCards = useMemo(() => routing ? routingEffects(routing) : noEffects, [routing]);
+  // Effect Sequencer rows drive transient mixer overrides, keyed by
+  // source (a playing Sequencer, or one MIDI-triggered row). Saved
+  // effect settings never change; clearing a source restores the card.
+  const [effectStepOverrides, setEffectStepOverrides] = useState<ReadonlyMap<string, EffectSettings>>(new Map());
+  const effectOverridesBySource = useRef(new Map<string, Map<string, EffectSettings>>());
+  const setEffectOverrides = useCallback((source: string, overrides: Map<string, EffectSettings> | null) => {
+    if (overrides?.size) effectOverridesBySource.current.set(source, overrides);
+    else effectOverridesBySource.current.delete(source);
+    const merged = new Map<string, EffectSettings>();
+    for (const entries of effectOverridesBySource.current.values()) {
+      for (const [effectId, settings] of entries) merged.set(effectId, settings);
+    }
+    setEffectStepOverrides((current) =>
+      JSON.stringify([...current]) === JSON.stringify([...merged]) ? current : merged);
+  }, []);
+  const mixerEffects = useMemo(() => effectStepOverrides.size
+    ? effectCards.map((effect) => {
+        const override = effectStepOverrides.get(effect.id);
+        return override ? { ...effect, settings: override } : effect;
+      })
+    : effectCards, [effectCards, effectStepOverrides]);
   const outputs = useMemo(() => signalOutputs(routing), [routing]);
   const signalSources = useMemo(() => cardContents.flatMap(({ id, data }) => data.sourceId || data.effect
     ? [{ id, name: data.sourceName }] : []), [cardContents]);
@@ -1528,14 +1550,14 @@ function Canvas() {
     const modulation = links.length ? { links, sources, levels, values, clock: clocked ? getModulationClock() : { time: 0, beat: 0, bpm: masterBpm } } : undefined;
     const active = new Set(levels.keys());
     const faders = new Map(cardContents.flatMap(({ id, data }) => data.crossfader ? [[id, data.crossfader] as const] : []));
-    configureCardMixer(active, effectCards,
+    configureCardMixer(active, mixerEffects,
       routing?.routes ?? [], masterBpm, getDecodedAudio, routing?.controls, modulation,
       new Map(cardContents.filter(({ data }) => data.sourceId).map(({ id, data }) => [id, {
         stretchSemitones: data.stretch && !data.rack ? -12 * Math.log2(data.loop && data.tempo?.sync === "repitch"
           ? masterBpm / data.tempo.originalBpm : data.playbackRate) : 0,
         pan: data.pan, width: data.width, muted: data.muted, solo: data.solo, samplePitch: data.rack ? undefined : data.samplePitch,
       }])), routing?.masterSends, faders);
-  }, [cardContents, effectCards, routing, masterBpm]);
+  }, [cardContents, mixerEffects, routing, masterBpm]);
 
   const validOutput = useCallback((sourceId: string, effectId: string) => {
     const cards = nodesRef.current;
@@ -1890,9 +1912,10 @@ function Canvas() {
     });
   }, [cardContents]);
   const patternSources = useMemo<PatternSource[]>(() => cardContents.flatMap(({ id, data }) =>
-    (data.sourceId || data.pattern || data.sequencer) && !data.effect && !data.modulator
-      ? [{ id, name: data.sourceName, kind: data.pattern ? "Chain" : data.sequencer ? "Sequencer" : data.rack ? "Drum rack" : "Sound",
+    (data.sourceId || data.pattern || data.sequencer || data.effect) && !data.modulator
+      ? [{ id, name: data.sourceName, kind: data.effect ? "Effect" : data.pattern ? "Chain" : data.sequencer ? "Sequencer" : data.rack ? "Drum rack" : "Sound",
         pattern: data.pattern, sequencer: data.sequencer, color: data.color,
+        effect: data.effect, parameters: data.effect ? availableTargetParameters(data) : undefined,
         cycle: data.pattern ? Math.max(0, ...data.pattern.columns.map(c => c.lengthBeats)) * masterBpm / patternBpm(data.pattern, masterBpm)
           : data.sequencer ? data.sequencer.length / 4 : data.rack?.sequence ? data.rack.sequence.length / 4
           : (data.rack ? rackPadSequence(data.rack, data.sampleEnd, data.sourceId).reduce((sum, pad) => sum + Math.max(.03, pad.seconds), 0)
@@ -2194,7 +2217,8 @@ function Canvas() {
   // grooves (restart) or instrument root notes. 16th steps on master BPM,
   // drift-corrected timer chains like Pattern columns. Step voices
   // release at the next step (step gate); live playing is untouched.
-  type StepRun = { timer?: number; step: number; nextAt: number; releases: (() => void)[]; owner?: string };
+  type StepRun = { timer?: number; step: number; nextAt: number; releases: (() => void)[]; owner?: string;
+    effectToggles?: Map<number, boolean> };
   const rackRuns = useRef(new Map<string, StepRun>());
   const sequencerRuns = useRef(new Map<string, StepRun>());
 
@@ -2265,11 +2289,30 @@ function Canvas() {
     for (const [rackId, rackRun] of [...rackRuns.current]) {
       if (rackRun.owner === id) stopRackSequence(rackId);
     }
+    setEffectOverrides(id, null); // effect rows hand the card back as saved
     if (run) setSequenceState(id, false, undefined);
-  }, [setSequenceState, stopRackSequence]);
+  }, [setEffectOverrides, setSequenceState, stopRackSequence]);
 
-  const triggerSequencerTarget = useCallback((sequencerId: string, cardId: string): (() => void) | undefined => {
+  const midiEffectToggles = useRef(new Map<string, boolean>());
+  const triggerSequencerTarget = useCallback((sequencerId: string, cardId: string, row?: SequencerRow): (() => void) | undefined => {
     const target = nodesRef.current.find((node) => node.id === cardId);
+    if (target?.data.effect && row?.effect) {
+      // MIDI-triggered effect row: Gate/Lock apply while held, Toggle flips.
+      const base = target.data.effect;
+      const source = `${sequencerId}:midi:${cardId}`;
+      if (row.effect.mode === "toggle") {
+        const next = !(midiEffectToggles.current.get(source) ?? base.bypass);
+        midiEffectToggles.current.set(source, next);
+        setEffectOverrides(source, new Map([[cardId, { ...base, bypass: next }]]));
+        return undefined;
+      }
+      const settings = row.effect.mode === "lock"
+        ? applyEffectLock(base, row.effect.parameter ?? defaultEffectParameter(base),
+            row.effect.locks?.find((lock) => lock !== null) ?? row.effect.lockValue ?? 75)
+        : { ...base, bypass: false };
+      setEffectOverrides(source, new Map([[cardId, settings]]));
+      return () => setEffectOverrides(source, null);
+    }
     if (!target?.data.sourceId) return undefined;
     if (target.data.rack) {
       if (target.data.rack.sequence) void playRackSequence(cardId, sequencerId);
@@ -2277,7 +2320,7 @@ function Canvas() {
     }
     if (target.data.instrument) return triggerPatternEntry(sequencerId, cardId, true);
     return undefined;
-  }, [playRackSequence, triggerPatternEntry]);
+  }, [playRackSequence, setEffectOverrides, triggerPatternEntry]);
 
   const playSequencer = useCallback(async (id: string, sceneLaunch = false) => {
     if (operationInProgress.current || sequencerRuns.current.has(id)) return;
@@ -2300,25 +2343,47 @@ function Canvas() {
       for (const release of run.releases) { try { release(); } catch { /* voice gone */ } }
       run.releases = [];
       const step = run.step % settings.length;
-      for (const row of settings.rows) {
-        if (row.muted || !row.steps[step]) continue;
-        const release = triggerSequencerTarget(id, row.cardId);
-        if (release) run.releases.push(release);
-      }
+      const overrides = new Map<string, EffectSettings>();
+      settings.rows.forEach((row, rowIndex) => {
+        if (row.muted) return;
+        if (!row.effect) {
+          if (!row.steps[step]) return;
+          const release = triggerSequencerTarget(id, row.cardId);
+          if (release) run.releases.push(release);
+          return;
+        }
+        const base = nodesRef.current.find((entry) => entry.id === row.cardId)?.data.effect;
+        if (!base) return;
+        if (row.effect.mode === "gate") {
+          overrides.set(row.cardId, { ...base, bypass: !row.steps[step] });
+        } else if (row.effect.mode === "toggle") {
+          run.effectToggles ??= new Map();
+          if (row.steps[step]) {
+            run.effectToggles.set(rowIndex, !(run.effectToggles.get(rowIndex) ?? base.bypass));
+          }
+          const bypass = run.effectToggles.get(rowIndex);
+          if (bypass !== undefined) overrides.set(row.cardId, { ...base, bypass });
+        } else if (row.steps[step]) {
+          overrides.set(row.cardId, applyEffectLock(base,
+            row.effect.parameter ?? defaultEffectParameter(base),
+            row.effect.locks?.[step] ?? row.effect.lockValue ?? 75));
+        }
+      });
+      setEffectOverrides(id, overrides);
       setSequenceState(id, true, step);
       run.step = step + 1;
       run.nextAt += stepSeconds(masterBpmRef.current) * 1000;
       run.timer = window.setTimeout(tick, Math.max(0, run.nextAt - performance.now()));
     };
     tick();
-  }, [setSequenceState, stopSequencer, triggerSequencerTarget]);
+  }, [setEffectOverrides, setSequenceState, stopSequencer, triggerSequencerTarget]);
 
   const updateSequencer = useCallback((id: string, settings: SequencerSettings) => {
     if (operationInProgress.current) return;
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!node?.data.sequencer) return;
     const eligible = new Set(nodesRef.current
-      .filter((entry) => entry.data.sourceId && (entry.data.rack || entry.data.instrument))
+      .filter((entry) => entry.data.effect || (entry.data.sourceId && (entry.data.rack || entry.data.instrument)))
       .map((entry) => entry.id));
     const known = new Set(nodesRef.current.map((entry) => entry.id));
     const normalized = normalizeSequencerSettings(settings);
@@ -2335,9 +2400,17 @@ function Canvas() {
       if (!next.rows.some((entry) => entry.cardId === row.cardId)
         && rackRuns.current.get(row.cardId)?.owner === id) stopRackSequence(row.cardId);
     }
+    // Muting/removing an effect row hands the effect back now; the
+    // next tick reapplies whatever rows remain.
+    if ((node.data.sequencer.rows.some((row) => row.effect)
+      && next.rows.some((row, index) => row.effect && row.muted && !node.data.sequencer!.rows[index]?.muted))
+      || node.data.sequencer.rows.filter((row) => row.effect).length
+        > next.rows.filter((row) => row.effect).length) {
+      setEffectOverrides(id, null);
+    }
     editNodes((current) => current.map((entry) => entry.id === id
       ? { ...entry, data: { ...entry.data, sequencer: next } } : entry));
-  }, [editNodes, stopRackSequence]);
+  }, [editNodes, setEffectOverrides, stopRackSequence]);
 
   // DJ nudge/bend for timer-driven cards: shift the next tick phase.
   const djNudge = useCallback((id: string, direction: -1 | 1) => {
@@ -2892,7 +2965,7 @@ function Canvas() {
     if (note.type === "on") {
       sequencerMidiReleases.current.get(note.note)?.();
       void resumeAudioEngine().then(() => {
-        const release = triggerSequencerTarget(sequencerNode.id, row.cardId);
+        const release = triggerSequencerTarget(sequencerNode.id, row.cardId, row);
         if (release) sequencerMidiReleases.current.set(note.note, release);
       }).catch(() => {});
     } else {
@@ -3201,7 +3274,8 @@ function Canvas() {
         })) } : undefined,
         patternCells: undefined,
         sequencer: original.data.sequencer ? { ...original.data.sequencer,
-          rows: original.data.sequencer.rows.map((row) => ({ ...row, cardId: remap(row.cardId), steps: [...row.steps] })) } : undefined,
+          rows: original.data.sequencer.rows.map((row) => ({ ...row, cardId: remap(row.cardId), steps: [...row.steps],
+            effect: row.effect ? { ...row.effect, locks: row.effect.locks ? [...row.effect.locks] : undefined } : undefined })) } : undefined,
         sequencePlaying: undefined,
         sequenceStep: undefined,
         modulationTargets: original.data.modulationTargets?.map((target) => ({ ...target, targetId: remap(target.targetId) })),

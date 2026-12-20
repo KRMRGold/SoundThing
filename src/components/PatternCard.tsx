@@ -14,7 +14,10 @@ import CardHeading, { CardIdentity } from "./CardHeading";
 import { BpmInput } from "./TempoControls";
 import DjSyncStrip from "./DjSyncStrip";
 
-export type PatternSource = ChainNode & { cycle?: number; name: string; kind: string; color?: CardColor };
+export type PatternSource = ChainNode & { cycle?: number; name: string; kind: string; color?: CardColor;
+  /** Effect cards: Sequencer rows only (Chains never trigger effects). */
+  effect?: import("../audio/routing").EffectSettings;
+  parameters?: readonly import("../audio/modulation").ParameterId[] };
 
 /** Potential sources shared by Chains and Sequencers. */
 export const patternSourcesContext = createContext<readonly PatternSource[]>([]);
@@ -65,7 +68,7 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
   }, [playing, progress, compact, id]);
   const candidates = useContext(patternSourcesContext);
   const blocked = blockedChildren(candidates, id);
-  const sources = candidates.filter(card => !blocked.has(card.id));
+  const sources = candidates.filter(card => !blocked.has(card.id) && !card.effect);
   const names = new Map(sources.map((source) => [source.id, source]));
   const entryCount = patternEntryCount(settings);
   const [cellDrag, setCellDrag] = useState<{ column: number; cell: number } | null>(null);

@@ -1,0 +1,114 @@
+import { defaultComb, defaultFormant } from "./creativeFilterSettings";
+import { parameterRegistry, type ParameterId } from "./modulation";
+import type { EffectSettings } from "./routing";
+
+// Effects as Sequencer rows (idea 9): a row gates, toggles, or
+// parameter-locks an effect card per step. Overrides are transient
+// mixer state — the effect card's saved settings never change, so
+// stopping the Sequencer (or muting/removing the row) restores the
+// card exactly as it was, with no undo/autosave churn per step.
+
+import type { EffectRowMode } from "./sequencer";
+export type { EffectRowMode };
+export const effectRowModeLabels: Record<EffectRowMode, string> = {
+  gate: "Gate", toggle: "Toggle", lock: "Lock",
+};
+
+/** The parameter a Lock row drives first: Mix where the effect has one. */
+export function defaultEffectParameter(settings: EffectSettings): ParameterId {
+  switch (settings.type) {
+    case "delay": case "reverb": case "resonator": return "mix";
+    case "ducker": return "amount";
+    case "distortion": return "drive";
+    case "compressor": return "threshold";
+    case "limiter": return "ceiling";
+    case "eq": return "eqBand2Gain";
+    default: return "cutoff"; // standard/creative filters
+  }
+}
+
+/** Normalized 0..100 lock position -> the parameter's own units. */
+export function lockParameterValue(parameter: ParameterId, position: number): number {
+  const { min, max, scale } = parameterRegistry[parameter];
+  const at = Math.max(0, Math.min(100, position)) / 100;
+  return scale === "log" && min > 0 ? min * (max / min) ** at : min + (max - min) * at;
+}
+
+/**
+ * Effect settings with one parameter locked to a normalized position.
+ * Locking also un-bypasses: a locked step must be audible even if the
+ * card itself is bypassed. Unknown/irrelevant parameters return the
+ * settings unchanged (apart from un-bypassing).
+ */
+export function applyEffectLock(settings: EffectSettings, parameter: ParameterId, position: number): EffectSettings {
+  const value = lockParameterValue(parameter, position);
+  const base = { ...settings, bypass: false };
+  if (parameter === "outputGain") return { ...base, outputGainDb: value };
+  if (parameter === "mix") {
+    if ("mix" in base) return { ...base, mix: value };
+    if ("cutoff" in base && base.type === "comb") return { ...base, comb: { ...defaultComb, ...base.comb, mix: value } };
+    if ("cutoff" in base && base.type === "formant") return { ...base, formant: { ...defaultFormant, ...base.formant, mix: value } };
+    return base;
+  }
+  if ("cutoff" in base) {
+    if (parameter === "cutoff") return { ...base, cutoff: value };
+    if (parameter === "resonance") return { ...base, resonance: value };
+    if (parameter === "filterGain") return { ...base, gainDb: value };
+    if (base.type === "comb") {
+      const comb = { ...defaultComb, ...base.comb };
+      if (parameter === "combFrequency") return { ...base, comb: { ...comb, frequency: value } };
+      if (parameter === "combFeedback") return { ...base, comb: { ...comb, feedback: value } };
+      if (parameter === "combDamping") return { ...base, comb: { ...comb, damping: value } };
+    }
+    if (base.type === "formant") {
+      const formant = { ...defaultFormant, ...base.formant };
+      if (parameter === "vowel") return { ...base, formant: { ...formant, vowel: value } };
+      if (parameter === "formantShift") return { ...base, formant: { ...formant, shift: value } };
+      if (parameter === "formantFocus") return { ...base, formant: { ...formant, focus: value } };
+    }
+    return base;
+  }
+  switch (base.type) {
+    case "delay":
+      if (parameter === "feedback") return { ...base, feedback: value };
+      return base; // delayTime is not lockable: beats stay musical divisions
+    case "reverb":
+      if (parameter === "dry") return { ...base, dry: value };
+      if (parameter === "preDelay") return { ...base, preDelayMs: value };
+      return base;
+    case "ducker":
+      if (parameter === "amount") return { ...base, amount: value };
+      if (parameter === "release") return { ...base, releaseMs: value };
+      return base;
+    case "distortion":
+      if (parameter === "drive") return { ...base, drive: value };
+      if (parameter === "tone") return { ...base, tone: value };
+      return base;
+    case "compressor":
+      if (parameter === "threshold") return { ...base, threshold: value };
+      if (parameter === "ratio") return { ...base, ratio: value };
+      if (parameter === "dynamicsAttack") return { ...base, attack: value };
+      if (parameter === "dynamicsRelease") return { ...base, release: value };
+      if (parameter === "makeup") return { ...base, makeup: value };
+      return base;
+    case "limiter":
+      if (parameter === "ceiling") return { ...base, ceiling: value };
+      if (parameter === "dynamicsRelease") return { ...base, release: value };
+      return base;
+    case "resonator":
+      if (parameter === "resonatorDecay") return { ...base, decay: value };
+      if (parameter === "resonatorDamping") return { ...base, damping: value };
+      if (parameter === "resonatorBrightness") return { ...base, brightness: value };
+      return base;
+    case "eq": {
+      const match = /^eqBand([1-4])(Frequency|Gain)$/.exec(parameter);
+      if (!match) return base;
+      const index = Number(match[1]) - 1;
+      const bands = base.bands.map((band, at) => at !== index ? band
+        : match[2] === "Frequency" ? { ...band, frequency: value } : { ...band, gainDb: value });
+      return { ...base, bands: bands as typeof base.bands };
+    }
+    default:
+      return base;
+  }
+}

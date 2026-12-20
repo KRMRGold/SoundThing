@@ -139,7 +139,12 @@ export function randomizeSequencer(settings: SequencerSettings, rng: Rng = Math.
     const steps = Array.from({ length }, (_, step) =>
       rng() < (step % 4 === 0 ? 0.6 : step % 2 === 0 ? 0.4 : 0.25));
     if (!steps.some(Boolean)) steps[int(rng, 0, length - 1)] = true;
-    return { ...row, muted: undefined, steps };
+    // Effect rows keep their mode/parameter; Lock steps get fresh values.
+    const effect = row.effect?.mode === "lock"
+      ? { ...row.effect, lockValue: int(rng, 15, 95),
+          locks: steps.map((on) => on ? int(rng, 5, 100) : null) }
+      : row.effect;
+    return { ...row, muted: undefined, steps, ...(effect && { effect }) };
   }) };
 }
 

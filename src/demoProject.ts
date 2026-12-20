@@ -207,6 +207,10 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
         sequencer: { length: 16, rows: [
           { cardId: "demo-pluck", steps: steps([0, 3, 6, 10, 12]) },
           { cardId: "demo-drums", steps: steps([0]) },
+          // Effect row: Delay Mix locks up on offbeats, echoes ring on.
+          { cardId: "demo-delay", steps: steps([2, 6, 10, 14]),
+            effect: { mode: "lock", parameter: "mix", lockValue: 85,
+              locks: Array.from({ length: 16 }, (_, step) => [2, 6, 10, 14].includes(step) ? 85 : null) } },
         ] },
       },
       {
