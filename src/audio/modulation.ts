@@ -1,7 +1,7 @@
 import { maxReverbPreDelay } from "./reverb";
 import { isCardColor, validBookmarks, type CardPresentation } from "./cardPresentation";
 
-export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "modulator";
+export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "modulator";
 
 type ParameterSpec = {
   label: string;
@@ -12,7 +12,7 @@ type ParameterSpec = {
   targets: readonly ParameterTarget[];
 };
 
-const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter", "eq", "resonator"] as const;
+const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter", "eq", "resonator", "tape"] as const;
 export const parameterRegistry = {
   level: { label: "Level", min: -60, max: 6, scale: "linear", unit: "dB", targets: ["sound"] },
   pan: { label: "Pan", min: -1, max: 1, scale: "linear", unit: "", targets: ["sound"] },
@@ -37,7 +37,7 @@ export const parameterRegistry = {
   formantFocus: { label: "Formant focus", min: 2, max: 20, scale: "linear", unit: "Q", targets: ["filter"] },
   feedback: { label: "Feedback", min: 0, max: 85, scale: "linear", unit: "%", targets: ["delay"] },
   delayTime: { label: "Delay time", min: 0.01, max: 2, scale: "log", unit: "s", targets: ["delay"] },
-  mix: { label: "Mix", min: 0, max: 100, scale: "linear", unit: "%", targets: ["delay", "reverb", "filter", "distortion", "resonator"] },
+  mix: { label: "Mix", min: 0, max: 100, scale: "linear", unit: "%", targets: ["delay", "reverb", "filter", "distortion", "resonator", "tape"] },
   dry: { label: "Dry", min: 0, max: 100, scale: "linear", unit: "%", targets: ["reverb"] },
   preDelay: { label: "Pre-delay", min: 0, max: maxReverbPreDelay, scale: "linear", unit: "ms", targets: ["reverb"] },
   amount: { label: "Amount", min: 0, max: 100, scale: "linear", unit: "%", targets: ["ducker"] },
@@ -61,6 +61,10 @@ export const parameterRegistry = {
   resonatorDecay: { label: "Decay", min: 0.1, max: 8, scale: "log", unit: "s", targets: ["resonator"] },
   resonatorDamping: { label: "Damping", min: 0, max: 100, scale: "linear", unit: "%", targets: ["resonator"] },
   resonatorBrightness: { label: "Brightness", min: 0, max: 100, scale: "linear", unit: "%", targets: ["resonator"] },
+  tapeSpeed: { label: "Speed", min: -200, max: 200, scale: "linear", unit: "%", targets: ["tape"] },
+  tapeGlide: { label: "Glide", min: 0.05, max: 4, scale: "log", unit: "s", targets: ["tape"] },
+  tapeWow: { label: "Wow", min: 0, max: 100, scale: "linear", unit: "%", targets: ["tape"] },
+  tapeWarmth: { label: "Warmth", min: 0, max: 100, scale: "linear", unit: "%", targets: ["tape"] },
   outputGain: { label: "Gain", min: -24, max: 24, scale: "linear", unit: "dB", targets: effectTargets },
   lfoRate: { label: "Rate", min: 0.05, max: 20, scale: "log", unit: "Hz", targets: ["modulator"] },
   lfoDepth: { label: "Depth", min: 0, max: 100, scale: "linear", unit: "%", targets: ["modulator"] },
@@ -75,6 +79,7 @@ export const expandedParameters = new Set<ParameterId>([
   "eqBand1Frequency", "eqBand1Gain", "eqBand2Frequency", "eqBand2Gain",
   "eqBand3Frequency", "eqBand3Gain", "eqBand4Frequency", "eqBand4Gain",
   "resonatorDecay", "resonatorDamping", "resonatorBrightness",
+  "tapeSpeed", "tapeGlide", "tapeWow", "tapeWarmth",
 ]);
 
 export type ParameterId = keyof typeof parameterRegistry;

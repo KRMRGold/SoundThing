@@ -5,6 +5,7 @@ import { createDucker } from "./ducker";
 import { createCompressor, createDistortion, createLimiter } from "./dynamics";
 import { createEq } from "./eq";
 import { createResonator } from "./resonator";
+import { createTape, type TapeSettings } from "./tape";
 import { effectGainLinear } from "./effectGain";
 import { lfoBaseRate, type ModulationClock, type ModulationRoute, type ParameterId, type StoredModulator } from "./modulation";
 import { ModulationEngine, type ParameterBinding } from "./modulationEngine";
@@ -78,6 +79,8 @@ class EffectChannel implements MixerOutput {
   private readonly eq?: ReturnType<typeof createEq>;
   private readonly resonator?: ReturnType<typeof createResonator>;
   private resonatorLive?: { decay: number; damping: number; brightness: number };
+  private readonly tape?: ReturnType<typeof createTape>;
+  private tapeLive?: Pick<TapeSettings, "speed" | "glide" | "wow" | "warmth">;
   private readonly feedback?: GainNode;
   private readonly preDelay?: DelayNode;
   private readonly wetLimiter?: DynamicsCompressorNode;
@@ -126,6 +129,9 @@ class EffectChannel implements MixerOutput {
     } else if (settings.type === "eq") {
       this.eq = createEq(context);
       this.processor = this.eq.input;
+    } else if (settings.type === "tape") {
+      this.tape = createTape(context, settings, onParametersChanged);
+      this.processor = this.tape.input;
     } else if (settings.type === "resonator") {
       this.resonator = createResonator(context);
       this.processor = this.resonator.input;
@@ -146,7 +152,7 @@ class EffectChannel implements MixerOutput {
     else this.input.connect(this.processor);
     if (this.wetLimiter) (this.resonator?.output ?? this.processor).connect(this.wetLimiter).connect(this.wet);
     else if (this.standardFilterWet) this.processor.connect(this.standardFilterWet).connect(this.wet);
-    else (this.distortion?.output ?? this.compressor?.output ?? this.limiter?.output ?? this.eq?.output ?? this.resonator?.output ?? this.processor).connect(this.wet);
+    else (this.distortion?.output ?? this.compressor?.output ?? this.limiter?.output ?? this.eq?.output ?? this.resonator?.output ?? this.tape?.output ?? this.processor).connect(this.wet);
     this.dry.connect(this.send);
     this.wet.connect(this.send);
   }
@@ -191,6 +197,9 @@ class EffectChannel implements MixerOutput {
       this.limiter.update(settings, apply);
     } else if (settings.type === "eq" && this.eq) {
       this.eq.update(settings, apply);
+    } else if (settings.type === "tape" && this.tape) {
+      this.tapeLive = { speed: settings.speed, glide: settings.glide, wow: settings.wow, warmth: settings.warmth };
+      this.tape.update(settings);
     } else if (settings.type === "resonator" && this.resonator) {
       this.resonatorLive = { decay: settings.decay, damping: settings.damping, brightness: settings.brightness };
       this.resonator.update(settings, apply);
@@ -264,6 +273,7 @@ class EffectChannel implements MixerOutput {
       delayTime.setTargetAtTime(0.001, time, 0.01);
       delayTime.setTargetAtTime(delaySeconds(settings.beats, this.bpm ?? defaultBpm), time + 0.28, 0.02);
     }
+    if (settings?.type === "tape") this.tape?.flush();
     const wet = this.wet.gain;
     const mix = settings && "mix" in settings ? settings.mix : 100;
     const ready = !("buffer" in this.processor) || this.processor.buffer !== null;
@@ -348,6 +358,15 @@ class EffectChannel implements MixerOutput {
             (param, next, glide) => param.setTargetAtTime(next, this.context.currentTime, glide));
         } };
     }
+    if (settings.type === "tape" && this.tape
+      && (id === "tapeSpeed" || id === "tapeGlide" || id === "tapeWow" || id === "tapeWarmth")) {
+      const key = id === "tapeSpeed" ? "speed" : id === "tapeGlide" ? "glide" : id === "tapeWow" ? "wow" : "warmth";
+      return { base: settings[key], outputs: [], enabled: !settings.bypass,
+        apply: (value) => {
+          this.tapeLive = { ...(this.tapeLive ?? settings), [key]: value };
+          this.tape?.update({ ...settings, ...this.tapeLive });
+        } };
+    }
     if (settings.type === "eq" && this.eq) {
       const match = /^eqBand([1-4])(Frequency|Gain)$/.exec(id);
       if (match) {
@@ -407,6 +426,7 @@ class EffectChannel implements MixerOutput {
     this.limiter?.dispose();
     this.eq?.dispose();
     this.resonator?.dispose();
+    this.tape?.dispose();
     this.wet.disconnect();
     this.dry.disconnect();
   }

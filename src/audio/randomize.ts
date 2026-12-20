@@ -73,6 +73,13 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
         decay: round(logRange(rng, 0.4, 6), 1), damping: int(rng, 5, 80),
         brightness: int(rng, 25, 95), mix: int(rng, 30, 85) };
     }
+    case "tape":
+      // Musical speeds around unity, occasionally reverse; a roll
+      // always leaves the deck running and un-held so it is audible.
+      return { ...settings, ...base, stopped: false, hold: false,
+        speed: pick(rng, [-100, -75, -50, 50, 66, 75, 84, 100, 100, 112, 125, 150]),
+        glide: round(logRange(rng, 0.15, 2.5), 2), wow: int(rng, 0, 70),
+        warmth: int(rng, 10, 80), mix: int(rng, 60, 100) };
     default: {
       // Filter family, comb and formant included. Type rolls too, weighted
       // toward the everyday shapes.

@@ -73,7 +73,7 @@ export function OutputPicker({ selfId, destinations, outputIds, masterOutput, on
 export default function EffectCard({ id, name, outputIds, masterOutput, destinations, onOutputs, controlOutput, modulationInput, kind, bypass, onBypass, gainDb, onGainChange, children, onDragOver, onDrop }: EffectCardPorts & {
   gainDb?: number;
   onGainChange: (outputGainDb: number) => void;
-  kind: "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator";
+  kind: "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape";
   bypass: boolean;
   onBypass: () => void;
   children: ReactNode;

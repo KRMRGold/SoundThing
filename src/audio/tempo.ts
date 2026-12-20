@@ -18,8 +18,16 @@ export function isDjSync(value: unknown): value is DjSync {
     && Object.keys(value as object).length === 1;
 }
 export type LoopLengthUnit = "beats" | "bars";
+/** Rational timing-link ratios: follower BPM = reference BPM × ratio. */
+export const linkRatios = [
+  { value: 2 / 3, label: "2/3" }, { value: 3 / 4, label: "3/4" }, { value: 1, label: "1" },
+  { value: 4 / 3, label: "4/3" }, { value: 3 / 2, label: "3/2" }, { value: 2, label: "2×" },
+] as const;
+export function isLinkRatio(value: unknown): value is number {
+  return typeof value === "number" && linkRatios.some(({ value: ratio }) => Math.abs(ratio - value) < 1e-9);
+}
 export type SampleTempo = { originalBpm: number; sync: "off" | "repitch"; quantize: Quantize; phaseBeat?: number; offsetBeats?: number;
-  linkReferenceId?: string; beatOrigin?: number };
+  linkReferenceId?: string; linkRatio?: number; beatOrigin?: number };
 
 export function isBpm(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= minBpm && value <= maxBpm;
@@ -79,6 +87,8 @@ export function normalizeSampleTempo(value: Partial<SampleTempo> | undefined): S
     ...(typeof value.phaseBeat === "number" && Number.isFinite(value.phaseBeat) && { phaseBeat: value.phaseBeat }),
     ...(isBeatOffset(value.offsetBeats) && value.offsetBeats !== 0 && { offsetBeats: value.offsetBeats }),
     ...(value.sync !== "repitch" && typeof value.linkReferenceId === "string" && value.linkReferenceId && { linkReferenceId: value.linkReferenceId }),
+    ...(value.sync !== "repitch" && typeof value.linkReferenceId === "string" && value.linkReferenceId
+      && isLinkRatio(value.linkRatio) && value.linkRatio !== 1 && { linkRatio: value.linkRatio }),
     ...(isBeatOrigin(value.beatOrigin) && { beatOrigin: value.beatOrigin }),
   };
 }

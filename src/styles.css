@@ -273,6 +273,11 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .resonator-top .effect-option { margin-top: 9px; }
 .resonator-top output { margin-left: auto; font-size: 11px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .resonator-keys { margin-top: 8px; }
+.tape-transport { display: flex; align-items: center; gap: 6px; margin-top: 9px; }
+.tape-transport output { margin-left: auto; font-size: 11px; opacity: .85; white-space: nowrap; }
+.linked-tempo { display: inline-flex; align-items: center; gap: 6px; }
+.link-ratio { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; }
+.link-ratio select { max-width: 64px; }
 .instrument-keys {
   display: grid; grid-template-columns: repeat(25, minmax(0, 1fr)); gap: 2px; margin-top: 6px; width: 100%;
 }

@@ -97,7 +97,7 @@ import { createSilence, encodeWave, generateWave, joinWithSilence, maxParts, reb
 import { applyModulatedVoice, openInstrumentBank, useInstrumentPlayer, type InstrumentTarget } from "./audio/useInstrumentPlayer";
 import { readModulationFeedback } from "./audio/modulationEngine";
 import { useMidiInput } from "./audio/useMidiInput";
-import { defaultBpm, isBeatOrigin, playbackBpmsMatch, resolveBeatOrigin, tapTempoBpm, tapTempoResetMs, type SampleTempo } from "./audio/tempo";
+import { defaultBpm, isBeatOrigin, linkRatios, playbackBpmsMatch, resolveBeatOrigin, tapTempoBpm, tapTempoResetMs, type SampleTempo } from "./audio/tempo";
 import InstrumentControls from "./components/InstrumentControls";
 import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
@@ -127,6 +127,8 @@ import DynamicsCard from "./components/DynamicsCard";
 import EqCard from "./components/EqCard";
 import ResonatorCard from "./components/ResonatorCard";
 import { defaultResonator } from "./audio/resonator";
+import TapeCard from "./components/TapeCard";
+import { defaultTape } from "./audio/tape";
 import { defaultEq, defaultMasterEq, type EqSettings } from "./audio/eq";
 import { defaultCompressor, defaultDistortion, defaultLimiter, defaultMasterLimiter, type MasterLimiterSettings } from "./audio/dynamics";
 import { setMasterLimiter } from "./audio/masterLimiter";
@@ -294,7 +296,8 @@ function changedPlayback(current: PlaybackSettings, next: PlaybackSettings): Par
 
 function sameTempoClock(previous?: SampleTempo, next?: SampleTempo) {
   return previous?.originalBpm === next?.originalBpm && previous?.sync === next?.sync
-    && previous?.quantize === next?.quantize && previous?.phaseBeat === next?.phaseBeat;
+    && previous?.quantize === next?.quantize && previous?.phaseBeat === next?.phaseBeat
+    && (previous?.linkRatio ?? 1) === (next?.linkRatio ?? 1);
 }
 
 function changedBeatPlacement(previous?: SampleTempo, next?: SampleTempo) {
@@ -355,7 +358,7 @@ function reconcileLinkedLoops(previous: SoundThingNode[], next: SoundThingNode[]
     const referenceTempo = sampleLoopTempo(reference);
     if (!sampleLoopTempo(data) || data.tempo.sync !== "off" || !reference || !referenceTempo || referenceTempo.linkReferenceId
       || id === referenceId) return unlink();
-    const playbackRate = reference.playing ? loopPlaybackBpm(reference, referenceTempo, masterBpm) / data.tempo.originalBpm : heldRate;
+    const playbackRate = reference.playing ? loopPlaybackBpm(reference, referenceTempo, masterBpm) * (data.tempo.linkRatio ?? 1) / data.tempo.originalBpm : heldRate;
     if (playbackRate < minPlaybackRate || playbackRate > maxPlaybackRate) return unlink();
     const old = before.get(id);
     if (data.playing && reference.playing && (old?.tempo?.linkReferenceId !== referenceId || changedLoopTiming(old, data)
@@ -678,9 +681,20 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
       )}
       {!empty && <div className={!rack ? "sample-performance" : undefined}>
       {!rack && <div className="card-performance">
-        {referenceId && loopTempo ? <output className="linked-playback-bpm" aria-label="Linked playback BPM">
-          {Number((loopTempo.originalBpm * data.playbackRate).toFixed(2))} BPM
-        </output> : <PlaybackTempoControl originalBpm={bpmOriginal}
+        {referenceId && loopTempo ? <span className="linked-tempo nodrag nopan nowheel">
+          <output className="linked-playback-bpm" aria-label="Linked playback BPM">
+            {Number((loopTempo.originalBpm * data.playbackRate).toFixed(2))} BPM
+          </output>
+          <label className="link-ratio">×
+            <select aria-label="Timing link ratio" title="Rational timing link: follower BPM = reference BPM × ratio. Changing it resets phase."
+              value={String(loopTempo.linkRatio ?? 1)}
+              onChange={(event) => data.onTempoChange(id, { ...loopTempo,
+                linkRatio: Number(event.currentTarget.value) === 1 ? undefined : Number(event.currentTarget.value),
+                offsetBeats: undefined })}>
+              {linkRatios.map(({ value, label }) => <option key={label} value={String(value)}>{label}</option>)}
+            </select>
+          </label>
+        </span> : <PlaybackTempoControl originalBpm={bpmOriginal}
           rate={followsTempo ? masterBpm / bpmOriginal : data.playbackRate}
           {...(!loopTempo && { minRate: minCardRate, maxRate: maxCardRate })}
           onRateChange={changePlaybackRate} />}
@@ -819,6 +833,8 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     armed={armedId === id} heldNotes={resonatorHeld.get(id) ?? []}
     onArm={() => data.onArm(id)} onHeldNotes={(notes) => setResonatorHeld(id, notes)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "resonator" ? { ...current, ...changes } : current)} />;
+  if (data.effect.type === "tape") return <TapeCard {...ports} settings={data.effect}
+    onChange={(changes) => data.onEffectChange(id, (current) => current.type === "tape" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "eq") return <EqCard {...ports} settings={data.effect}
     onChange={(settings) => data.onEffectChange(id, (current) => current.type === "eq" ? settings : current)} />;
   return <FilterCard {...ports} settings={data.effect}
@@ -836,6 +852,7 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
   const dynamics: NonNullable<RoutingGraph["dynamics"]> = [];
   const eqs: NonNullable<RoutingGraph["eqs"]> = [];
   const resonators: NonNullable<RoutingGraph["resonators"]> = [];
+  const tapes: NonNullable<RoutingGraph["tapes"]> = [];
   const controlLinks: NonNullable<RoutingGraph["controls"]> = [];
   const modulators: StoredModulator[] = [];
   const modulationLinks: ModulationRoute[] = [];
@@ -861,6 +878,7 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     });
     else if (data.effect.type === "eq") eqs.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
     else if (data.effect.type === "resonator") resonators.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
+    else if (data.effect.type === "tape") tapes.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
     else filters.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
   }
   const playableIds = new Set(nodes.flatMap(({ id, data }) => (data.instrument || data.rack) && data.sourceId ? [id] : []));
@@ -878,7 +896,7 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
   const sourceIds = new Set(nodes.flatMap(({ id, data }) => data.sourceId || data.effect ? [id] : []));
   const controls = controlLinks.filter(({ sourceId }) => sourceIds.has(sourceId));
   return { filters, ...(delays.length && { delays }), ...(reverbs.length && { reverbs }), ...(duckers.length && { duckers }),
-    ...(dynamics.length && { dynamics }), ...(eqs.length && { eqs }), ...(resonators.length && { resonators }),
+    ...(dynamics.length && { dynamics }), ...(eqs.length && { eqs }), ...(resonators.length && { resonators }), ...(tapes.length && { tapes }),
     routes, ...(masterSends.length && { masterSends }), ...(controls.length && { controls }),
     ...(noteLinks.length && { noteLinks }), ...(modulators.length && { modulators }),
     ...(modulationLinks.length && { modulations: modulationLinks }) };
@@ -937,7 +955,7 @@ function standaloneSound(card: StoredSoundThing): StoredSoundThing {
     ...card,
     solo: undefined,
     midiBindings: undefined,
-    tempo: card.tempo && { ...card.tempo, linkReferenceId: undefined },
+    tempo: card.tempo && { ...card.tempo, linkReferenceId: undefined, linkRatio: undefined },
     overdubSource: card.overdubSource?.startsWith("card:") ? undefined : card.overdubSource,
     pattern: card.pattern && { columns: [] },
     sequencer: card.sequencer && { rows: [], length: card.sequencer.length },
@@ -2463,7 +2481,10 @@ function Canvas() {
     // one, 0.139) or removing it again is not an audible clock change:
     // the loop was already playing free at its playback rate, so keep it
     // playing instead of stopping it like a SYNC on/off transition.
-    const keepsPlaying = sameClock
+    const ratioChanged = Boolean(current.tempo?.linkReferenceId)
+      && current.tempo?.linkReferenceId === tempo?.linkReferenceId
+      && (current.tempo?.linkRatio ?? 1) !== (tempo?.linkRatio ?? 1);
+    const keepsPlaying = sameClock || ratioChanged
       || (!current.tempo && tempo?.sync === "off")
       || (current.tempo?.sync === "off" && !tempo);
     const changedPlacement = changedBeatPlacement(current.tempo, tempo);
@@ -2516,7 +2537,7 @@ function Canvas() {
 
   const unlinkTempo = useCallback((id: string) => {
     const tempo = nodesRef.current.find((node) => node.id === id)?.data.tempo;
-    if (tempo?.linkReferenceId) updateTempo(id, { ...tempo, linkReferenceId: undefined });
+    if (tempo?.linkReferenceId) updateTempo(id, { ...tempo, linkReferenceId: undefined, linkRatio: undefined });
   }, [updateTempo]);
 
   const validConnection = useCallback(({ source, target, sourceHandle, targetHandle }: Connection | Edge) => {
@@ -3306,7 +3327,7 @@ function Canvas() {
       data: {
         ...original.data,
         ...(keepSettings ? {} : { playbackRate: 1, volumeDb: -6, loop: false, bookmarks: undefined, samplePitch: undefined, loopCrossfadeMs: undefined }),
-        tempo: original.data.tempo ? { ...original.data.tempo, linkReferenceId: undefined } : undefined,
+        tempo: original.data.tempo ? { ...original.data.tempo, linkReferenceId: undefined, linkRatio: undefined } : undefined,
         solo: undefined,
         midiBindings: undefined,
         patternCells: undefined,
@@ -4145,13 +4166,13 @@ function Canvas() {
     revealCard(node.id);
   }, [makeNode, placeCard, editNodes, revealCard]);
 
-  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter" | "Resonator") => {
+  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter" | "Resonator" | "Tape") => {
     if (operationInProgress.current) return;
     const names = new Set(nodesRef.current.filter((node) => node.data.effect).map((node) => node.data.sourceName));
     let index = 1;
     while (names.has(`${kind} ${index}`)) index += 1;
     const settings = { Filter: defaultFilter, EQ: defaultEq, Delay: defaultDelay, Reverb: defaultReverb, Ducker: defaultDucker,
-      Distortion: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter, Resonator: defaultResonator };
+      Distortion: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter, Resonator: defaultResonator, Tape: defaultTape };
     const card = makeEffect({ id: crypto.randomUUID(), name: `${kind} ${index}`, position: placeCard(), settings: settings[kind] });
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), { ...card, selected: true }));
     revealCard(card.id);
@@ -4818,7 +4839,7 @@ function Canvas() {
                 const type = event.currentTarget.value;
                 if (type === "Crossfader") return addCrossfader();
                 if (type === "Filter" || type === "EQ" || type === "Delay" || type === "Reverb" || type === "Ducker"
-                  || type === "Distortion" || type === "Compressor" || type === "Limiter" || type === "Resonator") addEffect(type);
+                  || type === "Distortion" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape") addEffect(type);
               }}>
               <option value="" disabled hidden>Effect</option>
               <option value="Filter">Filter</option>
@@ -4831,6 +4852,7 @@ function Canvas() {
               <option value="Crossfader">Crossfader</option>
               <option value="Limiter">Limiter</option>
               <option value="Resonator">Resonator</option>
+              <option value="Tape">Tape</option>
             </select>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addPattern}>Chain</button>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addSequencer}>Sequencer</button>
@@ -4952,7 +4974,7 @@ function Canvas() {
                 // 460 culled/panned them as if much taller (CI #308).
                 initialHeight: node.data.pattern || node.data.sequencer ? 220
                   : node.data.rack ? 1070
-                  : node.data.effect?.type === "limiter" || node.data.effect?.type === "eq" || node.data.effect?.type === "resonator" ? 620
+                  : node.data.effect?.type === "limiter" || node.data.effect?.type === "eq" || node.data.effect?.type === "resonator" || node.data.effect?.type === "tape" ? 620
                   : node.data.sourceId ? 810 : 460,
                 draggable: canvasInteractive && !lockedCards.has(node.id),
                 selectable: canvasInteractive,
