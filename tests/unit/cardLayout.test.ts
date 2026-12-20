@@ -4,14 +4,14 @@ import { canvasDotOffset, canvasDotSize, canvasGridPitch, canvasPolePitch, snapC
 describe("grid snapping", () => {
   it("snaps positions to the nearest intersection", () => {
     expect(snapToGrid({ x: 0, y: 0 })).toEqual({ x: 0, y: 0 });
-    expect(snapToGrid({ x: 41, y: 43 })).toEqual({ x: 0, y: canvasGridPitch });
-    expect(snapToGrid({ x: 140, y: -50 })).toEqual({ x: 168, y: -84 });
+    expect(snapToGrid({ x: 59, y: 61 })).toEqual({ x: 0, y: canvasGridPitch });
+    expect(snapToGrid({ x: 190, y: -70 })).toEqual({ x: 240, y: -120 });
   });
   it("offsets dots so their centers land on snap intersections", () => {
     // Dot center in flow coordinates: tile origin shifted by the pattern
     // offset plus half the dot; must be a multiple of the pitch.
     expect(-(canvasDotOffset + canvasGridPitch / 2) + canvasDotSize / 2).toBe(0);
-    expect(canvasGridPitch).toBe(84);
+    expect(canvasGridPitch).toBe(120);
   });
   it("only moves the cards being dragged", () => {
     const cards = [{ id: "a", position: { x: 10, y: 10 } }, { id: "b", position: { x: 10, y: 10 } }];
@@ -22,11 +22,11 @@ describe("grid snapping", () => {
 });
 
 describe("pole snapping", () => {
-  it("sits card bottoms on pole tops, x on the 84px grid", () => {
-    expect(canvasPolePitch).toBe(336);
-    // height 400: bottom 500 -> pole 336, top -64; x 100 -> 84
-    expect(snapToPoles({ x: 100, y: 100 }, 400)).toEqual({ x: 84, y: -64 });
-    expect(snapToPoles({ x: -50, y: -500 }, 400)).toEqual({ x: -84, y: -400 });
+  it("sits card bottoms on pole tops, x on the 120px grid", () => {
+    expect(canvasPolePitch).toBe(480);
+    // height 400: bottom 500 -> pole 480, top 80; x 100 -> 120
+    expect(snapToPoles({ x: 100, y: 100 }, 400)).toEqual({ x: 120, y: 80 });
+    expect(snapToPoles({ x: -70, y: -500 }, 400)).toEqual({ x: -120, y: -400 });
   });
   it("only moves dragged cards, keeping group offsets", () => {
     const cards = [

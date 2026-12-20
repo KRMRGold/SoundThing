@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Background, BackgroundVariant, Controls, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow, type Connection, type Edge, type NodeTypes } from "@xyflow/react";
+import { Background, BackgroundVariant, Controls, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow, type Connection, type Edge, type NodeChange, type NodeTypes } from "@xyflow/react";
 import { CanvasCard, availableTargetParameters, canvasRouting, cardViewContext, instrumentRouting, routingControls, type SoundThingData, type SoundThingNode } from "./App";
 import { defaultFilter, defaultDelay, defaultDucker, canConnectSignal, routingEffects, signalOutputs } from "./audio/routing";
 import { defaultReverb } from "./audio/reverb";
@@ -8,7 +8,7 @@ import MasterMeter from "./components/MasterMeter";
 import { cardColorHex } from "./audio/cardPresentation";
 import { defaultEq, type EqSettings } from "./audio/eq";
 import { defaultLfo, defaultPattern, modulationTargetKey, type ModulationTarget } from "./audio/modulation";
-import { appendCard, canvasDotSize } from "./cardLayout";
+import { appendCard, canvasDotSize, separateMeasuredCards } from "./cardLayout";
 import CanvasPoles from "./components/CanvasPoles";
 import CanvasTiles from "./components/CanvasTiles";
 import RangeSlider from "./components/RangeSlider";
@@ -35,8 +35,8 @@ const ranges = [
   ["waveform","Waveform height",48,220,4,defaultAppearance.waveform,"px"],
   ["filterGraphWidth","Filter graph width",40,100,5,100,"%"],
   ["filterGraphHeight","Filter graph height",48,240,4,112,"px"],
-  ["filterGraphPadding","Filter graph padding",0,24,1,6,"px"],
-  ["filterGraphOffset","Filter graph top spacing",0,32,1,4,"px"],
+  ["filterGraphPadding","Filter graph padding",0,24,1,defaultAppearance.filterGraphPadding,"px"],
+  ["filterGraphOffset","Filter graph top spacing",0,32,1,defaultAppearance.filterGraphOffset,"px"],
   ["font","Label size",9,16,1,defaultAppearance.font,"px"],
   ["gap","Card spacing",12,100,4,defaultAppearance.gap,"px"],
   ["columns","Arrange columns",1,5,1,defaultAppearance.columns,""],
@@ -110,15 +110,64 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-pattern",name:"Pattern 1",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],pattern:{columns:[{cells:[{cardId:"preview-sample",beats:4},{cardId:"preview-rack",beats:2}],lengthBeats:6},{cells:[{cardId:"preview-instrument",beats:3},{cardId:null,beats:1}],lengthBeats:4}]}}}
 ];
 const noop = () => {};
+// Card sizes in the playground follow the appearance sliders, and not every
+// card is the base width: merged sound cards render one grid pitch wider,
+// blank cards 1.2x, and the rack grows with pad width. Layout math that
+// assumes one uniform width parks neighbours inside the wide cards (the
+// rack especially, whenever it is not in the last column), so estimate each
+// card's real size from the current appearance. Heights are generous
+// pre-measure estimates; measured sizes win once React Flow reports them,
+// and separateMeasuredCards (below) repairs any remaining overlap live.
+function estimatedSize(data:Partial<SoundThingData>, appearance:Appearance): {width:number;height:number} {
+  const grow = Math.max(0,appearance.font-13)*10 + Math.max(0,appearance.knob-34)*2
+    + Math.max(0,appearance.control-28)*2 + Math.max(0,appearance.padding-13)*2;
+  let width = appearance.width, height = 500;
+  if (data.rack) {
+    width = appearance.width + 270 + 4*(appearance.padWidth-86) + 3*appearance.padGap + 2*(appearance.padding-9);
+    height = 470 + 8*appearance.padHeight + appearance.waveform/2;
+  } else if (data.pattern) height = 540;
+  else if (data.sequencer) height = 400;
+  else if (data.modulator) height = 580;
+  else if (data.effect) height = "cutoff" in data.effect
+    ? 280 + appearance.filterGraphHeight + appearance.filterGraphPadding + appearance.filterGraphOffset
+    : 500;
+  else if (!data.sourceId) { width = appearance.width*1.2; height = 320 + appearance.waveform; }
+  else { width = appearance.width + appearance.gridPitch; height = 700 + appearance.waveform + appearance.knob; }
+  return {width:Math.round(width),height:Math.max(appearance.height,Math.round(height+grow))};
+}
+function nodeSize(node:SoundThingNode, appearance:Appearance): {width:number;height:number} {
+  const estimate = estimatedSize(node.data,appearance);
+  return {width:node.measured?.width??estimate.width,height:node.measured?.height??estimate.height};
+}
+// Grid layout with per-column widths and per-row heights, so a wide rack
+// or tall sound card widens its whole column/row instead of overlapping
+// the next card. Used by Reset cards and Arrange.
+function layoutCards(nodes:SoundThingNode[], appearance:Appearance):SoundThingNode[] {
+  const columns = Math.max(1,appearance.columns);
+  const sizes = nodes.map(node=>nodeSize(node,appearance));
+  const columnWidths = Array.from({length:columns},(_,col)=>
+    Math.max(0,...sizes.filter((_,i)=>i%columns===col).map(size=>size.width)));
+  const columnX = columnWidths.map((_,col)=>
+    columnWidths.slice(0,col).reduce((sum,width)=>sum+width+appearance.gap,0));
+  let rowY = 0, rowHeight = 0;
+  return nodes.map((node,i)=>{
+    const col = i%columns;
+    if (i && !col) { rowY += rowHeight + appearance.gap; rowHeight = 0; }
+    rowHeight = Math.max(rowHeight,sizes[i].height);
+    return {...node,position:{x:columnX[col],y:rowY}};
+  });
+}
 // Preserve existing preview node coordinates and place only the incoming card.
-function placePreviewCard(current:SoundThingNode[], card:SoundThingNode, width:number, height:number):SoundThingNode[] {
-  const measured = card.measured ?? {width,height};
-  const occupied = current.map(node=>({...node,measured:node.measured??{width,height}}));
+function placePreviewCard(current:SoundThingNode[], card:SoundThingNode, appearance:Appearance):SoundThingNode[] {
+  const measured = card.measured?.width && card.measured?.height ? card.measured : estimatedSize(card.data,appearance);
+  const occupied = current.map(node=>({...node,measured:nodeSize(node,appearance)}));
   const placed = appendCard(occupied,{...card,measured}).at(-1)!;
   return [...current,{...card,position:placed.position}];
 }
 function Playground() {
   const [appearance,setAppearance] = useState(loadAppearance);
+  const appearanceRef = useRef(appearance);
+  appearanceRef.current = appearance;
   const [workspaceTheme,setWorkspaceTheme] = useState(()=>readThemes().colors);
   const [themeName,setThemeName] = useState("");
   const [themeNotice,setThemeNotice] = useState("");
@@ -134,7 +183,27 @@ function Playground() {
     try {saveTheme(readThemes(),themeName,normalizeTheme(appearance));setThemeName("");setThemeNotice("Theme saved. Choose it in workspace Settings.");}
     catch(error){setThemeNotice(error instanceof Error?error.message:"Could not save theme.");}
   }
-  const [nodes,setNodes,onNodesChange] = useNodesState<SoundThingNode>([]);
+  const [nodes,setNodes,applyNodesChange] = useNodesState<SoundThingNode>([]);
+  const separateFrame = useRef<number|null>(null);
+  const resizedCards = useRef(new Set<string>());
+  // Things shouldn't overlap in the playground: when a slider grows cards
+  // (or a drag ends on another card), separate them like the workspace
+  // does, instead of leaving the overlap until Arrange is pressed.
+  const onNodesChange = useCallback((changes:NodeChange<SoundThingNode>[])=>{
+    applyNodesChange(changes);
+    let separate = false;
+    for (const change of changes) {
+      if (change.type==="dimensions" && change.dimensions) { resizedCards.current.add(change.id); separate = true; }
+      if (change.type==="position" && change.dragging===false) { resizedCards.current.add(change.id); separate = true; }
+    }
+    if (!separate || separateFrame.current!==null) return;
+    separateFrame.current = requestAnimationFrame(()=>{
+      separateFrame.current = null;
+      const resized = resizedCards.current;
+      resizedCards.current = new Set();
+      setNodes(current=>separateMeasuredCards(current,resized));
+    });
+  },[applyNodesChange,setNodes]);
   const [locked,setLocked] = useState<ReadonlySet<string>>(new Set());
   const [example,setExample] = useState(examples[0].id);
   const [storageNotice,setStorageNotice] = useState("");
@@ -189,13 +258,15 @@ function Playground() {
       onInstrumentChange:(id,changes)=>patch(id,d=>({instrument:{...defaultInstrument,...d.instrument,...changes}})),
       onTempoChange:(id,tempo)=>patch(id,{tempo}),onLoopRecordingChange:(id,loopRecording)=>patch(id,{loopRecording}),
       onUndoOverdub:noop,onOverdub:noop,onOverdubSource:(id,overdubSource)=>patch(id,{overdubSource}),
-      onDuplicate:id=>setNodes(current=>{const original=current.find(n=>n.id===id);return original?placePreviewCard(current,{...original,id:crypto.randomUUID(),selected:false,position:{x:original.position.x+70,y:original.position.y+70},data:{...original.data,sourceName:original.data.sourceName+" copy"}},original.measured?.width??defaults.width,original.measured?.height??400):current;}),
+      onDuplicate:id=>setNodes(current=>{const original=current.find(n=>n.id===id);return original?placePreviewCard(current,{...original,id:crypto.randomUUID(),selected:false,position:{x:original.position.x+70,y:original.position.y+70},data:{...original.data,sourceName:original.data.sourceName+" copy"}},appearanceRef.current):current;}),
       ...extra
     }
   }),[patch,setNodes]);
   const resetCards = useCallback(()=>{
     setLocked(new Set());
-    setNodes(examples.map((e,i)=>makeNode(e.id,e.name,e.data,{x:(i%defaults.columns)*(defaults.width+84+defaults.gap),y:Math.floor(i/defaults.columns)*760})));
+    // Layout at the current appearance (stored slider values included),
+    // not the defaults: reset spacing must fit the cards as they render.
+    setNodes(layoutCards(examples.map(e=>makeNode(e.id,e.name,e.data)),appearanceRef.current));
   },[makeNode,setNodes]);
   useEffect(()=>{resetCards();},[resetCards]);
   useEffect(()=>{try{localStorage.setItem(storageKey,JSON.stringify({...appearance,tab}));}catch{setStorageNotice("Appearance storage unavailable; export to keep changes.");}},[appearance,tab]);
@@ -205,20 +276,12 @@ function Playground() {
   const checks = [["gradient","Card gradient"],["knobGradient","Knob gradient"],["stacked","Labels above knobs"],["wires","Show wires"]] as const;
   const checkRow = ([key,label]:typeof checks[number]) => <div className="playground-check" key={key}><label><input type="checkbox" checked={appearance[key]} onChange={e=>update(key,e.target.checked)}/> {label}</label>{resetButton(key,label)}</div>;
   const arrange = () => {
-    setNodes(current=>{
-      let rowY=0,rowHeight=0;
-      return current.map((node,i)=>{
-        const col=i%appearance.columns;
-        if(i && !col){rowY+=rowHeight+appearance.gap;rowHeight=0;}
-        rowHeight=Math.max(rowHeight,node.measured?.height??appearance.height,appearance.height);
-        return {...node,position:{x:col*(appearance.width+84+appearance.gap),y:rowY}};
-      });
-    });
+    setNodes(current=>layoutCards(current,appearance));
     requestAnimationFrame(()=>requestAnimationFrame(()=>void fitView({padding:0.12,duration:180})));
   };
   const addExample = (id:string) => {
     const e=examples.find(x=>x.id===id)!;const view=getViewport();
-    setNodes(current=>placePreviewCard(current,makeNode(crypto.randomUUID(),e.name,e.data,{x:(80-view.x)/view.zoom,y:(80-view.y)/view.zoom}),appearance.width,appearance.height));
+    setNodes(current=>placePreviewCard(current,makeNode(crypto.randomUUID(),e.name,e.data,{x:(80-view.x)/view.zoom,y:(80-view.y)/view.zoom}),appearance));
     showToast(`${e.name} card added`);
   };
   const routing = useMemo(()=>canvasRouting(nodes),[nodes]);

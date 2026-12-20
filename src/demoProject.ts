@@ -12,8 +12,8 @@ import type { StoredSoundThing, WorkspaceSnapshot } from "./storage/workspace";
 // is deterministic (seeded noise), so repeat untouched loads dedupe by
 // content hash instead of storing new orphan sources.
 //
-// Layout is poles-friendly: x on the 84px grid, rows spaced so card
-// bottoms land near pole tops (336px pitch) when the Poles background
+// Layout is poles-friendly: x on the 120px grid, rows spaced so card
+// bottoms land near pole tops (480px pitch) when the Poles background
 // is on, and named color groups so Arrange keeps the same families.
 
 export type DemoAudio = { sourceId: string; sourceName: string; duration: number; waveform: number[] };
@@ -123,13 +123,13 @@ function soundCard(id: string, audio: DemoAudio, name: string, color: StoredSoun
   };
 }
 
-// Seven grid steps: at eight, the wider Sound cards push the demo's
+// Five grid steps: at six, the wider Sound cards push the demo's
 // fit zoom under the overview threshold on a 1440px screen, so the
 // first-run demo opens as tiles with controls hidden (CI #335). At
-// seven the demo cards take the narrow layout (530px, 58px port gap)
+// five the demo cards take the narrow layout (530px, 70px port gap)
 // and fit as full cards; wide cards still apply to sparse projects.
-const col = (index: number) => index * 588;
-const rowY = [0, 924];
+const col = (index: number) => index * 600;
+const rowY = [0, 960];
 
 export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<WorkspaceSnapshot | null> {
   const [bass, hats, arp, pluckAudio, drums] = await Promise.all([

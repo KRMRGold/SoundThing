@@ -3,7 +3,7 @@ import { canvasGridPitch } from "../cardLayout";
 
 // Canvas tiled theme layer: checker-garage floor under the grid/dots/
 // poles overlay. Alternating dark/light squares, one tile per
-// 84px snap pitch. A conic gradient makes a 2x2 checker in one repeating
+// 120px snap pitch. A conic gradient makes a 2x2 checker in one repeating
 // background; sizing it to 2 pitches and anchoring its origin at flow
 // (0,0) keeps every tile edge on a snap intersection at any pan/zoom.
 export default function CanvasTiles({ dark, light, pitch = canvasGridPitch }: { dark: string; light: string; pitch?: number }) {

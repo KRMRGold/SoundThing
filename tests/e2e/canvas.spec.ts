@@ -15,7 +15,7 @@ const source = {
 };
 // Spaced for the adopted 530px card width so restored cards neither overlap
 // nor sit within edge-snapping distance of one another.
-const layout = [{ x: 140, y: 140 }, { x: 720, y: 160 }, { x: 1420, y: 590 }];
+const layout = [{ x: 120, y: 120 }, { x: 720, y: 120 }, { x: 1440, y: 600 }];
 const project = createProjectFile(layout.map((position, index) => ({
   id: `canvas-${index}`,
   sourceId: source.id,
@@ -134,7 +134,7 @@ test("box selection moves the selected cards together and an unselected card on 
   const nodes = cards(page);
   const before = await translations(nodes);
   const start = await center(nodes.nth(0).locator(".sound-thing-heading"));
-  await drag(page, start, { x: start.x + 85, y: start.y + 48 });
+  await drag(page, start, { x: start.x + 170, y: start.y + 96 });
   const grouped = await translations(nodes);
   const dx = grouped[0].x - before[0].x;
   const dy = grouped[0].y - before[0].y;
@@ -145,7 +145,7 @@ test("box selection moves the selected cards together and an unselected card on 
   expect(grouped[2]).toEqual(before[2]);
 
   const singleStart = await center(nodes.nth(2).locator(".sound-thing-heading"));
-  await drag(page, singleStart, { x: singleStart.x + 72, y: singleStart.y + 34 });
+  await drag(page, singleStart, { x: singleStart.x + 150, y: singleStart.y + 80 });
   const single = await translations(nodes);
   expect(single.slice(0, 2)).toEqual(grouped.slice(0, 2));
   expect(single[2].x).toBeGreaterThan(grouped[2].x + 30);
@@ -162,7 +162,7 @@ test("undo and redo group a card drag and restore deleted cards", async ({ page 
   const nodes = cards(page);
   const before = await translations(nodes);
   const start = await center(nodes.first().locator(".sound-thing-heading"));
-  await drag(page, start, { x: start.x + 85, y: start.y + 48 });
+  await drag(page, start, { x: start.x + 170, y: start.y + 96 });
   const moved = await translations(nodes);
   expect(moved).not.toEqual(before);
   await page.keyboard.press("Control+z");
@@ -490,7 +490,7 @@ test("off-screen cards are virtualized while the minimap keeps every card", asyn
 });
 
 
-test("dots sit on grid intersections and arranged cards snap to the same 84px pitch", async ({ page }) => {
+test("dots sit on grid intersections and arranged cards snap to the same 120px pitch", async ({ page }) => {
   await expect(cards(page)).toHaveCount(3);
   const pattern = page.locator(".canvas-wrap .react-flow__background pattern");
   await expect(pattern).toHaveCount(1);
@@ -511,7 +511,7 @@ test("dots sit on grid intersections and arranged cards snap to the same 84px pi
   expect(positions.length).toBe(3);
   for (const position of positions) {
     expect(position).not.toBeNull();
-    for (const value of position!) expect(Math.abs(value / 84 - Math.round(value / 84))).toBeLessThan(0.01);
+    for (const value of position!) expect(Math.abs(value / 120 - Math.round(value / 120))).toBeLessThan(0.01);
   }
   await page.screenshot({ path: "../../your_files/soundthing-grid-snapped.png" });
 });
@@ -533,8 +533,8 @@ test("poles background: thick round poles, arranged cards sit on pole rows", asy
   expect(placed.length).toBe(3);
   for (const card of placed) {
     expect(card).not.toBeNull();
-    expect(Math.abs(card!.x / 84 - Math.round(card!.x / 84))).toBeLessThan(0.01);
-    expect(Math.abs(card!.bottom / 336 - Math.round(card!.bottom / 336))).toBeLessThan(0.02);
+    expect(Math.abs(card!.x / 120 - Math.round(card!.x / 120))).toBeLessThan(0.01);
+    expect(Math.abs(card!.bottom / 480 - Math.round(card!.bottom / 480))).toBeLessThan(0.02);
   }
   await page.screenshot({ path: "../../your_files/soundthing-poles-mode.png" });
 });
@@ -553,7 +553,7 @@ test("canvas tiled is a theme layer behind grid, dots and none; arranged cards s
   const tiles = page.locator(".canvas-wrap .canvas-tiles");
   await expect(tiles).toHaveCount(1);
   await expect(tiles).toHaveCSS("background-image", /conic-gradient/);
-  await expect(tiles).toHaveAttribute("data-tile-pitch", "84");
+  await expect(tiles).toHaveAttribute("data-tile-pitch", "120");
   // Grid overlay draws over the tiles.
   const overlay = page.locator(".canvas-wrap .react-flow__background");
   await expect(overlay).toHaveCount(1);
@@ -588,7 +588,7 @@ test("canvas tiled is a theme layer behind grid, dots and none; arranged cards s
   expect(positions.length).toBe(3);
   for (const position of positions) {
     expect(position).not.toBeNull();
-    for (const value of position!) expect(Math.abs(value / 84 - Math.round(value / 84))).toBeLessThan(0.01);
+    for (const value of position!) expect(Math.abs(value / 120 - Math.round(value / 120))).toBeLessThan(0.01);
   }
 });
 

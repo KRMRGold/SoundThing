@@ -40,8 +40,8 @@ test("demo workspace is valid: pattern refs, routes and modulation resolve", asy
   const pluck = things.find((thing) => thing.id === "demo-pluck")!;
   expect(pluck.loop).toBe(false);
   expect(pluck.instrument?.rootNote).toBe(57); // A3: keys play true pitches
-  // Poles-friendly layout: x on the 84px grid, named color groups.
-  for (const thing of things) expect(thing.position.x % 84).toBe(0);
+  // Poles-friendly layout: x on the 120px grid, named color groups.
+  for (const thing of things) expect(thing.position.x % 120).toBe(0);
   expect(demo!.colorGroups).toMatchObject({ blue: "Bass", purple: "Keys" });
   expect(demo!.masterBpm).toBe(120);
   expect(demo!.hasUnsavedChanges).toBe(false);

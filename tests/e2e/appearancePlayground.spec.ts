@@ -120,30 +120,76 @@ test("adding a preview card does not move existing nodes", async ({page})=>{
 });
 
 
+test("playground cards never overlap at defaults or slider extremes", async ({page})=>{
+  test.setTimeout(60_000);
+  await page.goto("/?playground=1");
+  await page.getByRole("button",{name:"Reset appearance",exact:true}).click();
+  const nodes=page.locator(".playground-canvas .react-flow__node");
+  await expect(nodes).toHaveCount(19);
+  const overlaps=()=>nodes.evaluateAll(elements=>{
+    const boxes=elements.map(el=>{
+      const match=/translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec((el as HTMLElement).style.transform)!;
+      const card=el.querySelector(".sound-thing") as HTMLElement;
+      return {id:el.getAttribute("data-id"),x:+match[1],y:+match[2],w:card.offsetWidth,h:card.offsetHeight};
+    });
+    const found:string[]=[];
+    for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){
+      const a=boxes[i],b=boxes[j];
+      if(Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x)>1
+        && Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y)>1)found.push(`${a.id} x ${b.id}`);
+    }
+    return found;
+  });
+  // Defaults: reset layout, Arrange, and Reset cards all keep cards apart
+  // (the rack is wider than a uniform column, blank/sound cards wider too).
+  await expect.poll(overlaps).toEqual([]);
+  await page.getByRole("button",{name:"Arrange",exact:true}).click();
+  await expect.poll(overlaps).toEqual([]);
+  await page.getByRole("button",{name:"Reset cards",exact:true}).click();
+  await expect.poll(overlaps).toEqual([]);
+  // Slider extremes grow cards into each other; separation must repair the
+  // overlap live, without pressing Arrange.
+  await page.getByRole("tab",{name:"UI",exact:true}).click();
+  for(const [name,value] of [["Card width","640"],["Drum pad width","140"],["Drum pad height","96"],
+    ["Waveform height","220"],["Minimum card height","560"],["Card padding","28"],
+    ["Label size","16"],["Knob diameter","60"],["Grid spacing","42"],["Card spacing","12"]]){
+    await page.getByRole("slider",{name,exact:true}).fill(value);
+  }
+  await expect.poll(overlaps,{timeout:10_000}).toEqual([]);
+  // Arrange with fewer columns puts the wide rack mid-row; per-column
+  // widths must still keep its neighbour clear.
+  await page.getByRole("slider",{name:"Arrange columns",exact:true}).fill("3");
+  await page.getByRole("button",{name:"Arrange",exact:true}).click();
+  await expect.poll(overlaps,{timeout:10_000}).toEqual([]);
+});
+
+
 test("accepted card appearance is the live and playground default", async ({page})=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Sound",exact:true}).click();
   const card=page.locator(".canvas-wrap .sound-thing").first();
   await expect(card).toHaveCSS("width","636px"); // blank card: 1.2 x 530px design width
   await expect(card).toHaveCSS("min-height","100px");
-  await expect(card).toHaveCSS("padding-top","9px");
+  await expect(card).toHaveCSS("padding-top","13px");
   await expect(card).toHaveCSS("border-top-left-radius","0px");
   await page.getByLabel("Add effects or modulation",{exact:true}).selectOption("Filter");
   const filter=page.getByRole("article",{name:"Filter 1",exact:true});
   await expect(filter).toHaveCSS("width","530px");
   await expect(filter.locator(".card-knob-body").first()).toHaveCSS("width","34px");
-  await expect(filter.locator(".card-knob").first()).toHaveCSS("font-size","11px");
-  await expect.poll(()=>filter.locator(".effect-knobs:not(.effect-gain)").evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(5);
+  await expect(filter.locator(".card-knob").first()).toHaveCSS("font-size","13px");
+  await expect.poll(()=>filter.locator(".effect-knobs:not(.effect-gain)").evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(6);
+  await expect(filter.getByRole("img",{name:"Filter frequency response"})).toHaveCSS("padding-left","0px");
+  await expect(filter.getByRole("img",{name:"Filter frequency response"})).toHaveCSS("margin-top","0px");
 
   await page.goto("/?playground=1");
   await page.getByRole("button",{name:"Reset appearance",exact:true}).click();
   await page.getByRole("tab",{name:"UI",exact:true}).click();
-  for(const [name,value] of [["Card width","530"],["Minimum card height","100"],["Card padding","9"],["Corner radius","0"],["Knob diameter","34"],["Button height","28"],["Waveform height","80"],["Label size","11"],["Card spacing","20"],["Arrange columns","5"],["Effect knob columns","5"],["Drum pad height","75"],["Drum pad width","86"],["Drum pad gap","0"],["Shadow strength","35"]]){
+  for(const [name,value] of [["Card width","530"],["Minimum card height","100"],["Card padding","13"],["Corner radius","0"],["Knob diameter","34"],["Button height","28"],["Waveform height","120"],["Filter graph padding","0"],["Filter graph top spacing","0"],["Label size","13"],["Card spacing","20"],["Arrange columns","5"],["Effect knob columns","6"],["Drum pad height","75"],["Drum pad width","75"],["Drum pad gap","0"],["Shadow strength","35"],["Grid spacing","120"]]){
     await expect(page.getByRole("slider",{name,exact:true})).toHaveValue(value);
   }
   const sample=page.getByRole("article",{name:"Sound",exact:true});
-  await expect(sample).toHaveCSS("width","614px"); // merged sound card: 530 + 84 wide layout, like the workspace
-  await expect(sample.locator(".waveform-editor").first()).toHaveCSS("height","80px");
+  await expect(sample).toHaveCSS("width","650px"); // merged sound card: 530 + 120 grid pitch wide layout, like the workspace
+  await expect(sample.locator(".waveform-editor").first()).toHaveCSS("height","120px");
   const rack=page.locator(".playground-canvas .react-flow__node[data-id=preview-rack]");
   await expect(rack.locator(".drum-pads")).toHaveCSS("gap","0px");
   await expect(rack.locator(".drum-pads button").first()).toHaveCSS("height","75px");
@@ -159,7 +205,7 @@ test("accepted card appearance is the live and playground default", async ({page
   // overlapping the side panel.
   const padWidth=page.getByRole("slider",{name:"Drum pad width",exact:true});
   const measuredPadWidth=()=>rack.locator(".drum-pads button").first().evaluate(el=>(el as HTMLElement).offsetWidth);
-  await expect.poll(measuredPadWidth).toBe(86);
+  await expect.poll(measuredPadWidth).toBe(75);
   await padWidth.fill("64");
   await expect.poll(measuredPadWidth).toBe(64);
   await padWidth.fill("120");
@@ -168,8 +214,8 @@ test("accepted card appearance is the live and playground default", async ({page
   const sideLeft=(await rack.locator(".rack-side").boundingBox())!;
   expect(padRight.x+padRight.width).toBeLessThanOrEqual(sideLeft.x+1);
   expect(sideLeft.x-(padRight.x+padRight.width)).toBeLessThan(24); // no blank gap: rack follows pad width
-  await padWidth.fill("86");
-  await expect.poll(measuredPadWidth).toBe(86);
+  await padWidth.fill("75");
+  await expect.poll(measuredPadWidth).toBe(75);
   // Left panel a little wider than the old 250px.
   await expect(page.locator(".playground-sidebar")).toHaveCSS("width","290px");
   // Effect knob columns go up to 10 in the playground.
@@ -284,9 +330,9 @@ test("playground canvas tiled layer previews behind dots, grid, poles and none w
   const spacing=page.getByLabel("Grid spacing",{exact:true});
   const patternWidth=async()=>Number(await pattern.first().getAttribute("width"));
   const beforeWidth=await patternWidth();
-  await spacing.fill("126");
+  await spacing.fill("168");
   // Pattern width is grid pitch scaled by the current zoom (0.62 initially).
-  await expect.poll(patternWidth).toBeGreaterThan(beforeWidth*1.4);
+  await expect.poll(patternWidth).toBeGreaterThan(beforeWidth*1.3);
   await page.getByRole("tab",{name:"Theme",exact:true}).click();
   await background.selectOption("grid");
   await expect(page.locator(".playground-canvas .react-flow__background path")).not.toHaveCount(0);

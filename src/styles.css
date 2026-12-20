@@ -80,7 +80,7 @@ button { cursor: pointer; }
   --card-width: var(--design-width, 530px);
   --card-control-height: var(--design-control, 28px);
   width: var(--card-width); min-height: var(--design-height, 100px);
-  padding: var(--design-padding, 9px); border: 1px solid var(--design-border, #51453a); border-radius: var(--design-radius, 0px);
+  padding: var(--design-padding, 13px); border: 1px solid var(--design-border, #51453a); border-radius: var(--design-radius, 0px);
   background: var(--design-cardBackground,linear-gradient(145deg, var(--design-surface, #28231f), var(--design-panel, #1b1917))); color: var(--design-text, #eee8df);
   box-shadow: 0 12px 35px rgb(0 0 0 / var(--design-shadowAlpha, .35));
 }
@@ -117,7 +117,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .limiter-gr-track { position: relative; width: 22px; flex: 1; min-height: 110px; background: #14100d; box-shadow: inset 0 0 0 1px var(--design-border, #3a322b); overflow: hidden; }
 .limiter-gr-fill { position: absolute; left: 0; right: 0; top: 0; height: 0; background: linear-gradient(to bottom, #bc4b51, #e0b458); }
 .effect-knobs {
-  display: grid; grid-template-columns: repeat(var(--design-knobColumns, 5), minmax(0, 1fr)); gap: 2px; margin-top: 16px;
+  display: grid; grid-template-columns: repeat(var(--design-knobColumns, 6), minmax(0, 1fr)); gap: 2px; margin-top: 16px;
   padding: 18px 8px; border: 1px solid #465347; border-radius: 6px; background: #1a211c;
 }
 .delay-time { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
@@ -126,7 +126,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .reverb-impulse .effect-option { flex: 1; min-width: 0; margin-top: 0; }
 .reverb-impulse select { flex: 1; text-overflow: ellipsis; }
 .reverb-impulse button { flex: none; }
-.reverb-card .effect-knobs { grid-template-columns: repeat(var(--design-knobColumns, 5), minmax(0, 1fr)); }
+.reverb-card .effect-knobs { grid-template-columns: repeat(var(--design-knobColumns, 6), minmax(0, 1fr)); }
 .react-flow__handle.audio-port { --port-color: var(--design-audioWire,#a2c1a5); }
 .audio-wire .react-flow__edge-path { stroke: var(--design-audioWire,#a2c1a5); stroke-width: 2; }
 .react-flow__handle.sync-port { top: 25%; --port-color: var(--design-syncWire,#bdaccf); border-radius: 5px; }
@@ -440,7 +440,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .record-options { position: absolute; z-index: 6; right: 0; bottom: calc(100% + 4px); min-width: 200px; display: grid; gap: 9px; padding: 9px; background: #241e19; border: 1px solid #685341; border-radius: 6px; color: #eee8df; font-size: 11px; }
 .record-options label { display: flex; gap: 6px; align-items: center; }
 .recording-active { color: #ffdfd9; background: #74372e; border-color: #bf786c; }
-.drum-pads { display: grid; grid-template-columns: repeat(4, var(--design-padWidth, 86px)); gap: var(--design-padGap, 0px); margin-top: 6px; }
+.drum-pads { display: grid; grid-template-columns: repeat(4, var(--design-padWidth, 75px)); gap: var(--design-padGap, 0px); margin-top: 6px; }
 .drum-pads button {
   position: relative; display: flex; justify-content: space-between; align-items: end; padding: 3px 4px;
   height: var(--design-padHeight, 75px); min-height: 0; overflow: hidden; line-height: 1.1; border-radius: 5px; border: 1px solid #77563f; background: #392b23;
@@ -776,7 +776,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .waveform-panel { margin: 7px 0 4px; }
 .waveform-editor {
   position: relative;
-  height: var(--design-waveform, 80px);
+  height: var(--design-waveform, 120px);
   border-radius: 0;
   background: var(--design-waveformBackground,#171513);
   overflow: hidden;
@@ -953,7 +953,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
   width: 66px; min-width: 0; padding: 2px 4px; border: 1px solid #51453a; border-radius: 4px;
   background: #25211e; color: #eee8df; font: inherit; font-variant-numeric: tabular-nums;
 }
-.card-knob { display: grid; justify-items: center; gap: 2px; min-width: 57px; color: #d6bda6; font-size: var(--design-font, 11px); }
+.card-knob { display: grid; justify-items: center; gap: 2px; min-width: 57px; color: #d6bda6; font-size: var(--design-font, 13px); }
 .card-knob-body { position: relative; width: var(--design-knob, 34px); height: var(--design-knob, 34px); border-radius: 50%; }
 .card-knob-body:has(:focus-visible) { outline: 2px solid var(--knob-accent, var(--accent)); outline-offset: 2px; }
 .card-knob-arc { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -969,7 +969,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
   border-radius: 2px; background: var(--knob-accent, var(--accent));
 }
 .card-knob-body > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; touch-action: none; cursor: ns-resize; }
-.card-knob output { color: #c9b7a6; font-size: calc(var(--design-font, 11px) - 1px); font-variant-numeric: tabular-nums; }
+.card-knob output { color: #c9b7a6; font-size: calc(var(--design-font, 13px) - 1px); font-variant-numeric: tabular-nums; }
 .card-performance .card-knob, .sample-trim .card-knob { grid-template-columns: minmax(0, 1fr); align-items: center; column-gap: 6px; flex-shrink: 0; }
 .card-performance .card-knob output, .sample-trim .card-knob output { white-space: nowrap; }
 .card-performance .card-knob-body, .sample-trim .card-knob-body { grid-area: auto; }
@@ -979,7 +979,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .card-details > details { margin: 0; }
 .card-details > details[open] { flex-basis: 100%; }
 .card-details > details > summary { padding: 3px 0; font-size: 10px; line-height: 1.4; }
-.drum-rack .waveform-editor:not(.waveform-expanded) { height: var(--design-waveform, 80px); }
+.drum-rack .waveform-editor:not(.waveform-expanded) { height: var(--design-waveform, 120px); }
 .rack-performance { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
 .rack-details { gap: 4px 8px; margin: 0; min-width: 0; }
 .rack-levels { display: flex; gap: 8px; align-items: flex-start; }
@@ -1121,7 +1121,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .sample-performance > :is(.card-performance, .card-mix) { margin-top: 0; }
 .sample-performance > .card-performance { flex: 1 1 100%; min-width: 0; }
 @media (min-width: 760px) {
-  .canvas-wrap .sample-card:not([data-narrow]) { --card-width: calc(var(--design-width, 530px) + 84px); }
+  .canvas-wrap .sample-card:not([data-narrow]) { --card-width: calc(var(--design-width, 530px) + var(--design-gridPitch, 120px)); }
   .canvas-wrap .sample-card .card-performance { justify-content: space-between; gap: 4px; padding-bottom: 0; }
   .canvas-wrap .sample-card .instrument-envelope {
     display: grid; grid-template-columns: 38% 1fr; column-gap: 12px; margin-top: 6px;
@@ -1132,7 +1132,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 }
 
 .sound-thing.card-compact { min-height: 0; }
-.card-compact.sample-card .waveform-editor:not(.waveform-expanded) { height: var(--design-waveform, 80px); }
+.card-compact.sample-card .waveform-editor:not(.waveform-expanded) { height: var(--design-waveform, 120px); }
 .wire-endpoint-highlight .sound-thing { outline: 2px solid #a6ccd8; outline-offset: 2px; }
 /* A dragged wire over a card body that would accept it: dropping
    anywhere on the card connects to its matching port. */
@@ -1210,11 +1210,11 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 
 .toolbar-button[aria-pressed="true"].click-toggle { border-color: #a6e0c7; color: #a6e0c7; }
 
-.filter-response { display: block; width: 100%; height: 48px; color: var(--muted); overflow: visible; }
+.filter-response { display: block; width: 100%; height: 48px; box-sizing: border-box; padding: var(--design-filterGraphPadding, 0px); margin: var(--design-filterGraphOffset, 0px) auto 0; color: var(--muted); overflow: visible; }
 
-.sound-thing :is(.card-action,.effect-option,.card-output,.sampler-readout,.waveform-ruler,.card-details,.drum-settings,.note-readout,.modulation-graph-header,.modulation-maps,.modulation-empty,.instrument-options label,.source-options,.sample-tempo,.loop-midi) { font-size:var(--design-font,11px); }
-.sound-thing-heading strong { font-size:calc(var(--design-font,11px) + 2px); }
-.sound-thing :is(small,.duration) { font-size:calc(var(--design-font,11px) - 1px); }
+.sound-thing :is(.card-action,.effect-option,.card-output,.sampler-readout,.waveform-ruler,.card-details,.drum-settings,.note-readout,.modulation-graph-header,.modulation-maps,.modulation-empty,.instrument-options label,.source-options,.sample-tempo,.loop-midi) { font-size:var(--design-font,13px); }
+.sound-thing-heading strong { font-size:calc(var(--design-font,13px) + 2px); }
+.sound-thing :is(small,.duration) { font-size:calc(var(--design-font,13px) - 1px); }
 /* Appearance experiments are deliberately scoped away from the real workspace. */
 .playground-entry { display:grid; place-items:center; margin-inline-start:8px; width:25px; height:25px; border:1px solid var(--line); border-radius:5px; color:var(--muted); text-decoration:none; }
 .toolbar .playground-entry { padding: 0; width: 29px; height: 29px; margin-inline-start: 0; align-self: center; flex: none; border-radius: 7px; }
@@ -1257,10 +1257,10 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .playground-canvas .sound-thing { --card-width:var(--pg-width); --card-control-height:var(--pg-control); --knob-accent:var(--pg-accent); min-height:var(--pg-height); padding:var(--pg-padding); border-radius:var(--pg-radius); background:var(--pg-card-background); color:var(--pg-text); border-color:var(--pg-border); box-shadow:0 12px 35px rgb(0 0 0 / var(--pg-shadow-alpha)); }
 .playground-canvas .sound-thing.card-compact { min-height:0; }
 /* Match the workspace: merged sound cards render one grid pitch wider
-   (614px at default), racks +270 and blank/New Sound 1.2x, all following
+   (650px at default), racks +270 and blank/New Sound 1.2x, all following
    the Card width slider instead of the fixed design width. */
 @media (min-width: 760px) {
-  .playground-canvas .sample-card:not([data-narrow]) { --card-width:calc(var(--pg-width) + 84px); }
+  .playground-canvas .sample-card:not([data-narrow]) { --card-width:calc(var(--pg-width) + var(--pg-gridPitch)); }
   .playground-canvas .sample-card .card-performance { justify-content:space-between; gap:4px; padding-bottom:0; }
   .playground-canvas .sample-card .instrument-envelope { display:grid; grid-template-columns:38% 1fr; column-gap:12px; margin-top:6px; }
   .playground-canvas .sample-card .envelope-controls { display:contents; }
@@ -1315,7 +1315,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .playground-canvas .sound-thing input[type=range] { accent-color:var(--pg-sliderFill,#9fc8d3); }
 .playground-canvas .filter-response {
   width:var(--pg-filterGraphWidth,100%); max-width:100%; height:var(--pg-filterGraphHeight,112px);
-  padding:var(--pg-filterGraphPadding,6px); margin:var(--pg-filterGraphOffset,4px) auto 0;
+  padding:var(--pg-filterGraphPadding,0px); margin:var(--pg-filterGraphOffset,0px) auto 0;
   box-sizing:border-box; overflow:hidden; color:var(--pg-muted);
 }
 

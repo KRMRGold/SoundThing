@@ -10,11 +10,11 @@ type Bounds = { left: number; top: number; right: number; bottom: number };
 // pointer, so sync/note wires could not be dragged between them.
 export const cardGap = 40;
 // Canvas background pitch; card top-left corners snap to these intersections
-// (like Go pieces) when the background shows grid lines or dots. 84px is
+// (like Go pieces) when the background shows grid lines or dots. 120px is
 // rack-module scale against ~530px cards (VCV Rack / Reason feel): spaced
 // enough to read as connected rack rows/columns, fine enough to place cards
 // deliberately. Visual pitch and snap pitch are this one constant.
-export const canvasGridPitch = 84;
+export const canvasGridPitch = defaultAppearance.gridPitch;
 export const canvasDotSize = 5;
 // React Flow's dot pattern centers each dot half a tile from the tile origin,
 // so without this offset dots sit between intersections instead of on them.
@@ -27,7 +27,7 @@ export function snapToGrid(position: Point, pitch = canvasGridPitch): Point {
 }
 // Poles background: thick round horizontal poles every 4 grid pitches.
 // Cards sit ON a pole: their bottom edge snaps to a pole top (multiples of
-// canvasPolePitch), while x still snaps to the 84px grid.
+// canvasPolePitch), while x still snaps to the 120px grid.
 export const canvasPolePitch = canvasGridPitch * 4;
 export const canvasPoleThickness = 34;
 export function snapToPoles(position: Point, height = defaultCardHeight): Point {
@@ -62,13 +62,18 @@ export const defaultCardWidth = defaultAppearance.width;
 // Sample cards render one grid pitch wider than the base width (0.177
 // wide layout, unless narrowLayout keeps a tightly spaced project at
 // base width). Placement math that assumes base width parks neighbours
-// 84px inside a wide card, covering its heading/ports (CI #335).
+// one grid pitch inside a wide card, covering its heading/ports (CI #335).
 export const wideCardWidth = defaultCardWidth + canvasGridPitch;
+// Matches the drum-rack CSS width formula at the design defaults
+// (pad width / card padding deltas from their 86px / 9px references).
+export const rackCardWidth = defaultCardWidth + 270
+  + 4 * (defaultAppearance.padWidth - 86) + 3 * defaultAppearance.padGap
+  + 2 * (defaultAppearance.padding - 9);
 // Unmeasured-card height estimate for placement. The merged sound card
-// is ~766px tall; the old 400 estimate made multi-drop placement stack
+// is ~807px tall at the design defaults; the old 400 estimate made multi-drop placement stack
 // cards vertically (down-shift looked cheaper than right-shift), so a
 // Fit View of three cards landed in overview tiles with controls hidden.
-const defaultCardHeight = 770;
+const defaultCardHeight = 810;
 const epsilon = 0.001;
 
 function bounds(card: Card, position = card.position): Bounds {

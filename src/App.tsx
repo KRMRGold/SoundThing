@@ -85,7 +85,7 @@ import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, effectPar
 import { acceptsModulation, defaultLfo, defaultPattern, modulationRouteKey, modulationTargetKey, parameterRegistry, targetParameters,
   type ModulationRoute, type ModulationTarget, type ModulatorSettings, type ParameterId, type StoredModulator } from "./audio/modulation";
 import { defaultReverb, type ReverbImpulse } from "./audio/reverb";
-import { appendCard, canvasDotOffset, canvasDotSize, canvasGridPitch, constrainCardMoves, defaultCardWidth, wideCardWidth, separateMeasuredCards, snapCardsToGrid, snapCardsToPoles, snapToGrid, snapToPoles, canvasPolePitch } from "./cardLayout";
+import { appendCard, canvasDotOffset, canvasDotSize, canvasGridPitch, constrainCardMoves, defaultCardWidth, rackCardWidth, wideCardWidth, separateMeasuredCards, snapCardsToGrid, snapCardsToPoles, snapToGrid, snapToPoles, canvasPolePitch } from "./cardLayout";
 import { EditHistory, type HistoryDirection } from "./editHistory";
 import { defaultInstrument, normalizeInstrumentSettings, type InstrumentSettings } from "./audio/instrumentSettings";
 import { normalizeDrumRack, padsPerPage, padVoiceSettings, rackPadCount, rackPadSequence, rackSlice, sameRackVoiceSettings, sliceRack, type DrumRackSettings } from "./audio/drumRack";
@@ -4644,16 +4644,16 @@ function Canvas() {
               nodes={nodes.map(node => ({ ...node,
                 // Estimates let visible-only rendering cull (and the minimap
                 // place) cards before they have ever been measured on screen.
-                initialWidth: node.data.rack ? defaultCardWidth + 270
+                initialWidth: node.data.rack ? rackCardWidth
                   : node.data.sourceId && !node.data.narrowLayout ? wideCardWidth
                   : node.data.sourceId || node.data.effect || node.data.modulator || node.data.pattern || node.data.sequencer
                   ? defaultCardWidth : defaultCardWidth * 1.2,
                 // Empty Pattern/Sequencer cards are ~210 tall; estimating
                 // 460 culled/panned them as if much taller (CI #308).
                 initialHeight: node.data.pattern || node.data.sequencer ? 220
-                  : node.data.rack ? 920
+                  : node.data.rack ? 1070
                   : node.data.effect?.type === "limiter" || node.data.effect?.type === "eq" ? 620
-                  : node.data.sourceId ? 770 : 460,
+                  : node.data.sourceId ? 810 : 460,
                 draggable: canvasInteractive && !lockedCards.has(node.id),
                 selectable: canvasInteractive,
                 connectable: canvasInteractive,
