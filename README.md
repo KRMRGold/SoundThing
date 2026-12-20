@@ -7,6 +7,12 @@ Arrange sounds like instruments on a desk, then play, edit, and combine them ind
 <img width="1908" height="977" alt="soundthing-demo-readme" src="https://github.com/user-attachments/assets/afe002b4-af56-4a16-8c25-9d555a92eacf" />
 
 
+
+https://github.com/user-attachments/assets/db7a4ae5-caf7-45b5-8a68-f4e3e56520cf
+
+
+
+
 *Alpha — still in active development. Expect rough edges; projects save in a portable format that older versions can usually still open.*
 
 ## What you can do
