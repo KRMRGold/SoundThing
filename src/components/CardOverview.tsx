@@ -1,5 +1,6 @@
-import { useReactFlow, useStore, useStoreApi } from "@xyflow/react";
-import { createContext, memo, useEffect, useSyncExternalStore } from "react";
+import { CrossfadeSlider } from "./CrossfaderCard";
+import { useReactFlow, useStoreApi } from "@xyflow/react";
+import { createContext, memo, useSyncExternalStore } from "react";
 import type { SoundThingData } from "../App";
 import { cardColorHex } from "../audio/cardPresentation";
 
@@ -49,33 +50,44 @@ export function noteViewportMoveStart(programmatic: boolean): number {
 export function noteViewportMoveEnd(generation: number) {
   if (generation === moveGeneration) programmaticMove = false;
 }
-// One shared overview state for every card: per-card state diverged for
-// cards mounted at different zooms (one demo tile among full cards).
-let overviewState = false;
-let previousZoom: number | undefined;
-const overviewListeners = new Set<() => void>();
-function updateOverview(zoom: number) {
-  const next = nextOverview(overviewState, zoom, previousZoom, programmaticMove);
-  previousZoom = zoom;
-  if (next === overviewState) return;
-  overviewState = next;
-  for (const listener of overviewListeners) listener();
+// Subscribe once per canvas. Wheel frames only notify the cards when the
+// view changes, never for individual zoom or pan increments.
+type FlowStore = ReturnType<typeof useStoreApi>;
+function createOverview(store: FlowStore) {
+  let overview = false;
+  let previousZoom: number | undefined;
+  const listeners = new Set<() => void>();
+  let unsubscribe: (() => void) | undefined;
+  const update = () => {
+    const state = store.getState();
+    const zoom = state.transform[2];
+    if (zoom === previousZoom || !state.domNode?.closest(".canvas-wrap, .playground-canvas")) return;
+    const next = nextOverview(overview, zoom, previousZoom, programmaticMove || previousZoom === undefined);
+    previousZoom = zoom;
+    if (next === overview) return;
+    overview = next;
+    for (const listener of listeners) listener();
+  };
+  update();
+  return {
+    read: () => overview,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      if (!unsubscribe) { unsubscribe = store.subscribe(update); update(); }
+      return () => {
+        listeners.delete(listener);
+        if (!listeners.size) { unsubscribe?.(); unsubscribe = undefined; }
+      };
+    },
+  };
 }
+// useStoreApi creates a wrapper per component. getState is shared by all cards in this canvas.
+const overviewStores = new WeakMap<FlowStore["getState"], ReturnType<typeof createOverview>>();
 export function useOverview() {
   const store = useStoreApi();
-  const zoom = useStore(state => state.domNode?.closest(".canvas-wrap, .playground-canvas") ? state.transform[2] : null);
-  useEffect(() => { if (zoom !== null) updateOverview(zoom); }, [zoom]);
-  // Seed from the store on first mount so a card mounted already zoomed
-  // out (restored workspace) starts in overview.
-  useEffect(() => {
-    const state = store.getState();
-    if (state.domNode?.closest(".canvas-wrap, .playground-canvas")) updateOverview(state.transform[2]);
-  }, [store]);
-  return useSyncExternalStore(
-    (listener) => { overviewListeners.add(listener); return () => { overviewListeners.delete(listener); }; },
-    () => overviewState,
-    () => false,
-  );
+  let overview = overviewStores.get(store.getState);
+  if (!overview) { overview = createOverview(store); overviewStores.set(store.getState, overview); }
+  return useSyncExternalStore(overview.subscribe, overview.read, overview.read);
 }
 
 export default function CardOverview({ id, data, armed }: { id: string; data: SoundThingData; armed?: boolean }) {
@@ -100,14 +112,18 @@ export default function CardOverview({ id, data, armed }: { id: string; data: So
       aria-label={`Zoom to ${sourceName}`}
       onClick={() => void fitView({ nodes: [{ id }], padding: 0.1, maxZoom: 1.3, duration: 180 })}>{sourceName}</button>
     {(sample || rack || instrument) && data.waveform.length > 0 && <Peaks values={data.waveform} />}
-    {data.crossfader && <input className="nodrag nopan" type="range" aria-label="Overview crossfade"
-      min={0} max={100} step={0.1} value={data.crossfader.position}
-      onChange={e => data.onCardChange(id, { crossfader: { ...data.crossfader!, position: e.target.valueAsNumber } })} />}
-    {(toggle || instrument || rack || sequencer) && <div className="overview-actions">
+    {data.crossfader && <CrossfadeSlider id={id} overview position={data.crossfader.position}
+      change={position => data.onCardChange(id, { crossfader: { ...data.crossfader!, position } })} />}
+    {(toggle || instrument || rack || sequencer || effect) && <div className="overview-actions">
       {(instrument || rack || sequencer) && <button type="button" className="overview-toggle overview-arm nodrag nopan"
         aria-pressed={!!armed} title="Arm MIDI / keys for this card"
         onClick={() => data.onArm(id)}>Arm</button>}
-      {toggle && <button type="button" className="overview-toggle nodrag nopan"
+      {(sample || rack) && <button type="button" className="overview-toggle overview-mute nodrag nopan"
+        aria-label="Mute" title="Mute without stopping playback" aria-pressed={!!data.muted}
+        onClick={() => data.onCardChange(id, { muted: !data.muted })}>M</button>}
+      {effect && <button type="button" className="overview-toggle nodrag nopan"
+        aria-pressed={effect.bypass} onClick={() => data.onEffectChange(id, settings => ({ ...settings, bypass: !settings.bypass }))}>Bypass</button>}
+      {toggle && <button type="button" className="overview-toggle overview-play nodrag nopan"
         disabled={!running && (pattern?.columns.length === 0 || sequencer?.rows.length === 0)}
         onClick={() => toggle(id)}>{running ? "Stop" : rack ? "Play groove" : data.paused ? "Resume" : "Play"}</button>}
     </div>}

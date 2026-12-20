@@ -9,12 +9,13 @@ import { lfoBaseRate, type ModulationClock, type ModulationRoute, type Parameter
 import { ModulationEngine, type ParameterBinding } from "./modulationEngine";
 import { createReverbBuffer, maxReverbPreDelay } from "./reverb";
 import { defaultBpm } from "./tempo";
+import { blendGains, type Crossfader } from "./crossfader";
 import { createSamplePitch } from "./samplePitch";
 import { defaultStereoWidth, type CardMix } from "./cardPresentation";
 
 type RouteConnection = { nodes: AudioNode[]; feedback: boolean };
 type MixerOutput = { send: GainNode; connections: Map<string, RouteConnection> };
-type LiveMix = CardMix & { blendGain?: number; stretchSemitones?: number };
+type LiveMix = CardMix & { stretchSemitones?: number };
 type SoundChannel = MixerOutput & {
   playback?: GainNode; correction?: ReturnType<typeof createSamplePitch>; interval?: number; input: GainNode; level: GainNode; pan: StereoPannerNode; gate: GainNode;
   pitch?: ReturnType<typeof createSamplePitch>; semitones?: number; width?: ReturnType<typeof connectStereoWidth> };
@@ -386,6 +387,35 @@ class CardMixer {
   private readonly channels = new Map<string, SoundChannel>();
   private mix: ReadonlyMap<string, LiveMix> = new Map();
   private soloActive = false;
+  private faders: ReadonlyMap<string, Crossfader> = new Map();
+  private readonly previews = new Map<string, number>();
+  private gains = new Map<string, number>();
+
+  private blend() {
+    return blendGains(Array.from(this.faders, ([id, fader]) => {
+      const position = this.previews.get(id);
+      return position === undefined ? fader : { ...fader, position };
+    }), this.soundIds);
+  }
+
+  private gateLevel(id: string) {
+    const mix = this.mix.get(id);
+    return mix?.muted || (this.soloActive && !mix?.solo) ? 0 : this.gains.get(id) ?? 1;
+  }
+
+  // While dragging, only the affected audio gates move. New voices and
+  // unrelated transport updates must also respect the live position.
+  previewFader(id: string, position?: number) {
+    const fader = this.faders.get(id);
+    if (!fader || this.previews.get(id) === position) return;
+    if (position === undefined) this.previews.delete(id);
+    else this.previews.set(id, position);
+    this.gains = this.blend();
+    const now = this.context.currentTime;
+    for (const source of [...fader.a, ...fader.b]) {
+      this.channels.get(source)?.gate.gain.setTargetAtTime(this.gateLevel(source), now, 0.005);
+    }
+  }
   private readonly effects = new Map<string, EffectChannel>();
   private readonly captures = new Map<GainNode, (id: string) => boolean>();
   private readonly controlConnections = new Map<string, { sourceId: string; output: GainNode; input: GainNode }>();
@@ -487,7 +517,7 @@ class CardMixer {
       channel.width = connectStereoWidth(this.context, channel.level, channel.pan, mix.width);
     }
     channel.pan.pan.value = mix?.pan ?? 0;
-    channel.gate.gain.value = mix?.muted || (this.soloActive && !mix?.solo) ? 0 : mix?.blendGain ?? 1;
+    channel.gate.gain.value = this.gateLevel(id);
     for (const [capture, includes] of this.captures) {
       if (includes(id)) channel.level.connect(capture);
     }
@@ -596,9 +626,12 @@ class CardMixer {
   }
 
   update(soundIds: Set<string>, effects: readonly StoredEffect[], routes: readonly AudioRoute[], bpm: number, readSource?: ReadSource,
-    controls: readonly ControlRoute[] = [], modulation?: ModulationPlan, mix: ReadonlyMap<string, LiveMix> = new Map(), masterSends: readonly string[] = []) {
+    controls: readonly ControlRoute[] = [], modulation?: ModulationPlan, mix: ReadonlyMap<string, LiveMix> = new Map(), masterSends: readonly string[] = [], faders: ReadonlyMap<string, Crossfader> = new Map()) {
     const previousMix = this.mix;
     this.soundIds = soundIds;
+    this.faders = faders;
+    for (const id of this.previews.keys()) if (!faders.has(id)) this.previews.delete(id);
+    this.gains = this.blend();
     this.mix = mix;
     this.soloActive = [...mix.values()].some(value => value.solo);
     for (const id of soundIds) {
@@ -613,7 +646,7 @@ class CardMixer {
         else if (width !== defaultStereoWidth) channel.width = connectStereoWidth(this.context, channel.level, channel.pan, width);
       }
       channel.pan.pan.setTargetAtTime(value?.pan ?? 0, this.context.currentTime, 0.01);
-      channel.gate.gain.setTargetAtTime(value?.muted || (this.soloActive && !value?.solo) ? 0 : value?.blendGain ?? 1, this.context.currentTime, 0.01);
+      channel.gate.gain.setTargetAtTime(this.gateLevel(id), this.context.currentTime, 0.01);
     }
     this.masterSends = new Set(masterSends);
     const activeEffects = new Set(effects.map(({ id }) => id));
@@ -681,14 +714,18 @@ class CardMixer {
 const mixers = new WeakMap<BaseAudioContext, CardMixer>();
 
 export function configureCardMixer(soundIds: Set<string>, effects: readonly StoredEffect[], routes: readonly AudioRoute[], bpm: number,
-  readSource?: ReadSource, controls?: readonly ControlRoute[], modulation?: ModulationPlan, mix?: ReadonlyMap<string, LiveMix>, masterSends?: readonly string[]) {
+  readSource?: ReadSource, controls?: readonly ControlRoute[], modulation?: ModulationPlan, mix?: ReadonlyMap<string, LiveMix>, masterSends?: readonly string[], faders?: ReadonlyMap<string, Crossfader>) {
   const context = Tone.getContext().rawContext as BaseAudioContext;
   let mixer = mixers.get(context);
   if (!mixer) {
     mixer = new CardMixer(context);
     mixers.set(context, mixer);
   }
-  mixer.update(soundIds, effects, routes, bpm, readSource, controls, modulation, mix, masterSends);
+  mixer.update(soundIds, effects, routes, bpm, readSource, controls, modulation, mix, masterSends, faders);
+}
+
+export function previewCrossfade(id: string, position?: number) {
+  mixers.get(Tone.getContext().rawContext as BaseAudioContext)?.previewFader(id, position);
 }
 
 export function getCardInput(id: string | undefined, playback = false) {

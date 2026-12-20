@@ -1,7 +1,7 @@
-# Soundthing: Initial Design v0.16.0
+# Soundthing: Initial Design v0.18.1
 
 - **Artifact:** Initial design
-- **Version:** 0.16.0
+- **Version:** 0.18.1
 - **Status:** Living design document; prototype 0.3.0 accepted baseline; candidate 0.4.1 sampler changes user-confirmed as improved; candidate 0.5.0 canvas interaction changes implemented, verification pending
 - **Development workflow:** [Development State Machine Workflow v1.6.0](https://github.com/KRMRGold/Meta-Modules/blob/main/workflows/Development-State-Machine-Workflow.md)
 - **Workflow adoption:** Soundthing initially adopted workflow v1.6.0. It follows the current canonical version by default; this records the starting point, not a permanent version pin.
@@ -123,6 +123,24 @@ User-confirmed priority for future exploration: let musicians assemble their own
 - Group, ungroup, edit, duplicate and save the resulting device as a reusable preset through Files. Loading a device creates independent settings, events, mappings and internal graph identities while sharing managed audio assets where practical. Preserve required assets and verify portability on save/open.
 - Keep ordinary organizational grouping available without forcing every group to become an instrument. A reusable device adds an explicit front panel and, where needed, exposed audio/event/control ports. Define the external input/output contract, MIDI targeting, nested-group behavior, and treatment of external dependencies before implementation.
 - Acceptance scenario: assemble a playable connected instrument, expose four chosen controls, collapse it and play, expand and edit a component, save and reload as a second independent instrument, then adjust the second without modifying the first. Confirm internal routing, modulation, event behavior, assets and mappings survive these transitions.
+
+#### Dream Synth and nested devices
+
+Confirmed design direction for future development. When someone asks for a new instrument or effect, first try building it from the existing cards. Add a built-in processor when the patch needs a capability the engine lacks. Ship useful patches as editable examples so players can open them, learn the wiring and save their own variations. References include [FL Studio Patcher](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Patcher.htm) and [Ableton Instrument and Effect Racks](https://www.ableton.com/en/manual/instrument-drum-and-effect-racks/).
+
+1. Select a connected patch and choose **Create Device**. Give it a name and choose which audio, MIDI, note and modulation connections appear on the outer card. Preview any external dependencies before saving.
+2. Drag existing controls onto the front panel. Rename, resize, arrange and style them. Offer knobs, buttons, XY pads, waveform displays and a playable keyboard. Let a macro drive multiple targets with independent ranges and directions. For example, Blend turns one oscillator down as the other comes up.
+3. Play the collapsed device as one card. Double-click its header to reopen the internal canvas. Both views address the same parameters and running voices. Allow hidden editors and visualizers to unmount without rebuilding the audio graph. Measure rendering and audio costs separately.
+4. Save under **Files → Devices**. Drag an instrument into a new project or inside another device. Expose a child macro on its parent's panel. Reject recursive containment and show a clear path back to the outer canvas.
+
+**Nested acceptance scenario.** Build Dream Synth from saw and triangle sources, a filter, LFO and reverb. Put two independent copies alongside a Sequencer and effects inside one groovebox. Play it from one MIDI controller, open one synth while holding a note, edit its filter and return to the groovebox. Verify uninterrupted sound, correct note release, independent copies, undo and a portable save/reopen with both levels intact.
+
+#### Resonator card (planned effect)
+
+Add **Resonator** as a dedicated card in Effects & modulation. Route audio into it and play tuned resonances with the on-card keyboard or MIDI. Each transient excites the selected notes, which ring out according to decay and damping. Reuse existing filter or comb processing where practical. MIDI key tracking for the ordinary Filter remains a separate idea. Compare [Ableton Resonators](https://www.ableton.com/en/manual/live-audio-effect-reference/).
+
+- Support single-note, fixed chord, harmonic series and live MIDI chord modes. Expose tuning, decay, damping and wet/dry first. Explore spread, detune, brightness and output trim as secondary controls.
+- Feed rain, taps or a drum loop into the card. Hold a chord, change voicings, then release the keys. Check pitch accuracy, smooth retuning, bounded feedback, predictable tails and Panic. Verify bypass, modulation, duplication and project save/reopen.
 
 ### Momentary performance effects and transitions
 
@@ -733,7 +751,61 @@ The intended first MIDI milestone is live playing from a connected keyboard, not
 - Improve backup/recovery and source cleanup as project size and storage needs grow.
 - Evaluate desktop packaging with Tauri when browser limitations or desktop-specific capabilities justify it.
 
+### Live instrument priorities after 0.197
+
+Keep common gestures on existing controls. Put setup in Settings and specialist actions in context menus. The order below is a suggested implementation sequence. Only the audio history and selection duplication described here have shipped in the local candidate.
+
+1. **Scene protection and variations.** Pin a loop or rack so manual, MIDI and automatic scene changes leave its playback alone. Exclude pinned cards from scene matching. Stop All and Panic still work. Explore switching between related variations at the same musical position with a short crossfade. Define phase mapping for unequal lengths.
+2. **First take sets tempo.** On an empty transport, offer to infer BPM from the first free recording. Audition half, normal and double tempo without changing the take. Never silently change the clock of a running set.
+3. **Overdub layers.** Extract a layer as its own card while retaining the original. Follow with multiply, replace, momentary punch, feedback decay and last-layer removal. Align passes at loop boundaries and preserve undo.
+4. **Record movement and MIDI Learn.** Capture actual knob or crossfader gestures as editable looping automation, including MIDI input. In Settings, let users learn common controls once for the focused or armed card, including volume, pan, pitch, start/end, play, record and rack controls. Show the current target and conflicts with fixed assignments. Define pickup, override and release behavior before enabling live writes.
+5. **Dream Synth.** Start from a selection of generators, samplers, effects and modulators. Use the existing device and macro design to expose only chosen controls on a playable front panel. Try two detuned sources, noise, a shared filter and an envelope with a single MIDI input. Map one knob to detune and width, another to filter cutoff and inverse drive. Let users reopen the wiring, duplicate independently and save the instrument in Files. Keep ordinary groups lightweight. Ctrl+D or ⧉ on a selected Sound copies the selection today. A reusable device still needs explicit ports, voice ownership, source packaging and a dependency policy.
+6. **Chain and Sequencer.** Explore step waveform previews, duration-scaled rows with draggable edges, repeat counters and per-column loop ranges. Add per-step parameter locks that restore the base value on release. Try probability and conditional playback with a repeatable seed.
+7. **Timing and sound design.** Support rational timing links such as 2/3, 3/2 and 2× with explicit phase reset. Separate these from tape mode, where start, stop and speed changes glide and affect pitch. Explore bounded random values per parameter at musical intervals and waveform scrubbing with reverse and stationary grain hold. Make the results capturable in Recent audio.
+
+**Open experiments.** Groove extraction could transfer timing and dynamics from an audio performance to a sequence. A temporary sample tray is optional. Compare it with the existing Files and canvas workflow first. Global performance snapshots are lower priority because independent duplication already covers much of that workflow.
+
+### Sound design and live performance references
+
+These are proposed workflows for future prototypes. Keep the canvas as the playing surface. A waveform can show recent time, a Chain can show order, and a Sequencer can show steps without requiring a song timeline. Keep the core workflow usable locally without a subscription or paid service.
+
+#### Three sound design priorities
+
+**Turn a sample into an editable synth.** The musician already does this by hand. Start with a selection from a recording or Recent audio. Offer a way to hear the original alongside the reconstruction at matched levels. Keep the recording intact. [Synplant 2 Genopatch](https://cdn.soniccharge.com/public/Synplant%20User%20Guide.pdf?dl=20240830T095912&inline=#page=16) is the reference for moving from recorded sound to playable parameters.
+
+- First prototype a pitched sound. Suggest a root note and a stable cycle, let the player adjust both, and open the cycle in the waveform editor. Estimate the amplitude envelope from the wider selection so the attack survives the change of source.
+- Later try fitting oscillator mix, noise, filter and envelope settings. Keep each control editable and expose useful ones on the Dream Synth panel. For noisy or polyphonic input, show when pitch is uncertain and offer manual selection or a sampled attack layered with the synth.
+- Try a sung note, a struck glass and a noisy drum hit. Play the result across the keyboard, change its tone, save and reopen it, then check that the original and the editable patch both survive.
+
+**Sequence how a sound changes.** Following [Polyend MESS](https://polyend.com/mess/), make effects playable rows in the existing Sequencer. Start with a continuously playing drum loop. Drop its delay onto a row and send only the last snare of each bar into it. Let the echoes continue over the next downbeat. Add a second row that drives distortion for two steps while the loop continues.
+
+- Distinguish a momentary gate, a trigger such as freeze, and a parameter lock such as filter cutoff. Show the target and the affected route. For shared effects, make clear whether the whole bus or one input changes.
+- Keep processing order in the wiring. Preserve tails where appropriate, smooth transitions, and release temporary changes on stop, mute or deletion. Check that manual knob changes survive release. Capture the result as a fresh Sound.
+
+**Play one waveform from several positions.** Inspired by [Oddment ODD-1](https://www.oddment-audio.com/odd-1), begin with two independent heads sharing one source. Add up to four if performance permits. Keep the ordinary single-head editor unchanged until another head is added.
+
+- Select a colored marker to edit that head's region, speed, direction, level and pan. Try the attack moving forward while the tail plays backwards at half speed. One MIDI note should trigger both.
+- Later add independent pitch, granular hold and a speed envelope per head. Try a note that starts forward, freezes during sustain and reverses on release. Check voice limits with chords, clean note release, undo and project recall.
+
+#### Performance and sampling ideas to explore
+
+| Reference | SoundThing experiment |
+|---|---|
+| [Loopy Pro](https://loopypro.com/manual/) | Build a custom performance page from buttons, knobs, pads and XY controls. Map a footswitch to record, finish and overdub according to loop state. Let a finished take trigger another action. Save the page with the instrument and keep its underlying cards accessible. |
+| [Blockhead](https://www.musicradar.com/news/experimental-daw-blockhead) | Keep its quick recovery of recent playing. Drag a moment into a card and close the history drawer. Let the first take suggest tempo. |
+| [Bespoke Synth](https://www.bespokesynth.com/docs/) | Pending hands-on review. Compare printing effects to a new card, rewriting a loop with undo, and feeding a controlled amount back into the next pass. Keep feedback opt-in and bounded with a reliable stop. |
+| [Torso S-4](https://docs.torsoelectronics.com/s4/changelog/) | Hold a key or pedal to make temporary changes across several knobs. Release to return smoothly while playback continues. Test this before investing in global snapshots. |
+| [SOMA Cosmos](https://somasynths.com/cosmos/) | Let several unsynchronized memories of different lengths drift and decay. Freeze a texture or pull a phrase back out of Recent audio. |
+| [Mutable Instruments Marbles](https://mutable-instruments.net/modules/marbles/downloads/marbles_quickstart.pdf#page=16) | Give bounded randomness a repeatable memory. Lock a good sequence, mutate a few values per pass or return to the saved seed. |
+| [ossia score](https://ossia.io/score-docs/examples/basics/timemodel.html) | Loop a Chain section until a pedal cue, then exit on the next bar. Show the pending exit and let the performer cancel it. |
+| [FluCoMa](https://learn.flucoma.org/learn/2d-corpus-explorer/) and [Sononym](https://www.sononym.net/) | In Files, find similar sounds from a dragged selection. Explore a local two-dimensional map with hover audition and drag to pads. Consider a shared index with F-2. |
+| [IRCAM Somax2](https://forum.ircam.fr/projects/detail/somax-2/) | Try call and response using the player's own phrases. Start with a simple rule that answers a rest with the previous rhythm on another instrument. |
+| [Elektron Tonverk](https://www.elektron.se/explore/tonverk) and [Norns cheat codes 2](https://github.com/dndrks/cheat_codes_2) | Compare multisample keyboard layouts with a bank of playable views into live audio. Test how quickly a single recording can become a playable instrument. |
+
 ### Retrospective recording
+
+- Candidate 0.197 adds a selectable, zoomable 60-second master history via Record → Recent audio. The initial selection is the available history. Capture shorter regions with the waveform or the last-30-second action. Preview bypasses the master so it cannot feed back into history.
+- Explore paired capture with Audio, Events and Both choices. Store waveform and editable notes or pad hits against one clock, linked by take and aligned to the same selection. Avoid doubling playback on creation. Preserve raw timing before optional quantization. Test sustained notes crossing either edge, controller changes and undo as one operation. This is separate from estimating a groove from recorded audio.
 
 - Keep a bounded rolling buffer of the most recent SoundThing mix, with direct Capture last 30 seconds and Capture last 60 seconds actions that create an ordinary playable audio card without stopping the session. Handle a shorter available history gracefully.
 - Keep the capture local and in memory until explicitly saved; avoid recording microphone or external inputs unless deliberately enabled through the existing input flow. Reuse the existing audio capture, managed source and undo paths where practical. Verify correct sample ordering at buffer wrap, playback continuity, memory bounds and project save/open. Individual-card retrospective audio capture remains an extension. Retrospective event capture is a confirmed requirement: preserve a bounded recent history of note/pad performances per applicable instrument/rack, even when not explicitly recording. Let the user recover recent playing as an editable event pattern, choose a useful length or range, and immediately loop or transfer it without interrupting other playback. Preserve velocity, note duration and original timing; use existing timing controls afterward. Discuss history length, inferred tempo/loop boundaries and handling notes crossing the capture boundary. Keep event and audio capture independent.

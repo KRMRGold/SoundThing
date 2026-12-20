@@ -48,6 +48,7 @@ test("overdubs the selected card while a different backing card keeps playing", 
   await button(loop, "Add layer").press("Enter");
   await expect(button(loop, "Cancel take")).toBeVisible();
   await button(lead, "Play").press("Enter");
+  await expect.poll(() => loop.getByRole("meter", { name: "Recording input level" }).evaluate((el: HTMLMeterElement) => el.value)).toBeGreaterThan(0.01);
   await expect(button(loop, "Undo last layer")).toBeVisible({ timeout: 6500 });
   await expect(button(backing, "Pause")).toBeVisible();
   await expect(input.locator("option:checked")).toHaveText("lead.wav");

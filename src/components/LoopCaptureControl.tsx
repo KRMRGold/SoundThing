@@ -1,4 +1,6 @@
-import { useContext, useId, useState } from "react";
+import { captureCards } from "../audio/cardMixer";
+import { createRecordingMonitor, type RecordingPreviewSource } from "../audio/recordingMonitor";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { loopCaptureContext } from "./loopCaptureContext";
 import type { CaptureStatus } from "./useLoopCapture";
 import { isOverdubSource, type OverdubSource } from "../audio/overdub";
@@ -76,6 +78,25 @@ export default function LoopCaptureControl({ id, settings = defaultBlankLoop, bi
   </details>;
 }
 
+// Tap exactly the signal used by overdub. Never request microphone access
+// for a meter. The recorder supplies its own monitor once capture begins.
+function InputLevel({ id, card, preview }: { id: string; card?: string; preview?: RecordingPreviewSource }) {
+  const ref = useRef<HTMLMeterElement>(null);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || (!card && !preview)) return;
+    const tap = !preview && card ? captureCards(id, card) : undefined;
+    const monitor = tap && createRecordingMonitor(tap.input.context);
+    if (tap && monitor) tap.input.connect(monitor.input);
+    const source = preview ?? monitor;
+    const timer = window.setInterval(() => {
+      if (!document.hidden && source) element.value = Math.sqrt(source.readPeak());
+    }, 80);
+    return () => { window.clearInterval(timer); tap?.dispose(); monitor?.dispose(); };
+  }, [id, card, preview]);
+  return <meter ref={ref} min={0} max={1} aria-label="Recording input level" title="Incoming audio level" />;
+}
+
 export function OverdubControl({ id, loop, playing, layerCount, source = "otherCards", onSourceChange, onRecord, onUndo }: {
   id: string; loop: boolean; playing: boolean; layerCount: number; source?: OverdubSource;
   onSourceChange: (source: OverdubSource) => void; onRecord: () => void; onUndo: () => void;
@@ -89,7 +110,8 @@ export function OverdubControl({ id, loop, playing, layerCount, source = "otherC
   const capture = status?.cardId === id ? status : null;
   const hint = !loop ? "Set Mode to Loop to record layers."
     : inputMissing ? "Choose a recording source." : status ? "A take is in progress."
-    : !playing ? "Rec starts playback and adds one layer on the next pass." : notice?.cardId === id ? notice.text : "Starts on the next loop and records one pass.";
+    : notice?.cardId === id ? notice.text : selected ? "Play " + selected.label + " to feed the next loop pass."
+    : !playing ? "Rec starts playback and adds one layer on the next pass." : "Starts on the next loop and records one pass.";
   // R3 transport strip: Rec + From sit inline in the card transport row
   // (display:contents via .transport-strip .loop-overdub); hint/history and
   // active-capture rows wrap to a reserved full-width line below, so
@@ -100,7 +122,7 @@ export function OverdubControl({ id, loop, playing, layerCount, source = "otherC
       disabled={!loop || status !== null || inputMissing}
       aria-describedby={hintId} onClick={onRecord}>● Rec</button>
     <label className="overdub-source">From
-      <select aria-label="Record from" disabled={!loop || status !== null} value={source} onChange={(event) => {
+      <select aria-label="Record from" title="Choose the input for the next loop layer" disabled={status !== null} value={source} onChange={(event) => {
         if (isOverdubSource(event.target.value)) onSourceChange(event.target.value);
       }}>
         {inputMissing && <option value={source} disabled>Input removed</option>}
@@ -112,6 +134,7 @@ export function OverdubControl({ id, loop, playing, layerCount, source = "otherC
       </select>
     </label>
     <div className="transport-strip-note">
+      {loop && (selected || capture?.preview) && <InputLevel id={id} card={selected?.id} preview={capture?.preview} />}
       <small id={hintId} className="overdub-hint" role={notice?.cardId === id ? "status" : undefined}>{hint}</small>
       {layerCount > 0 && <span className="overdub-history">
         <span role="status">{layerCount} {layerCount === 1 ? "layer" : "layers"}</span>

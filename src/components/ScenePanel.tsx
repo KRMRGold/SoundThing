@@ -1,17 +1,44 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { cardColors, cardColorHex } from "../audio/cardPresentation";
-import type { Scene } from "../audio/scenes";
+import { nextScene, sceneRange, type SceneRange, type Scene } from "../audio/scenes";
 
 export function ScenePanel({ scenes, queued, disabled, capture, launch, learn, learning, update, remove,
-  reorder, replace, active, progress }: {
+  setLoop, reorder, replace, active, progress }: {
   learning: Scene | null; learn: (scene: Scene | null) => void;
   update: (scene: Scene, patch: Partial<Scene>) => void;
   scenes: Scene[]; queued: Scene | null; disabled: boolean;
   capture: (name: string) => boolean; launch: (scene: Scene) => void; remove: (scene: Scene) => void;
+  setLoop?: (range?: SceneRange) => void;
   reorder?: (next: Scene[]) => void; replace?: (scene: Scene) => void;
   active?: Scene; progress?: () => number;
 }) {
+  const [draft, preview] = useState<SceneRange>();
+  const moving = useRef<keyof SceneRange | null>(null);
+  const range = draft ?? sceneRange(scenes);
+  function adjust(edge: keyof SceneRange, index: number) {
+    return edge === "start"
+      ? { start: Math.max(0, Math.min(index, range!.end)), end: range!.end }
+      : { start: range!.start, end: Math.min(scenes.length - 1, Math.max(index, range!.start)) };
+  }
+  function marker(edge: keyof SceneRange) {
+    return <button className={"scene-edge " + edge} aria-label={"Loop " + edge} disabled={disabled}
+      title={"Drag loop " + edge + " or use arrow keys"}
+      onPointerDown={e => {
+        e.preventDefault();
+        moving.current = edge;
+        e.currentTarget.closest(".live-pads")!.setPointerCapture(e.pointerId);
+      }}
+      onKeyDown={e => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        setLoop?.(adjust(edge, range![edge] + (e.key === "ArrowLeft" ? -1 : 1)));
+      }}>{edge === "start" ? "▶" : "◀"}</button>;
+  }
+  function advance(index: number) {
+    const next = nextScene(scenes, index, range);
+    return next ? " · " + next.bars + (next.bars === 1 ? " bar " : " bars ") + (next.index < index ? "↩" : "→") : "";
+  }
   const [open, setOpen] = useState(false);
   const [editing, edit] = useState("");
   const [name, setName] = useState("");
@@ -67,13 +94,34 @@ export function ScenePanel({ scenes, queued, disabled, capture, launch, learn, l
         onChange={event => setName(event.target.value)} />
       <button type="submit" className="toolbar-button" disabled={disabled}>+ Capture playing</button>
     </form>
-    <div className="live-pads">
+    {setLoop && <button className="toolbar-button" aria-label="Loop scenes" aria-pressed={!!range}
+      disabled={disabled || !scenes.length} title="Loop scenes · drag the ends to choose a range"
+      onClick={() => setLoop(range ? undefined : { start: 0, end: scenes.length - 1 })}>↻ Loop</button>}
+    <div className="live-pads" data-loop={!!range || undefined}
+      onPointerMove={e => {
+        if (!moving.current || !range) return;
+        const box = e.currentTarget.getBoundingClientRect();
+        if (e.clientX > box.right - 12) e.currentTarget.scrollLeft += 14;
+        if (e.clientX < box.left + 12) e.currentTarget.scrollLeft -= 14;
+        const pads = Array.from(e.currentTarget.children);
+        const index = pads.findIndex(pad => e.clientX < pad.getBoundingClientRect().right);
+        preview(adjust(moving.current, index < 0 ? pads.length - 1 : index));
+      }}
+      onPointerUp={() => {
+        if (moving.current && draft) setLoop?.(draft);
+        moving.current = null; preview(undefined);
+      }}
+      onLostPointerCapture={() => { moving.current = null; preview(undefined); }}>
       {scenes.map((scene, index) => <div key={scene.name} className="live-pad"
         style={{ "--pad-color": cardColorHex[scene.color ?? cardColors[index % cardColors.length]] } as CSSProperties}
         data-live={active === scene || undefined} data-queued={queued === scene || undefined}
         onContextMenu={e => { e.preventDefault(); settings(scene); }}
         onDragOver={e => { if (drag.current) e.preventDefault(); }}
         onDrop={e => { e.preventDefault(); if (drag.current) move(drag.current, index); drag.current = null; }}>
+        {range && index >= range.start && index <= range.end && <div className="scene-rail">
+          {index === range.start && marker("start")}
+          {index === range.end && marker("end")}
+        </div>}
         <button type="button" className="pad-launch" aria-pressed={active === scene}
           draggable={!!reorder && !disabled} onDragStart={e => {
             drag.current = scene; e.dataTransfer.setData("text/plain", scene.name); e.dataTransfer.effectAllowed = "move";
@@ -87,7 +135,7 @@ export function ScenePanel({ scenes, queued, disabled, capture, launch, learn, l
           title={queued === scene ? "Cancel launch" : scene.name + " · " + (scene.quantize === "now" ? "Now" : "Next " + (scene.quantize ?? "bar"))}>
           <span>{scene.name} · {scene.cards.length}</span>
           <small>{queued === scene ? "Queued" : active === scene ? "▶ Playing" : scene.trigger ? scene.trigger.type + " " + scene.trigger.number : String(index + 1).padStart(2, "0")}
-            {scene.bars && index < scenes.length - 1 ? "  ·  " + scene.bars + (scene.bars === 1 ? " bar →" : " bars →") : ""}</small>
+            {advance(index)}</small>
           {queued === scene && <span ref={fill} className="pad-progress" />}
         </button>
         <button type="button" className="pad-edit" aria-label={"Settings for " + scene.name}

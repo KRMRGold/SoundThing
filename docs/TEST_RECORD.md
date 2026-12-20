@@ -1,5 +1,24 @@
 # SoundThing test record
 
+## Candidate 0.197.0
+
+- TypeScript, 173 unit tests and production build passed. Synthetic history tests cover ordering, stereo, rests, expiry and reset. The large bundle warning remains.
+- Focused Brave tests passed for single copy, Ctrl+D, selection recovery by dragging, audible replay, group copy via ⧉ and undo. The first drag test needed Fit View to reach the new card. Browser logs included ResizeObserver and React Flow warnings.
+- Still to verify under load: 60 seconds of continuous input, Preview, project round trip for a recovered take, mixed patch remapping and Firefox.
+
+## Candidate 0.196.0
+
+- TypeScript, the production build and 172 unit tests passed. Format 61 coverage includes a 72-beat repeated step and a saved scene loop.
+- All 27 focused Brave cases in patternCard, scenes and overdub passed across runs. The first pass had three failures. The scene rename/advance check passed on retry. Repeat counts were capped by the old total limit. After a page reload interrupted the mute test, a separate run revealed a finished one-shot could remain held across a lane wrap. Five focused playback checks passed after the fix, including seamless continuation and live stop/rejoin.
+- Verified the open Record menu by hit-testing with Scenes expanded. Measured audio for named overdub input isolation. Checked the production demo layout in Brave. Vite still reports a large bundle and browser logs include ResizeObserver and React Flow warnings. No full browser matrix or physical input tests in this pass.
+
+## Candidate 0.195.0
+
+- Six focused Brave checks passed. The crossfader test measures output while the pointer is still held in both views, checks one-step undo, and exercises overview Mute and Bypass. The zoom tests cover playback continuity, fit and the 38–42% band.
+- The prior Brave build also passed a held-pointer check, so the original delay was not reproduced locally. The new code skips the full routing update during a drag. A headless Firefox test measured bass RMS around 0.037 at center, below 0.00001 at B and 0.053 at A before release.
+- Browser logs included ResizeObserver and React Flow warnings. Full browser suite and loaded-session latency benchmarking were not run.
+
+
 ## Candidate 0.193.0
 
 - Firefox 159 headless smoke test passed for demo loading, Play all, scene capture, Stop all, recall and zooming into the running Chain. [Native arrows crowded the Chain inputs](firefox193.png). Audio quality and timing were not tested.

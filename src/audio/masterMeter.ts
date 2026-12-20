@@ -1,3 +1,4 @@
+import { mixHistory } from "./mixHistory";
 import * as Tone from "tone";
 import { masterLimiterNode } from "./masterLimiter";
 
@@ -54,13 +55,19 @@ export function observeMasterPeak(read: (peak: number) => void) {
       await ready;
       if (closed) return;
       const meter = tone.createAudioWorkletNode(meterName, { outputChannelCount: [1] });
-      meter.port.onmessage = ({ data }) => { if (!closed) read(data); };
+      meter.port.onmessage = ({ data }) => {
+        if (closed) return;
+        if (typeof data === "number") read(data);
+        else mixHistory.push(data);
+      };
       Tone.connect(master as never, meter);
       meter.connect(context.destination);
+      mixHistory.attach(context);
       stop = () => {
         Tone.disconnect(master as never, meter);
         meter.disconnect();
         meter.port.close();
+        mixHistory.attach();
       };
     } catch {
       if (!closed) stop = sampleWithAnalysers(read);

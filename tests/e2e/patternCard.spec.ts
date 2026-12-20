@@ -47,6 +47,7 @@ test("compact Chain number fields hide native increment arrows and keep keyboard
   await repeat.press("ArrowUp");
   await repeat.press("Enter");
   await expect(repeat).toHaveValue("12");
+  await expect(fields[1]).toHaveValue("72");
   await repeat.fill("1");
   await repeat.press("Enter");
   const beats = fields[2];
@@ -60,7 +61,7 @@ test("compact Chain number fields hide native increment arrows and keep keyboard
   await expect(length).toHaveValue("16.25");
 });
 
-test("Chain lane scrollbar matches Settings/Files and wheel scrolls it sideways", async ({ page }) => {
+test("Chain lane scrollbar matches Settings/Files and wheel scrolls it vertically", async ({ page }) => {
   await dropAudio(page, { name: "tone.wav", mimeType: "audio/wav",
     buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })) });
   await page.getByRole("button", { name: "Chain", exact: true }).click();
@@ -70,7 +71,7 @@ test("Chain lane scrollbar matches Settings/Files and wheel scrolls it sideways"
     await pattern.getByLabel("Add cell to column 1").selectOption({ label: "Sound · tone.wav" });
   }
   const lane = pattern.locator(".pattern-cells");
-  await expect.poll(() => lane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(100);
+  await expect.poll(() => lane.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(100);
   // Same thin muted bar as Settings/Files.
   const style = await lane.evaluate((el) => {
     const computed = getComputedStyle(el);
@@ -83,15 +84,15 @@ test("Chain lane scrollbar matches Settings/Files and wheel scrolls it sideways"
   expect(style.barHeight).toBe("8px");
   expect(style.radius).toBe("4px");
   expect(style.color).toContain(style.thumb);
-  // Hovering the lane, wheel scrolls sideways instead of zooming canvas.
+  // Hovering the lane, wheel scrolls downward instead of zooming canvas.
   const viewport = page.locator(".react-flow__viewport");
   const transformBefore = await viewport.evaluate((el) => (el as HTMLElement).style.transform);
   await lane.hover();
   await page.mouse.wheel(0, 300);
-  await expect.poll(() => lane.evaluate((el) => el.scrollLeft)).toBeGreaterThan(50);
+  await expect.poll(() => lane.evaluate((el) => el.scrollTop)).toBeGreaterThan(50);
   expect(await viewport.evaluate((el) => (el as HTMLElement).style.transform)).toBe(transformBefore);
   await page.mouse.wheel(0, -300);
-  await expect.poll(() => lane.evaluate((el) => el.scrollLeft)).toBe(0);
+  await expect.poll(() => lane.evaluate((el) => el.scrollTop)).toBe(0);
 });
 
 test("a parent starts a Sequencer through a child Chain and releases it on Stop", async ({ page }) => {
@@ -128,7 +129,7 @@ test("nested Chains share a child, reject cycles and capture only the parents", 
   await expect(chain(1).getByLabel("Add column").locator("option", { hasText: "Chain ·" })).toHaveCount(0);
   await chain(2).getByLabel("Repeat Chain 1").fill("2");
   await chain(2).getByLabel("Repeat Chain 1").press("Enter");
-  await expect(chain(2).getByLabel("Length for column 1")).toHaveValue("2");
+  await expect(chain(2).getByLabel("Length for column 1")).toHaveValue("40");
   for (const i of [2, 3]) await chain(i).getByRole("button", { name: "Play", exact: true }).click();
   await expectTone(page, 440);
   await page.getByRole("button", { name: "Scenes", exact: true }).click();
@@ -172,13 +173,15 @@ test("plays cells in order at the master BPM, loops, highlights, and stops what 
 
   // Undo/redo cover pattern edits like other card edits.
   await page.keyboard.press("Control+z");
-  await expect(pattern.getByLabel("Beats for high.wav in column 1")).toHaveValue("1");
+  await expect(pattern.getByLabel("Beats for high.wav in column 1")).toHaveValue("6");
   await page.keyboard.press("Control+Shift+z");
   await expect(pattern.getByLabel("Beats for high.wav in column 1")).toHaveValue("2");
 
   await pattern.getByRole("button", { name: "Play", exact: true }).click();
   await expectTone(page, 440);
   await expect(entries.nth(0)).toHaveAttribute("aria-current", "true");
+  await expect.poll(() => pattern.locator(".step-progress").evaluateAll(bars =>
+    bars.some(bar => bar.getBoundingClientRect().width > 1))).toBe(true);
   await expectTone(page, 880);
   await expect(entries.nth(1)).toHaveAttribute("aria-current", "true");
   // The sequence loops back to the first entry.
@@ -405,8 +408,8 @@ test("column stop and cell mute silence only themselves, live", async ({ page })
   const pattern = page.locator(".pattern-card");
   await pattern.getByLabel("Add column").selectOption({ label: "Sound · low.wav" });
   await pattern.getByLabel("Add column").selectOption({ label: "Sound · high.wav" });
-  // Default cells are one beat: columns advance/loop every beat at 120 BPM.
-  await expect(pattern.getByLabel("Length for column 1")).toHaveValue("1");
+  // Three seconds at 120 BPM.
+  await expect(pattern.getByLabel("Length for column 1")).toHaveValue("6");
   await pattern.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().playing.length))
     .toBeGreaterThanOrEqual(2);
@@ -425,7 +428,7 @@ test("column stop and cell mute silence only themselves, live", async ({ page })
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().playing.length)).toBe(0);
 });
 
-test("six columns fit the card with no horizontal scroll and no seventh", async ({ page }) => {
+test("six columns scroll horizontally inside the card with no seventh", async ({ page }) => {
   await dropAudio(page, {
     name: "tone.wav", mimeType: "audio/wav",
     buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })),
@@ -440,7 +443,7 @@ test("six columns fit the card with no horizontal scroll and no seventh", async 
   const fits = await pattern.locator(".pattern-columns").evaluate((el) => ({
     scrollWidth: el.scrollWidth, clientWidth: el.clientWidth,
   }));
-  expect(fits.scrollWidth).toBeLessThanOrEqual(fits.clientWidth + 1);
+  expect(fits.scrollWidth).toBeGreaterThan(fits.clientWidth + 1);
 });
 
 test("dragging a cell reorders it and moves it to another column", async ({ page }, info) => {
@@ -466,7 +469,7 @@ test("dragging a cell reorders it and moves it to another column", async ({ page
   const highBox = await high.boundingBox();
   await page.mouse.move(lowBox!.x + lowBox!.width / 2, lowBox!.y + lowBox!.height / 2);
   await page.mouse.down();
-  await page.mouse.move(highBox!.x + highBox!.width - 3, highBox!.y + highBox!.height / 2, { steps: 12 });
+  await page.mouse.move(highBox!.x + highBox!.width / 2, highBox!.y + highBox!.height - 3, { steps: 12 });
   await page.screenshot({ path: info.outputPath("chain-step-drag.png") });
   await page.mouse.up();
   await expect.poll(() => names(0)).toEqual(["high.wav", "low.wav"]);
@@ -478,7 +481,7 @@ test("dragging a cell reorders it and moves it to another column", async ({ page
   const targetBox = await target.boundingBox();
   await page.mouse.move(lowAgainBox!.x + lowAgainBox!.width / 2, lowAgainBox!.y + lowAgainBox!.height / 2);
   await page.mouse.down();
-  await page.mouse.move(targetBox!.x + targetBox!.width - 3, targetBox!.y + targetBox!.height / 2, { steps: 12 });
+  await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height - 3, { steps: 12 });
   await page.mouse.up();
   await expect.poll(() => names(0)).toEqual(["high.wav"]);
   await expect.poll(() => names(1)).toEqual(["high.wav", "low.wav"]);

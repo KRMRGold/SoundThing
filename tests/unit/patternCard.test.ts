@@ -252,6 +252,23 @@ test("round-trips nested Chains and rejects direct and indirect cycles", async (
   await expect(createProjectFile([sound, cycle, other], [source])).rejects.toThrow("cannot reference itself");
 });
 
+test("automatic totals shrink and extended repeats survive project reload", async () => {
+  const base = addPatternColumn({ columns: [] }, sound.id);
+  const repeated = updatePatternCellBeats(base, 0, 0, 6, 12);
+  const two = addPatternCell(repeated, 0, null);
+  expect(two.columns[0].lengthBeats).toBe(73);
+  const trimmed = removePatternCell(two, 0, 1);
+  expect(trimmed.columns[0].lengthBeats).toBe(72);
+  expect(updatePatternCellBeats(trimmed, 0, 0, 2).columns[0].lengthBeats).toBe(2);
+  const moved = movePatternCellTo(addPatternColumn(two, sound.id), 0, 0, 1, 0);
+  expect(moved.columns.map(c => c.lengthBeats)).toEqual([1, 73]);
+  const scenes = [{ name: "A", cards: [pattern.id], loopSize: 1 }];
+  const file = await createProjectFile([sound, { ...pattern, pattern: trimmed }], [source], 120, undefined, undefined, undefined, undefined, scenes);
+  const restored = await readProjectFile(new File([file], "range.soundthing"));
+  expect(restored.scenes).toEqual(scenes);
+  expect(restored.soundThings[1].pattern?.columns).toEqual(trimmed.columns);
+});
+
 test("normalize keeps pattern settings only on pattern cards", () => {
   expect(normalizeStoredSoundThing(pattern).pattern).toEqual(pattern.pattern);
   expect(normalizeStoredSoundThing({ ...sound, pattern: pattern.pattern }).pattern).toBeUndefined();
@@ -279,7 +296,7 @@ test("cell mute and column stop silence only themselves; soft column limit is si
   // Editing a cell's beats grows Length to fit so the cell cannot clip silently.
   const grown = updatePatternCellBeats(
     { columns: [{ cells: [{ cardId: "a", beats: 1 }, { cardId: "b", beats: 1 }], lengthBeats: 2 }] }, 0, 0, 4);
-  expect(grown.columns[0].lengthBeats).toBe(4);
+  expect(grown.columns[0].lengthBeats).toBe(5); // four beats plus the following beat
 });
 
 test("drag move reorders within and across columns, keeping beats and mute", () => {

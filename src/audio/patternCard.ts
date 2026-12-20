@@ -45,12 +45,23 @@ export type PatternSettings = {
 
 export const maxPatternEntries = 128;
 export const maxPatternColumns = 16;
-/** Soft limit for new columns: the card fits six across, no scrolling. */
+/** New Chains support up to six parallel columns. */
 export const softMaxPatternColumns = 6;
 export const maxPatternColumnCells = 64;
 export const minPatternBeats = 0.25;
 export const maxPatternBeats = 64;
 export const maxPatternRepeats = 64;
+export const maxLaneBeats = maxPatternColumnCells * maxPatternBeats * maxPatternRepeats;
+function laneBeats(value: unknown, fallback = defaultPatternEntryBeats) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.min(maxLaneBeats, Math.max(minPatternBeats, Math.round(value * 4) / 4)) : fallback;
+}
+
+function resizedLength(column: PatternColumn, delta: number) {
+  const total = column.cells.reduce((sum, cell) => sum + cell.beats, 0);
+  return total === column.lengthBeats ? total + delta : column.lengthBeats;
+}
+
 export const defaultPatternEntryBeats = 4;
 export const defaultPatternCellBeats = 1;
 export const defaultPatternSettings: PatternSettings = { columns: [] };
@@ -84,8 +95,9 @@ export function normalizePatternRepeats(value: unknown): number {
 function normalizeCell(value: unknown): PatternCell | undefined {
   if (!isRecord(value)) return undefined;
   if (value.cardId !== null && (typeof value.cardId !== "string" || !value.cardId)) return undefined;
-  const beats = normalizePatternBeats(value.beats, defaultPatternCellBeats);
   const repeats = normalizePatternRepeats(value.repeats);
+  const beats = value.cardId && typeof value.beats === "number" && validBeats(value.beats / repeats)
+    ? value.beats : normalizePatternBeats(value.beats, defaultPatternCellBeats);
   return { cardId: value.cardId, beats,
     ...(repeats > 1 && value.cardId && validBeats(beats / repeats) && { repeats }),
     ...(value.muted === true && { muted: true }) };
@@ -98,7 +110,7 @@ function normalizeColumn(value: unknown): PatternColumn | undefined {
     .slice(0, maxPatternColumnCells);
   if (!cells.length) return undefined;
   const sum = cells.reduce((total, cell) => total + cell.beats, 0);
-  return { cells, lengthBeats: normalizePatternBeats(value.lengthBeats, Math.min(maxPatternBeats, sum)),
+  return { cells, lengthBeats: laneBeats(value.lengthBeats, sum),
     ...(value.stopped === true && { stopped: true }) };
 }
 
@@ -174,8 +186,9 @@ function validBeats(value: unknown): boolean {
 function validCell(cell: unknown): boolean {
   return isRecord(cell)
     && (cell.cardId === null || (typeof cell.cardId === "string" && cell.cardId.length > 0))
-    && validBeats(cell.beats)
-    && (cell.repeats === undefined || (cell.cardId !== null && validLegacyTiming(cell) && validBeats(Number(cell.beats) / Number(cell.repeats))))
+    && typeof cell.beats === "number"
+    && (cell.repeats === undefined ? validBeats(cell.beats) : (cell.cardId !== null
+      && cell.repeats === normalizePatternRepeats(cell.repeats) && validBeats(cell.beats / cell.repeats)))
     && (cell.muted === undefined || typeof cell.muted === "boolean");
 }
 
@@ -197,7 +210,7 @@ export function isPatternSettings(value: unknown): value is PatternSettings {
     return value.columns.every((column) => {
       if (!isRecord(column) || !Array.isArray(column.cells)
         || column.cells.length === 0 || column.cells.length > maxPatternColumnCells
-        || !validBeats(column.lengthBeats) || !column.cells.every(validCell)
+        || typeof column.lengthBeats !== "number" || column.lengthBeats <= 0 || laneBeats(column.lengthBeats) !== column.lengthBeats || !column.cells.every(validCell)
         || (column.stopped !== undefined && typeof column.stopped !== "boolean")) return false;
       total += column.cells.length;
       return total <= maxPatternEntries;
@@ -238,7 +251,7 @@ export type PatternSegment = {
  * segments for the same card merge, so playback flows across the
  * boundary without stopping or retriggering (seamless advance).
  */
-export function expandPatternColumn(column: PatternColumn): PatternSegment[] {
+export function expandPatternColumn(column: PatternColumn, merge = true): PatternSegment[] {
   if (column.stopped) {
     return [{ cellIndex: -1, cardId: null, beats: column.lengthBeats, startBeats: 0 }];
   }
@@ -255,7 +268,7 @@ export function expandPatternColumn(column: PatternColumn): PatternSegment[] {
         segments.push({ cellIndex, cardId, beats: Math.min(interval, beats - pass * interval),
           startBeats: start + pass * interval, retrigger: true });
       }
-    } else if (previous && previous.cardId === cardId && cardId !== null && !previous.retrigger) {
+    } else if (merge && previous && previous.cardId === cardId && cardId !== null && !previous.retrigger) {
       previous.beats += beats;
     } else {
       segments.push({ cellIndex, cardId, beats, startBeats: start });
@@ -315,12 +328,7 @@ export function addPatternCell(
       ? {
         ...entry,
         cells: [...entry.cells, { cardId, beats: defaultPatternCellBeats }],
-        // Grow only when the length was not set shorter than the cells
-        // on purpose (an explicit short length clips, and stays).
-        lengthBeats: entry.lengthBeats < entry.cells.reduce((sum, cell) => sum + cell.beats, 0)
-          ? entry.lengthBeats
-          : Math.max(entry.lengthBeats, Math.min(maxPatternBeats,
-            entry.cells.reduce((sum, cell) => sum + cell.beats, 0) + defaultPatternCellBeats)),
+        lengthBeats: resizedLength(entry, defaultPatternCellBeats),
       }
       : entry),
   };
@@ -333,28 +341,25 @@ export function updatePatternColumnLength(
   return {
     ...settings,
     columns: settings.columns.map((column, index) => index === columnIndex
-      ? { ...column, lengthBeats: normalizePatternBeats(lengthBeats) } : column),
+      ? { ...column, lengthBeats: laneBeats(lengthBeats) } : column),
   };
 }
 
 export function updatePatternCellBeats(
-  settings: PatternSettings, columnIndex: number, cellIndex: number, beats: number,
+  settings: PatternSettings, columnIndex: number, cellIndex: number, beats: number, passes = 1,
 ): PatternSettings {
   const column = settings.columns[columnIndex];
   if (!column?.cells[cellIndex]) return settings;
-  const nextBeats = normalizePatternBeats(beats, defaultPatternCellBeats);
-  const cellEnd = column.cells.slice(0, cellIndex).reduce((sum, cell) => sum + cell.beats, 0) + nextBeats;
+  const repeats = column.cells[cellIndex].cardId ? normalizePatternRepeats(passes) : 1;
+  const nextBeats = normalizePatternBeats(beats, defaultPatternCellBeats) * repeats;
   return {
     ...settings,
     columns: settings.columns.map((entry, index) => index === columnIndex
       ? {
         ...entry,
         cells: entry.cells.map((cell, at) => at === cellIndex
-          ? { ...cell, beats: nextBeats } : cell),
-        // Grow the loop to fit the edited cell: a cell clipped by a
-        // shorter Length looks like the column never advances. Shorten
-        // Length afterwards to clip on purpose.
-        lengthBeats: Math.max(entry.lengthBeats, Math.min(maxPatternBeats, cellEnd)),
+          ? { ...cell, beats: nextBeats, repeats: repeats > 1 ? repeats : undefined } : cell),
+        lengthBeats: resizedLength(entry, nextBeats - entry.cells[cellIndex].beats),
       }
       : entry),
   };
@@ -403,7 +408,7 @@ export function removePatternCell(
   const columns = settings.columns.flatMap((entry, index) => {
     if (index !== columnIndex) return [entry];
     const cells = entry.cells.filter((_, at) => at !== cellIndex);
-    return cells.length ? [{ ...entry, cells }] : [];
+    return cells.length ? [{ ...entry, cells, lengthBeats: resizedLength(entry, -entry.cells[cellIndex].beats) }] : [];
   });
   return { ...settings, columns };
 }
@@ -453,6 +458,7 @@ export function movePatternCellTo(
   if (fromColumn === toColumn && (toIndex === fromCell || toIndex === fromCell + 1)) return settings;
   if (fromColumn !== toColumn && target.cells.length >= maxPatternColumnCells) return settings;
   const columns = settings.columns.map((column) => ({ ...column, cells: column.cells.slice() }));
+  if (fromColumn !== toColumn) columns[fromColumn].lengthBeats = resizedLength(source, -cell.beats);
   columns[fromColumn].cells.splice(fromCell, 1);
   let insertColumn = toColumn;
   let insertIndex = toIndex;
@@ -462,12 +468,7 @@ export function movePatternCellTo(
     if (toColumn > fromColumn) insertColumn -= 1;
   }
   const dest = columns[insertColumn];
-  const wasClipping = dest.lengthBeats
-    < dest.cells.reduce((sum, entry) => sum + entry.beats, 0);
+  if (fromColumn !== toColumn) dest.lengthBeats = resizedLength(target, cell.beats);
   dest.cells.splice(insertIndex, 0, cell);
-  if (!wasClipping) {
-    dest.lengthBeats = Math.max(dest.lengthBeats, Math.min(maxPatternBeats,
-      dest.cells.reduce((sum, entry) => sum + entry.beats, 0)));
-  }
   return { ...settings, columns };
 }

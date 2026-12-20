@@ -1,8 +1,8 @@
 import { blockedChildren, type ChainNode } from "../audio/chainGraph";
 import { useReactFlow } from "@xyflow/react";
-import { createContext, useContext, useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
+import { createContext, useContext, useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, useRef } from "react";
 import {
-  addPatternCell, addPatternColumn, maxPatternBeats, maxPatternEntries,
+  addPatternCell, addPatternColumn, maxPatternBeats, maxLaneBeats, maxPatternEntries,
   minPatternBeats, movePatternCellTo, movePatternColumn, patternBpm, patternEntryCount,
   removePatternCell, removePatternColumn, softMaxPatternColumns, togglePatternCellMuted,
   togglePatternColumnStopped, updatePatternCellBeats, updatePatternColumnLength,
@@ -37,12 +37,13 @@ function PatternNumberInput({ label, value, min, max, step, onCommit }: {
     onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />;
 }
 
-export default function PatternCard({ id, name, settings, playing, currentCells, bpm, onChange, onPlay, onStop, onDuplicate, onDjNudge, onDjBend }: {
+export default function PatternCard({ id, name, settings, playing, currentCells, progress, bpm, onChange, onPlay, onStop, onDuplicate, onDjNudge, onDjBend }: {
   id: string;
   name: string;
   settings: PatternSettings;
   playing: boolean;
   /** Sounding cell index per column while playing (-1 = silent remainder). */
+  progress?: (id: string, lane: number) => number;
   currentCells?: readonly (number | undefined)[];
   bpm: number;
   onChange: (settings: PatternSettings) => void;
@@ -54,6 +55,14 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
 }) {
   const { deleteElements } = useReactFlow();
   const { compact } = useContext(CardIdentity);
+  const bars = useRef<(HTMLSpanElement | null)[]>([]);
+  useEffect(() => {
+    if (!playing || !progress || compact) return;
+    const timer = window.setInterval(() => bars.current.forEach((bar, lane) => {
+      if (bar) bar.style.transform = "scaleX(" + progress(id, lane) + ")";
+    }), 40);
+    return () => window.clearInterval(timer);
+  }, [playing, progress, compact, id]);
   const candidates = useContext(patternSourcesContext);
   const blocked = blockedChildren(candidates, id);
   const sources = candidates.filter(card => !blocked.has(card.id));
@@ -73,7 +82,7 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
       const li = el?.closest<HTMLElement>("[data-pattern-cell]");
       if (li) {
         const rect = li.getBoundingClientRect();
-        return { column: Number(li.dataset.column), index: Number(li.dataset.cell) + (x > rect.left + rect.width / 2 ? 1 : 0) };
+        return { column: Number(li.dataset.column), index: Number(li.dataset.cell) + (y > rect.top + rect.height / 2 ? 1 : 0) };
       }
       const section = el?.closest<HTMLElement>("[data-pattern-column]");
       if (section) {
@@ -108,20 +117,10 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
   function append(next: PatternSettings, lane: number, cardId: string | null) {
     if (next === settings) return;
     const cycle = cardId && names.get(cardId)?.cycle;
-    onChange(cycle ? updatePatternCellBeats(next, lane, next.columns[lane].cells.length - 1, cycle) : next);
+    onChange(cycle ? updatePatternCellBeats(next, lane, next.columns[lane].cells.length - 1, cycle * patternBpm(settings, bpm) / bpm) : next);
   }
   function resize(lane: number, index: number, beats: number, repeats: number) {
-    const count = Math.max(1, Math.min(64, Math.round(repeats)));
-    const interval = Math.max(minPatternBeats, Math.min(maxPatternBeats, Math.round(beats * 4) / 4));
-    const passes = Math.min(count, Math.floor(maxPatternBeats / interval));
-    const next = updatePatternCellBeats(settings, lane, index, interval * passes);
-    next.columns[lane].cells[index].repeats = passes > 1 ? passes : undefined;
-    const previous = settings.columns[lane];
-    const oldTotal = previous.cells.reduce((sum, cell) => sum + cell.beats, 0);
-    if (previous.lengthBeats === oldTotal) {
-      next.columns[lane].lengthBeats = Math.min(maxPatternBeats, next.columns[lane].cells.reduce((sum, cell) => sum + cell.beats, 0));
-    }
-    onChange(next);
+    onChange(updatePatternCellBeats(settings, lane, index, beats, repeats));
   }
   function addColumn(cardId: string | null) {
     if (cardId === null || names.has(cardId)) append(addPatternColumn(settings, cardId), settings.columns.length, cardId);
@@ -224,26 +223,16 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                 <button type="button" className="card-action" aria-label={`Remove column ${columnIndex + 1}`}
                   onClick={() => onChange(removePatternColumn(settings, columnIndex))}>×</button>
               </header>
-              <label className="pattern-entry-field pattern-length" title="Lane loop length in beats">
-                <span>Length</span>
+              <div className="pattern-entry-field pattern-length">
+                {cellsBeats === column.lengthBeats ? <span>Total</span> :
+                  <button type="button" className="card-action" title="Use the sum of all steps"
+                    onClick={() => onChange(updatePatternColumnLength(settings, columnIndex, cellsBeats))}>Auto</button>}
                 <PatternNumberInput label={`Length for column ${columnIndex + 1}`} min={minPatternBeats}
-                  max={maxPatternBeats} step={minPatternBeats} value={column.lengthBeats}
+                  max={maxLaneBeats} step={minPatternBeats} value={column.lengthBeats}
                   onCommit={(length) => onChange(updatePatternColumnLength(settings, columnIndex, length))} />
-              </label>
-              <ol className="pattern-cells" onWheel={(event: ReactWheelEvent<HTMLOListElement>) => {
-                // Hovering a lane, the mouse wheel scrolls it sideways
-                // (the canvas wheel handler steps aside while it can).
-                const lane = event.currentTarget;
-                const raw = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
-                const delta = event.deltaMode === 1 ? raw * 33
-                  : event.deltaMode === 2 ? raw * lane.clientWidth : raw;
-                const max = lane.scrollWidth - lane.clientWidth;
-                if (!delta || max <= 1) return;
-                const next = Math.max(0, Math.min(max, lane.scrollLeft + delta));
-                if (next === lane.scrollLeft) return;
-                lane.scrollLeft = next;
-                event.preventDefault(); event.stopPropagation();
-              }}>
+                <span>beats</span>
+              </div>
+              <ol className="pattern-cells">
                 {column.cells.map((cell, cellIndex) => {
                   const source = cell.cardId ? names.get(cell.cardId) : undefined;
                   const baseLabel = cell.cardId === null ? "Pause" : source ? source.name : "Missing card";
@@ -260,6 +249,7 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                       style={tint ? { "--cell-tint": tint } as CSSProperties : undefined}
                       aria-current={active ? "true" : undefined} data-pattern-cell="" data-column={columnIndex} data-cell={cellIndex}
 >
+                      {active && <span className="step-progress" ref={el => { bars.current[columnIndex] = el; }} />}
                       <span className="pattern-cell-name" tabIndex={0}
                         role="button"
                         aria-label={`Drag ${label} to reorder, or Alt and arrow keys`}
@@ -267,10 +257,10 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                         onKeyDown={(event) => {
                           if (!event.altKey) return;
                           const moves: Record<string, [number, number]> = {
-                            ArrowLeft: [columnIndex, cellIndex - 1],
-                            ArrowRight: [columnIndex, cellIndex + 2],
-                            ArrowUp: [columnIndex - 1, settings.columns[columnIndex - 1]?.cells.length ?? 0],
-                            ArrowDown: [columnIndex + 1, settings.columns[columnIndex + 1]?.cells.length ?? 0],
+                            ArrowUp: [columnIndex, cellIndex - 1],
+                            ArrowDown: [columnIndex, cellIndex + 2],
+                            ArrowLeft: [columnIndex - 1, settings.columns[columnIndex - 1]?.cells.length ?? 0],
+                            ArrowRight: [columnIndex + 1, settings.columns[columnIndex + 1]?.cells.length ?? 0],
                           };
                           const target = moves[event.key];
                           if (!target || target[0] < 0 || target[0] >= settings.columns.length) return;
@@ -327,7 +317,8 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
             </section>
           );
         })}
-        {!atColumnLimit && (
+      </div>
+      {!atColumnLimit && (
           <div className="pattern-ghost-column">
             <select aria-label="Add column" value=""
               disabled={full || sources.length === 0}
@@ -338,10 +329,9 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
             </select>
           </div>
         )}
-      </div>
 
       <p className="pattern-hint nodrag nopan nowheel">
-        {entryCount ? "Steps play left to right. Drag to reorder. Each lane loops independently."
+        {entryCount ? "Steps play down. Columns loop together at their own lengths."
           : "Choose a sound, rack, Sequencer or another Chain."}
       </p>
     </article>

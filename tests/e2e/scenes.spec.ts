@@ -4,6 +4,44 @@ import { dropAudio, readyCanvas } from "../fixtures/canvasActions";
 import { readProjectFile } from "../../src/storage/projectFile";
 import { readFile } from "node:fs/promises";
 
+test("Crossfader changes measured audio before pointer release in overview and full card", async ({ page }) => {
+  test.setTimeout(60000);
+  await page.goto("/?demo=1");
+  await demoOverview(page);
+  await page.getByRole("button", { name: "Dismiss demo banner" }).click();
+  await page.locator(".card-overview").filter({ hasText: "Demo bass.wav" }).getByText("Play", { exact: true }).click();
+  const rms = () => page.evaluate(() => window.__soundthingTest!.rms());
+  await expect.poll(rms).toBeGreaterThan(0.005);
+  const mute = page.locator(".card-overview").filter({ hasText: "Demo bass.wav" }).getByLabel("Mute");
+  await mute.click();
+  await expect.poll(rms).toBeLessThan(0.00001);
+  await mute.click();
+  await expect.poll(rms).toBeGreaterThan(0.005);
+  const bypass = page.locator(".card-overview").filter({ hasText: "Filter 1" }).getByText("Bypass");
+  await bypass.click();
+  await expect(bypass).toHaveAttribute("aria-pressed", "true");
+  await bypass.click();
+  for (const overview of [true, false]) {
+    if (!overview) await page.getByRole("button", { name: "Zoom to Crossfader 1" }).click();
+    const slider = page.getByRole("slider", { name: overview ? "Overview crossfade" : "Crossfade", exact: true });
+    await slider.hover();
+    const box = (await slider.boundingBox())!;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width + 8, y, { steps: 8 });
+    await expect(slider).toHaveValue("100");
+    await expect.poll(rms).toBeLessThan(0.00001);
+    await page.mouse.move(box.x - 8, y, { steps: 10 });
+    await expect(slider).toHaveValue("0");
+    await expect.poll(rms).toBeGreaterThan(0.005);
+    await page.mouse.up();
+    await expect(slider).toHaveValue("0");
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(slider).toHaveValue("50");
+  }
+});
+
 test("crossfader assigns multiple sounds and moves members between groups", async ({ page }) => {
   await page.goto("/?demo=1");
   await readyCanvas(page);
@@ -210,6 +248,12 @@ test("Scene strip stays open on canvas click, collapses and leaves Record usable
   await readyCanvas(page);
   await scenes(page);
   await expect(page.getByLabel("Scene name", { exact: true })).toBeVisible();
+  await page.locator(".record-menu summary").click();
+  await expect.poll(() => page.locator(".record-options").evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.left + 8, r.bottom - 6));
+  })).toBe(true);
+  await page.locator(".record-menu summary").click();
   await page.mouse.click(680, 300);
   await expect(page.getByLabel("Scene name", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Scenes", exact: true }).click();
@@ -224,6 +268,25 @@ test("Scene strip stays open on canvas click, collapses and leaves Record usable
   expect(optionsBox!.y + optionsBox!.height).toBeLessThanOrEqual(recordBox!.y);
   expect(optionsBox!.y).toBeGreaterThanOrEqual(0);
   await page.screenshot({ path: info.outputPath("soundthing-record-scenes.png") });
+});
+
+test("scene loop wraps Full to Groove and can hold Full", async ({ page }) => {
+  await page.goto("/?demo=1");
+  await readyCanvas(page);
+  await scenes(page);
+  await page.getByLabel("Loop scenes").click();
+  const pads = page.locator(".live-pad");
+  const start = page.getByLabel("Loop start", { exact: true });
+  await start.dragTo(pads.nth(1));
+  await expect(pads.nth(1).locator(".scene-edge.start")).toHaveCount(1);
+  await pads.nth(2).locator(".pad-launch").click();
+  await expect(page.locator(".live-pad[data-queued]")).toContainText("Groove", { timeout: 10000 });
+  await expect(page.locator(".live-pad[data-live]")).toContainText("Groove", { timeout: 10000 });
+  await start.press("ArrowRight");
+  await expect(pads.nth(2).locator(".scene-edge")).toHaveCount(2);
+  await expect(page.locator(".live-pad[data-live]")).toContainText("Full", { timeout: 10000 });
+  await expect(page.locator(".live-pad[data-queued]")).toHaveCount(0);
+  await page.getByRole("button", { name: "Stop all" }).click();
 });
 
 test("demo scenes launch Intro and auto-advance through Groove to Full", async ({ page }) => {
