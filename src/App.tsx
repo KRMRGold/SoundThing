@@ -1,6 +1,7 @@
 import { ScenePanel } from "./components/ScenePanel";
 import { readScenes, type Scene } from "./audio/scenes";
 import ThemeEditor from "./components/ThemeEditor";
+import { readThemes, themeEvent, themeStorageKey, writeThemes, type CanvasBackground } from "./themes";
 import CardOverview, { noteGestureViewportMove, noteViewportMoveEnd, noteViewportMoveStart, OverviewContext, useOverview } from "./components/CardOverview";
 import RangeSlider from "./components/RangeSlider";
 import CanvasPoles from "./components/CanvasPoles";
@@ -1183,10 +1184,15 @@ function Canvas() {
   const [autosaveFailed, setAutosaveFailed] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [demoDismissed, setDemoDismissed] = useState(false);
-  const [canvasBackground, setCanvasBackground] = useState<"dots" | "grid" | "poles" | "tiles" | "none">(() => {
-    try { const saved = localStorage.getItem("soundthing-canvas-background");
-      return saved === "grid" || saved === "poles" || saved === "tiles" || saved === "none" ? saved : "dots"; } catch { return "dots"; }
-  });
+  // The canvas background is part of the theme (Tiles colors too): choosing
+  // a theme switches it, and changing it here edits the current theme.
+  const [canvasBackground, setCanvasBackground] = useState<CanvasBackground>(() => readThemes().colors.background);
+  useEffect(() => {
+    const sync = () => setCanvasBackground(readThemes().colors.background);
+    const storage = (event: StorageEvent) => { if (event.key === themeStorageKey) sync(); };
+    window.addEventListener(themeEvent, sync); window.addEventListener("storage", storage);
+    return () => { window.removeEventListener(themeEvent, sync); window.removeEventListener("storage", storage); };
+  }, []);
   const canvasBackgroundRef = useRef(canvasBackground);
   canvasBackgroundRef.current = canvasBackground;
   const [filesOpen, setFilesOpen] = useState(false);
@@ -4726,9 +4732,7 @@ function Canvas() {
               {canvasBackground === "poles"
                 ? <CanvasPoles color="var(--design-grid, var(--design-border, #8a93a8))" />
                 : canvasBackground === "tiles"
-                ? <CanvasTiles
-                    dark="color-mix(in srgb, var(--design-canvas, #141210) 45%, #101114)"
-                    light="color-mix(in srgb, var(--design-canvas, #141210) 22%, #dde0e7)" />
+                ? <CanvasTiles dark="var(--design-tileDark, #121112)" light="var(--design-tileLight, #b1b3b8)" />
                 : canvasBackground !== "none" && <Background color="var(--design-grid, var(--design-border))" gap={canvasGridPitch}
                 size={canvasDotSize} lineWidth={canvasBackground === "grid" ? 1 : 1.5}
                 offset={canvasBackground === "dots" ? canvasDotOffset : 0}
@@ -4830,16 +4834,19 @@ function Canvas() {
         <section aria-label="Canvas">
           <h2>Canvas</h2>
           <label>Background <select aria-label="Canvas background" value={canvasBackground}
-            onChange={event => { const value = event.currentTarget.value as "dots" | "grid" | "poles" | "tiles" | "none";
+            onChange={event => { const value = event.currentTarget.value as CanvasBackground;
               setCanvasBackground(value);
-              try { localStorage.setItem("soundthing-canvas-background", value); } catch { /* private mode */ } }}>
+              try { localStorage.setItem("soundthing-canvas-background", value); } catch { /* private mode */ }
+              try { const theme = readThemes();
+                writeThemes({ ...theme, activeId: "custom", colors: { ...theme.colors, background: value } });
+              } catch { /* private mode */ } }}>
             <option value="grid">Grid</option>
             <option value="dots">Dots</option>
             <option value="poles">Poles</option>
             <option value="tiles">Tiles</option>
             <option value="none">None</option>
           </select></label>
-          <p>Dots sit exactly on the grid intersections; cards snap to the same intersections. Poles are thick round rails — cards sit on a pole row. Tiles is a checker-garage floor, one tile per snap square. None turns snapping off.</p>
+          <p>Dots sit exactly on the grid intersections; cards snap to the same intersections. Poles are thick round rails — cards sit on a pole row. Tiles is a checker-garage floor, one tile per snap square, in the theme Tile dark / Tile light colors (Theme editor above). The background is part of the theme, so choosing a theme switches it. None turns snapping off.</p>
         </section>
         <section className="midi-controls" aria-label="Metronome and recording">
           <h2>Metronome &amp; recording</h2>

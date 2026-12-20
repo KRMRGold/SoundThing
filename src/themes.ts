@@ -2,24 +2,34 @@ import { defaultAppearance } from "./appearanceDefaults";
 
 export const themeColors = [
   ["canvas","Canvas"], ["surface","Card surface"], ["panel","Control surface"], ["text","Text"], ["muted","Muted text"],
-  ["border","Border"], ["grid","Grid / dots"], ["accent","Sound accent"], ["effect","Effect accent"], ["modulation","Modulation accent"],
+  ["border","Border"], ["grid","Grid / dots"], ["tileDark","Tile dark"], ["tileLight","Tile light"], ["accent","Sound accent"], ["effect","Effect accent"], ["modulation","Modulation accent"],
   ["waveformColor","Waveform color"], ["waveformBackground","Waveform background"], ["knobLight","Knob gradient light"], ["knobDark","Knob gradient dark"],
   ["faderColor","Fader color"], ["sliderFill","Slider active fill"], ["sliderTrack","Slider track"], ["sliderHandle","Slider handle"],
   ["audioWire","Audio wire"], ["modulationWire","Modulation wire"], ["syncWire","Sync wire"], ["sidechainWire","Sidechain wire"], ["selectedCard","Selected card color"]
 ] as const;
 export type ThemeColor = typeof themeColors[number][0];
-export type Theme = Record<ThemeColor,string> & { gradient:boolean; knobGradient:boolean };
+export type CanvasBackground = "dots" | "grid" | "poles" | "tiles" | "none";
+export const canvasBackgrounds: CanvasBackground[] = ["dots","grid","poles","tiles","none"];
+export type Theme = Record<ThemeColor,string> & { gradient:boolean; knobGradient:boolean; background:CanvasBackground };
+// Themes saved before the background became part of the theme inherit the
+// workspace's legacy background choice instead of snapping back to dots.
+export function legacyCanvasBackground(): CanvasBackground {
+  try { const saved = localStorage.getItem("soundthing-canvas-background");
+    return canvasBackgrounds.includes(saved as CanvasBackground) ? saved as CanvasBackground : "dots";
+  } catch { return "dots"; }
+}
 export type SavedTheme = { id:string; name:string; colors:Theme };
 export type ThemeState = { activeId:string; colors:Theme; saved:SavedTheme[] };
 export const themeStorageKey = "soundthing-themes-v1";
 export const themeEvent = "soundthing-theme-change";
 export function normalizeTheme(value:unknown):Theme {
   const colors = Object.fromEntries(themeColors.map(([key])=>[key,defaultAppearance[key]])) as Record<ThemeColor,string>;
-  const result:Theme = {...colors,gradient:defaultAppearance.gradient,knobGradient:defaultAppearance.knobGradient};
+  const result:Theme = {...colors,gradient:defaultAppearance.gradient,knobGradient:defaultAppearance.knobGradient,background:legacyCanvasBackground()};
   if(value && typeof value==="object") {
     const source=value as Record<string,unknown>;
     for(const [key] of themeColors) if(typeof source[key]==="string" && /^#[0-9a-f]{6}$/i.test(source[key] as string)) result[key]=source[key] as string;
     for(const key of ["gradient","knobGradient"] as const) if(typeof source[key]==="boolean") result[key]=source[key] as boolean;
+    if(canvasBackgrounds.includes(source.background as CanvasBackground)) result.background=source.background as CanvasBackground;
   }
   return result;
 }
@@ -35,9 +45,9 @@ function appTheme(id:string,name:string,overrides:Partial<Theme>):AppTheme {
 }
 export const appThemes:AppTheme[] = [
   appTheme("original","Original",{}),
-  appTheme("midnight","Midnight",{canvas:"#0b0e17",surface:"#161c2c",panel:"#101524",text:"#e6ecf7",muted:"#93a3bd",border:"#2c3a58",grid:"#3d4f78",accent:"#8fb7ff",effect:"#8fe3c0",modulation:"#c3a6ff",waveformColor:"#9cc4ff",waveformBackground:"#0d1220",knobLight:"#33415e",knobDark:"#1a2236",faderColor:"#8fe3c0",sliderFill:"#8fb7ff",sliderTrack:"#2c3a58",sliderHandle:"#dbe8ff",audioWire:"#8fe3c0",modulationWire:"#c3a6ff",syncWire:"#ffd28f",sidechainWire:"#ff9d8f",selectedCard:"#8fb7ff"}),
-  appTheme("forest","Forest",{canvas:"#101410",surface:"#1d2620",panel:"#151c17",text:"#e8f0e4",muted:"#9db09a",border:"#3a4a3c",grid:"#4a5f4c",accent:"#d8b36a",effect:"#9fd8a8",modulation:"#8fc7c0",waveformColor:"#cfe3a0",waveformBackground:"#121a13",knobLight:"#3d4f3a",knobDark:"#222e24",faderColor:"#b7e3a8",sliderFill:"#9fd8a8",sliderTrack:"#33473a",sliderHandle:"#e2f5d8",audioWire:"#9fd8a8",modulationWire:"#8fc7c0",syncWire:"#d8b36a",sidechainWire:"#e08f6a",selectedCard:"#d8b36a"}),
-  appTheme("paper","Paper",{canvas:"#e8e2d4",surface:"#f7f2e7",panel:"#efe8d8",text:"#2b2620",muted:"#6f6455",border:"#c9bda6",grid:"#b3a284",accent:"#b05c2a",effect:"#3f7d4e",modulation:"#3a6ea5",waveformColor:"#b05c2a",waveformBackground:"#efe8d8",knobLight:"#d8cdb6",knobDark:"#a89a7e",faderColor:"#3f7d4e",sliderFill:"#3a6ea5",sliderTrack:"#c9bda6",sliderHandle:"#2b2620",audioWire:"#3f7d4e",modulationWire:"#3a6ea5",syncWire:"#8a5aa0",sidechainWire:"#c0392b",selectedCard:"#b05c2a",gradient:false}),
+  appTheme("midnight","Midnight",{canvas:"#0b0e17",surface:"#161c2c",panel:"#101524",text:"#e6ecf7",muted:"#93a3bd",border:"#2c3a58",grid:"#3d4f78",accent:"#8fb7ff",effect:"#8fe3c0",modulation:"#c3a6ff",waveformColor:"#9cc4ff",waveformBackground:"#0d1220",knobLight:"#33415e",knobDark:"#1a2236",faderColor:"#8fe3c0",sliderFill:"#8fb7ff",sliderTrack:"#2c3a58",sliderHandle:"#dbe8ff",audioWire:"#8fe3c0",modulationWire:"#c3a6ff",syncWire:"#ffd28f",sidechainWire:"#ff9d8f",selectedCard:"#8fb7ff",tileDark:"#0d1220",tileLight:"#aebbd2"}),
+  appTheme("forest","Forest",{canvas:"#101410",surface:"#1d2620",panel:"#151c17",text:"#e8f0e4",muted:"#9db09a",border:"#3a4a3c",grid:"#4a5f4c",accent:"#d8b36a",effect:"#9fd8a8",modulation:"#8fc7c0",waveformColor:"#cfe3a0",waveformBackground:"#121a13",knobLight:"#3d4f3a",knobDark:"#222e24",faderColor:"#b7e3a8",sliderFill:"#9fd8a8",sliderTrack:"#33473a",sliderHandle:"#e2f5d8",audioWire:"#9fd8a8",modulationWire:"#8fc7c0",syncWire:"#d8b36a",sidechainWire:"#e08f6a",selectedCard:"#d8b36a",tileDark:"#10160f",tileLight:"#b7c4ae"}),
+  appTheme("paper","Paper",{canvas:"#e8e2d4",surface:"#f7f2e7",panel:"#efe8d8",text:"#2b2620",muted:"#6f6455",border:"#c9bda6",grid:"#b3a284",accent:"#b05c2a",effect:"#3f7d4e",modulation:"#3a6ea5",waveformColor:"#b05c2a",waveformBackground:"#efe8d8",knobLight:"#d8cdb6",knobDark:"#a89a7e",faderColor:"#3f7d4e",sliderFill:"#3a6ea5",sliderTrack:"#c9bda6",sliderHandle:"#2b2620",audioWire:"#3f7d4e",modulationWire:"#3a6ea5",syncWire:"#8a5aa0",sidechainWire:"#c0392b",selectedCard:"#b05c2a",tileDark:"#cbbfa5",tileLight:"#fffaf0",gradient:false}),
 ];
 export const isAppThemeId = (id:string) => appThemes.some(theme=>theme.id===id);
 export function appThemeCode(name:string,colors:Theme):string {
@@ -49,7 +59,7 @@ export function appThemeCode(name:string,colors:Theme):string {
   return `appTheme(${JSON.stringify(id)},${JSON.stringify(clean)},{${body}}),`;
 }
 export function readThemes():ThemeState {
-  const fallback:ThemeState={activeId:"original",colors:normalizeTheme(defaultAppearance),saved:[]};
+  const fallback:ThemeState={activeId:"original",colors:{...normalizeTheme(defaultAppearance),background:legacyCanvasBackground()},saved:[]};
   try {
     const raw=JSON.parse(localStorage.getItem(themeStorageKey)??"null");
     if(!raw || typeof raw!=="object") return fallback;

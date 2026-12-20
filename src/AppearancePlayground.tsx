@@ -42,6 +42,7 @@ const ranges = [
   ["columns","Arrange columns",1,5,1,defaultAppearance.columns,""],
   ["knobColumns","Effect knob columns",1,10,1,defaultAppearance.knobColumns,""],
   ["padHeight","Drum pad height",28,96,1,defaultAppearance.padHeight,"px"],
+  ["padWidth","Drum pad width",36,140,1,defaultAppearance.padWidth,"px"],
   ["padGap","Drum pad gap",0,14,1,defaultAppearance.padGap,"px"],
   ["shadow","Shadow strength",0,70,5,defaultAppearance.shadow,"%"],
   ["gridPitch","Grid spacing",42,168,6,defaultAppearance.gridPitch,"px"],
@@ -52,10 +53,10 @@ type RangeKey = typeof ranges[number][0];
 type Appearance = Record<ColorKey,string> & Record<RangeKey,number> & { gradient: boolean; knobGradient: boolean; stacked: boolean; background: "dots" | "grid" | "poles" | "tiles" | "none"; wires: boolean };
 const defaults: Appearance = { ...defaultAppearance, background: "dots", barPadding: 6 };
 const palettes: Record<string,Partial<Appearance>> = {
-  Midnight: {canvas:"#10131b",surface:"#212631",panel:"#171d27",text:"#e9eff9",muted:"#9aa9bd",border:"#424d61",grid:"#3d4f78",accent:"#94b9f2",effect:"#91d5b8",modulation:"#c4acf0"},
-  Plum: {canvas:"#17121b",surface:"#34273a",panel:"#241c2b",text:"#f3e8f3",muted:"#bea9c1",border:"#66516e",grid:"#7a5f82",accent:"#e1a1bf",effect:"#a9c9a6",modulation:"#bba9e4"},
-  Paper: {canvas:"#e3dfd5",surface:"#f5f1e8",panel:"#eae3d7",text:"#302c27",muted:"#62594e",border:"#aaa090",grid:"#97876c",accent:"#89542d",effect:"#477c62",modulation:"#527a9d"},
-  Graphite: {canvas:"#141414",surface:"#292929",panel:"#1d1d1d",text:"#ededed",muted:"#b3b3b3",border:"#535353",grid:"#6e6e6e",accent:"#d0d0d0",effect:"#b3d0b7",modulation:"#a4bfd5"}
+  Midnight: {canvas:"#10131b",surface:"#212631",panel:"#171d27",text:"#e9eff9",muted:"#9aa9bd",border:"#424d61",grid:"#3d4f78",tileDark:"#10131b",tileLight:"#aebbd2",accent:"#94b9f2",effect:"#91d5b8",modulation:"#c4acf0"},
+  Plum: {canvas:"#17121b",surface:"#34273a",panel:"#241c2b",text:"#f3e8f3",muted:"#bea9c1",border:"#66516e",grid:"#7a5f82",tileDark:"#17121b",tileLight:"#cdb4d4",accent:"#e1a1bf",effect:"#a9c9a6",modulation:"#bba9e4"},
+  Paper: {canvas:"#e3dfd5",surface:"#f5f1e8",panel:"#eae3d7",text:"#302c27",muted:"#62594e",border:"#aaa090",grid:"#97876c",tileDark:"#c9bda6",tileLight:"#fbf7ec",accent:"#89542d",effect:"#477c62",modulation:"#527a9d"},
+  Graphite: {canvas:"#141414",surface:"#292929",panel:"#1d1d1d",text:"#ededed",muted:"#b3b3b3",border:"#535353",grid:"#6e6e6e",tileDark:"#141414",tileLight:"#c9c9c9",accent:"#d0d0d0",effect:"#b3d0b7",modulation:"#a4bfd5"}
 };
 function loadAppearance(): Appearance {
   const next = {...defaults,...readThemes().colors};
@@ -315,7 +316,14 @@ function Playground() {
         </div>
         {storageNotice&&<small role="status">{storageNotice}</small>}
         {tab==="theme" ? <div role="tabpanel" aria-label="Theme controls">
-        <p className="playground-tab-note">Colors and gradients — these save into a theme.</p>
+        <p className="playground-tab-note">Colors, gradients and canvas background — these save into a theme.</p>
+        <section><h2>Canvas background</h2>
+          <div className="playground-check"><label>Background <select aria-label="Canvas background" value={appearance.background}
+            onChange={e=>update("background",e.target.value as Appearance["background"])}>
+            <option value="dots">Dots</option><option value="grid">Grid</option><option value="poles">Poles</option><option value="tiles">Tiles</option><option value="none">None</option>
+          </select></label>{resetButton("background","Canvas background")}</div>
+          <small>Part of the theme: choosing a theme in the workspace switches the canvas to its background. Tiles is a checker floor in the Tile dark / Tile light colors below; grid spacing is in the UI tab.</small>
+        </section>
         <section><h2>Palettes &amp; colors</h2><div className="playground-presets">{Object.entries(palettes).map(([name,palette])=><button key={name} className="toolbar-button" onClick={()=>setAppearance(current=>({...current,...palette}))}>{name}</button>)}</div>
           {colors.map(([key,label])=><div className="playground-color" key={key}><label htmlFor={`playground-color-${key}`}>{label}</label><input id={`playground-color-${key}`} type="color" aria-label={label} value={appearance[key]} onChange={e=>update(key,e.target.value)}/><span>{appearance[key]}</span>{resetButton(key,label)}</div>)}
           {checks.slice(0,2).map(checkRow)}
@@ -326,13 +334,6 @@ function Playground() {
         </section>
         </div> : <div role="tabpanel" aria-label="UI controls">
         <p className="playground-tab-note">Sizes, spacing and layout — UI only, not saved into a theme. Use Export design to keep them.</p>
-        <section><h2>Canvas</h2>
-          <div className="playground-check"><label>Background <select aria-label="Canvas background" value={appearance.background}
-            onChange={e=>update("background",e.target.value as Appearance["background"])}>
-            <option value="dots">Dots</option><option value="grid">Grid</option><option value="poles">Poles</option><option value="tiles">Tiles</option><option value="none">None</option>
-          </select></label>{resetButton("background","Canvas background")}</div>
-          <small>Grid / dots color is in the Theme tab. Spacing previews here; the workspace snap pitch stays 84px; dots sit on grid intersections; poles are thick round rails cards sit on; tiles is a checker floor, one tile per spacing square.</small>
-        </section>
         <section><h2>Components</h2>
           <div className="playground-components">
             <div className="component-row"><span>Header</span>
@@ -440,9 +441,7 @@ function Playground() {
                 {appearance.background==="poles"
                   ? <CanvasPoles color={appearance.grid} pitch={appearance.gridPitch*4}/>
                   : appearance.background==="tiles"
-                  ? <CanvasTiles pitch={appearance.gridPitch}
-                      dark={`color-mix(in srgb, ${appearance.canvas} 45%, #101114)`}
-                      light={`color-mix(in srgb, ${appearance.canvas} 22%, #dde0e7)`}/>
+                  ? <CanvasTiles pitch={appearance.gridPitch} dark={appearance.tileDark} light={appearance.tileLight}/>
                   : appearance.background!=="none"&&<Background gap={appearance.gridPitch} color={appearance.grid} size={canvasDotSize} lineWidth={appearance.background==="grid"?1:1.5}
                   offset={appearance.background==="dots"?-(appearance.gridPitch-canvasDotSize)/2:0}
                   variant={appearance.background==="grid"?BackgroundVariant.Lines:BackgroundVariant.Dots}/>}<Controls showInteractive={false}/>

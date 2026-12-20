@@ -138,7 +138,7 @@ test("accepted card appearance is the live and playground default", async ({page
   await page.goto("/?playground=1");
   await page.getByRole("button",{name:"Reset appearance",exact:true}).click();
   await page.getByRole("tab",{name:"UI",exact:true}).click();
-  for(const [name,value] of [["Card width","530"],["Minimum card height","100"],["Card padding","9"],["Corner radius","0"],["Knob diameter","34"],["Button height","28"],["Waveform height","80"],["Label size","11"],["Card spacing","20"],["Arrange columns","5"],["Effect knob columns","5"],["Drum pad height","75"],["Drum pad gap","0"],["Shadow strength","35"]]){
+  for(const [name,value] of [["Card width","530"],["Minimum card height","100"],["Card padding","9"],["Corner radius","0"],["Knob diameter","34"],["Button height","28"],["Waveform height","80"],["Label size","11"],["Card spacing","20"],["Arrange columns","5"],["Effect knob columns","5"],["Drum pad height","75"],["Drum pad width","86"],["Drum pad gap","0"],["Shadow strength","35"]]){
     await expect(page.getByRole("slider",{name,exact:true})).toHaveValue(value);
   }
   const sample=page.getByRole("article",{name:"Sound",exact:true});
@@ -155,6 +155,23 @@ test("accepted card appearance is the live and playground default", async ({page
   await expect.poll(measuredPadHeight).toBe(28);
   await padHeight.fill("75");
   await expect.poll(measuredPadHeight).toBe(75);
+  // Pad width is a real width too; wide pads grow the rack instead of
+  // overlapping the side panel.
+  const padWidth=page.getByRole("slider",{name:"Drum pad width",exact:true});
+  const measuredPadWidth=()=>rack.locator(".drum-pads button").first().evaluate(el=>(el as HTMLElement).offsetWidth);
+  await expect.poll(measuredPadWidth).toBe(86);
+  await padWidth.fill("64");
+  await expect.poll(measuredPadWidth).toBe(64);
+  await padWidth.fill("120");
+  await expect.poll(measuredPadWidth).toBe(120);
+  const padRight=(await rack.locator(".drum-pads").boundingBox())!;
+  const sideLeft=(await rack.locator(".rack-side").boundingBox())!;
+  expect(padRight.x+padRight.width).toBeLessThanOrEqual(sideLeft.x+1);
+  expect(sideLeft.x-(padRight.x+padRight.width)).toBeLessThan(24); // no blank gap: rack follows pad width
+  await padWidth.fill("86");
+  await expect.poll(measuredPadWidth).toBe(86);
+  // Left panel a little wider than the old 250px.
+  await expect(page.locator(".playground-sidebar")).toHaveCSS("width","290px");
   // Effect knob columns go up to 10 in the playground.
   const knobColumns=page.getByRole("slider",{name:"Effect knob columns",exact:true});
   await expect(knobColumns).toHaveAttribute("max","10");
@@ -195,6 +212,9 @@ test("save and switch a theme from the playground and workspace settings",async(
   await page.goto("/?playground=1");
   await page.getByLabel("Card surface",{exact:true}).fill("#334455");
   await page.getByLabel("Waveform background",{exact:true}).fill("#112233");
+  await page.getByLabel("Tile dark",{exact:true}).fill("#123456");
+  await page.getByLabel("Tile light",{exact:true}).fill("#fedcba");
+  await page.getByLabel("Canvas background",{exact:true}).selectOption("tiles");
   await page.getByRole("textbox",{name:"Theme name",exact:true}).fill("My blue theme");
   await page.getByRole("button",{name:"Make theme",exact:true}).click();
   await expect(page.locator(".playground-sidebar [role=status]")).toContainText("Theme saved");
@@ -205,6 +225,10 @@ test("save and switch a theme from the playground and workspace settings",async(
   await expect(select).toHaveValue("original");
   await select.selectOption({label:"My blue theme"});
   await expect(page.locator(".canvas-wrap .sound-thing").first()).toHaveCSS("background-image",/rgb\(51, 68, 85\)/);
+  // Background + tile colors came with the theme.
+  await expect(page.getByLabel("Canvas background",{exact:true})).toHaveValue("tiles");
+  await expect(page.locator(".canvas-wrap .canvas-tiles")).toHaveCSS("background-image",/rgb\(18, 52, 86\)/);
+  await expect(page.locator(".canvas-wrap .canvas-tiles")).toHaveCSS("background-image",/rgb\(254, 220, 186\)/);
   await page.reload();
   await page.getByRole("button",{name:"Settings",exact:true}).click();
   await expect(select.locator("option:checked")).toHaveText("My blue theme");
@@ -217,6 +241,7 @@ test("save and switch a theme from the playground and workspace settings",async(
   await expect(select.locator("option:checked")).toHaveText("My second theme");
   await page.getByRole("button",{name:"Reset appearance",exact:true}).click();
   await expect(select).toHaveValue("original");
+  await expect(page.getByLabel("Canvas background",{exact:true})).toHaveValue("dots");
   await expect(page.getByRole("button",{name:"Delete my theme",exact:true})).toHaveCount(0);
   await select.selectOption({label:"Midnight"});
   await expect(select).toHaveValue("midnight");
@@ -245,17 +270,19 @@ test("sample trim and fade knobs support normal bookmark controls",async({page})
 
 test("playground canvas background previews dots, grid, poles, tiles and none with color and spacing",async({page})=>{
   await page.goto("/?playground=1");
-  await page.getByRole("tab",{name:"UI",exact:true}).click();
+  // Background choice lives in the Theme tab (it saves into a theme).
   const background=page.getByLabel("Canvas background",{exact:true});
   await expect(background).toHaveValue("dots");
   const pattern=page.locator(".playground-canvas .react-flow__background pattern");
   await expect(pattern).toHaveCount(1);
+  await page.getByRole("tab",{name:"UI",exact:true}).click();
   const spacing=page.getByLabel("Grid spacing",{exact:true});
   const patternWidth=async()=>Number(await pattern.first().getAttribute("width"));
   const beforeWidth=await patternWidth();
   await spacing.fill("126");
   // Pattern width is grid pitch scaled by the current zoom (0.62 initially).
   await expect.poll(patternWidth).toBeGreaterThan(beforeWidth*1.4);
+  await page.getByRole("tab",{name:"Theme",exact:true}).click();
   await background.selectOption("grid");
   await expect(page.locator(".playground-canvas .react-flow__background path")).not.toHaveCount(0);
   await background.selectOption("poles");
@@ -263,18 +290,20 @@ test("playground canvas background previews dots, grid, poles, tiles and none wi
   await background.selectOption("tiles");
   await expect(page.locator(".playground-canvas .canvas-tiles")).toHaveCount(1);
   await expect(page.locator(".playground-canvas .canvas-tiles")).toHaveCSS("background-image",/conic-gradient/);
+  // The two tile colors are theme colors, chosen right here.
+  await page.getByLabel("Tile dark",{exact:true}).fill("#123456");
+  await page.getByLabel("Tile light",{exact:true}).fill("#fedcba");
+  await expect(page.locator(".playground-canvas .canvas-tiles")).toHaveCSS("background-image",/rgb\(18, 52, 86\)/);
+  await expect(page.locator(".playground-canvas .canvas-tiles")).toHaveCSS("background-image",/rgb\(254, 220, 186\)/);
   await background.selectOption("none");
   await expect(page.locator(".playground-canvas .react-flow__background")).toHaveCount(0);
   await expect(page.locator(".playground-canvas .canvas-pole")).toHaveCount(0);
   await expect(page.locator(".playground-canvas .canvas-tiles")).toHaveCount(0);
-  // Grid color is a theme color, editable in the playground Theme tab.
-  await page.getByRole("tab",{name:"Theme",exact:true}).click();
   await expect(page.getByLabel("Grid / dots",{exact:true})).toBeVisible();
   // Preview cards match the app: no giant letter badges.
   await expect(page.locator(".playground-canvas .object-mark")).toHaveCount(0);
   // Preview-only: reload keeps the choice, workspace is untouched.
   await page.reload();
-  await page.getByRole("tab",{name:"UI",exact:true}).click();
   await expect(page.getByLabel("Canvas background",{exact:true})).toHaveValue("none");
 });
 
@@ -284,7 +313,9 @@ test("playground Theme and UI tabs separate theme saves from UI design",async({p
   const uiTab=page.getByRole("tab",{name:"UI",exact:true});
   await expect(themeTab).toHaveAttribute("aria-selected","true");
   // Theme tab: palettes, colors, Make theme. No UI sizes.
-  await expect(page.getByText("Colors and gradients — these save into a theme.")).toBeVisible();
+  await expect(page.getByText("Colors, gradients and canvas background — these save into a theme.")).toBeVisible();
+  await expect(page.getByLabel("Canvas background",{exact:true})).toBeVisible();
+  await expect(page.getByLabel("Tile dark",{exact:true})).toBeAttached();
   await expect(page.getByRole("button",{name:"Midnight",exact:true})).toBeVisible();
   await expect(page.getByLabel("Card surface",{exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:"Make theme",exact:true})).toBeVisible();
@@ -296,7 +327,8 @@ test("playground Theme and UI tabs separate theme saves from UI design",async({p
   await expect(uiTab).toHaveAttribute("aria-selected","true");
   await expect(page.getByText(/UI only, not saved into a theme/)).toBeVisible();
   await expect(page.getByRole("slider",{name:"Card width",exact:true})).toBeVisible();
-  await expect(page.getByLabel("Canvas background",{exact:true})).toBeVisible();
+  await expect(page.getByRole("slider",{name:"Drum pad width",exact:true})).toBeAttached();
+  await expect(page.getByLabel("Canvas background",{exact:true})).toHaveCount(0);
   await expect(page.getByRole("button",{name:"Export design",exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:"Make theme",exact:true})).toHaveCount(0);
   await expect(page.getByLabel("Preview canvas")).toBeVisible();
