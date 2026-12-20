@@ -820,7 +820,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
   touch-action: none;
   user-select: none;
 }
-.waveform-editor.waveform-expanded { height: 180px; }
+.waveform-editor.waveform-expanded { height: max(180px, calc(var(--design-waveform, 120px) * 2.25)); }
 .waveform-editor[data-playing] { box-shadow: inset 0 0 0 1px #c18d5c; }
 .waveform-samples {
   position: absolute;
@@ -1333,6 +1333,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .appearance-playground[data-stacked=true] .playground-canvas :is(.card-performance,.sample-trim,.card-mix) .card-knob-body { grid-area:auto; }
 .appearance-playground[data-stacked=false] .playground-canvas :is(.card-performance,.sample-trim,.card-mix) .card-knob-body { grid-area:1 / 2 / 3; }
 .playground-canvas .waveform-editor:not(.waveform-expanded) { height:var(--pg-waveform); }
+.playground-canvas .waveform-editor.waveform-expanded { height:max(180px,calc(var(--pg-waveform) * 2.25)); }
 .playground-canvas .waveform-selection { background:color-mix(in srgb,var(--pg-accent) 15%,transparent); border-color:var(--pg-accent); }
 .playground-canvas .drum-pads { gap:var(--pg-padGap); grid-template-columns:repeat(4,var(--pg-padWidth)); }
 .playground-canvas .drum-pads button { height:var(--pg-padHeight); background:var(--pg-panel); border-color:var(--pg-border); color:var(--pg-text); }
