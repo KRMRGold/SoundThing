@@ -83,7 +83,7 @@ import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, effectPar
 import { acceptsModulation, defaultLfo, defaultPattern, modulationRouteKey, modulationTargetKey, parameterRegistry, targetParameters,
   type ModulationRoute, type ModulationTarget, type ModulatorSettings, type ParameterId, type StoredModulator } from "./audio/modulation";
 import { defaultReverb, type ReverbImpulse } from "./audio/reverb";
-import { appendCard, canvasDotOffset, canvasDotSize, canvasGridPitch, constrainCardMoves, defaultCardWidth, separateMeasuredCards, snapCardsToGrid, snapCardsToPoles, snapToGrid, snapToPoles, canvasPolePitch } from "./cardLayout";
+import { appendCard, canvasDotOffset, canvasDotSize, canvasGridPitch, constrainCardMoves, defaultCardWidth, wideCardWidth, separateMeasuredCards, snapCardsToGrid, snapCardsToPoles, snapToGrid, snapToPoles, canvasPolePitch } from "./cardLayout";
 import { EditHistory, type HistoryDirection } from "./editHistory";
 import { defaultInstrument, normalizeInstrumentSettings, type InstrumentSettings } from "./audio/instrumentSettings";
 import { normalizeDrumRack, padsPerPage, padVoiceSettings, rackPadCount, rackPadSequence, rackSlice, sameRackVoiceSettings, sliceRack, type DrumRackSettings } from "./audio/drumRack";
@@ -2927,7 +2927,7 @@ function Canvas() {
       ...original,
       id: crypto.randomUUID(),
       selected: original.data.rack ? false : original.selected,
-      position: { x: original.position.x + defaultCardWidth + 40, y: original.position.y + 45 },
+      position: { x: original.position.x + (original.measured?.width ?? wideCardWidth) + 40, y: original.position.y + 45 },
       data: {
         ...original.data,
         ...(keepSettings ? {} : { playbackRate: 1, volumeDb: -6, loop: false, bookmarks: undefined, samplePitch: undefined, loopCrossfadeMs: undefined }),
@@ -3025,7 +3025,7 @@ function Canvas() {
     if (!original || !original.data.sourceId || original.data.rack || original.data.pattern || original.data.sequencer || operationInProgress.current) return;
     const copy: SoundThingNode = {
       id: crypto.randomUUID(), type: "soundThing", selected: true,
-      position: { x: original.position.x + defaultCardWidth + 40, y: original.position.y + 45 },
+      position: { x: original.position.x + (original.measured?.width ?? wideCardWidth) + 40, y: original.position.y + 45 },
       data: { ...original.data, instrument: original.data.instrument ?? defaultInstrument,
         midiBindings: undefined, playing: false, paused: false },
     };
@@ -3045,7 +3045,7 @@ function Canvas() {
     const rack = sliceRack(initial, range.sampleStart, range.sampleEnd, audio);
     const copy: SoundThingNode = {
       id: crypto.randomUUID(), type: "soundThing", selected: true,
-      position: { x: original.position.x + defaultCardWidth + 40, y: original.position.y + 45 },
+      position: { x: original.position.x + (original.measured?.width ?? wideCardWidth) + 40, y: original.position.y + 45 },
       data: { ...original.data, ...range, duration: audio.duration, volumeDb: original.data.volumeDb, tempo: undefined, instrument: undefined, samplePitch: undefined,
         fadeIn: undefined, fadeOut: undefined, fadeInCurve: undefined, fadeOutCurve: undefined, loopCrossfadeMs: undefined,
         parts: undefined, overdubs: undefined, midiBindings: undefined,
@@ -3562,7 +3562,7 @@ function Canvas() {
       const card = makeNode({ id: crypto.randomUUID(), sourceId: audio.sourceId, sourceName: audio.sourceName,
         duration: audio.duration, waveform: audio.waveform,
         ...normalizePlaybackSettings({ loop: true }, audio.duration),
-        position: position ?? { x: original.position.x + defaultCardWidth + 40, y: original.position.y + 45 } });
+        position: position ?? { x: original.position.x + (original.measured?.width ?? wideCardWidth) + 40, y: original.position.y + 45 } });
       editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node),
         { ...card, selected: true, data: { ...card.data, parts: parts.length <= maxParts ? parts : undefined } }));
       setMessage("");
@@ -3748,17 +3748,17 @@ function Canvas() {
     const origin = { x: center.x - defaultCardWidth / 2, y: center.y - 180 };
     const candidates = [
       origin,
-      { x: origin.x - defaultCardWidth - 30, y: origin.y },
-      { x: origin.x + defaultCardWidth + 30, y: origin.y },
+      { x: origin.x - wideCardWidth - 40, y: origin.y },
+      { x: origin.x + wideCardWidth + 40, y: origin.y },
       { x: origin.x, y: origin.y - 450 },
       { x: origin.x, y: origin.y + 450 },
     ];
     return candidates.find((position) => {
       const top = flowToScreenPosition(position);
-      const right = flowToScreenPosition({ x: position.x + defaultCardWidth, y: position.y + 310 });
+      const right = flowToScreenPosition({ x: position.x + wideCardWidth, y: position.y + 310 });
       return top.x >= 12 && top.y >= 112 && right.x <= window.innerWidth - 12 && right.y <= window.innerHeight - 44
         && nodesRef.current.every((node) => (
-          position.x + defaultCardWidth + 16 <= node.position.x || node.position.x + (node.measured?.width ?? defaultCardWidth) + 16 <= position.x
+          position.x + wideCardWidth + 16 <= node.position.x || node.position.x + (node.measured?.width ?? wideCardWidth) + 16 <= position.x
           || position.y + 436 <= node.position.y || node.position.y + (node.measured?.height ?? 420) + 16 <= position.y
         ));
     }) ?? { x: origin.x + 24, y: origin.y + 24 };
@@ -4586,6 +4586,7 @@ function Canvas() {
                 // Estimates let visible-only rendering cull (and the minimap
                 // place) cards before they have ever been measured on screen.
                 initialWidth: node.data.rack ? defaultCardWidth + 270
+                  : node.data.sourceId && !node.data.narrowLayout ? wideCardWidth
                   : node.data.sourceId || node.data.effect || node.data.modulator || node.data.pattern || node.data.sequencer
                   ? defaultCardWidth : defaultCardWidth * 1.2,
                 // Empty Pattern/Sequencer cards are ~210 tall; estimating

@@ -117,15 +117,15 @@ test("browses subfolders, exports a faded WAV safely and reloads an editable car
   expect(await page.evaluate(() => window.__soundthingTest!.inspectEngine().sources.length)).toBe(1);
 
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Reverb");
+  // Fit View can park cards under the overlaying Files panel (the wider
+  // sound cards widen the fit bounds), so drag and select with the
+  // panel closed, then reopen it to save.
+  await files.getByRole("button", { name: "Close files" }).click();
   await page.getByRole("button", { name: "Fit View" }).click();
   const reverb = page.getByRole("article", { name: "Reverb 1", exact: true });
   await copies.first().getByLabel("Drag selected audio", { exact: true })
     .dragTo(reverb.getByRole("group", { name: "Impulse response drop target" }));
   await expect(reverb.getByRole("combobox", { name: "Impulse response" }).locator("option:checked")).toHaveText("tones.wav");
-  // Fit View can park the Reverb heading under the overlaying Files panel,
-  // so select it with the panel closed, then reopen the panel to save.
-  await files.getByRole("button", { name: "Close files" }).click();
-  await page.getByRole("button", { name: "Fit View" }).click();
   await reverb.locator(".sound-thing-heading strong").click();
   await openFiles(page);
   await files.getByRole("button", { name: "Save card…" }).click();

@@ -1,5 +1,9 @@
 # SoundThing test record
 
+## Candidate 0.180.0 — CI #335 fix (wide-card placement, demo fit)
+
+Local worktree based on `4a604a9`. The six #335 failures reproduced locally on current main (40 passed / 6 failed across the six files). Root cause: 0.177 wide sound cards (614px) with placement math still assuming 530px, plus demo columns widened to 672px pushing the demo fit zoom to 0.376 (overview tiles) at 1440x1000. After the fix: typecheck, 166 unit tests, production build, the six named e2e tests, and overview/scenes/arrangeLayout/recentFiles/fixBundle/bundle0146 (23 tests) pass locally. Full e2e suite not run locally; hosted CI is that proof.
+
 ## Candidate 0.177.0 — scenes, Sound layout and loop recording
 
 Local Windows checkout based on `6f157d0`. TypeScript, 166 unit tests and the Vite build passed. Vite warned that the main bundle exceeded 500 kB. Production Brave smoke at 1366 × 768 showed the Scenes panel and a 614 × 728 demo bass card with no horizontal overflow. Older projects with closely spaced cards can retain the narrower layout.

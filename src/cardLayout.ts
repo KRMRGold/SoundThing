@@ -59,6 +59,11 @@ export function snapCardsToGrid<T extends Card>(cards: T[], moving: Set<string>,
     : card);
 }
 export const defaultCardWidth = defaultAppearance.width;
+// Sample cards render one grid pitch wider than the base width (0.177
+// wide layout, unless narrowLayout keeps a tightly spaced project at
+// base width). Placement math that assumes base width parks neighbours
+// 84px inside a wide card, covering its heading/ports (CI #335).
+export const wideCardWidth = defaultCardWidth + canvasGridPitch;
 // Unmeasured-card height estimate for placement. The merged sound card
 // is ~766px tall; the old 400 estimate made multi-drop placement stack
 // cards vertically (down-shift looked cheaper than right-shift), so a
@@ -70,7 +75,7 @@ function bounds(card: Card, position = card.position): Bounds {
   return {
     left: position.x,
     top: position.y,
-    right: position.x + (card.measured?.width ?? defaultCardWidth),
+    right: position.x + (card.measured?.width ?? wideCardWidth),
     bottom: position.y + (card.measured?.height ?? defaultCardHeight),
   };
 }
@@ -102,7 +107,12 @@ function nearestOpenPosition(card: Card, others: Bounds[]) {
     { x: 0, y: other.bottom + cardGap - box.top },
     { x: 0, y: other.top - cardGap - box.bottom },
   ]);
-  shifts.sort((a, b) => Math.abs(a.x) + Math.abs(a.y) - Math.abs(b.x) - Math.abs(b.y));
+  // Prefer side-by-side over stacking below: cards wire and drag
+  // horizontally, and a card stacked below a tall sound card makes
+  // reveal pan the sound card's heading off-screen (CI #335, where
+  // the wider/shorter sound card made the down-shift the cheaper one).
+  const cost = (shift: Point) => Math.abs(shift.x) + 2 * Math.abs(shift.y);
+  shifts.sort((a, b) => cost(a) - cost(b));
   const shift = shifts.find((candidate) => canPlace(box, others, candidate, cardGap));
   return shift ? { x: card.position.x + shift.x, y: card.position.y + shift.y } : card.position;
 }
