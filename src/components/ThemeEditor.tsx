@@ -56,8 +56,7 @@ export default function ThemeEditor() {
     } catch(error){setNotice(error instanceof Error?error.message:"Could not import that theme.");}
   }
   const original=normalizeTheme(undefined);
-  return <section className="theme-editor" aria-label="Theme">
-    <h2>Theme</h2>
+  return <div className="theme-editor" aria-label="Theme">
     <label>Theme <select aria-label="Active theme" value={state.activeId} onChange={event=>select(event.currentTarget.value)}>
       <optgroup label="App themes">{appThemes.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</optgroup>
       <option value="custom" disabled>Custom (unsaved)</option>
@@ -76,11 +75,10 @@ export default function ThemeEditor() {
     </div>
     <label>Include theme in saved projects <input type="checkbox" aria-label="Include theme in saved projects" checked={includeTheme}
       onChange={event=>{setIncludeTheme(event.currentTarget.checked);setIncludeThemeInProject(event.currentTarget.checked);}}/></label>
-    <p>Saved projects carry a snapshot of the current theme, so sharing a project shares its look. Opening one offers its theme — your own theme is never replaced without asking. Export/import moves a single theme as JSON for backup or sharing.</p>
+    <p>Projects carry their theme; opening one offers it, never replaces yours silently.</p>
     {notice&&<p role="status">{notice}</p>}
-    <p>Canvas tiled puts a checker floor (Tile dark / Tile light in the editor below) behind the grid, dots or poles overlay — with None, just the tiles.</p>
     <details><summary>Theme editor</summary>
-      <p>App themes ship with SoundThing and can't be deleted; editing one makes an unsaved custom copy. My themes are saved in this browser only.</p>
+      <p>Editing an app theme makes a custom copy. My themes live in this browser.</p>
       {themeColors.map(([key,label])=><div className="theme-color-row" key={key}>
         <label htmlFor={`theme-color-${key}`}>{label}</label><input id={`theme-color-${key}`} type="color" aria-label={label} value={state.colors[key]} onChange={event=>edit(key,event.currentTarget.value)}/>
         <button type="button" aria-label={`Reset ${label}`} title="Reset to Original" disabled={state.colors[key]===original[key]} onClick={()=>edit(key,original[key])}>↶</button>
@@ -97,5 +95,5 @@ export default function ThemeEditor() {
       {state.saved.some(item=>item.id===state.activeId)&&<button className="toolbar-button" onClick={()=>change({...state,activeId:"custom",saved:state.saved.filter(item=>item.id!==state.activeId)})}>Delete my theme</button>}
       {isAppThemeId(state.activeId)&&<p>“{appThemes.find(item=>item.id===state.activeId)?.name}” is an app theme — it can't be deleted or overwritten here.</p>}
     </details>
-  </section>;
+  </div>;
 }

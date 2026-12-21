@@ -75,7 +75,7 @@ test("wheel zooms hovering a card, WASD pans, Arrange groups by named color", as
   await expect(page.getByRole("textbox", { name: "Group name for blue" })).toHaveValue("Drums");
 });
 
-test("Settings: New, Save and Save As first, theme editor closed", async ({ page }) => {
+test("Settings: grouped Project/Appearance/Audio/System cards, Save first, theme editor closed", async ({ page }) => {
   await page.goto("/");
   await readyCanvas(page);
   await page.getByRole("button", { name: "Sound", exact: true }).click();
@@ -87,8 +87,23 @@ test("Settings: New, Save and Save As first, theme editor closed", async ({ page
   await expect(buttons.nth(2)).toHaveText("Save As");
   const themeDetails = panel.locator(".theme-editor details");
   await expect(themeDetails).not.toHaveAttribute("open", "");
-  // Project section is the first section in Settings.
-  const firstSection = panel.locator("section").first();
-  await expect(firstSection).toHaveAttribute("aria-label", "Project");
-  await page.screenshot({ path: "../../your_files/soundthing-settings-save-first.png" });
+  // Grouped cards in order; Project first.
+  const groups = panel.locator(".settings-group");
+  await expect(groups).toHaveCount(4);
+  for (const [index, label] of ["Project", "Appearance", "Audio", "System"].entries())
+    await expect(groups.nth(index)).toHaveAttribute("aria-label", label);
+  // Storage merged into System (protect + clean together, not split).
+  const system = panel.getByRole("region", { name: "System" });
+  await expect(system.getByRole("button", { name: /Protect local storage|Storage protected/ })).toBeVisible();
+  await expect(system.getByRole("button", { name: "Clean unused audio", exact: true })).toBeVisible();
+  await expect(panel.getByRole("region", { name: "Project" })
+    .getByRole("button", { name: /Protect local storage/ })).toHaveCount(0);
+  // Background is a segmented control in Appearance.
+  const appearance = panel.getByRole("region", { name: "Appearance" });
+  await appearance.locator('.settings-segmented [data-background="poles"]').click();
+  await expect(appearance.locator('.settings-segmented [data-background="poles"]'))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".canvas-wrap .canvas-pole").first()).toBeAttached();
+  await appearance.locator('.settings-segmented [data-background="dots"]').click();
+  await page.screenshot({ path: "../../your_files/soundthing-settings-grouped.png" });
 });

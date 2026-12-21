@@ -6500,7 +6500,7 @@ function Canvas() {
       </section>
       {settingsOpen && <aside id="settings-panel" className="settings-panel" aria-label="Settings">
         <header><strong>Settings</strong><button type="button" className="icon-button delete-card" title="Close settings" aria-label="Close settings" onClick={() => setSettingsOpen(false)}>×</button></header>
-        <section aria-label="Project">
+        <section className="settings-group" aria-label="Project">
           <h2>Project</h2>
           {(currentProject.current.projectHandle || currentProject.current.downloadName) &&
             <p className="project-filename">{currentProject.current.projectHandle?.name ?? currentProject.current.downloadName}</p>}
@@ -6532,27 +6532,31 @@ function Canvas() {
               </button>
             </li>)}
           </ul> : <p>No recent projects yet.</p>}
-          <StorageStatus storage={storageProtection} />
         </section>
-        <ThemeEditor />
-        <section aria-label="Canvas">
-          <h2>Canvas</h2>
-          <label>Background <select aria-label="Canvas background" value={canvasBackground}
-            onChange={event => { const value = event.currentTarget.value as CanvasBackground;
-              setCanvasBackground(value);
-              try { localStorage.setItem("soundthing-canvas-background", value); } catch { /* private mode */ }
-              try { const theme = readThemes();
-                writeThemes({ ...theme, activeId: "custom", colors: { ...theme.colors, background: value } });
-              } catch { /* private mode */ } }}>
-            <option value="grid">Grid</option>
-            <option value="dots">Dots</option>
-            <option value="poles">Poles</option>
-            <option value="none">None</option>
-          </select></label>
-          <p>Dots sit exactly on the grid intersections; cards snap to the same intersections. Poles are thick round rails — cards sit on a pole row. This overlay is drawn over the canvas: pick <strong>Canvas tiled</strong> in the Theme section above for a checker-garage floor behind the grid, dots or poles (None = just the tiles, still snapping to tile edges). The overlay is part of the theme, so choosing a theme switches it. None on a plain canvas turns snapping off.</p>
+        <section className="settings-group" aria-label="Appearance">
+          <h2>Appearance</h2>
+          <ThemeEditor />
+          <div className="settings-field"><span>Background</span>
+            <div className="settings-segmented" role="group" aria-label="Canvas background">
+              {(["grid", "dots", "poles", "none"] as CanvasBackground[]).map((value) => (
+                <button key={value} type="button" data-background={value} aria-pressed={canvasBackground === value}
+                  onClick={() => {
+                    setCanvasBackground(value);
+                    try { localStorage.setItem("soundthing-canvas-background", value); } catch { /* private mode */ }
+                    try { const theme = readThemes();
+                      writeThemes({ ...theme, activeId: "custom", colors: { ...theme.colors, background: value } });
+                    } catch { /* private mode */ }
+                  }}>{value[0].toUpperCase() + value.slice(1)}</button>
+              ))}
+            </div>
+          </div>
+          <p>Overlay over the canvas style; None on a plain canvas turns snapping off.</p>
         </section>
+        <section className="settings-group" aria-label="Audio">
+          <h2>Audio</h2>
+          <AudioInputsPanel />
         <section className="midi-controls" aria-label="Metronome and recording">
-          <h2>Metronome &amp; recording</h2>
+          <h3>Metronome &amp; recording</h3>
           <label>Click volume <RangeSlider aria-label="Metronome volume" min={0} max={100} value={clickVolume}
             onChange={event => { const value = event.currentTarget.valueAsNumber; setClickVolume(value); setMetronomeVolume(value); }} /> <span>{clickVolume}%</span></label>
           <label>Count-in length <select aria-label="Count-in length" value={countInBars} disabled={capturing}
@@ -6560,18 +6564,8 @@ function Canvas() {
             {[1, 2, 4].map(bars => <option key={bars} value={bars}>{bars} {bars === 1 ? "bar" : "bars"}</option>)}
           </select></label>
         </section>
-        <AudioInputsPanel />
-        <section aria-label="Performance">
-          <h2>Performance</h2>
-          <label>Adaptive visuals <select aria-label="Adaptive performance" value={adaptiveMode}
-            onChange={event => setAdaptiveMode(event.currentTarget.value === "off" ? "off" : "auto")}>
-            <option value="auto">Auto</option>
-            <option value="off">Off</option>
-          </select></label>
-          <p role="status">Visual refresh: {tierLabels[perfTier]}{perfTier > 0 ? " (throttled under load; audio unaffected)" : ""}</p>
-        </section>
         <section className="midi-controls" aria-label="MIDI">
-          <h2>MIDI</h2>
+          <h3>MIDI</h3>
           {!midi.enabled ? (
             <button className="toolbar-button" disabled={busy !== null || midi.pending} onClick={() => void midi.enable()}>
               {midi.pending ? "Enabling MIDI…" : "Enable MIDI"}
@@ -6591,15 +6585,24 @@ function Canvas() {
             && <p role="status">Select or arm a sound card</p>}
           {midi.error && <p role="status">{midi.error}</p>}
         </section>
-        <section aria-label="Storage">
-          <h2>Storage</h2>
+        </section>
+        <section className="settings-group" aria-label="System">
+          <h2>System</h2>
+          <label className="settings-field"><span>Adaptive visuals</span> <select aria-label="Adaptive performance" value={adaptiveMode}
+            onChange={event => setAdaptiveMode(event.currentTarget.value === "off" ? "off" : "auto")}>
+            <option value="auto">Auto</option>
+            <option value="off">Off</option>
+          </select></label>
+          <p role="status">Visual refresh: {tierLabels[perfTier]}{perfTier > 0 ? " (throttled under load; audio unaffected)" : ""}</p>
+          <h3>Storage</h3>
+          <StorageStatus storage={storageProtection} />
           {storageSummary ? <dl className="storage-summary">
             <dt>Project audio</dt><dd>{formatStorageBytes(storageSummary.projectBytes)}</dd>
             <dt>Undo &amp; recovery audio</dt><dd>{formatStorageBytes(storageSummary.protectedBytes)}</dd>
             <dt>Unused audio</dt><dd data-unused-audio>{formatStorageBytes(storageSummary.unusedBytes)}</dd>
           </dl> : <p>{storageError ? "Could not read audio storage." : "Checking audio storage…"}</p>}
           <button className="toolbar-button" disabled={busy !== null || capturing} onClick={() => void cleanAudio()}>Clean unused audio</button>
-          <p>Removes unused browser-stored audio only. Current cards, saved workspaces and undo history are kept. Does not save or download a project.</p>
+          <p>Removes unused browser-stored audio only; current work and undo history are kept.</p>
         </section>
       </aside>}
       {/* Banner/toast/tempo offer anchor inside the workspace (absolute,

@@ -279,7 +279,7 @@ test("save and switch a theme from the playground and workspace settings",async(
   await expect(page.locator(".canvas-wrap .sound-thing").first()).toHaveCSS("background-image",/rgb\(51, 68, 85\)/);
   // Canvas tiled layer + grid overlay + tile colors came with the theme.
   await expect(page.getByLabel("Canvas style",{exact:true})).toHaveValue("tiled");
-  await expect(page.getByLabel("Canvas background",{exact:true})).toHaveValue("grid");
+  await expect(page.locator('.settings-segmented [data-background="grid"]')).toHaveAttribute("aria-pressed","true");
   await expect(page.locator(".canvas-wrap .react-flow__background path")).not.toHaveCount(0);
   await expect(page.locator(".canvas-wrap .canvas-tiles")).toHaveCSS("background-image",/rgb\(18, 52, 86\)/);
   await expect(page.locator(".canvas-wrap .canvas-tiles")).toHaveCSS("background-image",/rgb\(254, 220, 186\)/);
@@ -295,7 +295,7 @@ test("save and switch a theme from the playground and workspace settings",async(
   await expect(select.locator("option:checked")).toHaveText("My second theme");
   await page.getByRole("button",{name:"Reset appearance",exact:true}).click();
   await expect(select).toHaveValue("original");
-  await expect(page.getByLabel("Canvas background",{exact:true})).toHaveValue("dots");
+  await expect(page.locator('.settings-segmented [data-background="dots"]')).toHaveAttribute("aria-pressed","true");
   await expect(page.getByLabel("Canvas style",{exact:true})).toHaveValue("canvas");
   await expect(page.locator(".canvas-wrap .canvas-tiles")).toHaveCount(0);
   await expect(page.getByRole("button",{name:"Delete my theme",exact:true})).toHaveCount(0);

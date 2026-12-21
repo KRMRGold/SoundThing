@@ -551,7 +551,7 @@ test("dots sit on grid intersections and arranged cards snap to the same 120px p
   expect(dotsWidth).toBeGreaterThan(0);
   // Switch to Grid: same pitch, so intersections land where the dots were.
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByLabel("Canvas background").selectOption("grid");
+  await page.locator('.settings-segmented [data-background="grid"]').click();
   await expect(pattern).toHaveCount(1);
   expect(Math.abs(Number(await pattern.getAttribute("width")) - dotsWidth)).toBeLessThan(0.01);
   await page.getByRole("button", { name: "Close settings", exact: true }).click();
@@ -572,7 +572,7 @@ test("dots sit on grid intersections and arranged cards snap to the same 120px p
 test("poles background: thick round poles, arranged cards sit on pole rows", async ({ page }) => {
   await expect(cards(page)).toHaveCount(3);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByLabel("Canvas background").selectOption("poles");
+  await page.locator('.settings-segmented [data-background="poles"]').click();
   await page.getByRole("button", { name: "Close settings", exact: true }).click();
   const poles = page.locator(".canvas-wrap .canvas-pole");
   await expect.poll(() => poles.count()).toBeGreaterThan(2);
@@ -596,12 +596,12 @@ test("canvas tiled is a theme layer behind grid, dots and none; arranged cards s
   await expect(cards(page)).toHaveCount(3);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   // Tiles is not a background mode any more.
-  await expect(page.getByLabel("Canvas background").locator("option[value=tiles]")).toHaveCount(0);
+  await expect(page.locator('.settings-segmented [data-background="tiles"]')).toHaveCount(0);
   // Bright overlay color so grid/dots visibly draw over the checker in shots.
   await page.getByText("Theme editor", { exact: true }).click();
   await page.getByLabel("Grid / dots", { exact: true }).fill("#ff2d78");
   await page.getByLabel("Canvas style", { exact: true }).selectOption("tiled");
-  await page.getByLabel("Canvas background").selectOption("grid");
+  await page.locator('.settings-segmented [data-background="grid"]').click();
   await page.getByRole("button", { name: "Close settings", exact: true }).click();
   const tiles = page.locator(".canvas-wrap .canvas-tiles");
   await expect(tiles).toHaveCount(1);
@@ -620,14 +620,14 @@ test("canvas tiled is a theme layer behind grid, dots and none; arranged cards s
   await page.screenshot({ path: "../../your_files/soundthing-tiles-grid.png" });
   // Dots over tiles.
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByLabel("Canvas background").selectOption("dots");
+  await page.locator('.settings-segmented [data-background="dots"]').click();
   await page.getByRole("button", { name: "Close settings", exact: true }).click();
   await expect(tiles).toHaveCount(1);
   await expect(page.locator(".canvas-wrap .react-flow__background pattern")).toHaveCount(1);
   await page.screenshot({ path: "../../your_files/soundthing-tiles-dots.png" });
   // None = just the tiles.
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByLabel("Canvas background").selectOption("none");
+  await page.locator('.settings-segmented [data-background="none"]').click();
   await page.getByRole("button", { name: "Close settings", exact: true }).click();
   await expect(tiles).toHaveCount(1);
   await expect(overlay).toHaveCount(0);
@@ -659,5 +659,5 @@ test("old Tiles background choice migrates to Canvas tiled + None", async ({ pag
   await expect(page.locator(".canvas-wrap .react-flow__background")).toHaveCount(0);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByLabel("Canvas style", { exact: true })).toHaveValue("tiled");
-  await expect(page.getByLabel("Canvas background")).toHaveValue("none");
+  await expect(page.locator('.settings-segmented [data-background="none"]')).toHaveAttribute("aria-pressed", "true");
 });

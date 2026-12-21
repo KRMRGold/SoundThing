@@ -148,7 +148,7 @@ export default function AudioInputsPanel() {
     && enabled.some((id) => !devices.some((device) => device.deviceId === id));
 
   return <section aria-label="Audio inputs">
-    <h2>Audio inputs</h2>
+    <h3>Audio inputs</h3>
     {phase === "loading" && <p role="status">Checking audio inputs…</p>}
     {phase === "unavailable" && <p role="status">Audio input is unavailable in this browser.</p>}
     {phase === "none" && <p role="status">No audio input found. Connect a microphone or interface, then reopen Settings.</p>}
@@ -184,7 +184,7 @@ export default function AudioInputsPanel() {
         })}
       </div>
     )}
-    {phase === "ready" && <p>Enabled inputs are mixed together for mic recording, overdub, and New Sound record. With none enabled, recording uses the system default. Meters run only while Settings is open.</p>}
+    {phase === "ready" && <p>Enabled inputs mix together for recording; none enabled uses the system default.</p>}
     {enabledMissing && <p role="status">An enabled input is not connected; recording uses the remaining enabled inputs, or the system default if none are connected.</p>}
   </section>;
 }

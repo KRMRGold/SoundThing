@@ -324,15 +324,15 @@ test("SoundThing branding and Settings close button match the canvas controls", 
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const close = page.getByRole("button", { name: "Close settings", exact: true });
   await expect(close).toHaveClass("icon-button delete-card");
-  await page.getByLabel("Canvas background").selectOption("grid");
+  await page.locator('.settings-segmented [data-background="grid"]').click();
   await expect(page.locator(".react-flow__background")).toHaveCount(1);
-  await page.getByLabel("Canvas background").selectOption("none");
+  await page.locator('.settings-segmented [data-background="none"]').click();
   await expect(page.locator(".react-flow__background")).toHaveCount(0);
   await close.click();
   await page.reload();
   await expect(page.locator(".react-flow__background")).toHaveCount(0);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByLabel("Canvas background").selectOption("dots");
+  await page.locator('.settings-segmented [data-background="dots"]').click();
   await expect(page.locator(".react-flow__background")).toHaveCount(1);
   await close.click();
   await expect(close).toHaveCount(0);
