@@ -259,7 +259,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
     <>
       {previewVisible && preview && previewAudio ?
         <SamplerWaveform focusRegion={`${padFocus}:${previewIndex}:${preview.sourceId}`} audio={previewAudio} duration={previewAudio.duration} waveform={noPeaks}
-          regionLabel="Pad sample region"
+          regionLabel="Pad sample region" scrubCardId={id}
           sampleStart={preview.start} sampleEnd={Math.min(preview.end, previewAudio.duration)} fades={preview} gateLength={preview.gateLength}
           onFadesChange={updatePad}
           onDragRegion={(transfer) => dragCardAudio(transfer, id, previewIndex)} readOnly={previewIndex !== index} minimumRegion={minimumSlice}
@@ -269,7 +269,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
           onRegionChange={({ sampleStart: start, sampleEnd: end }) => {
             if (previewIndex === index && (preview.start !== start || preview.end !== end)) updatePad({ start, end });
           }} /> :
-      <SamplerWaveform focusRegion={`slices:${padFocus}`} audio={audio} waveform={waveform} duration={duration} sampleStart={selectedSlice?.start ?? start} sampleEnd={sliceEnd}
+      <SamplerWaveform scrubCardId={id} focusRegion={`slices:${padFocus}`} audio={audio} waveform={waveform} duration={duration} sampleStart={selectedSlice?.start ?? start} sampleEnd={sliceEnd}
         fades={selectedSlice} onFadesChange={selectedSlice && !sample ? updatePad : undefined}
         onDragRegion={slice && !sample ? (transfer) => dragCardAudio(transfer, id, index) : undefined}
         playing={playingSlices.length > 0} paused={false} readPlayhead={readSlicePlayhead} minimumRegion={minimumSlice}

@@ -12,7 +12,7 @@ test("effect knobs balance into rows by count", async ({ page }) => {
   const cases = [
     { type: "Resonator", selector: ".resonator-card", knobs: 5, rows: [5] },
     { type: "Tape", selector: ".tape-card", knobs: 6, rows: [3, 3] },
-    { type: "Synth", selector: ".synth-card", knobs: 7, rows: [4, 3] },
+    { type: "Synth", selector: ".synth-card", knobs: 9, rows: [5, 4] },
     { type: "Granulator", selector: ".granulator-card", knobs: 8, rows: [4, 4] },
   ];
   for (const { type } of cases) {

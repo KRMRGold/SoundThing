@@ -99,7 +99,7 @@ class EffectChannel implements MixerOutput {
   private bitcrushLive?: Pick<BitcrushSettings, "rate" | "bits">;
   private readonly noisify?: ReturnType<typeof createNoisify>;
   private noisifyLive?: Pick<NoisifySettings, "amount" | "color">;
-  private synthLive?: Pick<SynthSettings, "attack" | "decay" | "sustain" | "release" | "brightness">;
+  private synthLive?: Pick<SynthSettings, "attack" | "decay" | "sustain" | "release" | "brightness" | "noise" | "transient">;
   private readonly feedback?: GainNode;
   private readonly preDelay?: DelayNode;
   private readonly wetLimiter?: DynamicsCompressorNode;
@@ -518,10 +518,11 @@ class EffectChannel implements MixerOutput {
         } };
     }
     if (settings.type === "synth" && this.synth
-      && (id === "synthAttack" || id === "synthDecay" || id === "synthSustain" || id === "synthRelease" || id === "synthBrightness")) {
+      && (id === "synthAttack" || id === "synthDecay" || id === "synthSustain" || id === "synthRelease" || id === "synthBrightness" || id === "synthNoise" || id === "synthTransient")) {
       const key = id === "synthAttack" ? "attack" : id === "synthDecay" ? "decay"
-        : id === "synthSustain" ? "sustain" : id === "synthRelease" ? "release" : "brightness";
-      return { base: settings[key], outputs: [], enabled: !settings.bypass,
+        : id === "synthSustain" ? "sustain" : id === "synthRelease" ? "release"
+        : id === "synthNoise" ? "noise" : id === "synthTransient" ? "transient" : "brightness";
+      return { base: settings[key] ?? 0, outputs: [], enabled: !settings.bypass,
         apply: (value) => {
           this.synthLive = { ...(this.synthLive ?? settings), [key]: value };
           this.synth?.update({ ...settings, ...this.synthLive });

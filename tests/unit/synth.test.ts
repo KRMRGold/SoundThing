@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { analyzeSampleToSynth, defaultSynth, isSynthSettings, synthHarmonics } from "../../src/audio/synth";
+import { analyzeSampleToSynth, defaultSynth, isSynthSettings, maxAttackSamples, synthHarmonics, synthUsesLayers } from "../../src/audio/synth";
+import { scrubGain, scrubRate } from "../../src/audio/scrub";
 import { validateRouting, type RoutingGraph } from "../../src/audio/routing";
 import { acceptsModulation } from "../../src/audio/modulation";
 import { randomizeEffect } from "../../src/audio/randomize";
@@ -41,8 +42,18 @@ test("analysis finds root, harmonics and envelope", () => {
   expect(analysis.settings.attack).toBeLessThan(0.05);
   expect(analysis.settings.sustain).toBeLessThan(60);
   expect(isSynthSettings(analysis.settings)).toBe(true);
+  // Layers: quiet noise estimate for a clean pluck, captured attack.
+  expect(analysis.settings.noise).toBeLessThan(35);
+  expect(analysis.settings.transient).toBe(70);
+  expect(analysis.settings.attackSamples!.length).toBeGreaterThan(100);
+  expect(analysis.settings.attackSamples!.length).toBeLessThanOrEqual(maxAttackSamples);
+  expect(Math.max(...analysis.settings.attackSamples!.map(Math.abs))).toBeCloseTo(0.9, 1);
+  expect(analysis.settings.attackSampleRate).toBeGreaterThan(4000);
+  expect(synthUsesLayers(analysis.settings)).toBe(true);
+  expect(synthUsesLayers(defaultSynth)).toBe(false);
 });
 
+const analysisNoiseFloor = 20;
 test("analysis respects the selection and reports uncertain pitch", () => {
   const samples = pluck(330, 2); // E4
   const analysis = analyzeSampleToSynth([samples], rate, 0.5, 1.5);
@@ -55,6 +66,7 @@ test("analysis respects the selection and reports uncertain pitch", () => {
   }
   const noisy = analyzeSampleToSynth([noise], rate, 0, 1);
   expect(noisy.confident).toBe(false);
+  expect(noisy.settings.noise).toBeGreaterThan(analysisNoiseFloor);
   expect(isSynthSettings(noisy.settings)).toBe(true);
 });
 
@@ -64,12 +76,17 @@ test("synth settings validate, modulate, lock and randomize", () => {
   expect(isSynthSettings({ ...defaultSynth, harmonics: Array(synthHarmonics).fill(0) })).toBe(false);
   expect(isSynthSettings({ ...defaultSynth, rootNote: 200 })).toBe(false);
   expect(isSynthSettings({ ...defaultSynth, sustain: 140 })).toBe(false);
-  for (const parameter of ["synthAttack", "synthDecay", "synthSustain", "synthRelease", "synthBrightness", "mix", "outputGain"] as const) {
+  for (const parameter of ["synthAttack", "synthDecay", "synthSustain", "synthRelease", "synthBrightness", "synthNoise", "synthTransient", "mix", "outputGain"] as const) {
     expect(acceptsModulation("synth", parameter)).toBe(true);
   }
   expect(defaultEffectParameter(defaultSynth)).toBe("mix");
   const locked = applyEffectLock({ ...defaultSynth, bypass: true }, "synthBrightness", 100);
   expect(locked.type === "synth" && locked.brightness).toBe(100);
+  const noiseLocked = applyEffectLock(defaultSynth, "synthNoise", 40);
+  expect(noiseLocked.type === "synth" && noiseLocked.noise).toBe(40);
+  expect(isSynthSettings({ ...defaultSynth, noise: 140 })).toBe(false);
+  expect(isSynthSettings({ ...defaultSynth, attackSamples: [0.5, 0.5] })).toBe(false);
+  expect(isSynthSettings({ ...defaultSynth, attackSamples: Array(100).fill(0.5), attackSampleRate: 22050 })).toBe(true);
   expect(locked.bypass).toBe(false);
   let seed = 3;
   const rng = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
@@ -109,4 +126,30 @@ test("synth routing validates and round-trips at format 68", async () => {
   files["manifest.json"] = strToU8(JSON.stringify(manifest));
   await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
     .rejects.toThrow(/invalid effect settings|Synth requires/);
+});
+
+test("synth layers round-trip at format 79 and reject below", async () => {
+  const layered = { ...defaultSynth, noise: 25, transient: 70,
+    attackSamples: Array.from({ length: 200 }, (_, i) => Math.sin(i / 4) * (1 - i / 200)), attackSampleRate: 22050 };
+  const graph: RoutingGraph = { filters: [], synths: [{ id: "syn1", name: "layered", position: { x: 600, y: 0 }, settings: layered }], routes: [] };
+  const archive = await createProjectFile([sound], [source], 120, graph);
+  const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(files["manifest.json"]));
+  expect(manifest.version).toBe(79);
+  const read = await readProjectFile(archive);
+  expect(read.routing?.synths?.[0].settings).toEqual(layered);
+  manifest.version = 78;
+  files["manifest.json"] = strToU8(JSON.stringify(manifest));
+  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
+    .rejects.toThrow(/format 79/);
+});
+
+test("scrub rate and gain follow drag velocity", () => {
+  expect(scrubGain(0)).toBe(0);
+  expect(scrubGain(1)).toBeCloseTo(0.9);
+  expect(scrubGain(-1)).toBeCloseTo(0.9);
+  expect(scrubGain(0.2)).toBeLessThan(scrubGain(0.8));
+  expect(scrubRate(0.01)).toBe(0.25);
+  expect(scrubRate(-1)).toBe(1);
+  expect(scrubRate(9)).toBe(2.5);
 });

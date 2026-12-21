@@ -123,6 +123,8 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
       if (parameter === "synthSustain") return { ...base, sustain: value };
       if (parameter === "synthRelease") return { ...base, release: value };
       if (parameter === "synthBrightness") return { ...base, brightness: value };
+      if (parameter === "synthNoise") return { ...base, noise: value || undefined };
+      if (parameter === "synthTransient") return { ...base, transient: value };
       return base;
     case "shuffler":
       if (parameter === "shuffleChance") return { ...base, chance: Math.round(value) };

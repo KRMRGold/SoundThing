@@ -117,7 +117,8 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
         }),
         attack: round(logRange(rng, 0.002, 0.5), 3), decay: round(logRange(rng, 0.05, 2), 3),
         sustain: int(rng, 20, 95), release: round(logRange(rng, 0.05, 2), 3),
-        brightness: int(rng, 25, 95), mix: 100 };
+        brightness: int(rng, 25, 95), noise: int(rng, 0, 45) || undefined,
+        ...(settings.attackSamples ? { transient: int(rng, 25, 100) } : {}), mix: 100 };
     }
     case "recorder":
       // Roll the deck, never the tape: track audio and mutes stay.

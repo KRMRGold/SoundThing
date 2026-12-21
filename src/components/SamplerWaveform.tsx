@@ -2,7 +2,10 @@ import { playheadColors } from "../audio/playheads";
 import RangeSlider from "./RangeSlider";
 import { useContext } from "react";
 import { OverviewContext } from "./CardOverview";
-import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent, type WheelEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type WheelEvent } from "react";
+import * as Tone from "tone";
+import { getCardInput } from "../audio/cardMixer";
+import { createScrubber } from "../audio/scrub";
 import { drawWaveform, observeWaveformAppearance, type WaveformEnvelope } from "../audio/waveform";
 import { watchVisual } from "../visualScheduler";
 import { fadeCurves, fadeGain, fitSampleFades, type FadeCurve, type SampleFades } from "../audio/playback";
@@ -49,6 +52,8 @@ type SamplerWaveformProps = {
   readPlayheads?: () => number[];
   onRegionChange: (region: Region) => void;
   onDrawAudio?: (points: { time: number; value: number }[]) => void;
+  /** Card whose input scrub audio plays through; enables tape scrubbing. */
+  scrubCardId?: string;
   onDragRegion?: (transfer: DataTransfer) => void;
   readOnly?: boolean;
   regionLabel?: string;
@@ -87,6 +92,7 @@ export default function SamplerWaveform({
   readPlayheads,
   onRegionChange,
   onDrawAudio,
+  scrubCardId,
   onDragRegion,
   readOnly,
   regionLabel,
@@ -114,6 +120,11 @@ export default function SamplerWaveform({
   const [drawDraft, setDrawDraft] = useState<{ time: number; value: number }[] | null>(null);
   const [fadeHint, setFadeHint] = useState("");
   const [fadeDraft, setFadeDraft] = useState<{ sliceIndex?: number; fades: SampleFades } | null>(null);
+  const [scrubMode, setScrubMode] = useState(false);
+  const [scrubPos, setScrubPos] = useState<number | null>(null);
+  const scrubDrag = useRef<{ pointer: number; lastPos: number; lastTime: number; velocity: number } | null>(null);
+  const scrubber = useRef<ReturnType<typeof createScrubber> | null>(null);
+  useEffect(() => () => { scrubber.current?.dispose(); scrubber.current = null; }, []);
   const region = draft ?? {
     sampleStart: sliceDraft && sliceDraft.index === slices?.active ? sliceDraft.time : sampleStart,
     sampleEnd,
@@ -310,6 +321,50 @@ export default function SamplerWaveform({
     waveformRef.current?.setPointerCapture(event.pointerId);
   }
 
+  // Tape scrubbing: Scrub toggle turns plain drag into tape scrub
+  // (Shift-drag is canvas multi-select, so it cannot be the gesture).
+  // Region selection is untouched; audio plays through the card input
+  // so level/pan/effects/mute all apply.
+  function scrubAt(event: PointerEvent<HTMLDivElement>, begin = false) {
+    if (!audio) return;
+    const position = positionAt(event.clientX);
+    const now = performance.now();
+    const dragState = scrubDrag.current;
+    if (!dragState) return;
+    const dt = (now - dragState.lastTime) / 1000;
+    if (dt >= 0.008) {
+      const instant = (position - dragState.lastPos) / dt;
+      dragState.velocity = begin ? instant : dragState.velocity * 0.55 + instant * 0.45;
+      dragState.lastPos = position;
+      dragState.lastTime = now;
+    }
+    setScrubPos(position);
+    scrubber.current?.move(audio, position, dragState.velocity);
+  }
+  function beginScrub(event: PointerEvent<HTMLDivElement>) {
+    if (!audio || !scrubCardId) return false;
+    void Tone.start();
+    if (!scrubber.current) {
+      const context = Tone.getContext().rawContext as BaseAudioContext;
+      const input = getCardInput(scrubCardId, true);
+      // Tone's rawContext nodes are standardized-audio-context wrappers,
+      // so instanceof AudioNode is false for them; check connect instead.
+      const destination = input && typeof (input as AudioNode).connect === "function"
+        ? input as AudioNode : context.destination;
+      scrubber.current = createScrubber(context, destination);
+    }
+    scrubDrag.current = { pointer: event.pointerId, lastPos: positionAt(event.clientX), lastTime: performance.now(), velocity: 0 };
+    waveformRef.current?.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    return true;
+  }
+  function endScrub() {
+    if (!scrubDrag.current) return;
+    scrubDrag.current = null;
+    scrubber.current?.stop();
+    setScrubPos(null);
+  }
+
   function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
     if (beatDrag.current || fadeDrag.current) return;
     if (event.button === 1) {
@@ -325,8 +380,10 @@ export default function SamplerWaveform({
     }
     if (panDrag.current || drag.current) return;
     if (event.button !== 0 || duration <= 0) return;
-    if ((event.target as Element).closest(".waveform-region-grip") || readOnly) return;
+    if ((event.target as Element).closest(".waveform-region-grip")) return;
     const target = (event.target as HTMLElement).closest<HTMLElement>("[data-edge]");
+    if (scrubMode && !target && beginScrub(event)) return;
+    if (readOnly) return;
     if (slices && target?.dataset.edge === "start" && slices.active >= 0) {
       const range = slices.ranges.find((entry) => entry.index === slices.active);
       if (!range) return;
@@ -358,6 +415,7 @@ export default function SamplerWaveform({
   }
 
   function handlePointerMove(event: PointerEvent<HTMLDivElement>) {
+    if (scrubDrag.current?.pointer === event.pointerId) { scrubAt(event); return; }
     const drawing = drawDrag.current;
     if (drawing?.pointer === event.pointerId) {
       drawing.points.push(drawPointAt(event));
@@ -392,6 +450,7 @@ export default function SamplerWaveform({
   }
 
   function finishPointer(event: PointerEvent<HTMLDivElement>) {
+    if (scrubDrag.current?.pointer === event.pointerId) { scrubAt(event); endScrub(); return; }
     const drawing = drawDrag.current;
     if (drawing?.pointer === event.pointerId) {
       drawDrag.current = null;
@@ -437,6 +496,7 @@ export default function SamplerWaveform({
   }
 
   function cancelPointer() {
+    endScrub();
     drawDrag.current = null;
     setDrawDraft(null);
     fadeDrag.current = null;
@@ -670,9 +730,10 @@ export default function SamplerWaveform({
         className={`waveform-editor nowheel${expanded ? " waveform-expanded" : ""}${slices ? " slice-editor" : ""}`}
         role="group"
         aria-label={regionLabel ?? (slices ? "Drum slices" : "Sample playback region. Drag across the waveform to select a region, or drag either boundary.")}
-        aria-description={[slices?.onInsert ? "Double-click to add a slice." : "", onDrawAudio && !readOnly ? "Alt-drag to draw on the waveform." : "", "Scroll to zoom the waveform."].filter(Boolean).join(" ") || undefined}
+        aria-description={[slices?.onInsert ? "Double-click to add a slice." : "", onDrawAudio && !readOnly ? "Alt-drag to draw on the waveform." : "", scrubCardId ? "Turn on Scrub and drag to hear the waveform like tape." : "", "Scroll to zoom the waveform."].filter(Boolean).join(" ") || undefined}
         onDoubleClick={slices?.onInsert ? (event) => slices.onInsert?.(positionAt(event.clientX)) : undefined}
         data-panning={panning || undefined}
+        data-scrubbing={scrubPos !== null || undefined}
         data-playing={activity.length > 0 || undefined}
         data-waveform-envelope={envelopeKey}
         onWheel={handleWheel}
@@ -770,6 +831,9 @@ export default function SamplerWaveform({
           && boundary("start", startPercent, slices ? "Drag slice start" : "Drag sample start", Boolean(slices))}
         {hasSelection && !readOnly && region.sampleEnd >= viewStart - halfFrame && region.sampleEnd <= viewEnd + halfFrame
           && boundary("end", endPercent, slices ? "Drag slice end" : "Drag sample end", Boolean(slices))}
+        {scrubPos !== null && <div className="waveform-scrub-line" aria-hidden="true" data-scrub-position={scrubPos}
+          style={{ left: `${percent(scrubPos)}%` }} />}
+        {scrubPos !== null && <span className="fade-readout">Scrub · {timeLabel(scrubPos)}</span>}
         {fadeContexts.flatMap((ctx) => [fadeLine(ctx, "fadeIn"), fadeLine(ctx, "fadeOut")])}
         {fadeContexts.map((ctx) => fadeStrip(ctx, ctx.sliceIndex === undefined
           ? "Drag along the top to set the nearest fade"
@@ -811,6 +875,9 @@ export default function SamplerWaveform({
       </div>
       <div className="waveform-tools" role="group" aria-label="Waveform view">
         {viewSwitch && <button type="button" className="waveform-switch" onClick={viewSwitch.onClick}>{viewSwitch.label}</button>}
+        {scrubCardId && <button type="button" aria-pressed={scrubMode} disabled={!audio}
+          title="Scrub: drag across the waveform to hear it like tape, forwards or backwards"
+          onClick={() => setScrubMode((value) => !value)}>Scrub</button>}
         <button type="button" aria-label="Zoom waveform out" title="Zoom out" onClick={() => changeZoom(2)} disabled={!zoomed}>−</button>
         <button type="button" aria-label="Zoom waveform in" title="Zoom in" onClick={() => changeZoom(0.5)} disabled={!audio || viewLength <= minView}>+</button>
         {!slices && <button type="button" title="Select the whole waveform"

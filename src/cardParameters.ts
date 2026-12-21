@@ -101,7 +101,7 @@ export function currentParameterPosition(data: SoundThingData, parameter: MacroP
       tapeSpeed: "speed", tapeGlide: "glide", tapeWow: "wow", tapeWarmth: "warmth",
       recorderSpeed: "speed", recorderFeedback: "feedback", recorderInput: "input",
       synthAttack: "attack", synthDecay: "decay", synthSustain: "sustain", synthRelease: "release",
-      synthBrightness: "brightness", shuffleChance: "chance", shuffleReverse: "reverse",
+      synthBrightness: "brightness", synthNoise: "noise", synthTransient: "transient", shuffleChance: "chance", shuffleReverse: "reverse",
       grainSize: "size", grainDensity: "density", grainPosition: "position", grainPitch: "pitch",
       tapSpacing: "spacing", tapDecay: "decay", crushRate: "rate", crushBits: "bits",
       noiseAmount: "amount", noiseColor: "color", echoRepeats: "repeats", echoDecay: "decay",

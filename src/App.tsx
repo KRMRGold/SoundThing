@@ -484,6 +484,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           readPlayheads={readPlayheads}
           onRegionChange={updateRegion}
           onDrawAudio={(points) => data.onAudioEdit(id, { drawPoints: points })}
+          scrubCardId={id}
           beatOrigin={loopTempo && {
             time: resolveBeatOrigin(loopTempo, data),
             onMove: (time) => data.onTempoChange(id, { ...loopTempo, beatOrigin: time === data.sampleStart ? undefined : time }),

@@ -96,6 +96,17 @@ export default function SynthCard({ settings, armed, heldNotes, onArm, onHeldNot
       <CardKnob label="Brightness" modulationParameter="synthBrightness" resetValue={defaultSynth.brightness}
         min={0} max={100} step={1} value={settings.brightness} display={`${settings.brightness}%`}
         onChange={(brightness) => onChange({ brightness })} />
+      <CardKnob label="Noise" modulationParameter="synthNoise" resetValue={0}
+        min={0} max={100} step={1} value={settings.noise ?? 0} display={`${settings.noise ?? 0}%`}
+        title="Breath/hiss layer following the envelope"
+        onChange={(noise) => onChange({ noise: noise || undefined })} />
+      <CardKnob label="Transient" modulationParameter="synthTransient" resetValue={70}
+        min={0} max={100} step={1} value={settings.transient ?? 0} display={`${settings.transient ?? 0}%`}
+        disabled={!settings.attackSamples?.length}
+        title={settings.attackSamples?.length
+          ? "Original attack transient captured by Make synth, pitch-tracked from the root note"
+          : "Make synth from a sample to capture its original attack"}
+        onChange={(transient) => onChange({ transient })} />
       <CardKnob label="Mix" modulationParameter="mix" resetValue={defaultSynth.mix}
         min={0} max={100} step={1} value={settings.mix} display={`${settings.mix}%`}
         title="Synth level; below 100% a wired input blends through dry"

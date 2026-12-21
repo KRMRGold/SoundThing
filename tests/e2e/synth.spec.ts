@@ -64,7 +64,11 @@ test("Make synth spawns an editable synth card and keys play any pitch", async (
   expect(second).toBeLessThan(70);
   const knobNames = await synth.locator(".effect-knobs input[type=range]")
     .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
-  expect(knobNames).toEqual(["Attack", "Decay", "Sustain", "Release", "Brightness", "Mix", "Gain"]);
+  expect(knobNames).toEqual(["Attack", "Decay", "Sustain", "Release", "Brightness", "Noise", "Transient", "Mix", "Gain"]);
+  // Layers captured from the sample: transient present and enabled.
+  const transient = synth.locator('.effect-knobs input[aria-label="Transient"]');
+  await expect(transient).toBeEnabled();
+  expect(Number(await transient.inputValue())).toBe(70);
 
   // Hold A3 on the synth keys: 220 Hz sounds, neighbour stays quiet.
   const keyA3 = synth.getByRole("button", { name: "Synth A3", exact: true });
@@ -89,4 +93,17 @@ test("Make synth spawns an editable synth card and keys play any pitch", async (
   expect(at330).toBeGreaterThan((await levelAt(page, 220)) + 8);
   await page.mouse.up();
   await expect(synth.getByLabel("Synth notes")).toHaveText("—");
+
+  // Noise layer is audible: broadband level jumps with Noise at 100.
+  await synth.locator('.effect-knobs input[aria-label="Noise"]').fill("0");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  const dryBand = await levelAt(page, 1500);
+  await page.mouse.up();
+  await synth.locator('.effect-knobs input[aria-label="Noise"]').fill("100");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  const noisyBand = await levelAt(page, 1500);
+  await page.mouse.up();
+  expect(noisyBand).toBeGreaterThan(dryBand + 6);
 });

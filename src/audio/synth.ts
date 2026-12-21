@@ -10,6 +10,12 @@ import { noteFrequency } from "./resonator";
 export const synthHarmonics = 16;
 export const minSynthNote = 24;
 export const maxSynthNote = 96;
+export const maxAttackSamples = 2048;
+
+/** True when the synth carries noise/transient layers (format 79). */
+export function synthUsesLayers(settings: SynthSettings) {
+  return settings.noise !== undefined || settings.transient !== undefined || settings.attackSamples !== undefined;
+}
 
 export type SynthSettings = {
   type: "synth";
@@ -21,6 +27,10 @@ export type SynthSettings = {
   sustain: number; // percent of peak
   release: number; // seconds
   brightness: number; // percent, wet lowpass
+  noise?: number; // percent: breath/hiss layer following the ADSR
+  transient?: number; // percent: captured original attack level
+  attackSamples?: number[]; // first ~90 ms of the selection, mono, peak-normalized
+  attackSampleRate?: number;
   mix: number; // percent wet (dry lets a wired input through)
   outputGainDb?: number;
   bypass: boolean;
@@ -37,7 +47,7 @@ const inRange = (value: unknown, min: number, max: number): value is number =>
 
 export function isSynthSettings(value: unknown): value is SynthSettings {
   if (!value || typeof value !== "object") return false;
-  const { type, rootNote, transpose, harmonics, attack, decay, sustain, release, brightness, mix, outputGainDb, bypass } =
+  const { type, rootNote, transpose, harmonics, attack, decay, sustain, release, brightness, noise, transient, attackSamples, attackSampleRate, mix, outputGainDb, bypass } =
     value as Partial<SynthSettings>;
   return type === "synth"
     && typeof rootNote === "number" && Number.isInteger(rootNote) && rootNote >= minSynthNote && rootNote <= maxSynthNote
@@ -46,6 +56,13 @@ export function isSynthSettings(value: unknown): value is SynthSettings {
     && harmonics.every((entry) => inRange(entry, 0, 1)) && harmonics.some((entry) => entry > 0)
     && inRange(attack, 0.001, 2) && inRange(decay, 0.02, 4) && inRange(sustain, 0, 100)
     && inRange(release, 0.02, 4) && inRange(brightness, 0, 100) && inRange(mix, 0, 100)
+    && (noise === undefined || inRange(noise, 0, 100))
+    && (transient === undefined || inRange(transient, 0, 100))
+    && (attackSamples === undefined
+      ? attackSampleRate === undefined
+      : Array.isArray(attackSamples) && attackSamples.length >= 16 && attackSamples.length <= maxAttackSamples
+        && attackSamples.every((entry) => inRange(entry, -1, 1)) && attackSamples.some((entry) => entry !== 0)
+        && inRange(attackSampleRate, 4000, 96000))
     && validEffectGainDb(outputGainDb) && typeof bypass === "boolean";
 }
 
@@ -109,7 +126,7 @@ function goertzel(samples: Float32Array, sampleRate: number, target: number) {
 }
 
 // Harmonic magnitudes at k*f0 over a Hann window (Goertzel per harmonic).
-function harmonicSpectrum(allSamples: Float32Array, sampleRate: number, frequency: number) {
+function harmonicMagnitudes(allSamples: Float32Array, sampleRate: number, frequency: number) {
   // Trim to whole cycles so harmonic bins do not leak into each other.
   const cycles = Math.max(4, Math.floor(allSamples.length * frequency / sampleRate));
   const samples = allSamples.subarray(0, Math.min(allSamples.length, Math.floor(cycles * sampleRate / frequency)));
@@ -119,6 +136,11 @@ function harmonicSpectrum(allSamples: Float32Array, sampleRate: number, frequenc
     if (target >= sampleRate * 0.45) { magnitudes.push(0); continue; }
     magnitudes.push(goertzel(samples, sampleRate, target));
   }
+  return magnitudes;
+}
+
+function harmonicSpectrum(allSamples: Float32Array, sampleRate: number, frequency: number) {
+  const magnitudes = harmonicMagnitudes(allSamples, sampleRate, frequency);
   const peak = Math.max(...magnitudes, 1e-9);
   return magnitudes.map((magnitude) => round3(clamp(magnitude / peak, 0, 1)));
 }
@@ -187,17 +209,50 @@ export function analyzeSampleToSynth(channels: readonly Float32Array[], sampleRa
     ? harmonicSpectrum(pitchWindow, sampleRate, frequency)
     : [...defaultSynth.harmonics];
   if (harmonics.every((entry) => entry < 0.02)) harmonics[0] = 1;
+  // Noise layer estimate: energy in the pitch window the harmonic
+  // series does not explain is breath/hiss the oscillators would miss.
+  let windowEnergy = 0;
+  for (const sample of pitchWindow) windowEnergy += sample * sample;
+  const windowRms = Math.sqrt(windowEnergy / Math.max(1, pitchWindow.length));
+  const harmonicRms = confident
+    ? Math.sqrt(harmonicMagnitudes(pitchWindow, sampleRate, frequency)
+        .reduce((sum, magnitude) => sum + magnitude ** 2 / 2, 0))
+    : 0;
+  const residual = windowRms > 1e-9
+    ? Math.sqrt(Math.max(0, windowRms ** 2 - harmonicRms ** 2)) / windowRms : 0;
+  const noise = confident ? clamp(Math.round(residual * 70), 0, 60) : 45;
+  // Attack layer: the original transient — first ~90 ms from onset,
+  // mono, block-averaged down to at most maxAttackSamples, peak 0.9.
+  let peakAbs = 0;
+  for (const sample of mono) peakAbs = Math.max(peakAbs, Math.abs(sample));
+  let onset = 0;
+  while (onset < length && Math.abs(mono[onset]) < peakAbs * 0.08) onset++;
+  const attackStart = Math.max(0, onset - Math.floor(sampleRate * 0.002));
+  const attackLength = Math.min(length - attackStart, Math.floor(sampleRate * 0.09));
+  const factor = Math.max(1, Math.ceil(attackLength / maxAttackSamples));
+  const attackSamples: number[] = [];
+  for (let at = 0; at < attackLength; at += factor) {
+    let sum = 0;
+    const count = Math.min(factor, attackLength - at);
+    for (let index = 0; index < count; index++) sum += mono[attackStart + at + index];
+    attackSamples.push(sum / count);
+  }
+  const attackPeak = Math.max(...attackSamples.map(Math.abs), 1e-9);
+  const captured = attackSamples.length >= 16 && peakAbs > 0.01
+    ? attackSamples.map((sample) => round3(clamp(sample / attackPeak * 0.9, -1, 1)))
+    : undefined;
   return {
     confident,
     frequency: confident ? frequency : noteFrequency(rootNote),
     settings: {
-      ...defaultSynth, rootNote, harmonics,
+      ...defaultSynth, rootNote, harmonics, noise,
+      ...(captured ? { transient: 70, attackSamples: captured, attackSampleRate: Math.round(sampleRate / factor) } : {}),
       attack: round3(attack), decay: round3(decay), sustain, release: round3(release),
     },
   };
 }
 
-type Voice = { oscillators: OscillatorNode[]; gain: GainNode };
+type Voice = { oscillators: OscillatorNode[]; sources: AudioBufferSourceNode[]; gain: GainNode };
 
 // Additive oscillator bank: one sine per audible harmonic, shared
 // ADSR gain per voice. Brightness is a lowpass over the whole card.
@@ -210,6 +265,31 @@ export function createSynth(context: BaseAudioContext) {
   tone.connect(output);
   let settings: SynthSettings = defaultSynth;
   const voices = new Map<number, Voice>();
+  // Shared looping white noise for the breath/hiss layer.
+  let noiseBuffer: AudioBuffer | undefined;
+  function getNoiseBuffer() {
+    if (!noiseBuffer) {
+      noiseBuffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
+      const data = noiseBuffer.getChannelData(0);
+      let seed = 22222;
+      for (let index = 0; index < data.length; index++) {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        data[index] = seed / 1073741824 - 1;
+      }
+    }
+    return noiseBuffer;
+  }
+  let attackCache: { samples: number[]; buffer: AudioBuffer } | undefined;
+  function getAttackBuffer() {
+    const samples = settings.attackSamples;
+    if (!samples?.length || !settings.attackSampleRate) return undefined;
+    if (attackCache?.samples !== samples) {
+      const buffer = context.createBuffer(1, samples.length, settings.attackSampleRate);
+      buffer.getChannelData(0).set(samples);
+      attackCache = { samples, buffer };
+    }
+    return attackCache.buffer;
+  }
 
   function stopVoice(note: number, fadeSeconds: number) {
     const voice = voices.get(note);
@@ -219,8 +299,10 @@ export function createSynth(context: BaseAudioContext) {
     voice.gain.gain.cancelScheduledValues(time);
     voice.gain.gain.setTargetAtTime(0, time, Math.max(0.005, fadeSeconds / 3));
     for (const oscillator of voice.oscillators) oscillator.stop(time + fadeSeconds + 0.05);
+    for (const source of voice.sources) source.stop(time + fadeSeconds + 0.05);
     window.setTimeout(() => {
       for (const oscillator of voice.oscillators) oscillator.disconnect();
+      for (const source of voice.sources) source.disconnect();
       voice.gain.disconnect();
     }, (fadeSeconds + 0.1) * 1000);
   }
@@ -256,11 +338,46 @@ export function createSynth(context: BaseAudioContext) {
         oscillator.start(time);
         oscillators.push(oscillator);
       });
+      const sources: AudioBufferSourceNode[] = [];
+      const fundamental = noteFrequency(note + (settings.transpose ?? 0));
+      if ((settings.noise ?? 0) > 0) {
+        // Breath/hiss: bandpassed noise riding the same ADSR gain.
+        const noiseSource = context.createBufferSource();
+        noiseSource.buffer = getNoiseBuffer();
+        noiseSource.loop = true;
+        const band = context.createBiquadFilter();
+        band.type = "bandpass";
+        band.frequency.value = Math.max(120, Math.min(12_000, fundamental * 2.5));
+        band.Q.value = 0.6;
+        const noiseGain = context.createGain();
+        noiseGain.gain.value = (settings.noise ?? 0) / 100 * 0.85;
+        noiseSource.connect(band).connect(noiseGain).connect(gain);
+        noiseSource.start(time, Math.random() * 1.5);
+        sources.push(noiseSource);
+      }
+      const attackBuffer = getAttackBuffer();
+      if (attackBuffer && (settings.transient ?? 0) > 0) {
+        // Original attack transient, pitch-tracked from the root note,
+        // one-shot over the oscillators (note-off does not cut it).
+        const attackSource = context.createBufferSource();
+        attackSource.buffer = attackBuffer;
+        const ratio = Math.max(0.25, Math.min(4,
+          2 ** ((note + (settings.transpose ?? 0) - settings.rootNote) / 12)));
+        attackSource.playbackRate.value = ratio;
+        const attackGain = context.createGain();
+        const level = (settings.transient ?? 0) / 100 * 0.65 * clamp(velocity, 0.05, 1);
+        const seconds = attackBuffer.duration / ratio;
+        attackGain.gain.setValueAtTime(level, time);
+        attackGain.gain.linearRampToValueAtTime(0, time + seconds);
+        attackSource.connect(attackGain).connect(tone);
+        attackSource.onended = () => { attackSource.disconnect(); attackGain.disconnect(); };
+        attackSource.start(time);
+      }
       gain.gain.setValueAtTime(0, time);
       gain.gain.linearRampToValueAtTime(peak, time + settings.attack);
       gain.gain.setTargetAtTime(peak * settings.sustain / 100, time + settings.attack,
         Math.max(0.01, settings.decay / 3));
-      voices.set(note, { oscillators, gain });
+      voices.set(note, { oscillators, sources, gain });
     },
     noteOff(note: number) {
       stopVoice(note, settings.release);

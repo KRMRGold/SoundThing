@@ -1024,6 +1024,8 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
   pointer-events: none;
   z-index: 1;
 }
+.waveform-scrub-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent, #ffb454); box-shadow: 0 0 6px rgba(255,180,84,.8); pointer-events: none; z-index: 8; }
+.waveform-editor[data-scrubbing] { cursor: ew-resize; }
 .waveform-gate-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ff7a6b; pointer-events: none; z-index: 3; }
 .waveform-fade-handle {
   /* Above the slice flag (z-index 6) but hit-clipped to a triangle a
