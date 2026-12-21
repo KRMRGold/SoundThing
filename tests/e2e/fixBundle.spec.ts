@@ -110,7 +110,7 @@ test("wires hang, and click wire / port menu / Delete each remove them", async (
   await chooseOutput(sound, "Filter 1");
   await expect(wires).toHaveCount(1);
   await filter.locator('[data-handleid="audio-in"]').click();
-  const menu = page.getByRole("menu", { name: /Feed Filter 1 from/ });
+  const menu = page.getByRole("menu", { name: "Connect", exact: true });
   await expect(menu).toBeVisible();
   await menu.getByRole("menuitemcheckbox", { name: /fix-tone\.wav/ }).click();
   await expect(wires).toHaveCount(0);

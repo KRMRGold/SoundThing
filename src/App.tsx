@@ -212,9 +212,12 @@ export type SynthHeldChange = { note: number; on: boolean; velocity?: number };
 export const instrumentRouting = createContext<{ armedId: string | null; receiverId?: string; midiInput: boolean;
   resonatorHeld: ReadonlyMap<string, readonly number[]>; setResonatorHeld: (id: string, notes: number[]) => void;
   synthHeld: ReadonlyMap<string, readonly number[]>;
-  setSynthHeld: (id: string, notes: number[], changed: SynthHeldChange) => void }>({
+  setSynthHeld: (id: string, notes: number[], changed: SynthHeldChange) => void;
+  // A sound card's own piano keys also play whatever its note wires
+  // reach (Synth/Resonator, through NoteEcho/devices), like keys/MIDI.
+  playNoteWire: (sourceId: string, note: number, on: boolean) => void }>({
   armedId: null, midiInput: false, resonatorHeld: new Map(), setResonatorHeld: () => {},
-  synthHeld: new Map(), setSynthHeld: () => {},
+  synthHeld: new Map(), setSynthHeld: () => {}, playNoteWire: () => {},
 });
 const tempoPanel = createContext<{ masterBpm: number; references: readonly BeatReference[]; labels: ReadonlyMap<string, string>;
   followerCounts: ReadonlyMap<string, number>; align: (targetId: string, referenceId: string) => void;
@@ -317,7 +320,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
     data.onSettingsChange(id, { playheads: playheads.length ? playheads : undefined });
   const patchHead = (index: number, change: Partial<ExtraPlayhead>) =>
     setPlayheads((data.playheads ?? []).map((head, i) => i === index ? { ...head, ...change } : head));
-  const { armedId, receiverId, midiInput } = useContext(instrumentRouting);
+  const { armedId, receiverId, midiInput, playNoteWire } = useContext(instrumentRouting);
   const { masterBpm } = useContext(tempoPanel);
   const { effects, hasModulators, setOutputs, noteDestinations, setNoteOutputs } = useContext(routingControls);
   const { status: capture } = useContext(loopCaptureContext);
@@ -632,7 +635,8 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
       {!rack && instrument && <InstrumentControls previewOnly={data.previewOnly} target={{ id, sourceId: data.sourceId, instrument, volumeDb: data.volumeDb,
         sampleStart: data.sampleStart, sampleEnd: data.sampleEnd, fadeIn: data.fadeIn, fadeOut: data.fadeOut, fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve,
         tempoRate: cardTempoRate(data, masterBpm) }}
-        onError={data.onPianoError} onChange={(changes) => data.onInstrumentChange(id, changes)} />}
+        onError={data.onPianoError} onChange={(changes) => data.onInstrumentChange(id, changes)}
+        onNoteWire={(note, on) => playNoteWire(id, note, on)} />}
       </div>}
       {!empty && (effects.length > 0 || hasNotePorts) && <div className="card-utilities">
         {effects.length > 0 && <OutputPicker selfId={id} destinations={effects} outputIds={data.outputEffectIds}
@@ -1020,11 +1024,11 @@ function ProjectDownloadDialog({ suggestion, onCancel, onDownload }: {
 
 type ConnectEntry = { key: string; label: string; group: string; connected: boolean; run: () => void };
 
-// Click a port: connect/disconnect menu (A output list, B input list,
-// C search + filter chips + create-and-wire). Checked = already wired;
-// clicking a checked entry disconnects it.
-function ConnectMenu({ title, entries, create, x, y, onClose }: {
-  title: string; entries: ConnectEntry[]; create: { label: string; run: () => void }[];
+// Click a port: connect/disconnect menu (output lists compatible
+// inputs, input lists compatible sources; search + filter chips).
+// Checked = already wired; clicking a checked entry disconnects it.
+function ConnectMenu({ entries, x, y, onClose }: {
+  entries: ConnectEntry[];
   x: number; y: number; onClose: () => void;
 }) {
   const [search, setSearch] = useState("");
@@ -1034,10 +1038,9 @@ function ConnectMenu({ title, entries, create, x, y, onClose }: {
     (chip === "All" || (chip === "Connected" ? entry.connected : entry.group === chip))
     && entry.label.toLowerCase().includes(search.trim().toLowerCase()));
   const groups = [...new Set(shown.map((entry) => entry.group))];
-  return <div className="port-wire-menu connect-menu" role="menu" aria-label={title}
+  return <div className="port-wire-menu connect-menu" role="menu" aria-label="Connect"
     style={{ left: Math.max(8, Math.min(x + 14, window.innerWidth - 300)),
       top: Math.max(8, Math.min(y - 10, window.innerHeight - 430)) }}>
-    <strong>{title}</strong>
     <input className="connect-search" type="search" autoFocus placeholder="Search cards or parameters…"
       aria-label="Search connections" value={search}
       onChange={(event) => { setSearch(event.target.value); setActive(0); }}
@@ -1065,8 +1068,6 @@ function ConnectMenu({ title, entries, create, x, y, onClose }: {
       </div>)}
       {!shown.length && <p className="connect-empty">No compatible cards{search ? ` for “${search}”` : ""}.</p>}
     </div>
-    {create.map((entry) => <button key={entry.label} type="button" className="connect-create"
-      onClick={entry.run}>{entry.label}</button>)}
     <button type="button" className="port-wire-close" onClick={onClose}>Close</button>
   </div>;
 }
@@ -1291,6 +1292,90 @@ function Canvas() {
     setSynthHeldState((current) => new Map(current).set(id, notes));
     if (changed.on) void resumeAudioEngine().then(() => synthNote(id, changed.note, changed.velocity ?? 0.9, true)).catch(() => {});
     else synthNote(id, changed.note, 0, false);
+  }, []);
+  // Piano keys on a sound card play its note-wire targets too, not just
+  // the card itself: walk the wires (through NoteEcho repeats and
+  // device note inputs) to every Synth/Resonator and sound the same
+  // note there. Note-off runs the press's cleanups: pending echo
+  // repeats cancel and sounding repeats release.
+  const noteWireCleanups = useRef(new Map<string, (() => void)[]>());
+  const playNoteWire = useCallback((sourceId: string, note: number, on: boolean) => {
+    const key = `${sourceId}:${note}`;
+    if (!on) {
+      for (const cleanup of noteWireCleanups.current.get(key) ?? []) cleanup();
+      noteWireCleanups.current.delete(key);
+      return;
+    }
+    const targets: { id: string; kind: "synth" | "resonator"; echo?: NoteEchoSpec }[] = [];
+    const seen = new Set<string>();
+    const walk = (id: string, echo: NoteEchoSpec | undefined, depth: number) => {
+      if (depth > 8) return;
+      const visit = id + JSON.stringify(echo ?? null);
+      if (seen.has(visit)) return;
+      seen.add(visit);
+      const data = nodesRef.current.find((node) => node.id === id)?.data;
+      if (!data) return;
+      if (data.device) {
+        for (const targetId of data.device.noteInputs) walk(targetId, echo, depth + 1);
+        return;
+      }
+      if (data.effect?.type === "noteEcho") {
+        const spec = noteEchoSpec(data.effect, masterBpmRef.current);
+        const combined = echo ? combineNoteEcho(echo, spec) : spec;
+        for (const targetId of data.noteOutputIds ?? []) walk(targetId, combined, depth + 1);
+        return;
+      }
+      if (data.effect?.type === "synth" || data.effect?.type === "resonator")
+        targets.push({ id, kind: data.effect.type, echo });
+      for (const targetId of data.noteOutputIds ?? []) walk(targetId, echo, depth + 1);
+    };
+    const source = nodesRef.current.find((node) => node.id === sourceId)?.data;
+    for (const targetId of source?.noteOutputIds ?? []) walk(targetId, undefined, 0);
+    if (!targets.length) return;
+    void resumeAudioEngine().catch(() => {});
+    const cleanups: (() => void)[] = [];
+    for (const target of targets) {
+      const first = target.echo && !target.echo.dry ? 1 : 0;
+      const last = target.echo ? target.echo.repeats : 0;
+      for (let repeat = first; repeat <= last; repeat++) {
+        const atNote = note + (target.echo ? target.echo.transpose * repeat : 0);
+        const velocity = 0.9 * (target.echo ? target.echo.decay ** repeat : 1);
+        let fired = false;
+        const fire = () => {
+          fired = true;
+          if (target.kind === "synth") {
+            setSynthHeldState((current) => new Map(current).set(target.id,
+              [...new Set([...(current.get(target.id) ?? []), atNote])].slice(-16)));
+            synthNote(target.id, atNote, velocity, true);
+          } else {
+            setResonatorHeldState((current) => {
+              const next = [...new Set([...(current.get(target.id) ?? []), atNote])].slice(-8);
+              setResonatorNotes(target.id, next);
+              return new Map(current).set(target.id, next);
+            });
+          }
+        };
+        const timer = repeat === 0 ? undefined : window.setTimeout(fire, target.echo!.delayMs * repeat);
+        if (repeat === 0) fire();
+        cleanups.push(() => {
+          if (timer !== undefined) window.clearTimeout(timer);
+          if (!fired) return;
+          if (target.kind === "synth") {
+            setSynthHeldState((current) => new Map(current).set(target.id,
+              (current.get(target.id) ?? []).filter((entry) => entry !== atNote)));
+            synthNote(target.id, atNote, 0, false);
+          } else {
+            setResonatorHeldState((current) => {
+              const next = (current.get(target.id) ?? []).filter((entry) => entry !== atNote);
+              setResonatorNotes(target.id, next);
+              return new Map(current).set(target.id, next);
+            });
+          }
+        });
+      }
+    }
+    noteWireCleanups.current.set(key,
+      [...(noteWireCleanups.current.get(key) ?? []), ...cleanups]);
   }, []);
   const [masterBpm, setMasterBpm] = useState(defaultBpm);
   const tapSeries = useRef<{ times: number[]; group: symbol; timer: number }>({ times: [], group: Symbol(), timer: 0 });
@@ -3294,8 +3379,8 @@ function Canvas() {
     && (node.data.sequencer || node.data.effect?.type === "resonator" || node.data.effect?.type === "synth"
       || node.data.effect?.type === "noteEcho")) ? armedId : null);
   const instrumentRoutingValue = useMemo(() => ({ armedId: activeArmedId, receiverId, midiInput: midiAvailable,
-    resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld }),
-    [activeArmedId, receiverId, midiAvailable, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld]);
+    resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld, playNoteWire }),
+    [activeArmedId, receiverId, midiAvailable, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld, playNoteWire]);
   useEffect(() => {
     if (!midiAvailable || capturing) {
       cancelMidiLearning();
@@ -6287,18 +6372,8 @@ function Canvas() {
               }
               entries.sort((a, b) => Number(b.connected) - Number(a.connected)
                 || a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
-              const create = kind === "audio" && isOut ? [
-                { label: "New Filter, connected", run: () => {
-                  const id = addEffect("Filter"); if (id) connectWire(wireFor(id)); setPortMenu(null); } },
-                { label: "New Delay, connected", run: () => {
-                  const id = addEffect("Delay"); if (id) connectWire(wireFor(id)); setPortMenu(null); } },
-              ] : kind === "modulation" && !isOut ? [
-                { label: "New LFO, connected", run: () => {
-                  const id = addModulator("lfo"); if (id) connectWire(wireFor(id)); setPortMenu(null); } },
-              ] : [];
               return <ConnectMenu key={`${portMenu.nodeId}:${portMenu.handleId}`}
-                title={isOut ? `Connect ${self.data.sourceName} →` : `Feed ${self.data.sourceName} from ←`}
-                entries={entries} create={create} x={portMenu.x} y={portMenu.y}
+                entries={entries} x={portMenu.x} y={portMenu.y}
                 onClose={() => setPortMenu(null)} />;
             })()}
             {wireContextMenu && (() => {

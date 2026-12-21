@@ -107,6 +107,12 @@ export default function EffectCard({ id, name, outputIds, masterOutput, destinat
       aria-label={`Control output for ${name}`} title="Send this output as a sidechain trigger" />}
     {modulationInput && <Handle type="target" position={Position.Left} id="modulation-in" className="modulation-port"
       aria-label={`Modulation input for ${name}`} title="Connect an LFO or automation pattern" />}
+    {(kind === "synth" || kind === "resonator") && <>
+      <Handle type="target" position={Position.Left} id="note-in" className="note-port"
+        aria-label={`Note input for ${name}`} title="Play this card from a linked instrument's keys" />
+      <Handle type="source" position={Position.Right} id="note-out" className="note-port"
+        aria-label={`Note output for ${name}`} title="Drag notes to another instrument to layer them" />
+    </>}
     <div className="sound-thing-top">
       <CardHeading name={name}
         mode={<button type="button" className="header-glyph header-mode bypass-button nodrag nopan nowheel" aria-pressed={bypass} onClick={onBypass}>Bypass</button>}

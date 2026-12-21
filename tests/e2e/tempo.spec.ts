@@ -25,7 +25,7 @@ async function linkWire(page: Page, from: Locator, fromName: string, to: Locator
 }
 async function unlinkWire(page: Page, card: Locator, name: string) {
   await card.getByLabel(`Sync input for ${name}`, { exact: true }).click();
-  const menu = page.getByRole("menu", { name: new RegExp(`Feed ${name.replace(".", "\\.")} from`) });
+  const menu = page.getByRole("menu", { name: "Connect", exact: true });
   await menu.getByRole("menuitemcheckbox", { checked: true }).first().click();
   await page.keyboard.press("Escape");
 }

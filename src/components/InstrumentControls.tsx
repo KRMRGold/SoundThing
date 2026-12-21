@@ -13,11 +13,13 @@ const voiceCounts = Array.from({ length: instrumentRanges.polyphony[1] }, (_, in
 const pianoTapTime = 0.12;
 type PianoPress = { note: number; release?: () => void };
 
-export default function InstrumentControls({ target, onError, onChange, previewOnly = false }: {
+export default function InstrumentControls({ target, onError, onChange, onNoteWire, previewOnly = false }: {
   previewOnly?: boolean;
   target: InstrumentTarget;
   onError: (message: string) => void;
   onChange: (changes: Partial<InstrumentSettings>) => void;
+  // Piano presses also play this card's note-wire targets (Synth etc.).
+  onNoteWire?: (note: number, on: boolean) => void;
 }) {
   const settings = target.instrument;
   const { last, held } = useNoteInputFeedback(target.id);
@@ -25,6 +27,8 @@ export default function InstrumentControls({ target, onError, onChange, previewO
   const current = useRef(target);
   const revision = useRef(0);
   const presses = useRef(new Map<number | string, PianoPress>());
+  const noteWire = useRef(onNoteWire);
+  noteWire.current = onNoteWire;
   const [pianoHeld, setPianoHeld] = useState<readonly number[]>([]);
   const [lastPiano, setLastPiano] = useState<{ note: number; previousInput: typeof last }>();
 
@@ -36,6 +40,7 @@ export default function InstrumentControls({ target, onError, onChange, previewO
       revision.current += 1;
       bank.current?.dispose();
       bank.current = null;
+      for (const press of presses.current.values()) noteWire.current?.(press.note, false);
       presses.current.clear();
       setPianoHeld([]);
     }
@@ -45,6 +50,7 @@ export default function InstrumentControls({ target, onError, onChange, previewO
   useEffect(() => {
     function releaseAll() {
       revision.current += 1;
+      for (const press of presses.current.values()) noteWire.current?.(press.note, false);
       presses.current.clear();
       setPianoHeld([]);
       bank.current?.releaseAll();
@@ -55,6 +61,7 @@ export default function InstrumentControls({ target, onError, onChange, previewO
       revision.current += 1;
       bank.current?.dispose();
       bank.current = null;
+      for (const press of presses.current.values()) noteWire.current?.(press.note, false);
       presses.current.clear();
     };
   }, []);
@@ -64,6 +71,7 @@ export default function InstrumentControls({ target, onError, onChange, previewO
     if (!press) return;
     presses.current.delete(key);
     setPianoHeld([...presses.current.values()].map(({ note }) => note));
+    noteWire.current?.(press.note, false);
     press.release?.();
   }
 
@@ -76,6 +84,9 @@ export default function InstrumentControls({ target, onError, onChange, previewO
     }
     setLastPiano({ note, previousInput: last });
     if (previewOnly) { if (key === undefined) setPianoHeld([]); return; }
+    noteWire.current?.(note, true);
+    if (key === undefined)
+      window.setTimeout(() => noteWire.current?.(note, false), pianoTapTime * 1000);
     const startedUnder = revision.current;
     function start() {
       if (revision.current !== startedUnder) return;

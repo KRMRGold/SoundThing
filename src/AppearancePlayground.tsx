@@ -527,7 +527,7 @@ function Playground() {
           <button className="toolbar-button" onClick={resetCards}>Reset cards</button>
         </div>
         <div className="playground-canvas" aria-label="Preview canvas" data-performance-mode={perform||undefined}>
-          <instrumentRouting.Provider value={{armedId,receiverId:armedId??undefined,midiInput:false,resonatorHeld,setResonatorHeld:(id,notes)=>setResonatorHeld(current=>new Map(current).set(id,notes)),synthHeld,setSynthHeld:(id,notes)=>setSynthHeld(current=>new Map(current).set(id,notes))}}>
+          <instrumentRouting.Provider value={{armedId,receiverId:armedId??undefined,midiInput:false,resonatorHeld,setResonatorHeld:(id,notes)=>setResonatorHeld(current=>new Map(current).set(id,notes)),synthHeld,setSynthHeld:(id,notes)=>setSynthHeld(current=>new Map(current).set(id,notes)),playNoteWire:()=>{}}}>
           <routingControls.Provider value={context}>
           <patternSourcesContext.Provider value={[{id:"preview-sample",name:"Sound",kind:"Sound",color:"green"},{id:"preview-rack",name:"Drum rack",kind:"Drum rack",color:"blue"},{id:"preview-instrument",name:"Sound 2",kind:"Sound",color:"purple"},{id:"preview-delay",name:"Delay",kind:"Effect",color:"amber",effect:defaultDelay,parameters:["feedback","mix","outputGain"]}]}>
             <cardViewContext.Provider value={{locked,toggleLock:id=>setLocked(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;})}}>

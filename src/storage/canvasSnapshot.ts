@@ -65,7 +65,9 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     else filters.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
   }
   const playableIds = new Set(nodes.flatMap(({ id, data }) =>
-    ((data.instrument || data.rack) && data.sourceId) || data.effect?.type === "noteEcho" ? [id] : []));
+    ((data.instrument || data.rack) && data.sourceId)
+      || data.effect?.type === "noteEcho" || data.effect?.type === "synth"
+      || data.effect?.type === "resonator" ? [id] : []));
   const noteLinks = nodes.flatMap(({ id, data }) => playableIds.has(id)
     ? [...new Set(data.noteOutputIds ?? [])].filter((targetId) => playableIds.has(targetId) && targetId !== id)
       .map((targetId) => ({ sourceId: id, targetId }))

@@ -116,8 +116,9 @@ export type StoredDucker = StoredEffect<DuckerSettings>;
 // filterId is the destination field in the portable archive for every effect type.
 export type AudioRoute = { soundId: string; filterId: string };
 export type ControlRoute = { sourceId: string; targetId: string };
-// Note wires link playable cards (instruments / drum racks): playing the
-// source plays every reachable target with the same notes.
+// Note wires link playable cards (instruments / drum racks / Synth /
+// Resonator / NoteEcho): playing the source plays every reachable
+// target with the same notes.
 export type NoteLink = { sourceId: string; targetId: string };
 export type RoutingGraph = {
   filters: StoredFilter[];
@@ -357,7 +358,8 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
     || masterSends.some((id) => !soundIds.has(id) && !effectIds.has(id)))) {
     throw new Error("This project has an invalid audio connection.");
   }
-  const notePlayableIds = new Set([...playableIds, ...(noteEchoes ?? []).map(({ id }) => id)]);
+  const notePlayableIds = new Set([...playableIds, ...(noteEchoes ?? []).map(({ id }) => id),
+    ...(synths ?? []).map(({ id }) => id), ...(resonators ?? []).map(({ id }) => id)]);
   const seenNoteLinks = new Set<string>();
   for (const entry of noteLinks ?? []) {
     if (!entry || typeof entry !== "object" || !notePlayableIds.has(entry.sourceId) || !notePlayableIds.has(entry.targetId)
