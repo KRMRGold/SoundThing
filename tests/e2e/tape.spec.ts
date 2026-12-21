@@ -18,6 +18,23 @@ test("tape card glides to a stop, reverses, holds a grain, and restarts", async 
   const knobNames = await tape.locator(".effect-knobs input[type=range]")
     .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
   expect(knobNames).toEqual(["Speed", "Glide", "Wow", "Warmth", "Mix", "Gain"]);
+  // Speed is bipolar like Pan: arc fills from top center, right for
+  // positive, left for negative, nothing at 0 — despite resetting to 100%.
+  const speedKnob = tape.locator(".card-knob:has(input[aria-label='Speed'])");
+  await expect(speedKnob.locator(".card-knob-arc-center")).toHaveCount(1);
+  const speedArc = speedKnob.locator(".card-knob-arc-value");
+  const forwardArc = await speedArc.getAttribute("d");
+  expect(forwardArc).toMatch(/^M 18 2 A 16 16 0 0 1 /);
+  const speed = tape.getByRole("slider", { name: "Speed", exact: true });
+  await speed.fill("-100");
+  const reverseArc = await speedArc.getAttribute("d");
+  expect(reverseArc).toMatch(/^M 18 2 A 16 16 0 0 0 /);
+  expect(reverseArc).not.toBe(forwardArc);
+  await speed.fill("0");
+  await expect(speedArc).toHaveCount(0);
+  await speed.press("0"); // reset is still 100%
+  await expect(speed).toHaveValue("100");
+  await expect(speedArc).toHaveAttribute("d", forwardArc!);
   await tape.screenshot({ path: "../../your_files/soundthing-tape-card.png" });
 
   // Route the tone only through the tape (first effect route replaces Master).

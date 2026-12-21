@@ -44,9 +44,11 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
   const displayedValue = draft ?? value;
   const readout = typeof display === "function" ? display(displayedValue) : display;
   const position = max > min ? Math.max(0, Math.min(1, (displayedValue - min) / (max - min))) : 0;
-  // B4 knobs: flat face, accent arc. Center-zero (symmetric, reset 0) knobs
-  // arc out from top center; others arc from min.
-  const bipolar = min < 0 && max > 0 && resetValue === 0 && Math.abs(min + max) <= (max - min) * 0.01;
+  // B4 knobs: flat face, accent arc. Symmetric center-zero knobs (Pan,
+  // Pitch, Gain, Tape/Recorder Speed) arc out from top center like Pan —
+  // negative fills left, positive right — even when reset isn't 0
+  // (Speed resets to 100%). Others arc from min.
+  const bipolar = min < 0 && max > 0 && Math.abs(min + max) <= (max - min) * 0.01;
   const arcPoint = (angle: number) => `${18 + 16 * Math.sin(angle * Math.PI / 180)} ${18 - 16 * Math.cos(angle * Math.PI / 180)}`;
   const arcPath = (from: number, to: number) => Math.abs(to - from) < 0.01 ? "" :
     `M ${arcPoint(from)} A 16 16 0 ${Math.abs(to - from) > 180 ? 1 : 0} ${to > from ? 1 : 0} ${arcPoint(to)}`;

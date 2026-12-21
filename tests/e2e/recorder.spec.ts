@@ -15,6 +15,10 @@ test("Recorder tapes input, plays it back alone, scrubs, lifts and feedback-eras
   const card = page.locator(".recorder-card");
   await expect(card.getByRole("group", { name: "Recorder transport" })).toBeVisible();
   await expect(card.getByLabel("Recorder state")).toHaveText("Stopped");
+  // Recorder Speed is bipolar like Pan/Tape Speed: center dot + arc from top.
+  const recorderSpeed = card.locator(".card-knob:has(input[aria-label='Speed'])");
+  await expect(recorderSpeed.locator(".card-knob-arc-center")).toHaveCount(1);
+  await expect(recorderSpeed.locator(".card-knob-arc-value")).toHaveAttribute("d", /^M 18 2 A 16 16 0 0 1 /);
 
   // Route the tone only into the deck (first effect route replaces Master).
   const summary = tone.locator("details.card-output summary[aria-label='Audio output']");
