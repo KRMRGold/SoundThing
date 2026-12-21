@@ -3976,8 +3976,9 @@ function Canvas() {
   // tempo link) point at the copies; references to cards outside the
   // selection keep pointing at the originals.
   const cloneCards = useCallback((top: SoundThingNode[]): SoundThingNode[] => {
-    const all = nodesRef.current.filter((node) =>
-      (node.data.deviceParentId ?? undefined) === openDevicePathRef.current.at(-1));
+    // All nodes, not just the viewed level: a duplicated device's
+    // descendants live on deeper levels and must copy with it.
+    const all = nodesRef.current;
     const expandedIds = new Set(top.map((node) => node.id));
     for (const node of top) for (const descendant of deviceDescendants(all, node.id)) expandedIds.add(descendant);
     const expanded = all.filter((node) => expandedIds.has(node.id));
@@ -4083,7 +4084,12 @@ function Canvas() {
         paused: false,
       },
     };
-    editNodes((current) => appendCard(current, copy));
+    // A selected copy becomes the only selection (like duplicateSelected
+    // and every other append): leaving the original selected too made
+    // the keys/MIDI receiver ambiguous, so neither card played.
+    editNodes((current) => appendCard(copy.selected
+      ? current.map((node) => node.selected ? { ...node, selected: false } : node)
+      : current, copy));
   }, [cloneCards, editNodes, duplicateSelected]);
 
   useEffect(() => {

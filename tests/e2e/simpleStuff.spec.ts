@@ -6,13 +6,14 @@ test("demo project loads on first run, clears, and does not return", async ({ pa
   await page.goto("/?demo=1");
   await readyCanvas(page);
   await expect(page.getByRole("article", { name: "Demo bass.wav" })).toBeVisible();
-  await expect(page.getByRole("article", { name: "Demo pluck.wav" })).toBeVisible();
+  // The pluck lives inside the Dream Pluck device in the 0.220 demo.
+  await expect(page.getByRole("article", { name: "Dream Pluck", exact: true })).toBeVisible();
   await expect(page.getByRole("article", { name: "Chain 1" })).toBeVisible();
   await expect(page.getByRole("article", { name: "Sequencer 1" })).toBeVisible();
   await expect(page.getByRole("article", { name: "Demo drums.wav" })).toBeVisible();
   await expect(page.getByRole("article", { name: "Filter 1" })).toBeVisible();
   await expect(page.getByRole("article", { name: "LFO 1" })).toBeVisible();
-  await expect(page.getByText(/Demo project — press ▶ Play for the full mix/)).toBeVisible();
+  await expect(page.getByText(/Demo project — press ▶ Play or launch Intro in Scenes/)).toBeVisible();
   // Bottom transport Play sounds the whole demo (loops + Pattern + Sequencer).
   await page.getByRole("button", { name: "Play all", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms()),

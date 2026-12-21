@@ -61,6 +61,8 @@ test("create device from patch, macro is audible, inside edit, duplicate, Files 
   await device.locator(".sound-thing-top").click();
   await page.keyboard.press("Control+d");
   await expect(page.locator(".device-card")).toHaveCount(2);
+  // The copy carries its own insides, not an empty shell.
+  await expect(page.locator(".device-card").getByText("2 cards inside")).toHaveCount(2);
 
   // Save one to Files → Devices and insert a copy.
   await page.locator(".device-card").first().locator(".sound-thing-top").click();
