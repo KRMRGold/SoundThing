@@ -7,6 +7,7 @@ import { createEq } from "./eq";
 import { createResonator } from "./resonator";
 import { createTape, type TapeSettings } from "./tape";
 import { createRecorder, type RecorderSettings } from "./recorder";
+import { createSynth, type SynthSettings } from "./synth";
 import { effectGainLinear } from "./effectGain";
 import { lfoBaseRate, type ModulationClock, type ModulationRoute, type ParameterId, type StoredModulator } from "./modulation";
 import { ModulationEngine, type ParameterBinding } from "./modulationEngine";
@@ -84,6 +85,8 @@ class EffectChannel implements MixerOutput {
   private tapeLive?: Pick<TapeSettings, "speed" | "glide" | "wow" | "warmth">;
   private readonly recorder?: ReturnType<typeof createRecorder>;
   private recorderLive?: Pick<RecorderSettings, "speed" | "feedback" | "input">;
+  private readonly synth?: ReturnType<typeof createSynth>;
+  private synthLive?: Pick<SynthSettings, "attack" | "decay" | "sustain" | "release" | "brightness">;
   private readonly feedback?: GainNode;
   private readonly preDelay?: DelayNode;
   private readonly wetLimiter?: DynamicsCompressorNode;
@@ -138,6 +141,9 @@ class EffectChannel implements MixerOutput {
     } else if (settings.type === "recorder") {
       this.recorder = createRecorder(context, settings, onParametersChanged);
       this.processor = this.recorder.input;
+    } else if (settings.type === "synth") {
+      this.synth = createSynth(context);
+      this.processor = this.synth.input;
     } else if (settings.type === "resonator") {
       this.resonator = createResonator(context);
       this.processor = this.resonator.input;
@@ -158,7 +164,7 @@ class EffectChannel implements MixerOutput {
     else this.input.connect(this.processor);
     if (this.wetLimiter) (this.resonator?.output ?? this.processor).connect(this.wetLimiter).connect(this.wet);
     else if (this.standardFilterWet) this.processor.connect(this.standardFilterWet).connect(this.wet);
-    else (this.distortion?.output ?? this.compressor?.output ?? this.limiter?.output ?? this.eq?.output ?? this.resonator?.output ?? this.tape?.output ?? this.recorder?.output ?? this.processor).connect(this.wet);
+    else (this.distortion?.output ?? this.compressor?.output ?? this.limiter?.output ?? this.eq?.output ?? this.resonator?.output ?? this.tape?.output ?? this.recorder?.output ?? this.synth?.output ?? this.processor).connect(this.wet);
     this.dry.connect(this.send);
     this.wet.connect(this.send);
   }
@@ -209,6 +215,10 @@ class EffectChannel implements MixerOutput {
     } else if (settings.type === "recorder" && this.recorder) {
       this.recorderLive = { speed: settings.speed, feedback: settings.feedback, input: settings.input };
       this.recorder.update(settings, readSource);
+    } else if (settings.type === "synth" && this.synth) {
+      this.synthLive = { attack: settings.attack, decay: settings.decay, sustain: settings.sustain,
+        release: settings.release, brightness: settings.brightness };
+      this.synth.update(settings);
     } else if (settings.type === "resonator" && this.resonator) {
       this.resonatorLive = { decay: settings.decay, damping: settings.damping, brightness: settings.brightness };
       this.resonator.update(settings, apply);
@@ -261,6 +271,9 @@ class EffectChannel implements MixerOutput {
   }
 
   setResonatorNotes(notes: readonly number[]) { this.resonator?.setHeldNotes(notes); }
+  synthNote(note: number, velocity: number, on: boolean) {
+    if (on) this.synth?.noteOn(note, velocity); else this.synth?.noteOff(note);
+  }
   get recorderEngine() { return this.recorder; }
 
   get controlInput() {
@@ -289,6 +302,7 @@ class EffectChannel implements MixerOutput {
     }
     if (settings?.type === "tape") this.tape?.flush();
     if (settings?.type === "recorder") this.recorder?.flush();
+    if (settings?.type === "synth") this.synth?.allNotesOff();
     const wet = this.wet.gain;
     const mix = settings && "mix" in settings ? settings.mix : 100;
     const ready = !("buffer" in this.processor) || this.processor.buffer !== null;
@@ -391,6 +405,16 @@ class EffectChannel implements MixerOutput {
           this.recorder?.update({ ...settings, ...this.recorderLive });
         } };
     }
+    if (settings.type === "synth" && this.synth
+      && (id === "synthAttack" || id === "synthDecay" || id === "synthSustain" || id === "synthRelease" || id === "synthBrightness")) {
+      const key = id === "synthAttack" ? "attack" : id === "synthDecay" ? "decay"
+        : id === "synthSustain" ? "sustain" : id === "synthRelease" ? "release" : "brightness";
+      return { base: settings[key], outputs: [], enabled: !settings.bypass,
+        apply: (value) => {
+          this.synthLive = { ...(this.synthLive ?? settings), [key]: value };
+          this.synth?.update({ ...settings, ...this.synthLive });
+        } };
+    }
     if (settings.type === "eq" && this.eq) {
       const match = /^eqBand([1-4])(Frequency|Gain)$/.exec(id);
       if (match) {
@@ -452,6 +476,7 @@ class EffectChannel implements MixerOutput {
     this.resonator?.dispose();
     this.tape?.dispose();
     this.recorder?.dispose();
+    this.synth?.dispose();
     this.wet.disconnect();
     this.dry.disconnect();
   }
@@ -645,6 +670,10 @@ class CardMixer {
     this.effects.get(id)?.setResonatorNotes(notes);
   }
 
+  synthNote(id: string, note: number, velocity: number, on: boolean) {
+    this.effects.get(id)?.synthNote(note, velocity, on);
+  }
+
   recorderEngine(id: string) {
     return this.effects.get(id)?.recorderEngine;
   }
@@ -834,6 +863,10 @@ export function captureCards(excludedId: string, sourceId?: string) {
 
 export function setResonatorNotes(id: string, notes: readonly number[]) {
   mixers.get(Tone.getContext().rawContext as BaseAudioContext)?.setResonatorNotes(id, notes);
+}
+
+export function synthNote(id: string, note: number, velocity: number, on: boolean) {
+  mixers.get(Tone.getContext().rawContext as BaseAudioContext)?.synthNote(id, note, velocity, on);
 }
 
 export function getRecorderEngine(id: string) {

@@ -17,7 +17,7 @@ export const effectRowModeLabels: Record<EffectRowMode, string> = {
 /** The parameter a Lock row drives first: Mix where the effect has one. */
 export function defaultEffectParameter(settings: EffectSettings): ParameterId {
   switch (settings.type) {
-    case "delay": case "reverb": case "resonator": case "tape": case "recorder": return "mix";
+    case "delay": case "reverb": case "resonator": case "tape": case "recorder": case "synth": return "mix";
     case "ducker": return "amount";
     case "distortion": return "drive";
     case "compressor": return "threshold";
@@ -110,6 +110,13 @@ export function applyEffectLock(settings: EffectSettings, parameter: ParameterId
       if (parameter === "recorderSpeed") return { ...base, speed: value };
       if (parameter === "recorderFeedback") return { ...base, feedback: value };
       if (parameter === "recorderInput") return { ...base, input: value };
+      return base;
+    case "synth":
+      if (parameter === "synthAttack") return { ...base, attack: value };
+      if (parameter === "synthDecay") return { ...base, decay: value };
+      if (parameter === "synthSustain") return { ...base, sustain: value };
+      if (parameter === "synthRelease") return { ...base, release: value };
+      if (parameter === "synthBrightness") return { ...base, brightness: value };
       return base;
     case "eq": {
       const match = /^eqBand([1-4])(Frequency|Gain)$/.exec(parameter);

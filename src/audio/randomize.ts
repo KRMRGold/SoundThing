@@ -83,6 +83,20 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
         speed: pick(rng, [-100, -75, -50, 50, 66, 75, 84, 100, 100, 112, 125, 150]),
         glide: round(logRange(rng, 0.15, 2.5), 2), wow: int(rng, 0, 70),
         warmth: int(rng, 10, 80), mix: int(rng, 60, 100) };
+    case "synth": {
+      // Roll a new additive spectrum + envelope; root note is identity.
+      const rolloff = range(rng, 0.6, 1.8);
+      const oddOnly = rng() < 0.25;
+      return { ...settings, ...base,
+        harmonics: settings.harmonics.map((_, index) => {
+          const harmonic = index + 1;
+          if (oddOnly && harmonic % 2 === 0) return 0;
+          return round(Math.min(1, (1 / harmonic ** rolloff) * range(rng, 0.5, 1.15)), 3);
+        }),
+        attack: round(logRange(rng, 0.002, 0.5), 3), decay: round(logRange(rng, 0.05, 2), 3),
+        sustain: int(rng, 20, 95), release: round(logRange(rng, 0.05, 2), 3),
+        brightness: int(rng, 25, 95), mix: 100 };
+    }
     case "recorder":
       // Roll the deck, never the tape: track audio and mutes stay.
       return { ...settings, ...base,
