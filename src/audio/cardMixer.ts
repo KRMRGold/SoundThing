@@ -8,6 +8,7 @@ import { createResonator } from "./resonator";
 import { createTape, type TapeSettings } from "./tape";
 import { createRecorder, type RecorderSettings } from "./recorder";
 import { createSynth, type SynthSettings } from "./synth";
+import { createShuffler, type ShufflerSettings } from "./shuffler";
 import { effectGainLinear } from "./effectGain";
 import { lfoBaseRate, type ModulationClock, type ModulationRoute, type ParameterId, type StoredModulator } from "./modulation";
 import { ModulationEngine, type ParameterBinding } from "./modulationEngine";
@@ -86,6 +87,8 @@ class EffectChannel implements MixerOutput {
   private readonly recorder?: ReturnType<typeof createRecorder>;
   private recorderLive?: Pick<RecorderSettings, "speed" | "feedback" | "input">;
   private readonly synth?: ReturnType<typeof createSynth>;
+  private readonly shuffler?: ReturnType<typeof createShuffler>;
+  private shufflerLive?: Pick<ShufflerSettings, "chance" | "reverse">;
   private synthLive?: Pick<SynthSettings, "attack" | "decay" | "sustain" | "release" | "brightness">;
   private readonly feedback?: GainNode;
   private readonly preDelay?: DelayNode;
@@ -141,6 +144,9 @@ class EffectChannel implements MixerOutput {
     } else if (settings.type === "recorder") {
       this.recorder = createRecorder(context, settings, onParametersChanged);
       this.processor = this.recorder.input;
+    } else if (settings.type === "shuffler") {
+      this.shuffler = createShuffler(context, settings, onParametersChanged, bpm);
+      this.processor = this.shuffler.input;
     } else if (settings.type === "synth") {
       this.synth = createSynth(context);
       this.processor = this.synth.input;
@@ -164,7 +170,7 @@ class EffectChannel implements MixerOutput {
     else this.input.connect(this.processor);
     if (this.wetLimiter) (this.resonator?.output ?? this.processor).connect(this.wetLimiter).connect(this.wet);
     else if (this.standardFilterWet) this.processor.connect(this.standardFilterWet).connect(this.wet);
-    else (this.distortion?.output ?? this.compressor?.output ?? this.limiter?.output ?? this.eq?.output ?? this.resonator?.output ?? this.tape?.output ?? this.recorder?.output ?? this.synth?.output ?? this.processor).connect(this.wet);
+    else (this.distortion?.output ?? this.compressor?.output ?? this.limiter?.output ?? this.eq?.output ?? this.resonator?.output ?? this.tape?.output ?? this.recorder?.output ?? this.synth?.output ?? this.shuffler?.output ?? this.processor).connect(this.wet);
     this.dry.connect(this.send);
     this.wet.connect(this.send);
   }
@@ -176,7 +182,7 @@ class EffectChannel implements MixerOutput {
       this.recorder?.loadPending(readSource);
       return;
     }
-    if (previous === settings && ((settings.type !== "delay" && settings.type !== "ducker") || this.bpm === bpm)) return;
+    if (previous === settings && ((settings.type !== "delay" && settings.type !== "ducker" && settings.type !== "shuffler") || this.bpm === bpm)) return;
     const previousBpm = this.bpm;
     const wasReady = !("buffer" in this.processor) || this.processor.buffer !== null;
     this.settings = settings;
@@ -220,6 +226,9 @@ class EffectChannel implements MixerOutput {
     } else if (settings.type === "recorder" && this.recorder) {
       this.recorderLive = { speed: settings.speed, feedback: settings.feedback, input: settings.input };
       this.recorder.update(settings, readSource);
+    } else if (settings.type === "shuffler" && this.shuffler) {
+      this.shufflerLive = { chance: settings.chance, reverse: settings.reverse };
+      this.shuffler.update(settings, bpm);
     } else if (settings.type === "synth" && this.synth) {
       this.synthLive = { attack: settings.attack, decay: settings.decay, sustain: settings.sustain,
         release: settings.release, brightness: settings.brightness };
@@ -308,6 +317,7 @@ class EffectChannel implements MixerOutput {
     if (settings?.type === "tape") this.tape?.flush();
     if (settings?.type === "recorder") this.recorder?.flush();
     if (settings?.type === "synth") this.synth?.allNotesOff();
+    if (settings?.type === "shuffler") this.shuffler?.flush();
     const wet = this.wet.gain;
     const mix = settings && "mix" in settings ? settings.mix : 100;
     const ready = !("buffer" in this.processor) || this.processor.buffer !== null;
@@ -410,6 +420,15 @@ class EffectChannel implements MixerOutput {
           this.recorder?.update({ ...settings, ...this.recorderLive });
         } };
     }
+    if (settings.type === "shuffler" && this.shuffler
+      && (id === "shuffleChance" || id === "shuffleReverse")) {
+      const key = id === "shuffleChance" ? "chance" : "reverse";
+      return { base: settings[key], outputs: [], enabled: !settings.bypass,
+        apply: (value) => {
+          this.shufflerLive = { ...(this.shufflerLive ?? settings), [key]: Math.round(value) };
+          this.shuffler?.update({ ...settings, ...this.shufflerLive }, this.bpm ?? defaultBpm);
+        } };
+    }
     if (settings.type === "synth" && this.synth
       && (id === "synthAttack" || id === "synthDecay" || id === "synthSustain" || id === "synthRelease" || id === "synthBrightness")) {
       const key = id === "synthAttack" ? "attack" : id === "synthDecay" ? "decay"
@@ -469,7 +488,7 @@ class EffectChannel implements MixerOutput {
     this.disposeCreative();
     this.input.disconnect();
     // Tape and Recorder own their input and detach specific worklet connections on disposal.
-    if (!this.tape && !this.recorder) this.processor.disconnect();
+    if (!this.tape && !this.recorder && !this.shuffler) this.processor.disconnect();
     this.standardFilterWet?.disconnect();
     this.feedback?.disconnect();
     this.preDelay?.disconnect();
@@ -483,6 +502,7 @@ class EffectChannel implements MixerOutput {
     this.tape?.dispose();
     this.recorder?.dispose();
     this.synth?.dispose();
+    this.shuffler?.dispose();
     this.wet.disconnect();
     this.dry.disconnect();
   }

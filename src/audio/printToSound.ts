@@ -61,7 +61,7 @@ export function printTailSeconds(effects: readonly EffectSettings[], bpm: number
       tail = Math.max(tail, seconds * (effect.decay / 100) + effect.preDelayMs / 1000);
     } else if (effect.type === "resonator") {
       tail = Math.max(tail, effect.decay);
-    } else if (effect.type === "tape" || effect.type === "recorder") {
+    } else if (effect.type === "tape" || effect.type === "recorder" || effect.type === "shuffler") {
       tail = Math.max(tail, 1);
     }
   }

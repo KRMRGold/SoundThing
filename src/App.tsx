@@ -134,6 +134,8 @@ import { defaultResonator } from "./audio/resonator";
 import TapeCard from "./components/TapeCard";
 import RecorderCard from "./components/RecorderCard";
 import { defaultTape } from "./audio/tape";
+import ShufflerCard from "./components/ShufflerCard";
+import { defaultShuffler } from "./audio/shuffler";
 import { defaultRecorder, tapeLengthSeconds } from "./audio/recorder";
 import SynthCard from "./components/SynthCard";
 import { analyzeSampleToSynth, defaultSynth } from "./audio/synth";
@@ -918,6 +920,8 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     armed={armedId === id} heldNotes={synthHeld.get(id) ?? []}
     onArm={() => data.onArm(id)} onHeldNotes={(notes, changed) => setSynthHeld(id, notes, changed)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "synth" ? { ...current, ...changes } : current)} />;
+  if (data.effect.type === "shuffler") return <ShufflerCard {...ports} settings={data.effect}
+    onChange={(changes) => data.onEffectChange(id, (current) => current.type === "shuffler" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "eq") return <EqCard {...ports} settings={data.effect}
     onChange={(settings) => data.onEffectChange(id, (current) => current.type === "eq" ? settings : current)} />;
   return <FilterCard {...ports} settings={data.effect}
@@ -938,6 +942,7 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
   const tapes: NonNullable<RoutingGraph["tapes"]> = [];
   const recorders: NonNullable<RoutingGraph["recorders"]> = [];
   const synths: NonNullable<RoutingGraph["synths"]> = [];
+  const shufflers: NonNullable<RoutingGraph["shufflers"]> = [];
   const controlLinks: NonNullable<RoutingGraph["controls"]> = [];
   const modulators: StoredModulator[] = [];
   const modulationLinks: ModulationRoute[] = [];
@@ -966,6 +971,7 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     else if (data.effect.type === "tape") tapes.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
     else if (data.effect.type === "recorder") recorders.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
     else if (data.effect.type === "synth") synths.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
+    else if (data.effect.type === "shuffler") shufflers.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
     else filters.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
   }
   const playableIds = new Set(nodes.flatMap(({ id, data }) => (data.instrument || data.rack) && data.sourceId ? [id] : []));
@@ -983,7 +989,7 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
   const sourceIds = new Set(nodes.flatMap(({ id, data }) => data.sourceId || data.effect ? [id] : []));
   const controls = controlLinks.filter(({ sourceId }) => sourceIds.has(sourceId));
   return { filters, ...(delays.length && { delays }), ...(reverbs.length && { reverbs }), ...(duckers.length && { duckers }),
-    ...(dynamics.length && { dynamics }), ...(eqs.length && { eqs }), ...(resonators.length && { resonators }), ...(tapes.length && { tapes }), ...(recorders.length && { recorders }), ...(synths.length && { synths }),
+    ...(dynamics.length && { dynamics }), ...(eqs.length && { eqs }), ...(resonators.length && { resonators }), ...(tapes.length && { tapes }), ...(recorders.length && { recorders }), ...(synths.length && { synths }), ...(shufflers.length && { shufflers }),
     routes, ...(masterSends.length && { masterSends }), ...(controls.length && { controls }),
     ...(noteLinks.length && { noteLinks }), ...(modulators.length && { modulators }),
     ...(modulationLinks.length && { modulations: modulationLinks }) };
@@ -4601,13 +4607,13 @@ function Canvas() {
     revealCard(node.id);
   }, [makeNode, placeCard, editNodes, revealCard]);
 
-  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Recorder" | "Synth") => {
+  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Recorder" | "Synth" | "Shuffler") => {
     if (operationInProgress.current) return;
     const names = new Set(nodesRef.current.filter((node) => node.data.effect).map((node) => node.data.sourceName));
     let index = 1;
     while (names.has(`${kind} ${index}`)) index += 1;
     const settings = { Filter: defaultFilter, EQ: defaultEq, Delay: defaultDelay, Reverb: defaultReverb, Ducker: defaultDucker,
-      Distortion: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter, Resonator: defaultResonator, Tape: defaultTape, Recorder: defaultRecorder, Synth: defaultSynth };
+      Distortion: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter, Resonator: defaultResonator, Tape: defaultTape, Recorder: defaultRecorder, Synth: defaultSynth, Shuffler: defaultShuffler };
     const card = makeEffect({ id: crypto.randomUUID(), name: `${kind} ${index}`, position: placeCard(), settings: settings[kind] });
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), { ...card, selected: true }));
     revealCard(card.id);
@@ -5286,7 +5292,7 @@ function Canvas() {
                 const type = event.currentTarget.value;
                 if (type === "Crossfader") return addCrossfader();
                 if (type === "Filter" || type === "EQ" || type === "Delay" || type === "Reverb" || type === "Ducker"
-                  || type === "Distortion" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Recorder" || type === "Synth") addEffect(type);
+                  || type === "Distortion" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Recorder" || type === "Synth" || type === "Shuffler") addEffect(type);
               }}>
               <option value="" disabled hidden>Effect</option>
               <option value="Filter">Filter</option>
@@ -5302,6 +5308,7 @@ function Canvas() {
               <option value="Tape">Tape</option>
               <option value="Recorder">Recorder</option>
               <option value="Synth">Synth</option>
+              <option value="Shuffler">Shuffler</option>
             </select>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addPattern}>Chain</button>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addSequencer}>Sequencer</button>

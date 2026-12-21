@@ -15,6 +15,7 @@ import type { PatternSettings } from "./patternCard";
 import { reverbPresets } from "./reverb";
 import { delayDivisions, duckerDivisions, duckerShapes, filterTypes, filterUsesGain, type EffectSettings } from "./routing";
 import { resonatorModes } from "./resonator";
+import { shufflerDivisions } from "./shuffler";
 import { normalizeRackSequence, type SequencerSettings } from "./sequencer";
 import type { SampleTempo } from "./tempo";
 import type { ExtraPlayhead } from "./playheads";
@@ -83,6 +84,9 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
         speed: pick(rng, [-100, -75, -50, 50, 66, 75, 84, 100, 100, 112, 125, 150]),
         glide: round(logRange(rng, 0.15, 2.5), 2), wow: int(rng, 0, 70),
         warmth: int(rng, 10, 80), mix: int(rng, 60, 100) };
+    case "shuffler":
+      return { ...settings, ...base, division: pick(rng, shufflerDivisions),
+        chance: int(rng, 25, 95), reverse: int(rng, 0, 50), seed: int(rng, 0, 999), mix: int(rng, 60, 100) };
     case "synth": {
       // Roll a new additive spectrum + envelope; root note is identity.
       const rolloff = range(rng, 0.6, 1.8);
