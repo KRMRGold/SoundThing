@@ -18,6 +18,20 @@ export default function CardHeading({ name, mode, actions, children }:
   const [draft, setDraft] = useState<string>();
   const [colorsOpen, setColorsOpen] = useState(false);
   const colorWrap = useRef<HTMLSpanElement>(null);
+  const heading = useRef<HTMLDivElement>(null);
+  // Tint the card root directly; a .sound-thing:has([data-card-color])
+  // selector forced style recalc across every card subtree per frame.
+  useEffect(() => {
+    const card = heading.current?.closest<HTMLElement>(".sound-thing");
+    if (!card) return;
+    if (color) {
+      card.style.setProperty("--card-tint", cardColorHex[color]);
+      card.style.borderColor = cardColorHex[color];
+    } else {
+      card.style.removeProperty("--card-tint");
+      card.style.borderColor = "";
+    }
+  }, [color]);
   useEffect(() => {
     if (!colorsOpen) return;
     const close = (event: PointerEvent) => {
@@ -39,7 +53,7 @@ export default function CardHeading({ name, mode, actions, children }:
     recolor(next);
     setColorsOpen(false);
   }
-  return <div className="sound-thing-heading" data-card-color={color}>
+  return <div ref={heading} className="sound-thing-heading" data-card-color={color}>
     <div className="card-heading-row">
       <span className="card-color-wrap" ref={colorWrap}>
         <button type="button" className="card-color-dot nodrag nopan nowheel" aria-label="Card color" title="Card color"

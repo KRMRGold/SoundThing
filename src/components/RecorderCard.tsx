@@ -10,36 +10,27 @@ import {
 
 const trackColors = ["#e8a04c", "#5fc4d6", "#b48ce8", "#7fd67f"];
 
-function TrackWaveform({ peaks, position, loopStart, loopEnd, color, selected }: {
-  peaks?: number[];
-  position: number;
-  loopStart: number;
-  loopEnd: number;
-  color: string;
-  selected: boolean;
-}) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const element = canvas.current;
-    const context = element?.getContext("2d");
-    if (!element || !context) return;
-    const { width, height } = element;
-    context.clearRect(0, 0, width, height);
-    context.fillStyle = "rgba(255,255,255,0.08)";
-    context.fillRect(loopStart / tapeLengthSeconds * width, 0,
-      (loopEnd - loopStart) / tapeLengthSeconds * width, height);
-    if (peaks?.length) {
-      context.fillStyle = color;
-      const bar = width / peaks.length;
-      peaks.forEach((peak, index) => {
-        const size = Math.max(1, peak * (height - 2));
-        context.fillRect(index * bar, (height - size) / 2, Math.max(1, bar - 0.5), size);
-      });
-    }
-    context.fillStyle = selected ? "#ffffff" : "rgba(255,255,255,0.55)";
-    context.fillRect(position / tapeLengthSeconds * width - 0.5, 0, 1.5, height);
-  }, [peaks, position, loopStart, loopEnd, color, selected]);
-  return <canvas ref={canvas} className="recorder-wave" width={260} height={26} aria-hidden="true" />;
+// Position/peaks paint straight to canvas/DOM from the tick below, so a
+// playing or recording deck never re-renders the whole card 10x/second.
+function paintTrack(element: HTMLCanvasElement | null, peaks: number[] | undefined,
+  position: number, loopStart: number, loopEnd: number, color: string, selected: boolean) {
+  const context = element?.getContext("2d");
+  if (!element || !context) return;
+  const { width, height } = element;
+  context.clearRect(0, 0, width, height);
+  context.fillStyle = "rgba(255,255,255,0.08)";
+  context.fillRect(loopStart / tapeLengthSeconds * width, 0,
+    (loopEnd - loopStart) / tapeLengthSeconds * width, height);
+  if (peaks?.length) {
+    context.fillStyle = color;
+    const bar = width / peaks.length;
+    peaks.forEach((peak, index) => {
+      const size = Math.max(1, peak * (height - 2));
+      context.fillRect(index * bar, (height - size) / 2, Math.max(1, bar - 0.5), size);
+    });
+  }
+  context.fillStyle = selected ? "#ffffff" : "rgba(255,255,255,0.55)";
+  context.fillRect(position / tapeLengthSeconds * width - 0.5, 0, 1.5, height);
 }
 
 export default function RecorderCard({ settings, onChange, onLift, ...ports }: EffectCardPorts & {
@@ -48,26 +39,51 @@ export default function RecorderCard({ settings, onChange, onLift, ...ports }: E
   onLift?: (track: number, start: number, end: number,
     channels?: { channels: Float32Array[]; sampleRate: number }) => void;
 }) {
-  const [transport, setTransport] = useState<RecorderTransportState>({ playing: false, recording: -1, position: 0 });
-  const [livePeaks, setLivePeaks] = useState<(number[] | undefined)[]>([]);
+  // Only play/record transitions are React state; position and live peaks
+  // live in refs and paint directly (see paintTrack).
+  const [transport, setTransport] = useState<Pick<RecorderTransportState, "playing" | "recording">>(
+    { playing: false, recording: -1 });
+  const [liveAudio, setLiveAudio] = useState<boolean[]>([]);
+  const position = useRef(0);
+  const livePeaks = useRef<(number[] | undefined)[]>([]);
+  const canvases = useRef<(HTMLCanvasElement | null)[]>([]);
+  const scrub = useRef<HTMLInputElement>(null);
+  const time = useRef<HTMLOutputElement>(null);
   const engine = () => getRecorderEngine(ports.id);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const paint = () => {
+    const current = settingsRef.current;
+    current.tracks.forEach((track, index) => {
+      const peaks = livePeaks.current[index] ?? track.peaks;
+      paintTrack(canvases.current[index], peaks, position.current,
+        current.loopStart, current.loopEnd, trackColors[index], index === current.selected);
+    });
+    if (scrub.current && document.activeElement !== scrub.current)
+      scrub.current.value = String(position.current);
+    if (time.current) time.current.textContent = `${position.current.toFixed(1)}s`;
+  };
+  useEffect(paint);
   useEffect(() => {
     const tick = () => {
       const current = getRecorderEngine(ports.id);
       if (!current || document.hidden) return;
       const state = current.state();
-      setTransport(old => old.playing === state.playing && old.recording === state.recording
-        && old.position === state.position ? old : state);
+      position.current = state.position;
+      setTransport(old => old.playing === state.playing && old.recording === state.recording ? old
+        : { playing: state.playing, recording: state.recording });
       if (state.recording >= 0) {
         const peaks = current.trackPeaks(state.recording);
-        const live: (number[] | undefined)[] = [];
-        live[state.recording] = peaks;
-        setLivePeaks(live);
+        livePeaks.current[state.recording] = peaks;
+        if (peaks?.some(peak => peak > 0))
+          setLiveAudio(old => { if (old[state.recording]) return old; const next = [...old]; next[state.recording] = true; return next; });
       }
+      paint();
     };
     tick();
     const timer = window.setInterval(tick, 100);
     return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ports.id]);
 
   const selected = settings.tracks[settings.selected];
@@ -109,19 +125,20 @@ export default function RecorderCard({ settings, onChange, onLift, ...ports }: E
       <output aria-label="Recorder state">{stateLabel}</output>
     </div>
     <div className="recorder-scrub nodrag nopan nowheel">
-      <input type="range" aria-label="Tape position" min={0} max={tapeLengthSeconds} step={0.01}
-        value={transport.position}
+      <input ref={scrub} type="range" aria-label="Tape position" min={0} max={tapeLengthSeconds} step={0.01}
+        defaultValue={0}
         onChange={(event) => {
           const at = Number(event.currentTarget.value);
-          setTransport((current) => ({ ...current, position: at }));
+          position.current = at;
+          paint();
           engine()?.scrub(at);
         }} />
-      <output aria-label="Tape time">{transport.position.toFixed(1)}s</output>
+      <output ref={time} aria-label="Tape time">0.0s</output>
     </div>
     <div className="recorder-tracks nodrag nopan nowheel">
       {settings.tracks.map((track, index) => {
-        const peaks = transport.recording === index || engine()?.trackDirty(index) ? livePeaks[index] ?? track.peaks : track.peaks;
-        const hasAudio = Boolean(track.sourceId || peaks?.some((peak) => peak > 0));
+        const hasAudio = Boolean(track.sourceId || liveAudio[index]
+          || track.peaks?.some((peak) => peak > 0));
         return <div key={index} className={`recorder-track${index === settings.selected ? " selected" : ""}`}>
           <button type="button" className="card-action recorder-track-select"
             aria-label={`Track ${index + 1}`} aria-pressed={index === settings.selected}
@@ -135,9 +152,8 @@ export default function RecorderCard({ settings, onChange, onLift, ...ports }: E
             onClick={() => patchTrack(index, { muted: !track.muted })}>
             M
           </button>
-          <TrackWaveform peaks={peaks} position={transport.position}
-            loopStart={settings.loopStart} loopEnd={settings.loopEnd}
-            color={trackColors[index]} selected={index === settings.selected} />
+          <canvas ref={element => { canvases.current[index] = element; }}
+            className="recorder-wave" width={260} height={26} aria-hidden="true" />
           <button type="button" className="card-action" aria-label={`Lift track ${index + 1}`}
             title={`Lift the loop region of track ${index + 1} into a sound card`}
             disabled={!hasAudio}
@@ -153,7 +169,8 @@ export default function RecorderCard({ settings, onChange, onLift, ...ports }: E
             title={`Erase track ${index + 1}`} disabled={!hasAudio}
             onClick={() => {
               engine()?.clearTrack(index);
-              setLivePeaks((current) => current.map((value, at) => at === index ? undefined : value));
+              livePeaks.current[index] = undefined;
+              setLiveAudio(current => current.map((value, at) => at === index ? false : value));
               patchTrack(index, { sourceId: undefined, peaks: undefined });
             }}>
             ×

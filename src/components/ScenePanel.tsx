@@ -55,6 +55,11 @@ export function ScenePanel({ scenes, queued, disabled, capture, launch, learn, l
     return () => window.clearInterval(interval);
   }, [open, queued, progress]);
   useEffect(() => {
+    // Replaces .app-shell:has(.live-strip) selectors (canvas-wide recalc).
+    document.querySelector(".app-shell")?.classList.toggle("has-live-strip", open);
+    return () => document.querySelector(".app-shell")?.classList.remove("has-live-strip");
+  }, [open]);
+  useEffect(() => {
     if (learning && (!open || selected !== learning || disabled)) learn(null);
   }, [learning, selected, open, disabled, learn]);
   useEffect(() => {

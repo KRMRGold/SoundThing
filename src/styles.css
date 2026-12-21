@@ -214,14 +214,6 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .bypass-button { color: #8a8a8a; }
 .bypass-button[aria-pressed="true"] { color: #fff; background: #c0392b; border-color: #e74c3c; }
 .card-header-divider { flex: 0 0 auto; width: 1px; height: 16px; background: var(--pg-border, var(--design-border, #51453a)); }
-.sound-thing:has([data-card-color="amber"]) { --card-tint: #c69b56; }
-.sound-thing:has([data-card-color="red"]) { --card-tint: #d77471; }
-.sound-thing:has([data-card-color="green"]) { --card-tint: #78b995; }
-.sound-thing:has([data-card-color="blue"]) { --card-tint: #7caecf; }
-.sound-thing:has([data-card-color="purple"]) { --card-tint: #a697d5; }
-.sound-thing:has([data-card-color="pink"]) { --card-tint: #d99ab8; }
-.sound-thing:has([data-card-color="gray"]) { --card-tint: #a6a6a6; }
-.sound-thing:has([data-card-color]) { border-color: var(--card-tint, inherit); }
 .card-mix { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
 .card-mix .card-knob { grid-template-columns: minmax(0, 1fr); gap: 2px; align-items: center; }
 .card-mix .card-knob-body { grid-area: auto; }
@@ -772,7 +764,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .pad-options form { grid-template-columns: 1fr auto; grid-column: 1/-1; width: 100%; }
 .pad-options label { display: flex; align-items: center; gap: 4px; font-size: 11px; }
 .pad-options button { white-space: normal; }
-.app-shell:has(.live-strip) .status-toast { bottom: 145px; }
+.app-shell.has-live-strip .status-toast { bottom: 145px; }
 .live-pads .pad-launch span:first-child { min-width: 0; }
 .live-pads .pad-launch { grid-template-columns: minmax(0,1fr); }
 /* Compact Chain fields: hide native increment arrows (Firefox crowds
@@ -843,7 +835,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .react-flow__selection { background: rgba(201, 154, 117, .16); border: 1px solid rgba(217, 173, 137, .9); }
 .react-flow__node { border-radius: 11px; }
 /* Keep measurements and wire anchors stable while switching detail levels. */
-.react-flow__node:has(> .card-overview) .sound-thing > :not(.react-flow__handle) { visibility: hidden; }
+.react-flow__node.has-overview .sound-thing > :not(.react-flow__handle) { visibility: hidden; }
 .card-overview {
   position: absolute; inset: 4% 5%; display: flex; flex-direction: column; align-items: center;
   justify-content: center; gap: 6%; container-type: size; overflow: hidden;
@@ -875,7 +867,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 @keyframes overview-in { from { opacity: .65; } }
 @keyframes card-detail-in { from { opacity: .65; } }
 .card-overview { animation: overview-in 95ms ease-out; }
-.react-flow__node:not(:has(> .card-overview)) .sound-thing > :not(.react-flow__handle) {
+.react-flow__node:not(.has-overview) .sound-thing > :not(.react-flow__handle) {
   animation: card-detail-in 95ms ease-out;
 }
 html[data-perf-tier="1"] .card-overview, html[data-perf-tier="2"] .card-overview,
@@ -884,7 +876,7 @@ html[data-perf-tier="1"] .sound-thing > :not(.react-flow__handle),
 html[data-perf-tier="2"] .sound-thing > :not(.react-flow__handle),
 html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  .card-overview, .react-flow__node:not(:has(> .card-overview)) .sound-thing > :not(.react-flow__handle) { animation: none; }
+  .card-overview, .react-flow__node:not(.has-overview) .sound-thing > :not(.react-flow__handle) { animation: none; }
 }
 /* Selected ring takes the card's own color; uncolored cards keep the theme accent. Ring is shadow-only, so geometry never shifts. */
 .react-flow__node.selected .sound-thing { border-color: var(--card-tint, var(--design-selectedCard,#c99a75)); box-shadow: 0 0 0 1px var(--card-tint, var(--design-selectedCard,#c99a75)), 0 12px 35px rgb(0 0 0 / var(--design-shadowAlpha, .35)); }
@@ -991,7 +983,6 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .fade-readout { white-space: nowrap; max-width: 98%; overflow: hidden; text-overflow: ellipsis; position: absolute; bottom: 5px; left: 50%; transform: translateX(-50%); z-index: 11; pointer-events: none; background: #141414ed; color: #fff; border-radius: 5px; padding: 3px 8px; font: 12px monospace; }
 .waveform-fade-line { color: var(--design-faderColor,#a6e0c7); }
 .sample-card .waveform-editor:not(.slice-editor) .waveform-fade-handle:is(.in,.out) { width: 18px; height: 15px; clip-path: none; }
-.waveform-editor:has(.waveform-fade-handle:is(:hover,:focus-visible)) .waveform-fade-strip { background: color-mix(in srgb, var(--design-faderColor,#a6e0c7) 10%, transparent); }
 .sample-card .waveform-editor:not(.slice-editor) .waveform-fade-handle:is(.in,.out)::before { box-sizing: border-box; width: 18px; height: 14px; border: 1px solid #151515; box-shadow: inset 0 0 0 1px #fff6; }
 .sample-card .waveform-editor:not(.slice-editor) .waveform-fade-handle:is(.in,.out)::after { content: ""; position: absolute; inset: 3px auto auto 4px; width: 2px; height: 5px; background: #25211e; }
 .sample-card .waveform-editor:not(.slice-editor) .waveform-fade-handle.out::after { left: auto; right: 4px; }
@@ -1407,7 +1398,6 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .playground-canvas[data-performance-mode] :is(.sample-trim, .sampler-readout, .card-details, .card-source-actions, .rack-details, .pad-controls, .instrument-controls details, .automation-values, .modulation-picker, .modulation-maps, .pattern-add, .reverb-impulse, .impulse-drop, .limiter-visual, .eq-graph) { display:none; }
 .playground-canvas .effect-card { --knob-accent:var(--pg-effect); border-color:var(--pg-effect); }
 .playground-canvas .modulation-card { --knob-accent:var(--pg-modulation); border-color:var(--pg-modulation); }
-.playground-canvas .sound-thing:has([data-card-color]) { border-color:var(--card-tint); }
 .playground-canvas .react-flow__node.selected .sound-thing { border-color:var(--card-tint,var(--pg-selectedCard,var(--pg-accent))); outline:1px solid var(--card-tint,var(--pg-selectedCard,var(--pg-accent))); box-shadow:0 12px 35px rgb(0 0 0 / var(--pg-shadow-alpha)); }
 .playground-canvas .sound-thing :is(.card-knob,.card-action,.effect-option,.card-output,.sampler-readout,.waveform-ruler,.card-details,.drum-settings,.note-readout,.modulation-graph-header,.modulation-maps,.modulation-empty,.instrument-options label,.source-options,.sample-tempo,.loop-midi) { color:var(--pg-text); font-size:var(--pg-font); }
 .playground-canvas .sound-thing-heading strong { font-size:calc(var(--pg-font) + 2px); }
@@ -1533,7 +1523,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .shortcuts-list > div { display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: baseline; }
 .shortcuts-list dt { font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .shortcuts-list dd { margin: 0; opacity: 0.85; }
-.app-shell:has(.live-strip) .demo-banner { visibility: hidden; }
+.app-shell.has-live-strip .demo-banner { visibility: hidden; }
 .demo-banner .toolbar-button { flex: none; }
 @media (max-width: 700px) {
   .app-shell .demo-banner { width: calc(100vw - 24px); bottom: 80px; border-radius: 10px; font-size: 11px; }
