@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { frameSummary } from "./performanceInspector";
 
 // Adaptive performance mode: watch frame time, and under sustained heavy
 // load step visual refresh down (meters, playheads, spectrum, scope,
@@ -46,9 +47,19 @@ export function setAdaptiveMode(next: AdaptiveMode) {
 }
 
 /** Paint interval for a visual loop whose full-rate interval is baseMs. */
+let pausedVisualizers = false;
+export function visualizersPaused() { return pausedVisualizers; }
+export function setVisualizersPaused(next: boolean) { pausedVisualizers = next; publish(); }
+
 export function visualRefreshInterval(baseMs: number): number {
+  if (pausedVisualizers) return 1000;
   return Math.max(baseMs, tierFloorMs[tier]);
 }
+
+// Recent frame deltas for the performance inspector (measured live,
+// production included; ~5s at 60fps).
+const recentDeltas: number[] = [];
+export function frameStats() { return frameSummary(recentDeltas); }
 
 /**
  * One step of tier adjustment from a window's average frame time.
@@ -85,6 +96,8 @@ export function startAdaptivePerformance() {
     }
     frames += 1;
     totalMs += delta;
+    recentDeltas.push(delta);
+    if (recentDeltas.length > 300) recentDeltas.shift();
     if (now - windowStart < 1000 || frames < 10) return;
     const average = totalMs / frames;
     windowStart = now;

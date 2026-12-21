@@ -9,7 +9,7 @@ test("adaptive performance throttles visuals under load and recovers", async ({ 
   await page.goto("/");
   await readyCanvas(page);
   const indicator = page.locator(".perf-indicator");
-  await expect(indicator).toHaveCount(0);
+  await expect(indicator).toHaveText("Perf");
 
   await page.evaluate(() => {
     const w = window as unknown as { __loadStop?: boolean };
@@ -31,11 +31,11 @@ test("adaptive performance throttles visuals under load and recovers", async ({ 
   // Settings shows the tier and Off restores full refresh immediately.
   await page.evaluate(() => { (window as unknown as { __loadStop?: boolean }).__loadStop = true; });
   // Recovers on its own once load drops.
-  await expect(indicator).toHaveCount(0, { timeout: 20_000 });
+  await expect(indicator).toHaveText("Perf", { timeout: 20_000 });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByLabel("Adaptive performance")).toHaveValue("auto");
   await page.getByLabel("Adaptive performance").selectOption("off");
-  await expect(indicator).toHaveCount(0);
+  await expect(indicator).toHaveText("Perf");
   await expect(page.getByText("Visual refresh: Full")).toBeVisible();
   // Persisted across reload.
   await page.reload();

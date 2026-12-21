@@ -155,6 +155,7 @@ import { BeatOffsetControl, BpmInput, PlaybackTempoControl, type BeatReference }
 import SamplerWaveform from "./components/SamplerWaveform";
 import StorageStatus, { useStorageProtection } from "./components/StorageStatus";
 import { setAdaptiveMode, startAdaptivePerformance, tierLabels, useAdaptiveMode, usePerformanceTier } from "./adaptivePerformance";
+import { PerformanceInspector } from "./components/PerformanceInspector";
 import {
   backfillSourceHashes,
   findAudioSourceByHash,
@@ -1379,6 +1380,7 @@ function Canvas() {
     return () => { document.removeEventListener("pointerdown", dismiss, true); document.removeEventListener("keydown", escape); };
   }, []);
   const [hiddenWires, setHiddenWires] = useState<Set<string>>(() => new Set());
+  const [perfInspectorOpen, setPerfInspectorOpen] = useState(false);
   const [performanceMode, setPerformanceMode] = useState(() => {
     try { return localStorage.getItem("soundthing-performance-mode") === "1"; } catch { return false; }
   });
@@ -5861,9 +5863,9 @@ function Canvas() {
             title="Tap in time to set master BPM (averages taps; a pause resets)"
             disabled={busy !== null || Boolean(loopCapture.status?.fixed || loopCapture.status?.countIn)}
             onClick={tapTempo}>Tap{tapCount > 1 ? ` · ${tapCount}` : ""}</button></span>
-        {perfTier > 0 && <span className="perf-indicator" role="status" data-perf-tier={perfTier}
-          title="Adaptive performance: visual refresh throttled under load; audio unaffected. Settings → Performance to turn off.">
-          Perf · {tierLabels[perfTier]}</span>}
+        <button type="button" className="toolbar-button perf-indicator" data-perf-tier={perfTier} aria-pressed={perfInspectorOpen}
+          title="Performance inspector: FPS, frame time, expensive cards"
+          onClick={() => setPerfInspectorOpen(value => !value)}>Perf{perfTier > 0 ? ` · ${tierLabels[perfTier]}` : ""}</button>
         <MasterMeter selected={scopeCard && { id: scopeCard.id, name: scopeCard.data.sourceName }} limiter={masterLimiter} onLimiterChange={applyMasterLimiter} eq={masterEq} onEqChange={applyMasterEq} />
         {(autosaveFailed || storageProtection.atRisk) && (
           <button type="button" className="storage-warning" onClick={() => setSettingsOpen(true)}
@@ -5871,6 +5873,13 @@ function Canvas() {
             ⚠ {autosaveFailed ? "Autosave failed — save a project file" : "Local storage at risk"}
           </button>
         )}
+        {perfInspectorOpen && <PerformanceInspector onClose={() => setPerfInspectorOpen(false)} cards={nodes.map(node => ({
+          id: node.id, name: node.data.sourceName,
+          kind: node.data.effect?.type ?? (node.data.rack ? "rack" : node.data.pattern ? "chain" : node.data.sequencer ? "sequencer" : node.data.modulator ? "modulator" : "sound"),
+          playing: Boolean(node.data.playing || node.data.sequencePlaying),
+          bypassed: Boolean((node.data.effect as { bypass?: boolean } | undefined)?.bypass),
+          visual: Boolean(node.data.effect && ["eq", "limiter", "compressor", "filter", "resonator"].includes(node.data.effect.type)) || !node.data.effect,
+        }))} />}
       </footer>
     </main>
   );
