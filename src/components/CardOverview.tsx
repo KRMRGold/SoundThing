@@ -110,7 +110,7 @@ export default function CardOverview({ id, data, armed }: { id: string; data: So
     : rack ? (running ? data.onRackSequenceStop : data.onRackSequencePlay)
     : sample ? (running ? data.onStop : () => data.onPlay(id, sourceId, data, data.tempo))
     : undefined;
-  const kind = data.crossfader ? "Crossfader" : pattern ? "Chain" : sequencer ? "Sequencer" : rack ? "Drum rack"
+  const kind = data.device ? "Device" : data.crossfader ? "Crossfader" : pattern ? "Chain" : sequencer ? "Sequencer" : rack ? "Drum rack"
      : effect ? "Effect" : modulator ? (modulator.type === "lfo" ? "LFO" : "Automation")
     : sample ? (data.loop ? "Loop" : "Sample") : "Sound";
   return <div ref={root} className="card-overview" role="group" aria-label={sourceName} data-running={running || undefined}
@@ -122,7 +122,9 @@ export default function CardOverview({ id, data, armed }: { id: string; data: So
     {(sample || rack || instrument) && data.waveform.length > 0 && <Peaks values={data.waveform} />}
     {data.crossfader && <CrossfadeSlider id={id} overview position={data.crossfader.position}
       change={position => data.onCardChange(id, { crossfader: { ...data.crossfader!, position } })} />}
-    {(toggle || instrument || rack || sequencer || effect || pattern) && <div className="overview-actions">
+    {(toggle || instrument || rack || sequencer || effect || pattern || data.device) && <div className="overview-actions">
+      {data.device && <button type="button" className="overview-toggle nodrag nopan"
+        onClick={() => void fitView({ nodes: [{ id }], padding: 0.1, maxZoom: 1.3, duration: 180 })}>Device</button>}
       {(instrument || rack || sequencer) && <button type="button" className="overview-toggle overview-arm nodrag nopan"
         aria-pressed={!!armed} title="Arm MIDI / keys for this card"
         onClick={() => data.onArm(id)}>Arm</button>}

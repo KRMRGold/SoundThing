@@ -26,6 +26,7 @@ import { isCreationState } from "../audio/creationState";
 import { defaultMasterEq, isEqSettings, masterEqIsDefault, type EqSettings } from "../audio/eq";
 import { isRackSequence, isSequencerSettings } from "../audio/sequencer";
 import { normalizeImageSound } from "../audio/imageSound";
+import { isDeviceSettings, validateDeviceTree } from "../audio/device";
 
 const PROJECT_FORMAT = "soundthing-project";
 
@@ -115,6 +116,7 @@ const GRANULATOR_VERSION = 72;
 const EUCLIDEAN_VERSION = 73;
 const BESPOKE_EFFECTS_VERSION = 74;
 const PERFORMANCE_CONTROLS_VERSION = 75;
+const DEVICE_VERSION = 76;
 function continuousCurve(value: { fadeInCurve?: unknown; fadeOutCurve?: unknown }) {
   return typeof value.fadeInCurve === "number" || typeof value.fadeOutCurve === "number";
 }
@@ -139,7 +141,7 @@ type ProjectManifest = {
     | typeof LINK_SYNC_VERSION | typeof BEAT_ORIGIN_VERSION | typeof SYNC_GROUP_VERSION | typeof FILTER_CHAIN_VERSION
     | typeof INDEPENDENT_SLICES_VERSION | typeof DELAY_VERSION | typeof REVERB_VERSION | typeof CONTROL_VERSION | typeof MODULATION_VERSION
     | typeof PAD_LOOP_VERSION | typeof VARIABLE_PATTERN_VERSION | typeof CARD_MIX_VERSION | typeof INDEPENDENT_REVERB_VERSION | typeof BOOKMARK_VERSION | typeof MODULATION_AMOUNT_VERSION | typeof FADE_CURVE_VERSION | typeof SAMPLE_PITCH_VERSION
-    | typeof STEREO_WIDTH_VERSION | typeof DYNAMICS_VERSION | typeof LOOP_CROSSFADE_VERSION | typeof STEREO_MODULATION_VERSION | typeof PAD_MIX_VERSION | typeof EXTENDED_FILTER_LFO_VERSION | typeof CREATIVE_FILTER_VERSION | typeof PATTERN_CARD_VERSION | typeof PATTERN_ROWS_VERSION | typeof PATTERN_COLUMNS_VERSION | typeof EFFECT_GAIN_VERSION | typeof LIMITER_VERSION | typeof MULTI_ROUTING_VERSION | typeof EXPANDED_MODULATION_VERSION | typeof CREATION_CARD_VERSION | typeof CREATION_STATE_VERSION | typeof MASTER_VOLUME_VERSION | typeof NOTE_WIRES_VERSION | typeof GATE_LENGTH_VERSION | typeof EQ_VERSION | typeof SEQUENCER_VERSION | typeof DJ_SYNC_VERSION | typeof COLOR_GROUPS_VERSION | typeof MASTER_EQ_VERSION | typeof LONG_SEQUENCE_VERSION | typeof IMAGE_SOUND_VERSION | typeof MERGED_SOUND_VERSION | typeof SCENE_VERSION | typeof PERFORMANCE_VERSION | typeof CHAIN_VERSION | typeof ARRANGEMENT_VERSION | typeof RESONATOR_VERSION | typeof EFFECT_SEQUENCER_VERSION | typeof TAPE_VERSION | typeof PLAYHEADS_VERSION | typeof RECORDER_VERSION | typeof RHYTHM_DUCKER_VERSION | typeof SYNTH_VERSION | typeof SCENE_PIN_VERSION | typeof OVERDUB_LAYERS_VERSION | typeof SHUFFLER_VERSION | typeof GRANULATOR_VERSION | typeof EUCLIDEAN_VERSION | typeof BESPOKE_EFFECTS_VERSION | typeof PERFORMANCE_CONTROLS_VERSION;
+    | typeof STEREO_WIDTH_VERSION | typeof DYNAMICS_VERSION | typeof LOOP_CROSSFADE_VERSION | typeof STEREO_MODULATION_VERSION | typeof PAD_MIX_VERSION | typeof EXTENDED_FILTER_LFO_VERSION | typeof CREATIVE_FILTER_VERSION | typeof PATTERN_CARD_VERSION | typeof PATTERN_ROWS_VERSION | typeof PATTERN_COLUMNS_VERSION | typeof EFFECT_GAIN_VERSION | typeof LIMITER_VERSION | typeof MULTI_ROUTING_VERSION | typeof EXPANDED_MODULATION_VERSION | typeof CREATION_CARD_VERSION | typeof CREATION_STATE_VERSION | typeof MASTER_VOLUME_VERSION | typeof NOTE_WIRES_VERSION | typeof GATE_LENGTH_VERSION | typeof EQ_VERSION | typeof SEQUENCER_VERSION | typeof DJ_SYNC_VERSION | typeof COLOR_GROUPS_VERSION | typeof MASTER_EQ_VERSION | typeof LONG_SEQUENCE_VERSION | typeof IMAGE_SOUND_VERSION | typeof MERGED_SOUND_VERSION | typeof SCENE_VERSION | typeof PERFORMANCE_VERSION | typeof CHAIN_VERSION | typeof ARRANGEMENT_VERSION | typeof RESONATOR_VERSION | typeof EFFECT_SEQUENCER_VERSION | typeof TAPE_VERSION | typeof PLAYHEADS_VERSION | typeof RECORDER_VERSION | typeof RHYTHM_DUCKER_VERSION | typeof SYNTH_VERSION | typeof SCENE_PIN_VERSION | typeof OVERDUB_LAYERS_VERSION | typeof SHUFFLER_VERSION | typeof GRANULATOR_VERSION | typeof EUCLIDEAN_VERSION | typeof BESPOKE_EFFECTS_VERSION | typeof PERFORMANCE_CONTROLS_VERSION | typeof DEVICE_VERSION;
   createdAt: string;
   soundThings: StoredSoundThing[];
   audioSources: ProjectAudioSource[];
@@ -208,10 +210,10 @@ function validateSoundThings(value: unknown, version: ProjectManifest["version"]
     const rack = version >= RACK_VERSION && mode === "drumRack" ? item.rack : undefined;
     if (mode !== undefined && mode !== "sample" && mode !== "instrument" && !(version >= MERGED_SOUND_VERSION && mode === "sound") && !(version >= RACK_VERSION && mode === "drumRack")
       && !(version >= SOURCE_SLOTS_VERSION && mode === "empty") && !(version >= PATTERN_CARD_VERSION && mode === "pattern")
-      && !(version >= SEQUENCER_VERSION && mode === "sequencer")) {
+      && !(version >= SEQUENCER_VERSION && mode === "sequencer") && !(version >= DEVICE_VERSION && mode === "device")) {
       throw new Error(`Sound thing ${index + 1} uses an unsupported mode.`);
     }
-    if ((mode === "empty" || mode === "pattern" || mode === "sequencer") !== (item.sourceId === "")) throw new Error(`Sound thing ${index + 1} has an invalid source.`);
+    if ((mode === "empty" || mode === "pattern" || mode === "sequencer" || mode === "device") !== (item.sourceId === "")) throw new Error(`Sound thing ${index + 1} has an invalid source.`);
     const rawPattern: unknown = pattern;
     if (mode === "pattern" && (!isPatternSettings(pattern)
       || (version < PATTERN_ROWS_VERSION && isRecord(rawPattern) && Array.isArray(rawPattern.rows))
@@ -245,6 +247,18 @@ function validateSoundThings(value: unknown, version: ProjectManifest["version"]
     if (item.sequencer !== undefined && mode !== "sequencer") {
       throw new Error(`Sound thing ${index + 1} has sequencer rows but is not a sequencer card.`);
     }
+    if ((item.device !== undefined || item.deviceParentId !== undefined) && version < DEVICE_VERSION) {
+      throw new Error("Nested devices require project format 76.");
+    }
+    if (mode === "device" && !isDeviceSettings(item.device)) {
+      throw new Error(`Sound thing ${index + 1} has invalid device settings.`);
+    }
+    if (item.device !== undefined && mode !== "device") {
+      throw new Error(`Sound thing ${index + 1} has device settings but is not a device card.`);
+    }
+    if (item.deviceParentId !== undefined && (typeof item.deviceParentId !== "string" || !item.deviceParentId)) {
+      throw new Error(`Sound thing ${index + 1} has an invalid parent device.`);
+    }
     if (item.parts !== undefined && (version < SOURCE_SLOTS_VERSION || (mode !== undefined && mode !== "sample" && mode !== "sound")
       || !Array.isArray(item.parts) || item.parts.length > maxParts || !item.parts.every(isAudioRegion))) {
       throw new Error(`Sound thing ${index + 1} has invalid combined regions.`);
@@ -257,7 +271,7 @@ function validateSoundThings(value: unknown, version: ProjectManifest["version"]
     if (item.samplePitch !== undefined && (version < SAMPLE_PITCH_VERSION || !(sample || (mode === "empty" && version >= CREATION_CARD_VERSION)) || !validSamplePitch(item.samplePitch))) {
       throw new Error("Invalid sample pitch settings.");
     }
-    if (item.width !== undefined && (version < STEREO_WIDTH_VERSION || (mode === "empty" && version < CREATION_CARD_VERSION) || mode === "pattern" || mode === "sequencer" || !validStereoWidth(item.width))) {
+    if (item.width !== undefined && (version < STEREO_WIDTH_VERSION || (mode === "empty" && version < CREATION_CARD_VERSION) || mode === "pattern" || mode === "sequencer" || mode === "device" || !validStereoWidth(item.width))) {
       throw new Error("This project contains invalid stereo width settings.");
     }
     if (item.loopCrossfadeMs !== undefined && (version < LOOP_CROSSFADE_VERSION || !sample || !validLoopCrossfade(item.loopCrossfadeMs))) {
@@ -308,7 +322,7 @@ function validateSoundThings(value: unknown, version: ProjectManifest["version"]
       || Object.keys(instrumentRanges).some((key) => !Number.isFinite(instrument[key])))) {
       throw new Error(`Sound thing ${index + 1} has invalid instrument settings.`);
     }
-    if (tempo !== undefined && (!isRecord(tempo) || mode === "instrument" || mode === "drumRack" || mode === "pattern" || mode === "sequencer" || !isBpm(tempo.originalBpm)
+    if (tempo !== undefined && (!isRecord(tempo) || mode === "instrument" || mode === "drumRack" || mode === "pattern" || mode === "sequencer" || mode === "device" || !isBpm(tempo.originalBpm)
       || (tempo.sync !== "off" && tempo.sync !== "repitch")
       || (tempo.quantize !== "none" && tempo.quantize !== "beat" && tempo.quantize !== "bar")
       || (tempo.phaseBeat !== undefined && !Number.isFinite(tempo.phaseBeat))
@@ -414,6 +428,17 @@ function validateSequencerReferences(cards: StoredSoundThing[]) {
   }
 }
 
+function validateDevices(cards: StoredSoundThing[], routing?: RoutingGraph) {
+  const all = [
+    ...cards.map((card) => ({ id: card.id, device: card.device, deviceParentId: card.deviceParentId })),
+    ...routingEffects(routing).map((card) => ({ id: card.id, device: undefined, deviceParentId: card.deviceParentId })),
+    ...(routing?.modulators ?? []).map((card) => ({ id: card.id, device: undefined, deviceParentId: card.deviceParentId })),
+  ];
+  const error = validateDeviceTree(all);
+  if (error) throw new Error(error);
+  return all.some((card) => card.device || card.deviceParentId);
+}
+
 export async function createProjectFile(
   soundThings: StoredSoundThing[],
   availableSources: AudioSourceRecord[],
@@ -430,6 +455,7 @@ export async function createProjectFile(
   const graph = routing && (routing.filters.length || routing.delays?.length || routing.reverbs?.length
     || routing.duckers?.length || routing.dynamics?.length || routing.eqs?.length || routing.resonators?.length || routing.tapes?.length || routing.recorders?.length || routing.synths?.length || routing.shufflers?.length || routing.granulators?.length || routing.multitaps?.length || routing.bitcrushes?.length || routing.noisifies?.length || routing.noteEchoes?.length || routing.midiCcBindings?.length || routing.routes.length || routing.controls?.length || routing.noteLinks?.length || routing.modulators?.length || routing.modulations?.length)
     ? validateRoutingForCards(routing, normalized) : undefined;
+  const hasDevices = validateDevices(normalized, graph);
   const usedSourceIds = referencedSourceIds(soundThings, graph);
   const sources = availableSources.filter((source) => usedSourceIds.has(source.id));
 
@@ -522,7 +548,7 @@ export async function createProjectFile(
   const extended = savedScenes.some(scene => scene.loopSize) || normalized.some(card => card.pattern?.columns.some(lane => lane.lengthBeats > 64 || lane.cells.some(cell => cell.beats > 64)));
   const hasEuclid = normalized.some((thing) =>
     thing.sequencer?.rows.some((row) => row.euclid) || thing.rack?.sequence?.euclid);
-  const version = graph?.noteEchoes?.length || graph?.midiCcBindings?.length ? PERFORMANCE_CONTROLS_VERSION : graph?.multitaps?.length || graph?.bitcrushes?.length || graph?.noisifies?.length ? BESPOKE_EFFECTS_VERSION : hasEuclid ? EUCLIDEAN_VERSION : graph?.granulators?.length ? GRANULATOR_VERSION : graph?.shufflers?.length ? SHUFFLER_VERSION : normalized.some((thing) => thing.overdubMode || thing.overdubs?.some((entry) => entry.layerSourceId || entry.layerMode)) ? OVERDUB_LAYERS_VERSION : normalized.some((thing) => thing.scenePinned) ? SCENE_PIN_VERSION : graph?.synths?.length ? SYNTH_VERSION : graph?.duckers?.some(({ settings }) => duckerUsesRhythm(settings)) ? RHYTHM_DUCKER_VERSION : graph?.recorders?.length ? RECORDER_VERSION : normalized.some((thing) => thing.playheads?.length) ? PLAYHEADS_VERSION : graph?.tapes?.length || normalized.some((thing) => thing.tempo?.linkRatio !== undefined) ? TAPE_VERSION : hasEffectRows ? EFFECT_SEQUENCER_VERSION : graph?.resonators?.length ? RESONATOR_VERSION : extended ? ARRANGEMENT_VERSION : usesChain ? CHAIN_VERSION : performance ? PERFORMANCE_VERSION : savedScenes.length ? SCENE_VERSION : hasMergedSound ? MERGED_SOUND_VERSION
+  const version = hasDevices ? DEVICE_VERSION : graph?.noteEchoes?.length || graph?.midiCcBindings?.length ? PERFORMANCE_CONTROLS_VERSION : graph?.multitaps?.length || graph?.bitcrushes?.length || graph?.noisifies?.length ? BESPOKE_EFFECTS_VERSION : hasEuclid ? EUCLIDEAN_VERSION : graph?.granulators?.length ? GRANULATOR_VERSION : graph?.shufflers?.length ? SHUFFLER_VERSION : normalized.some((thing) => thing.overdubMode || thing.overdubs?.some((entry) => entry.layerSourceId || entry.layerMode)) ? OVERDUB_LAYERS_VERSION : normalized.some((thing) => thing.scenePinned) ? SCENE_PIN_VERSION : graph?.synths?.length ? SYNTH_VERSION : graph?.duckers?.some(({ settings }) => duckerUsesRhythm(settings)) ? RHYTHM_DUCKER_VERSION : graph?.recorders?.length ? RECORDER_VERSION : normalized.some((thing) => thing.playheads?.length) ? PLAYHEADS_VERSION : graph?.tapes?.length || normalized.some((thing) => thing.tempo?.linkRatio !== undefined) ? TAPE_VERSION : hasEffectRows ? EFFECT_SEQUENCER_VERSION : graph?.resonators?.length ? RESONATOR_VERSION : extended ? ARRANGEMENT_VERSION : usesChain ? CHAIN_VERSION : performance ? PERFORMANCE_VERSION : savedScenes.length ? SCENE_VERSION : hasMergedSound ? MERGED_SOUND_VERSION
     : hasImageSound ? IMAGE_SOUND_VERSION
     : hasLongSequence ? LONG_SEQUENCE_VERSION
     : hasMasterEq ? MASTER_EQ_VERSION
@@ -628,7 +654,7 @@ export async function readProjectFile(file: File): Promise<ImportedProject> {
     && parsed.version !== FILTER_CHAIN_VERSION && parsed.version !== INDEPENDENT_SLICES_VERSION && parsed.version !== DELAY_VERSION
     && parsed.version !== REVERB_VERSION && parsed.version !== CONTROL_VERSION && parsed.version !== MODULATION_VERSION
     && parsed.version !== PAD_LOOP_VERSION && parsed.version !== VARIABLE_PATTERN_VERSION && parsed.version !== CARD_MIX_VERSION && parsed.version !== INDEPENDENT_REVERB_VERSION && parsed.version !== BOOKMARK_VERSION && parsed.version !== MODULATION_AMOUNT_VERSION && parsed.version !== FADE_CURVE_VERSION && parsed.version !== SAMPLE_PITCH_VERSION
-    && parsed.version !== STEREO_WIDTH_VERSION && parsed.version !== DYNAMICS_VERSION && parsed.version !== LOOP_CROSSFADE_VERSION && parsed.version !== STEREO_MODULATION_VERSION && parsed.version !== PAD_MIX_VERSION && parsed.version !== EXTENDED_FILTER_LFO_VERSION && parsed.version !== CREATIVE_FILTER_VERSION && parsed.version !== PATTERN_CARD_VERSION && parsed.version !== PATTERN_ROWS_VERSION && parsed.version !== PATTERN_COLUMNS_VERSION && parsed.version !== EFFECT_GAIN_VERSION && parsed.version !== LIMITER_VERSION && parsed.version !== MULTI_ROUTING_VERSION && parsed.version !== EXPANDED_MODULATION_VERSION && parsed.version !== CREATION_CARD_VERSION && parsed.version !== CREATION_STATE_VERSION && parsed.version !== MASTER_VOLUME_VERSION && parsed.version !== NOTE_WIRES_VERSION && parsed.version !== GATE_LENGTH_VERSION && parsed.version !== EQ_VERSION && parsed.version !== SEQUENCER_VERSION && parsed.version !== DJ_SYNC_VERSION && parsed.version !== COLOR_GROUPS_VERSION && parsed.version !== MASTER_EQ_VERSION && parsed.version !== LONG_SEQUENCE_VERSION && parsed.version !== IMAGE_SOUND_VERSION && parsed.version !== MERGED_SOUND_VERSION && parsed.version !== SCENE_VERSION && parsed.version !== PERFORMANCE_VERSION && parsed.version !== CHAIN_VERSION && parsed.version !== ARRANGEMENT_VERSION && parsed.version !== RESONATOR_VERSION && parsed.version !== EFFECT_SEQUENCER_VERSION && parsed.version !== TAPE_VERSION && parsed.version !== PLAYHEADS_VERSION && parsed.version !== RECORDER_VERSION && parsed.version !== RHYTHM_DUCKER_VERSION && parsed.version !== SYNTH_VERSION && parsed.version !== SCENE_PIN_VERSION && parsed.version !== OVERDUB_LAYERS_VERSION && parsed.version !== SHUFFLER_VERSION && parsed.version !== GRANULATOR_VERSION && parsed.version !== EUCLIDEAN_VERSION && parsed.version !== BESPOKE_EFFECTS_VERSION && parsed.version !== PERFORMANCE_CONTROLS_VERSION) {
+    && parsed.version !== STEREO_WIDTH_VERSION && parsed.version !== DYNAMICS_VERSION && parsed.version !== LOOP_CROSSFADE_VERSION && parsed.version !== STEREO_MODULATION_VERSION && parsed.version !== PAD_MIX_VERSION && parsed.version !== EXTENDED_FILTER_LFO_VERSION && parsed.version !== CREATIVE_FILTER_VERSION && parsed.version !== PATTERN_CARD_VERSION && parsed.version !== PATTERN_ROWS_VERSION && parsed.version !== PATTERN_COLUMNS_VERSION && parsed.version !== EFFECT_GAIN_VERSION && parsed.version !== LIMITER_VERSION && parsed.version !== MULTI_ROUTING_VERSION && parsed.version !== EXPANDED_MODULATION_VERSION && parsed.version !== CREATION_CARD_VERSION && parsed.version !== CREATION_STATE_VERSION && parsed.version !== MASTER_VOLUME_VERSION && parsed.version !== NOTE_WIRES_VERSION && parsed.version !== GATE_LENGTH_VERSION && parsed.version !== EQ_VERSION && parsed.version !== SEQUENCER_VERSION && parsed.version !== DJ_SYNC_VERSION && parsed.version !== COLOR_GROUPS_VERSION && parsed.version !== MASTER_EQ_VERSION && parsed.version !== LONG_SEQUENCE_VERSION && parsed.version !== IMAGE_SOUND_VERSION && parsed.version !== MERGED_SOUND_VERSION && parsed.version !== SCENE_VERSION && parsed.version !== PERFORMANCE_VERSION && parsed.version !== CHAIN_VERSION && parsed.version !== ARRANGEMENT_VERSION && parsed.version !== RESONATOR_VERSION && parsed.version !== EFFECT_SEQUENCER_VERSION && parsed.version !== TAPE_VERSION && parsed.version !== PLAYHEADS_VERSION && parsed.version !== RECORDER_VERSION && parsed.version !== RHYTHM_DUCKER_VERSION && parsed.version !== SYNTH_VERSION && parsed.version !== SCENE_PIN_VERSION && parsed.version !== OVERDUB_LAYERS_VERSION && parsed.version !== SHUFFLER_VERSION && parsed.version !== GRANULATOR_VERSION && parsed.version !== EUCLIDEAN_VERSION && parsed.version !== BESPOKE_EFFECTS_VERSION && parsed.version !== PERFORMANCE_CONTROLS_VERSION && parsed.version !== DEVICE_VERSION) {
     throw new Error(`This project uses an unsupported format version (${String(parsed.version)}).`);
   }
   if (parsed.version >= TEMPO_VERSION && !isBpm(parsed.masterBpm)) throw new Error("This project has an invalid master tempo.");
@@ -658,6 +684,12 @@ export async function readProjectFile(file: File): Promise<ImportedProject> {
       parsed.version >= EQ_VERSION, parsed.version >= RESONATOR_VERSION, parsed.version >= TAPE_VERSION, parsed.version >= RECORDER_VERSION, parsed.version >= SYNTH_VERSION, parsed.version >= SHUFFLER_VERSION, parsed.version >= GRANULATOR_VERSION, parsed.version >= BESPOKE_EFFECTS_VERSION, parsed.version >= PERFORMANCE_CONTROLS_VERSION) : undefined;
   // Effect rows may reference a deleted effect (shown as missing,
   // like sound rows); only the format gate above applies.
+  if (parsed.version < DEVICE_VERSION && (soundThings.some((card) => card.device || card.deviceParentId)
+    || routingEffects(routing).some((card) => card.deviceParentId)
+    || routing?.modulators?.some((card) => card.deviceParentId))) {
+    throw new Error("Nested devices require project format 76.");
+  }
+  validateDevices(soundThings, routing);
   if (parsed.version < PERFORMANCE_CONTROLS_VERSION && (routing?.noteEchoes?.length || routing?.midiCcBindings?.length)) {
     throw new Error("NoteEcho and MIDI CC bindings require project format 75.");
   }

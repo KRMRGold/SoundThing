@@ -16,7 +16,8 @@ const entryName = (entry: FolderEntry) => entry.kind === "file" ? entry.name : e
 export const folderAudioType = "application/x-soundthing-folder-file";
 
 export default function FilesPanel({ open, disabled, onClose, onImport, onDragFile, onDragEnd, selected,
-  exportSelection, exportCard, canvasSounds, onSelectCanvasSound, recentProjects, onOpenRecent, onClearRecent, onImportFiles }: {
+  exportSelection, exportCard, canvasSounds, onSelectCanvasSound, recentProjects, onOpenRecent, onClearRecent, onImportFiles,
+  devices, canSaveDevice, onSaveDevice, onInsertDevice, onDeleteDevice }: {
   open: boolean;
   disabled: boolean;
   onClose: () => void;
@@ -32,6 +33,11 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
   onOpenRecent: (entry: RecentProject) => void;
   onClearRecent: () => void;
   onImportFiles: (files: File[]) => void;
+  devices: { id: string; name: string }[];
+  canSaveDevice: boolean;
+  onSaveDevice: () => void;
+  onInsertDevice: (id: string) => void;
+  onDeleteDevice: (id: string) => void;
 }) {
   const [view, setView] = useState<DirectoryView>({ trail: [], entries: [] });
   const [filter, setFilter] = useState("");
@@ -274,6 +280,24 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
           </button>
         </li>)}
       </ul> : <p className="files-empty">No sounds in canvas.</p>}
+    </section>
+    <section className="files-section" aria-label="Devices">
+      <div className="files-section-head"><strong>Devices</strong>
+        <button type="button" className="files-clear" disabled={disabled || !canSaveDevice}
+          title={canSaveDevice ? "Save the selected device to this library" : "Select a device card first"}
+          onClick={onSaveDevice}>Save device</button>
+      </div>
+      {devices.length ? <ul className="files-list files-devices-list" aria-label="Saved devices">
+        {devices.map((device) => <li className="files-device-row" key={device.id}>
+          <button type="button" className="files-entry" disabled={disabled}
+            title={`Insert a copy of ${device.name}`} onClick={() => onInsertDevice(device.id)}>
+            <span className="files-entry-icon" aria-hidden="true">▣</span><span>{device.name}</span>
+          </button>
+          <button type="button" className="files-audition" disabled={disabled}
+            aria-label={`Delete saved device ${device.name}`} title="Delete saved device"
+            onClick={() => onDeleteDevice(device.id)}>×</button>
+        </li>)}
+      </ul> : <p className="files-empty">No saved devices yet. Select a device and Save device.</p>}
     </section>
     <div className="files-separator" role="separator" aria-label="Folder sounds">---</div>
     <div className="files-actions">

@@ -1,4 +1,6 @@
 import { CrossfaderCard } from "./components/CrossfaderCard";
+import DeviceCard from "./components/DeviceCard";
+import { defaultDevice, deviceDescendants, deviceRepresentative, macroTargetPosition, remapDevice, type DeviceMacroTarget, type DeviceSettings, type MacroParameter } from "./audio/device";
 import { blockedChildren, chainEdges, reachable } from "./audio/chainGraph";
 import { ScenePanel } from "./components/ScenePanel";
 import { nextScene, sceneRange, variationOffset, withSceneRange, readScenes, type Scene } from "./audio/scenes";
@@ -198,6 +200,8 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   // with the workspace and project until Make sample card converts it.
   creation?: CreationState;
   imageSound?: ImageSoundSettings;
+  device?: DeviceSettings;
+  deviceParentId?: string;
   color?: CardColor;
   bookmarks?: KnobBookmarks;
   onCardChange: (id: string, changes: Partial<CardMix & { color?: CardColor; sourceName: string; bookmarks?: KnobBookmarks }>) => void;
@@ -313,6 +317,144 @@ export function availableTargetParameters(data?: SoundThingData) {
   }
   return targetParameters(kind);
 }
+
+
+// --- Dream Synth device helpers ---
+export function applyParameterPositionToData(data: SoundThingData, parameter: ParameterId, position: number): SoundThingData {
+  const at = Math.max(0, Math.min(100, position));
+  const value = (param: ParameterId) => {
+    const spec = parameterRegistry[param];
+    return spec.scale === "log" && spec.min > 0
+      ? spec.min * (spec.max / spec.min) ** (at / 100)
+      : spec.min + (spec.max - spec.min) * at / 100;
+  };
+  if (data.effect) return { ...data, effect: applyEffectParameter(data.effect, parameter, at) };
+  if (data.modulator?.type === "lfo") {
+    return { ...data, modulator: parameter === "lfoRate"
+      ? { ...data.modulator, rateMode: "hz" as const, hz: value("lfoRate") }
+      : { ...data.modulator, depth: at } };
+  }
+  if (!data.sourceId) return data;
+  switch (parameter) {
+    case "level": return { ...data, volumeDb: Math.round(value("level")) };
+    case "pan": return { ...data, pan: value("pan") };
+    case "width": return { ...data, width: Math.round(at * 2) };
+    case "sampleStart": return { ...data,
+      sampleStart: Math.min(at / 100 * data.duration, Math.max(0, data.sampleEnd - 0.01)) };
+    case "sampleEnd": return { ...data,
+      sampleEnd: Math.max(at / 100 * data.duration, Math.min(data.duration, data.sampleStart + 0.01)) };
+    case "attack": case "decay": case "sustain": case "envRelease": case "gateLength": {
+      if (!data.instrument) return data;
+      const instrument = { ...data.instrument };
+      if (parameter === "attack") instrument.attack = value("attack") / 1000;
+      else if (parameter === "decay") instrument.decay = value("decay") / 1000;
+      else if (parameter === "sustain") instrument.sustain = at / 100;
+      else if (parameter === "envRelease") instrument.release = value("envRelease") / 1000;
+      else instrument.gateLength = Math.max(5, Math.round(at));
+      return { ...data, instrument };
+    }
+    default: return data;
+  }
+}
+
+/** Current normalized 0..100 position of a parameter, for macro defaults. */
+export function currentParameterPosition(data: SoundThingData, parameter: MacroParameter): number {
+  if (/^macro[1-4]$/.test(parameter)) {
+    return data.device?.macros[Number(parameter.slice(5)) - 1]?.value ?? 50;
+  }
+  const param = parameter as ParameterId;
+  const pos = (value: number | undefined) => value === undefined || !Number.isFinite(value)
+    ? 50 : parameterPosition(param, value) * 100;
+  const effect = data.effect as unknown as Record<string, unknown> | undefined;
+  if (effect) {
+    if (param === "outputGain") return pos((effect.outputGainDb as number) ?? 0);
+    if (param === "mix") {
+      const comb = effect.comb as { mix?: number } | undefined;
+      const formant = effect.formant as { mix?: number } | undefined;
+      return pos((effect.mix as number) ?? comb?.mix ?? formant?.mix);
+    }
+    const field: Partial<Record<ParameterId, string>> = {
+      cutoff: "cutoff", resonance: "resonance", filterGain: "gainDb", feedback: "feedback",
+      dry: "dry", preDelay: "preDelayMs", amount: "amount", release: "releaseMs", drive: "drive",
+      tone: "tone", threshold: "threshold", ratio: "ratio", dynamicsAttack: "attack",
+      dynamicsRelease: "release", makeup: "makeup", ceiling: "ceiling",
+      resonatorDecay: "decay", resonatorDamping: "damping", resonatorBrightness: "brightness",
+      tapeSpeed: "speed", tapeGlide: "glide", tapeWow: "wow", tapeWarmth: "warmth",
+      recorderSpeed: "speed", recorderFeedback: "feedback", recorderInput: "input",
+      synthAttack: "attack", synthDecay: "decay", synthSustain: "sustain", synthRelease: "release",
+      synthBrightness: "brightness", shuffleChance: "chance", shuffleReverse: "reverse",
+      grainSize: "size", grainDensity: "density", grainPosition: "position", grainPitch: "pitch",
+      tapSpacing: "spacing", tapDecay: "decay", crushRate: "rate", crushBits: "bits",
+      noiseAmount: "amount", noiseColor: "color", echoRepeats: "repeats", echoDecay: "decay",
+      echoTranspose: "transpose",
+    };
+    const eq = /^eqBand([1-4])(Frequency|Gain)$/.exec(param);
+    if (eq && Array.isArray(effect.bands)) {
+      const band = effect.bands[Number(eq[1]) - 1] as { frequency: number; gainDb: number };
+      return pos(eq[2] === "Frequency" ? band?.frequency : band?.gainDb);
+    }
+    if (param === "combFrequency" || param === "combFeedback" || param === "combDamping") {
+      const comb = effect.comb as Record<string, number> | undefined;
+      return pos(comb?.[{ combFrequency: "frequency", combFeedback: "feedback", combDamping: "damping" }[param]]);
+    }
+    if (param === "vowel" || param === "formantShift" || param === "formantFocus") {
+      const formant = effect.formant as Record<string, number> | undefined;
+      return pos(formant?.[{ vowel: "vowel", formantShift: "shift", formantFocus: "focus" }[param]]);
+    }
+    const key = field[param];
+    return key ? pos(effect[key] as number) : 50;
+  }
+  if (data.modulator?.type === "lfo") {
+    return param === "lfoRate" ? pos(data.modulator.hz) : data.modulator.depth;
+  }
+  switch (param) {
+    case "level": return pos(data.volumeDb);
+    case "pan": return pos(data.pan ?? 0);
+    case "width": return (data.width ?? defaultStereoWidth) / 2;
+    case "sampleStart": return data.duration ? data.sampleStart / data.duration * 100 : 0;
+    case "sampleEnd": return data.duration ? data.sampleEnd / data.duration * 100 : 100;
+    case "attack": return pos((data.instrument?.attack ?? 0) * 1000);
+    case "decay": return pos((data.instrument?.decay ?? 0) * 1000);
+    case "sustain": return (data.instrument?.sustain ?? 0) * 100;
+    case "envRelease": return pos((data.instrument?.release ?? 0) * 1000);
+    case "gateLength": return data.instrument?.gateLength ?? 100;
+    default: return 50;
+  }
+}
+
+/** Range so a macro at `value` currently drives a target at `current`. */
+export function macroRangeFor(current: number, value: number): { min: number; max: number } {
+  const p = Math.max(0, Math.min(100, current));
+  const v = Math.max(0, Math.min(100, value));
+  if (v <= 0) return { min: p, max: 100 };
+  if (v >= 100) return { min: 0, max: p };
+  const width = Math.min(100, p * 100 / v, (100 - p) * 100 / (100 - v));
+  const min = p - width * v / 100;
+  return { min, max: min + width };
+}
+
+const cleanDeviceRefs = (nodes: SoundThingNode[]): SoundThingNode[] => {
+  const ids = new Set(nodes.map((node) => node.id));
+  return nodes.map((node) => {
+    let data = node.data;
+    if (data.deviceParentId && !ids.has(data.deviceParentId)) {
+      data = { ...data, deviceParentId: undefined };
+    }
+    if (data.device) {
+      const keep = (list: string[]) => list.filter((id) => ids.has(id));
+      const device: DeviceSettings = {
+        childIds: keep(data.device.childIds),
+        macros: data.device.macros.map((macro) => ({ ...macro,
+          targets: macro.targets.filter((target) => ids.has(target.targetId)) })),
+        audioInputs: keep(data.device.audioInputs), audioOutputs: keep(data.device.audioOutputs),
+        noteInputs: keep(data.device.noteInputs), noteOutputs: keep(data.device.noteOutputs),
+        modulationOutputs: keep(data.device.modulationOutputs),
+      };
+      if (JSON.stringify(device) !== JSON.stringify(data.device)) data = { ...data, device };
+    }
+    return data === node.data ? node : { ...node, data };
+  });
+};
 
 const playbackFields = ["playbackRate", "volumeDb", "loop", "sampleStart", "sampleEnd", "loopStart", "loopEnd",
   "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "loopCrossfadeMs", "playheads"] as const;
@@ -444,6 +586,16 @@ export const routingControls = createContext<{ effects: StoredEffect[]; outputs:
   setNoteOutputs: () => {},
   setControlSource: () => {},
 });
+
+export const deviceControls = createContext<{
+  playing: ReadonlySet<string>;
+  open: (id: string) => void;
+  ungroup: (id: string) => void;
+  macro: (id: string, index: number, value: number) => void;
+  macroName: (id: string, index: number, name: string) => void;
+  play: (id: string) => void;
+  stop: (id: string) => void;
+}>({ playing: new Set(), open: () => {}, ungroup: () => {}, macro: () => {}, macroName: () => {}, play: () => {}, stop: () => {} });
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds)) return "0:00";
@@ -864,6 +1016,16 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   const { effects, outputs, bpm, signalSources, hasModulators, destinations, mapped, pending, noteDestinations, setNoteOutputs,
     setOutputs, setControlSource, mapParameter, unmapParameter, updateMapping, updateModulator, cancelMapping } = useContext(routingControls);
   const { armedId, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld } = useContext(instrumentRouting);
+  const device = useContext(deviceControls);
+  if (data.device) return <DeviceCard id={id} name={data.sourceName} device={data.device}
+    ports={{ audioIn: data.device.audioInputs.length > 0, audioOut: data.device.audioOutputs.length > 0,
+      noteIn: data.device.noteInputs.length > 0, noteOut: data.device.noteOutputs.length > 0,
+      modulationIn: true, modulationOut: data.device.modulationOutputs.length > 0 }}
+    armed={armedId === id} playing={device.playing.has(id)}
+    onArm={() => data.onArm(id)} onPlay={() => device.play(id)} onStop={() => device.stop(id)}
+    onOpen={() => device.open(id)} onUngroup={() => device.ungroup(id)}
+    onMacro={(index, value) => device.macro(id, index, value)}
+    onMacroName={(index, name) => device.macroName(id, index, name)} />;
   if (data.crossfader) return <CrossfaderCard id={id} name={data.sourceName} value={data.crossfader}
     sources={signalSources.filter(source => !effects.some(effect => effect.id === source.id))}
     change={crossfader => data.onCardChange(id, { crossfader })} />;
@@ -976,34 +1138,34 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
   const effectIds = new Set<string>();
   for (const { id, position, data } of nodes) {
     if (data.modulator) {
-      modulators.push({ id, name: data.sourceName, position, settings: data.modulator, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
+      modulators.push({ id, name: data.sourceName, position, settings: data.modulator, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
       for (const target of data.modulationTargets ?? []) {
         if (acceptsModulation(targets.get(target.targetId), target.parameter)) modulationLinks.push({ ...target, sourceId: id });
       }
     }
     if (!data.effect) continue;
     effectIds.add(id);
-    if (data.effect.type === "delay") delays.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
-    else if (data.effect.type === "reverb") reverbs.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
+    if (data.effect.type === "delay") delays.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "reverb") reverbs.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
     else if (data.effect.type === "ducker") {
-      duckers.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
+      duckers.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
       if (data.controlSourceId) controlLinks.push({ sourceId: data.controlSourceId, targetId: id });
     }
     else if (data.effect.type === "distortion" || data.effect.type === "compressor" || data.effect.type === "limiter") dynamics.push({
-      id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }),
+      id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }),
     });
-    else if (data.effect.type === "eq") eqs.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
-    else if (data.effect.type === "resonator") resonators.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
-    else if (data.effect.type === "tape") tapes.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
-    else if (data.effect.type === "recorder") recorders.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
-    else if (data.effect.type === "synth") synths.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
-    else if (data.effect.type === "shuffler") shufflers.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
-    else if (data.effect.type === "granulator") granulators.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
-    else if (data.effect.type === "multitap") multitaps.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
-    else if (data.effect.type === "bitcrush") bitcrushes.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
-    else if (data.effect.type === "noisify") noisifies.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
-    else if (data.effect.type === "noteEcho") noteEchoes.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
-    else filters.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
+    else if (data.effect.type === "eq") eqs.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "resonator") resonators.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "tape") tapes.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "recorder") recorders.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "synth") synths.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "shuffler") shufflers.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "granulator") granulators.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "multitap") multitaps.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "bitcrush") bitcrushes.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "noisify") noisifies.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "noteEcho") noteEchoes.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else filters.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
   }
   const playableIds = new Set(nodes.flatMap(({ id, data }) =>
     ((data.instrument || data.rack) && data.sourceId) || data.effect?.type === "noteEcho" ? [id] : []));
@@ -1042,6 +1204,8 @@ function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     sourceName: node.data.sourceName,
     ...(node.data.color && { color: node.data.color }),
     ...(node.data.bookmarks && { bookmarks: node.data.bookmarks }),
+    ...(node.data.deviceParentId && { deviceParentId: node.data.deviceParentId }),
+    ...(node.data.device && { mode: "device" as const, device: node.data.device }),
     ...(node.data.pan && { pan: node.data.pan }),
     ...(node.data.width !== undefined && { width: node.data.width }),
     ...(node.data.crossfader && { crossfader: node.data.crossfader }),
@@ -1067,7 +1231,7 @@ function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.instrument && node.data.sourceId && !node.data.rack && { mode: "sound" as const, instrument: node.data.instrument }),
     ...(node.data.pattern && { mode: "pattern" as const, pattern: node.data.pattern }),
     ...(node.data.sequencer && { mode: "sequencer" as const, sequencer: node.data.sequencer }),
-    ...(!node.data.sourceId && !node.data.pattern && !node.data.sequencer && { mode: "empty" as const }),
+    ...(!node.data.sourceId && !node.data.pattern && !node.data.sequencer && !node.data.device && { mode: "empty" as const }),
     ...(node.data.rack && { mode: "drumRack" as const, rack: node.data.rack }),
     ...(node.data.tempo && !node.data.rack && !node.data.pattern && !node.data.sequencer && { tempo: node.data.tempo }),
     ...(node.data.parts && !node.data.rack && !node.data.pattern && !node.data.sequencer && { parts: node.data.parts }),
@@ -1076,7 +1240,7 @@ function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.overdubMode && node.data.overdubMode !== "add" && { overdubMode: node.data.overdubMode }),
     ...(node.data.midiBindings && { midiBindings: node.data.midiBindings }),
     ...(node.data.loopRecording && { loopRecording: node.data.loopRecording }),
-    ...(!node.data.sourceId && !node.data.pattern && !node.data.sequencer && normalizeCreationState(node.data.creation)
+    ...(!node.data.sourceId && !node.data.pattern && !node.data.sequencer && !node.data.device && normalizeCreationState(node.data.creation)
       && { creation: normalizeCreationState(node.data.creation) }),
     ...(node.data.imageSound && node.data.sourceId && !node.data.pattern && !node.data.sequencer && { imageSound: node.data.imageSound }),
   })).map(normalizeStoredSoundThing);
@@ -1498,7 +1662,7 @@ function Canvas() {
   const [storageSummary, setStorageSummary] = useState<AudioStorageSummary | null>(null);
   const [storageError, setStorageError] = useState(false);
   const [pendingMapping, setPendingMapping] = useState<{ sourceId: string; targetId: string }>();
-  const [parameterMenu, setParameterMenu] = useState<{ target: ModulationTarget; x: number; y: number; control: HTMLInputElement }>();
+  const [parameterMenu, setParameterMenu] = useState<{ target: { targetId: string; parameter: MacroParameter }; x: number; y: number; control: HTMLInputElement }>();
   const parameterMenuRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (parameterMenu) parameterMenuRef.current?.querySelector("button")?.focus(); }, [parameterMenu]);
   const [workspaceNeedsFit, setWorkspaceNeedsFit] = useState(false);
@@ -1559,6 +1723,10 @@ function Canvas() {
     window.addEventListener("pagehide", stopMetronome);
     return () => { window.removeEventListener("pagehide", stopMetronome); stopMetronome(); };
   }, []);
+  const [openDevicePath, setOpenDevicePath] = useState<string[]>([]);
+  const openDevicePathRef = useRef<string[]>([]);
+  openDevicePathRef.current = openDevicePath;
+  const openDeviceId = openDevicePath.at(-1);
   const [history] = useState(() => new EditHistory<CanvasEdit>());
   const rangeGesture = useRef<{ pointer: number; key: symbol } | null>(null);
   const cardGesture = useRef<symbol | undefined>(undefined);
@@ -1573,8 +1741,33 @@ function Canvas() {
   }, [history, refreshHistoryControls]);
 
   const editNodes = useCallback((update: (current: SoundThingNode[]) => SoundThingNode[], group = rangeGesture.current?.key) => {
-    const next = update(nodesRef.current);
-    if (next === nodesRef.current) return;
+    const previous = nodesRef.current;
+    let next = update(previous);
+    if (next === previous) return;
+    // Cards added while inside a device belong to that device (this is
+    // how nesting, imports and spawned cards land inside). Copies whose
+    // parent is already the open device just join its child list.
+    const openId = openDevicePathRef.current.at(-1);
+    if (openId && next.some((node) => node.id === openId && node.data.device)) {
+      const known = new Set(previous.map((node) => node.id));
+      const added = next.filter((node) => !known.has(node.id)
+        && (node.data.deviceParentId === undefined || node.data.deviceParentId === openId));
+      if (added.length) {
+        const addedIds = new Set(added.map((node) => node.id));
+        next = next.map((node) => {
+          if (addedIds.has(node.id) && node.data.deviceParentId === undefined) {
+            return { ...node, data: { ...node.data, deviceParentId: openId } };
+          }
+          if (node.id === openId && node.data.device) {
+            const childIds = [...node.data.device.childIds,
+              ...added.map((entry) => entry.id).filter((id) => !node.data.device!.childIds.includes(id))];
+            return { ...node, data: { ...node.data, device: { ...node.data.device, childIds } } };
+          }
+          return node;
+        });
+      }
+    }
+    next = cleanDeviceRefs(next);
     recordEdit(group);
     setNodes(next);
   }, [recordEdit, setNodes]);
@@ -1628,12 +1821,16 @@ function Canvas() {
     };
   }, [fitView, nodesMeasured, workspaceNeedsFit]);
   const selectAllCards = useCallback(() => {
-    if (!nodesRef.current.length || nodesRef.current.every((node) => node.selected)) return;
+    const openId = openDevicePathRef.current.at(-1);
+    const visible = nodesRef.current.filter((node) => (node.data.deviceParentId ?? undefined) === openId);
+    if (!visible.length || visible.every((node) => node.selected)) return;
     // Selection only: setNodes, not editNodes, so no undo step is recorded.
-    setNodes((current) => current.map((node) => node.selected ? node : { ...node, selected: true }));
+    setNodes((current) => current.map((node) =>
+      (node.data.deviceParentId ?? undefined) === openId && !node.selected ? { ...node, selected: true } : node));
   }, [setNodes]);
   const zoomToSelection = useCallback(() => {
-    const selected = nodesRef.current.filter((node) => node.selected);
+    const openId = openDevicePathRef.current.at(-1);
+    const selected = nodesRef.current.filter((node) => node.selected && (node.data.deviceParentId ?? undefined) === openId);
     if (!selected.length) { setMessage("Select a card first, then zoom to selection."); return; }
     void fitView({ nodes: selected.map((node) => ({ id: node.id })), padding: 0.15, maxZoom: 1.6, duration: 220 });
   }, [fitView]);
@@ -1646,10 +1843,11 @@ function Canvas() {
     learningRef.current = null;
     setLearning(null);
   }, []);
-  const selectedReceivers = nodes.filter((node) => node.selected && (node.data.instrument || node.data.rack));
-  const scopeCard = nodes.find((node) => node.selected && (node.data.sourceId || node.data.effect));
+  const selectedReceivers = nodes.filter((node) => node.selected && (node.data.deviceParentId ?? undefined) === openDeviceId && (node.data.instrument || node.data.rack || (node.data.device && node.data.device.noteInputs.length)));
+  const scopeCard = nodes.find((node) => node.selected && (node.data.deviceParentId ?? undefined) === openDeviceId && (node.data.sourceId || node.data.effect));
   const armed = nodes.find((node) => node.id === armedId
-    && (node.data.instrument || node.data.rack || node.data.effect?.type === "noteEcho"));
+    && (node.data.instrument || node.data.rack || node.data.effect?.type === "noteEcho"
+      || (node.data.device && node.data.device.noteInputs.length > 0)));
   const receiver = armed ?? (selectedReceivers.length === 1 ? selectedReceivers[0] : undefined);
   const receiverId = receiver?.id;
   const rack = receiver?.data.rack;
@@ -1673,6 +1871,10 @@ function Canvas() {
       seen.add(key);
       const data = byId.get(id)?.data;
       if (!data) return;
+      if (data.device) {
+        for (const targetId of data.device.noteInputs) walk(targetId, echo, depth + 1);
+        return;
+      }
       if (data.effect?.type === "noteEcho") {
         const spec = noteEchoSpec(data.effect, masterBpm);
         const combined = echo ? combineNoteEcho(echo, spec) : spec;
@@ -1719,12 +1921,14 @@ function Canvas() {
       })
     : effectCards, [effectCards, effectStepOverrides]);
   const outputs = useMemo(() => signalOutputs(routing), [routing]);
-  const signalSources = useMemo(() => cardContents.flatMap(({ id, data }) => data.sourceId || data.effect
-    ? [{ id, name: data.sourceName }] : []), [cardContents]);
+  const signalSources = useMemo(() => cardContents.flatMap(({ id, data }) =>
+    (data.deviceParentId ?? undefined) === openDeviceId && (data.sourceId || data.effect)
+    ? [{ id, name: data.sourceName }] : []), [cardContents, openDeviceId]);
   const destinations = useMemo(() => cardContents.flatMap(({ id, data }) => {
+    if ((data.deviceParentId ?? undefined) !== openDeviceId) return [];
     const kind = parameterTarget(data);
     return kind ? [{ id, name: data.sourceName, parameters: availableTargetParameters(data) }] : [];
-  }), [cardContents]);
+  }), [cardContents, openDeviceId]);
   const mapped = useMemo(() => new Set((routing?.modulations ?? []).map(modulationRouteKey)), [routing]);
   useLayoutEffect(() => {
     const levels = new Map(cardContents.flatMap(({ id, data }) => data.sourceId ? [[id, data.volumeDb] as const] : []));
@@ -1801,8 +2005,10 @@ function Canvas() {
     setOutputs(sourceId, (source.data.outputEffectIds ?? []).filter((id) => id !== effectId), source.data.masterOutput);
   }, [setOutputs]);
   const noteDestinations = useMemo(() => cardContents.flatMap(({ id, data }) =>
-    ((data.instrument || data.rack) && data.sourceId) || data.effect?.type === "noteEcho"
-      ? [{ id, name: data.sourceName }] : []), [cardContents]);
+    (data.deviceParentId ?? undefined) === openDeviceId
+      && (((data.instrument || data.rack) && data.sourceId) || data.effect?.type === "noteEcho"
+        || (data.device && data.device.noteInputs.length > 0))
+      ? [{ id, name: data.sourceName }] : []), [cardContents, openDeviceId]);
   const validNoteLink = useCallback((sourceId: string, targetId: string) => {
     if (sourceId === targetId) return false;
     const cards = nodesRef.current;
@@ -1815,13 +2021,24 @@ function Canvas() {
     if (operationInProgress.current) return;
     const cards = nodesRef.current;
     const source = cards.find((node) => node.id === sourceId);
-    if (!source || !((source.data.instrument || source.data.rack) || source.data.effect?.type === "noteEcho")) return;
-    const valid = [...new Set(targetIds)].filter((targetId) => targetId !== sourceId
-      && cards.some((node) => node.id === targetId
-        && (((node.data.instrument || node.data.rack) && node.data.sourceId) || node.data.effect?.type === "noteEcho")));
-    if (JSON.stringify(valid) === JSON.stringify(source.data.noteOutputIds ?? [])) return;
-    editNodes((current) => current.map((node) => node.id === sourceId
-      ? { ...node, data: { ...node.data, noteOutputIds: valid.length ? valid : undefined } } : node));
+    if (!source) return;
+    const playable = (id: string) => cards.some((node) => node.id === id
+      && (((node.data.instrument || node.data.rack) && node.data.sourceId) || node.data.effect?.type === "noteEcho"));
+    const expandTarget = (id: string): string[] => {
+      const node = cards.find((entry) => entry.id === id);
+      return node?.data.device ? node.data.device.noteInputs : [id];
+    };
+    const sources = source.data.device ? source.data.device.noteOutputs : [sourceId];
+    if (!sources.length || (!source.data.device
+      && !((source.data.instrument || source.data.rack) || source.data.effect?.type === "noteEcho"))) return;
+    const valid = [...new Set(targetIds.flatMap(expandTarget))]
+      .filter((targetId) => playable(targetId));
+    editNodes((current) => current.map((node) => {
+      if (!sources.includes(node.id)) return node;
+      const next = valid.filter((targetId) => targetId !== node.id);
+      return JSON.stringify(next) === JSON.stringify(node.data.noteOutputIds ?? []) ? node
+        : { ...node, data: { ...node.data, noteOutputIds: next.length ? next : undefined } };
+    }));
   }, [editNodes]);
   const validControl = useCallback((targetId: string, sourceId: string | undefined) => {
     const cards = nodesRef.current;
@@ -1880,44 +2097,8 @@ function Canvas() {
   const ccGroups = useRef(new Map<string, { group: symbol; at: number }>());
   const setParameterPosition = useCallback((target: ModulationTarget, position: number, group?: symbol) => {
     if (operationInProgress.current) return;
-    const at = Math.max(0, Math.min(100, position));
-    const value = (parameter: ParameterId) => {
-      const spec = parameterRegistry[parameter];
-      return spec.scale === "log" && spec.min > 0
-        ? spec.min * (spec.max / spec.min) ** (at / 100)
-        : spec.min + (spec.max - spec.min) * at / 100;
-    };
-    editNodes((current) => current.map((node) => {
-      if (node.id !== target.targetId) return node;
-      const { data } = node;
-      if (data.effect) return { ...node, data: { ...data, effect: applyEffectParameter(data.effect, target.parameter, at) } };
-      if (data.modulator?.type === "lfo") {
-        return { ...node, data: { ...data, modulator: target.parameter === "lfoRate"
-          ? { ...data.modulator, rateMode: "hz" as const, hz: value("lfoRate") }
-          : { ...data.modulator, depth: at } } };
-      }
-      if (!data.sourceId) return node;
-      switch (target.parameter) {
-        case "level": return { ...node, data: { ...data, volumeDb: Math.round(value("level")) } };
-        case "pan": return { ...node, data: { ...data, pan: value("pan") } };
-        case "width": return { ...node, data: { ...data, width: Math.round(at * 2) } };
-        case "sampleStart": return { ...node, data: { ...data,
-          sampleStart: Math.min(at / 100 * data.duration, Math.max(0, data.sampleEnd - 0.01)) } };
-        case "sampleEnd": return { ...node, data: { ...data,
-          sampleEnd: Math.max(at / 100 * data.duration, Math.min(data.duration, data.sampleStart + 0.01)) } };
-        case "attack": case "decay": case "sustain": case "envRelease": case "gateLength": {
-          if (!data.instrument) return node;
-          const instrument = { ...data.instrument };
-          if (target.parameter === "attack") instrument.attack = value("attack") / 1000;
-          else if (target.parameter === "decay") instrument.decay = value("decay") / 1000;
-          else if (target.parameter === "sustain") instrument.sustain = at / 100;
-          else if (target.parameter === "envRelease") instrument.release = value("envRelease") / 1000;
-          else instrument.gateLength = Math.max(5, Math.round(at));
-          return { ...node, data: { ...data, instrument } };
-        }
-        default: return node;
-      }
-    }), group);
+    editNodes((current) => current.map((node) => node.id === target.targetId
+      ? { ...node, data: applyParameterPositionToData(node.data, target.parameter, position) } : node), group);
   }, [editNodes]);
   const [learningCc, setLearningCc] = useState<ModulationTarget | null>(null);
   const learningCcRef = useRef<ModulationTarget | null>(null);
@@ -1964,45 +2145,61 @@ function Canvas() {
     }
     return false;
   }, [editNodes, setParameterPosition]);
-  const hasModulators = Boolean(routing?.modulators?.length);
+  const hasModulators = cardContents.some(({ data }) => data.modulator && (data.deviceParentId ?? undefined) === openDeviceId);
   const routingValue = useMemo(() => ({
-    effects: effectCards.filter((effect) => effect.settings.type !== "noteEcho"), outputs, bpm: masterBpm, signalSources, setOutputs, addOutput, removeOutput, setControlSource,
+    effects: effectCards.filter((effect) => effect.settings.type !== "noteEcho" && (effect.deviceParentId ?? undefined) === openDeviceId), outputs, bpm: masterBpm, signalSources, setOutputs, addOutput, removeOutput, setControlSource,
     noteDestinations, setNoteOutputs,
     hasModulators, destinations, mapped, pending: pendingMapping, cancelMapping, mapParameter, unmapParameter, updateMapping, updateModulator,
   }), [effectCards, outputs, masterBpm, signalSources, setOutputs, addOutput, removeOutput, setControlSource, noteDestinations, setNoteOutputs, hasModulators, destinations, mapped,
-    pendingMapping, cancelMapping, mapParameter, unmapParameter, updateMapping, updateModulator]);
+    pendingMapping, cancelMapping, mapParameter, unmapParameter, updateMapping, updateModulator, openDeviceId]);
   const edges = useMemo<Edge[]>(() => {
     const wires: Edge[] = [];
+    const byKey = new Map<string, Edge>();
     const names = new Map(cardContents.map(({ id, data }) => [id, data.sourceName]));
     const colors = new Map(cardContents.map(({ id, data }) => [id, data.color]));
     const signalLabels = { audio: "Audio", sync: "Beat sync", control: "Sidechain", modulation: "Modulation", note: "Notes" };
-    const addWire = (kind: keyof typeof signalLabels, source: string, target: string, id: string, parameters?: Set<string>) => {
+    const addWire = (kind: keyof typeof signalLabels, rawSource: string, rawTarget: string, parameters?: Set<string>) => {
+      const source = deviceRepresentative(cardContents, rawSource, openDeviceId);
+      const target = deviceRepresentative(cardContents, rawTarget, openDeviceId);
+      // Omit wires internal to one device, but keep true self-wires
+      // (feedback / self-modulation) on a visible card.
+      if (!source || !target || (source === target && rawSource !== rawTarget)) return;
+      const key = `${kind}:${source}->${target}`;
+      const existing = byKey.get(key);
+      if (existing) {
+        const data = existing.data as { caption: string; underlying: { source: string; target: string }[]; parameters?: Set<string> };
+        if (!data.underlying.some((pair) => pair.source === rawSource && pair.target === rawTarget)) {
+          data.underlying.push({ source: rawSource, target: rawTarget });
+        }
+        if (parameters) {
+          data.parameters ??= new Set();
+          for (const parameter of parameters) data.parameters.add(parameter);
+          existing.ariaLabel = `${data.caption} · ${[...data.parameters].join(", ")}`;
+        }
+        return;
+      }
       const caption = `${signalLabels[kind]} · ${names.get(source) ?? "Card"} → ${names.get(target) ?? "Card"}`;
       const color = colors.get(source);
-      wires.push({ id: `${kind}:${id}`, type: "hanging", source, target, sourceHandle: `${kind}-out`, targetHandle: `${kind}-in`,
-        className: `${kind}-wire`, data: { caption },
+      const wire: Edge = { id: key, type: "hanging", source, target, sourceHandle: `${kind}-out`, targetHandle: `${kind}-in`,
+        className: `${kind}-wire`,
+        data: { caption, underlying: [{ source: rawSource, target: rawTarget }], parameters },
         ariaLabel: parameters ? `${caption} · ${[...parameters].join(", ")}` : caption,
-        // A colored card's wires carry its color (dash pattern still
-        // says what kind of wire it is).
         ...(color && { style: { stroke: cardColorHex[color] } }),
-        selectable: true, deletable: false, reconnectable: "target" });
+        selectable: true, deletable: false, reconnectable: "target" };
+      byKey.set(key, wire);
+      wires.push(wire);
     };
-    for (const { soundId, filterId } of routing?.routes ?? []) addWire("audio", soundId, filterId, `${soundId}->${filterId}`);
-    for (const { sourceId, targetId } of routing?.controls ?? []) addWire("control", sourceId, targetId, targetId);
-    for (const { sourceId, targetId } of routing?.noteLinks ?? []) addWire("note", sourceId, targetId, `${sourceId}->${targetId}`);
-    const modulationWires = new Map<string, { sourceId: string; targetId: string; parameters: Set<string> }>();
+    for (const { soundId, filterId } of routing?.routes ?? []) addWire("audio", soundId, filterId);
+    for (const { sourceId, targetId } of routing?.controls ?? []) addWire("control", sourceId, targetId);
+    for (const { sourceId, targetId } of routing?.noteLinks ?? []) addWire("note", sourceId, targetId);
     for (const { sourceId, targetId, parameter } of routing?.modulations ?? []) {
-      const id = JSON.stringify([sourceId, targetId]);
-      const route = modulationWires.get(id) ?? { sourceId, targetId, parameters: new Set<string>() };
-      route.parameters.add(parameterRegistry[parameter].label);
-      modulationWires.set(id, route);
+      addWire("modulation", sourceId, targetId, new Set([parameterRegistry[parameter].label]));
     }
-    for (const [id, { sourceId, targetId, parameters }] of modulationWires) addWire("modulation", sourceId, targetId, id, parameters);
     for (const { id, data } of cardContents) {
-      if (data.tempo?.linkReferenceId) addWire("sync", data.tempo.linkReferenceId, id, id);
+      if (data.tempo?.linkReferenceId) addWire("sync", data.tempo.linkReferenceId, id);
     }
     return wires;
-  }, [routing, cardContents]);
+  }, [routing, cardContents, openDeviceId]);
   const hoveredWire = wireHover ? edges.find(edge => edge.id === wireHover.id && !hiddenWires.has(edge.sourceHandle?.replace(/-out$/, "") ?? "")) : undefined;
 
   const updateEffect = useCallback((id: string, update: (settings: EffectSettings) => EffectSettings) => {
@@ -2241,7 +2438,7 @@ function Canvas() {
   const overdubInputs = useMemo(() => {
     const totals = new Map<string, number>();
     const inputs = cardContents.flatMap(({ id, data }) => {
-      if (!data.sourceId) return [];
+      if (!data.sourceId || (data.deviceParentId ?? undefined) !== openDeviceId) return [];
       const kind = data.rack ? "Drum rack · " : "";
       const label = kind + data.sourceName;
       totals.set(label, (totals.get(label) ?? 0) + 1);
@@ -2254,17 +2451,18 @@ function Canvas() {
       ordered.set(label, number);
       return { id, label: `${label} (${number})` };
     });
-  }, [cardContents]);
+  }, [cardContents, openDeviceId]);
   const patternSources = useMemo<PatternSource[]>(() => cardContents.flatMap(({ id, data }) =>
-    (data.sourceId || data.pattern || data.sequencer || data.effect) && !data.modulator
-      ? [{ id, name: data.sourceName, kind: data.effect ? "Effect" : data.pattern ? "Chain" : data.sequencer ? "Sequencer" : data.rack ? "Drum rack" : "Sound",
+    (data.deviceParentId ?? undefined) === openDeviceId
+      && (data.sourceId || data.pattern || data.sequencer || data.effect || data.device) && !data.modulator
+      ? [{ id, name: data.sourceName, kind: data.device ? "Device" : data.effect ? "Effect" : data.pattern ? "Chain" : data.sequencer ? "Sequencer" : data.rack ? "Drum rack" : "Sound",
         pattern: data.pattern, sequencer: data.sequencer, color: data.color,
         effect: data.effect, parameters: data.effect ? availableTargetParameters(data) : undefined,
-        cycle: data.pattern ? Math.max(0, ...data.pattern.columns.map(c => c.lengthBeats)) * masterBpm / patternBpm(data.pattern, masterBpm)
+        cycle: data.device ? 4 : data.pattern ? Math.max(0, ...data.pattern.columns.map(c => c.lengthBeats)) * masterBpm / patternBpm(data.pattern, masterBpm)
           : data.sequencer ? data.sequencer.length / 4 : data.rack?.sequence ? data.rack.sequence.length / 4
           : (data.rack ? rackPadSequence(data.rack, data.sampleEnd, data.sourceId).reduce((sum, pad) => sum + Math.max(.03, pad.seconds), 0)
             : (data.sampleEnd - data.sampleStart) / cardTempoRate(data, masterBpm)) * masterBpm / 60 }]
-      : []), [cardContents, masterBpm]);
+      : []), [cardContents, masterBpm, openDeviceId]);
   const captureValue = useMemo(() => ({
     status: loopCapture.status,
     notice: loopCapture.notice,
@@ -2330,6 +2528,12 @@ function Canvas() {
 
   const triggerPatternEntry = useCallback((patternId: string, cardId: string, forceRoot = false): (() => void) | undefined => {
     const target = nodesRef.current.find((node) => node.id === cardId);
+    if (target?.data.device) {
+      const releases = target.data.device.noteInputs
+        .map((id) => triggerPatternEntry(patternId, id, true))
+        .filter((release): release is () => void => Boolean(release));
+      return releases.length ? () => { for (const release of releases) release(); } : undefined;
+    }
     if (!target || target.data.effect || target.data.modulator) return undefined;
     if (!forceRoot && (target.data.pattern || target.data.sequencer || target.data.rack?.sequence)) {
       return triggerChild.current(patternId, cardId);
@@ -2657,6 +2861,12 @@ function Canvas() {
       setEffectOverrides(source, new Map([[cardId, settings]]));
       return () => setEffectOverrides(source, null);
     }
+    if (target?.data.device) {
+      const releases = target.data.device.noteInputs
+        .map((id) => triggerSequencerTarget(sequencerId, id))
+        .filter((release): release is () => void => Boolean(release));
+      return releases.length ? () => { for (const release of releases) release(); } : undefined;
+    }
     if (!target?.data.sourceId) return undefined;
     if (target.data.rack) {
       if (target.data.rack.sequence) void playRackSequence(cardId, sequencerId);
@@ -2866,32 +3076,113 @@ function Canvas() {
     if (tempo?.linkReferenceId) updateTempo(id, { ...tempo, linkReferenceId: undefined, linkRatio: undefined });
   }, [updateTempo]);
 
+  const expandWireSource = useCallback((id: string, kind: string): string[] => {
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    if (!node?.data.device) return [id];
+    if (kind === "audio") return node.data.device.audioOutputs;
+    if (kind === "note") return node.data.device.noteOutputs;
+    if (kind === "modulation") return node.data.device.modulationOutputs;
+    return [];
+  }, []);
+  const expandWireTarget = useCallback((id: string, kind: string): string[] => {
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    if (!node?.data.device) return [id];
+    if (kind === "audio") return node.data.device.audioInputs;
+    if (kind === "note") return node.data.device.noteInputs;
+    if (kind === "modulation") {
+      // Modulation into a device drives its first macro's targets.
+      return [...new Set(node.data.device.macros[0]?.targets.map((target) => target.targetId) ?? [])];
+    }
+    return [];
+  }, []);
   const validConnection = useCallback(({ source, target, sourceHandle, targetHandle }: Connection | Edge) => {
-    if (sourceHandle === "audio-out" && targetHandle === "audio-in") return validOutput(source, target);
+    const kind = sourceHandle?.replace(/-out$/, "") ?? "";
+    if (sourceHandle === "audio-out" && targetHandle === "audio-in") {
+      return expandWireSource(source, kind).some((sourceId) =>
+        expandWireTarget(target, kind).some((targetId) => validOutput(sourceId, targetId)));
+    }
     if (sourceHandle === "control-out" && targetHandle === "control-in") return validControl(target, source);
-    if (sourceHandle === "modulation-out" && targetHandle === "modulation-in") return availableParameters(source, target).length > 0;
-    if (sourceHandle === "note-out" && targetHandle === "note-in") return validNoteLink(source, target);
+    if (sourceHandle === "modulation-out" && targetHandle === "modulation-in") {
+      return expandWireSource(source, kind).some((sourceId) =>
+        expandWireTarget(target, kind).some((targetId) => availableParameters(sourceId, targetId).length > 0));
+    }
+    if (sourceHandle === "note-out" && targetHandle === "note-in") {
+      return expandWireSource(source, kind).some((sourceId) =>
+        expandWireTarget(target, kind).some((targetId) => validNoteLink(sourceId, targetId)));
+    }
     if (sourceHandle === "sync-out" && targetHandle === "sync-in") {
       const link = proposedSyncLink(nodesRef.current, target, source, masterBpmRef.current);
       return Boolean(link && link.rate >= minPlaybackRate && link.rate <= maxPlaybackRate);
     }
     return false;
-  }, [availableParameters, validControl, validNoteLink, validOutput]);
+  }, [availableParameters, expandWireSource, expandWireTarget, validControl, validNoteLink, validOutput]);
   const connectWire = useCallback((wire: Connection) => {
     if (!validConnection(wire)) return;
-    if (wire.sourceHandle === "control-out") setControlSource(wire.target, wire.source);
-    else if (wire.sourceHandle === "sync-out") linkTempo(wire.target, wire.source);
-    else if (wire.sourceHandle === "modulation-out") {
-      const parameters = availableParameters(wire.source, wire.target);
-      if (parameters.length === 1) mapParameter(wire.source, { targetId: wire.target, parameter: parameters[0] });
-      else setPendingMapping({ sourceId: wire.source, targetId: wire.target });
+    const kind = wire.sourceHandle?.replace(/-out$/, "") ?? "";
+    if (wire.sourceHandle === "control-out") { setControlSource(wire.target, wire.source); return; }
+    if (wire.sourceHandle === "sync-out") { linkTempo(wire.target, wire.source); return; }
+    const sources = expandWireSource(wire.source, kind);
+    const targets = expandWireTarget(wire.target, kind);
+    if (wire.sourceHandle === "modulation-out") {
+      const deviceTarget = nodesRef.current.find((node) => node.id === wire.target)?.data.device;
+      const macroTargets = deviceTarget?.macros[0]?.targets ?? [];
+      const additions = new Map<string, ModulationTarget[]>();
+      for (const sourceId of sources) {
+        for (const targetId of targets) {
+          const parameters = availableParameters(sourceId, targetId);
+          if (!parameters.length) continue;
+          const wanted = deviceTarget
+            ? macroTargets.filter((entry) => entry.targetId === targetId
+                && parameters.includes(entry.parameter as ParameterId))
+                .map((entry) => entry.parameter as ParameterId)
+            : [parameters[0]];
+          for (const parameter of wanted) {
+            additions.set(sourceId, [...(additions.get(sourceId) ?? []), { targetId, parameter }]);
+          }
+        }
+      }
+      if (!additions.size) return;
+      // A single plain mapping keeps the parameter picker flow.
+      if (!deviceTarget && sources.length === 1 && targets.length === 1
+        && !nodesRef.current.find((node) => node.id === wire.source)?.data.device) {
+        const parameters = availableParameters(wire.source, wire.target);
+        if (parameters.length === 1) mapParameter(wire.source, { targetId: wire.target, parameter: parameters[0] });
+        else setPendingMapping({ sourceId: wire.source, targetId: wire.target });
+        return;
+      }
+      editNodes((current) => current.map((node) => additions.has(node.id)
+        ? { ...node, data: { ...node.data,
+            modulationTargets: [...(node.data.modulationTargets ?? []), ...additions.get(node.id)!] } }
+        : node));
+      return;
     }
-    else if (wire.sourceHandle === "note-out") {
-      const source = nodesRef.current.find((node) => node.id === wire.source);
-      setNoteOutputs(wire.source, [...(source?.data.noteOutputIds ?? []), wire.target]);
+    if (wire.sourceHandle === "note-out") {
+      const pairs = sources.flatMap((sourceId) => targets
+        .filter((targetId) => validNoteLink(sourceId, targetId))
+        .map((targetId) => ({ sourceId, targetId })));
+      editNodes((current) => current.map((node) => {
+        const add = pairs.filter((pair) => pair.sourceId === node.id).map((pair) => pair.targetId);
+        return add.length ? { ...node, data: { ...node.data,
+          noteOutputIds: [...new Set([...(node.data.noteOutputIds ?? []), ...add])] } } : node;
+      }));
+      return;
     }
-    else addOutput(wire.source, wire.target);
-  }, [addOutput, availableParameters, linkTempo, mapParameter, setControlSource, setNoteOutputs, validConnection]);
+    // Audio: one edit for every exposed endpoint pair.
+    const pairs = sources.flatMap((sourceId) => targets
+      .filter((targetId) => validOutput(sourceId, targetId))
+      .map((targetId) => ({ sourceId, targetId })));
+    if (!pairs.length) return;
+    const outputs = signalOutputs(canvasRouting(nodesRef.current));
+    editNodes((current) => current.map((node) => {
+      const add = pairs.filter((pair) => pair.sourceId === node.id).map((pair) => pair.targetId);
+      if (!add.length) return node;
+      const closesCycle = add.some((targetId) => !canConnectSignal(outputs, node.id, targetId));
+      return { ...node, data: { ...node.data,
+        outputEffectIds: [...new Set([...(node.data.outputEffectIds ?? []), ...add])],
+        masterOutput: closesCycle ? true : node.data.masterOutput } };
+    }));
+  }, [availableParameters, editNodes, expandWireSource, expandWireTarget, linkTempo, mapParameter,
+    setControlSource, validConnection, validNoteLink, validOutput]);
 
   // Dropping a dragged wire anywhere on a card body connects it to that
   // card's matching port — no need to land exactly on the port ring.
@@ -2928,21 +3219,38 @@ function Canvas() {
   // One removal path for every wire kind: the x on a hovered/selected
   // wire, the port menu, Delete key, and drag-off all land here.
   const removeWire = useCallback((wire: Edge) => {
-    if (wire.sourceHandle === "audio-out") removeOutput(wire.source, wire.target);
-    else if (wire.sourceHandle === "control-out") setControlSource(wire.target, undefined);
-    else if (wire.sourceHandle === "sync-out") unlinkTempo(wire.target);
+    const underlying = (wire.data as { underlying?: { source: string; target: string }[] } | undefined)?.underlying
+      ?? [{ source: wire.source, target: wire.target }];
+    if (wire.sourceHandle === "audio-out") {
+      editNodes((current) => current.map((node) => {
+        const remove = new Set(underlying.filter((pair) => pair.source === node.id).map((pair) => pair.target));
+        if (!remove.size) return node;
+        const outputEffectIds = (node.data.outputEffectIds ?? []).filter((id) => !remove.has(id));
+        return { ...node, data: { ...node.data,
+          outputEffectIds: outputEffectIds.length ? outputEffectIds : undefined,
+          masterOutput: outputEffectIds.length ? node.data.masterOutput : undefined } };
+      }));
+    } else if (wire.sourceHandle === "control-out") setControlSource(wire.target, undefined);
+    else if (wire.sourceHandle === "sync-out") unlinkTempo(underlying[0]?.target ?? wire.target);
     else if (wire.sourceHandle === "note-out") {
-      const source = nodesRef.current.find((node) => node.id === wire.source);
-      setNoteOutputs(wire.source, (source?.data.noteOutputIds ?? []).filter((id) => id !== wire.target));
+      editNodes((current) => current.map((node) => {
+        const remove = new Set(underlying.filter((pair) => pair.source === node.id).map((pair) => pair.target));
+        if (!remove.size) return node;
+        const noteOutputIds = (node.data.noteOutputIds ?? []).filter((id) => !remove.has(id));
+        return { ...node, data: { ...node.data,
+          noteOutputIds: noteOutputIds.length ? noteOutputIds : undefined } };
+      }));
     } else if (wire.sourceHandle === "modulation-out") {
-      editNodes((current) => current.map((node) => node.id === wire.source
-        ? { ...node, data: { ...node.data, modulationTargets: node.data.modulationTargets?.filter((target) => target.targetId !== wire.target) } }
-        : node));
+      editNodes((current) => current.map((node) => {
+        const remove = new Set(underlying.filter((pair) => pair.source === node.id).map((pair) => pair.target));
+        return remove.size ? { ...node, data: { ...node.data,
+          modulationTargets: node.data.modulationTargets?.filter((target) => !remove.has(target.targetId)) } } : node;
+      }));
     }
     setSelectedWireId((current) => current === wire.id ? null : current);
     setWireHover((current) => current?.id === wire.id ? null : current);
     setPortMenu(null);
-  }, [editNodes, removeOutput, setControlSource, setNoteOutputs, unlinkTempo]);
+  }, [editNodes, setControlSource, unlinkTempo]);
   const removeWireById = useCallback((id: string) => {
     const wire = edges.find((edge) => edge.id === id);
     if (wire) removeWire(wire);
@@ -3323,7 +3631,9 @@ function Canvas() {
   // unarmed sequencers leave the instrument path untouched.
   const sequencerMidiReleases = useRef(new Map<number, () => void>());
   const onSequencerMidiNote = useCallback((note: Parameters<typeof onMidiNote>[0]) => {
-    const synthNode = nodesRef.current.find((node) => node.id === armedId && node.data.effect?.type === "synth");
+    const armedNode = nodesRef.current.find((node) => node.id === armedId);
+    const armedTargets = armedNode?.data.device ? armedNode.data.device.noteInputs : armedId ? [armedId] : [];
+    const synthNode = nodesRef.current.find((node) => armedTargets.includes(node.id) && node.data.effect?.type === "synth");
     if (synthNode) {
       setSynthHeldState((current) => {
         const held = current.get(synthNode.id) ?? [];
@@ -3336,7 +3646,7 @@ function Canvas() {
       else synthNote(synthNode.id, note.note, 0, false);
       return;
     }
-    const resonatorNode = nodesRef.current.find((node) => node.id === armedId && node.data.effect?.type === "resonator");
+    const resonatorNode = nodesRef.current.find((node) => armedTargets.includes(node.id) && node.data.effect?.type === "resonator");
     if (resonatorNode) {
       void resumeAudioEngine().catch(() => {});
       setResonatorHeldState((current) => {
@@ -3349,7 +3659,7 @@ function Canvas() {
       });
       return;
     }
-    const sequencerNode = nodesRef.current.find((node) => node.id === armedId && node.data.sequencer);
+    const sequencerNode = nodesRef.current.find((node) => armedTargets.includes(node.id) && node.data.sequencer);
     if (!sequencerNode?.data.sequencer) { onMidiNote(note); return; }
     const row = sequencerNode.data.sequencer.rows[note.note - 36];
     if (!row || row.muted) return;
@@ -3368,7 +3678,9 @@ function Canvas() {
   // Computer keys play an armed resonator like an armed instrument
   // (E F T G Y H U J K = D#4..C5); WASD stays canvas pan.
   useEffect(() => {
-    const node = nodes.find((entry) => entry.id === armedId && (entry.data.effect?.type === "resonator" || entry.data.effect?.type === "synth"));
+    const armedEntry = nodes.find((entry) => entry.id === armedId);
+    const targets = armedEntry?.data.device ? armedEntry.data.device.noteInputs : armedId ? [armedId] : [];
+    const node = nodes.find((entry) => targets.includes(entry.id) && (entry.data.effect?.type === "resonator" || entry.data.effect?.type === "synth"));
     if (!node) return;
     const isSynth = node.data.effect?.type === "synth";
     const codes = ["KeyE", "KeyF", "KeyT", "KeyG", "KeyY", "KeyH", "KeyU", "KeyJ", "KeyK"];
@@ -3437,11 +3749,25 @@ function Canvas() {
       if (prior?.width !== change.dimensions.width || prior?.height !== change.dimensions.height) measured.add(change.id);
     }
     const snapDistance = Math.min(42, 22 / getZoom());
-    let next = applyNodeChanges(changes, current);
+    // Deleting a device deletes everything inside it (undo restores all).
+    const removedTop = changes.flatMap((change) => change.type === "remove" ? [change.id] : []);
+    const removedExpanded = new Set(removedTop);
+    for (const id of removedTop) for (const descendant of deviceDescendants(current, id)) removedExpanded.add(descendant);
+    const expandedChanges = removedExpanded.size === removedTop.length ? changes
+      : [...changes.filter((change) => change.type !== "remove"),
+        ...[...removedExpanded].map((id) => ({ type: "remove" as const, id }))];
+    let next = applyNodeChanges(expandedChanges, current);
     if (moving.size && canvasBackgroundRef.current === "poles") next = snapCardsToPoles(next, moving);
     else if (moving.size && (canvasBackgroundRef.current !== "none" || canvasTiledRef.current)) next = snapCardsToGrid(next, moving);
-    if (moving.size) next = constrainCardMoves(current, next, moving, snapDistance);
-    const removed = new Set(changes.flatMap((change) => change.type === "remove" ? [change.id] : []));
+    if (moving.size) {
+      const openId = openDevicePathRef.current.at(-1);
+      const level = (nodes: SoundThingNode[]) => nodes.filter((node) =>
+        (node.data.deviceParentId ?? undefined) === openId);
+      const constrained = constrainCardMoves(level(current), level(next), moving, snapDistance);
+      const positions = new Map(constrained.map((node) => [node.id, node.position]));
+      next = next.map((node) => positions.has(node.id) ? { ...node, position: positions.get(node.id)! } : node);
+    }
+    const removed = removedExpanded;
     if (removed.size) {
       const removedOutputs = new Map(current.filter((node) => removed.has(node.id)).map(({ id, data }) => [id, data.outputEffectIds ?? []]));
       const surviving = (ids: readonly string[], seen = new Set<string>()): string[] => [...new Set(ids.flatMap((id) => {
@@ -3465,6 +3791,7 @@ function Canvas() {
             masterOutput: outputEffectIds.length ? node.data.masterOutput : undefined, controlSourceId, modulationTargets } };
       });
     }
+    if (removed.size) next = cleanDeviceRefs(next);
     if (changes.some((change) => change.type === "position" && change.dragging === true)) {
       cardGesture.current ??= Symbol();
     }
@@ -3484,7 +3811,19 @@ function Canvas() {
         layoutFrame.current = null;
         const resized = resizedCards.current;
         resizedCards.current = new Set();
-        setNodes((current) => separateMeasuredCards(current, resized));
+        setNodes((current) => {
+          const parents = new Set(current.filter((node) => resized.has(node.id))
+            .map((node) => node.data.deviceParentId ?? ""));
+          let separated = current;
+          for (const parent of parents) {
+            const level = separated.filter((node) => (node.data.deviceParentId ?? "") === parent);
+            const positions = new Map(separateMeasuredCards(level, resized)
+              .map((node) => [node.id, node.position]));
+            separated = separated.map((node) => positions.has(node.id)
+              ? { ...node, position: positions.get(node.id)! } : node);
+          }
+          return separated;
+        });
       });
     }
   }, [getZoom, recordEdit, setNodes, workspaceNeedsFit]);
@@ -3636,18 +3975,24 @@ function Canvas() {
   // between duplicated cards (routes, modulation, pattern cells, control,
   // tempo link) point at the copies; references to cards outside the
   // selection keep pointing at the originals.
-  const duplicateSelected = useCallback(() => {
-    const selected = nodesRef.current.filter((node) => node.selected);
-    if (!selected.length || operationInProgress.current) return;
-    const ids = new Map(selected.map((node) => [node.id, crypto.randomUUID()]));
+  const cloneCards = useCallback((top: SoundThingNode[]): SoundThingNode[] => {
+    const all = nodesRef.current.filter((node) =>
+      (node.data.deviceParentId ?? undefined) === openDevicePathRef.current.at(-1));
+    const expandedIds = new Set(top.map((node) => node.id));
+    for (const node of top) for (const descendant of deviceDescendants(all, node.id)) expandedIds.add(descendant);
+    const expanded = all.filter((node) => expandedIds.has(node.id));
+    const ids = new Map(expanded.map((node) => [node.id, crypto.randomUUID()]));
     const remap = (id: string) => ids.get(id) ?? id;
     const clone = <T,>(value: T): T => value === undefined ? value : structuredClone(value);
-    const copies: SoundThingNode[] = selected.map((original) => ({
+    const topIds = new Set(top.map((node) => node.id));
+    return expanded.map((original) => ({
       ...original,
       id: ids.get(original.id)!,
-      selected: true,
+      selected: topIds.has(original.id),
       dragging: false,
-      position: { x: original.position.x + 48, y: original.position.y + 48 },
+      measured: topIds.has(original.id) ? original.measured : undefined,
+      position: topIds.has(original.id)
+        ? { x: original.position.x + 48, y: original.position.y + 48 } : original.position,
       data: {
         ...original.data,
         bookmarks: clone(original.data.bookmarks),
@@ -3662,18 +4007,21 @@ function Canvas() {
         creation: clone(original.data.creation),
         effect: clone(original.data.effect),
         modulator: clone(original.data.modulator),
+        device: original.data.device ? remapDevice(clone(original.data.device), remap) : undefined,
+        deviceParentId: original.data.deviceParentId && ids.has(original.data.deviceParentId)
+          ? ids.get(original.data.deviceParentId) : undefined,
         tempo: original.data.tempo ? { ...original.data.tempo,
           linkReferenceId: original.data.tempo.linkReferenceId ? remap(original.data.tempo.linkReferenceId) : undefined } : undefined,
-        pattern: original.data.pattern ? { ...original.data.pattern, columns: original.data.pattern.columns.map((column) => ({
+        pattern: original.data.pattern ? { ...clone(original.data.pattern), columns: original.data.pattern.columns.map((column) => ({
           ...column, cells: column.cells.map((cell) => ({ ...cell, cardId: cell.cardId ? remap(cell.cardId) : null })),
         })) } : undefined,
         patternCells: undefined,
-        sequencer: original.data.sequencer ? { ...original.data.sequencer,
+        sequencer: original.data.sequencer ? { ...clone(original.data.sequencer),
           rows: original.data.sequencer.rows.map((row) => ({ ...row, cardId: remap(row.cardId), steps: [...row.steps],
             effect: row.effect ? { ...row.effect, locks: row.effect.locks ? [...row.effect.locks] : undefined } : undefined })) } : undefined,
         sequencePlaying: undefined,
         sequenceStep: undefined,
-        modulationTargets: original.data.modulationTargets?.map((target) => ({ ...target, targetId: remap(target.targetId) })),
+        modulationTargets: clone(original.data.modulationTargets)?.map((target) => ({ ...target, targetId: remap(target.targetId) })),
         outputEffectIds: original.data.outputEffectIds?.map(remap),
         noteOutputIds: original.data.noteOutputIds?.map(remap),
         controlSourceId: original.data.controlSourceId ? remap(original.data.controlSourceId) : undefined,
@@ -3684,21 +4032,35 @@ function Canvas() {
         paused: false,
       },
     }));
-    // Place each copy in open space (like single duplicate): copies at
-    // +48px overlap their originals, and measured-card separation then
-    // shoves the originals aside — far enough to leave the viewport,
-    // where virtualization culls them (CI mixHistory count 3 of 4).
+  }, []);
+
+  const duplicateSelected = useCallback(() => {
+    const openId = openDevicePathRef.current.at(-1);
+    const selected = nodesRef.current.filter((node) => node.selected
+      && (node.data.deviceParentId ?? undefined) === openId);
+    if (!selected.length || operationInProgress.current) return;
+    const copies = cloneCards(selected);
+    const topIds = new Set(copies.filter((copy) => copy.selected).map((copy) => copy.id));
     editNodes((current) => copies.reduce(
-      (nodes, copy) => appendCard(nodes, copy),
+      (nodes, copy) => topIds.has(copy.id) ? appendCard(nodes, copy) : [...nodes, copy],
       current.map((node) => node.selected ? { ...node, selected: false } : node),
     ));
-  }, [editNodes]);
+  }, [cloneCards, editNodes]);
 
   const duplicate = useCallback((id: string, keepSettings = false) => {
     const original = nodesRef.current.find((node) => node.id === id);
     if (!original) return;
     if (keepSettings && original.selected && nodesRef.current.some(node => node.selected && node.id !== id)) {
       duplicateSelected();
+      return;
+    }
+    if (original.data.device) {
+      const copies = cloneCards([original]);
+      const topId = copies.find((copy) => copy.selected)?.id;
+      editNodes((current) => copies.reduce(
+        (nodes, copy) => copy.id === topId ? appendCard(nodes, copy) : [...nodes, copy],
+        current.map((node) => node.selected ? { ...node, selected: false } : node),
+      ));
       return;
     }
     const copy: SoundThingNode = {
@@ -3708,6 +4070,7 @@ function Canvas() {
       position: { x: original.position.x + (original.measured?.width ?? wideCardWidth) + 40, y: original.position.y + 45 },
       data: {
         ...original.data,
+        deviceParentId: undefined,
         ...(keepSettings ? {} : { playbackRate: 1, volumeDb: -6, loop: false, bookmarks: undefined, samplePitch: undefined, loopCrossfadeMs: undefined }),
         tempo: original.data.tempo ? { ...original.data.tempo, linkReferenceId: undefined, linkRatio: undefined } : undefined,
         solo: undefined,
@@ -3721,7 +4084,7 @@ function Canvas() {
       },
     };
     editNodes((current) => appendCard(current, copy));
-  }, [editNodes, duplicateSelected]);
+  }, [cloneCards, editNodes, duplicateSelected]);
 
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
@@ -4228,7 +4591,7 @@ function Canvas() {
         duration: normalized.duration,
         waveform: normalized.waveform,
         ...settings,
-        instrument: normalized.sourceId && !normalized.rack && !normalized.pattern && !normalized.sequencer
+        instrument: normalized.sourceId && !normalized.rack && !normalized.pattern && !normalized.sequencer && !normalized.device
           ? normalizeInstrumentSettings({ ...normalized.instrument, tune: undefined }) : undefined,
         rack: normalized.rack,
         parts: normalized.parts,
@@ -4241,6 +4604,8 @@ function Canvas() {
         sequencer: normalized.sequencer,
         creation: normalized.creation,
         imageSound: normalized.imageSound,
+        device: normalized.device,
+        deviceParentId: normalized.deviceParentId,
         tempo: normalized.tempo,
         playing: false,
         paused: false,
@@ -4378,14 +4743,14 @@ function Canvas() {
   }, [beginOperation, editNodes, finishOperation]);
 
   padsToCardRef.current = padsToCard;
-  const makeEffect = useCallback(({ id, name, position, settings, color, bookmarks }: StoredEffect): SoundThingNode => {
-    const node = makeNode({ id, sourceId: "", sourceName: name, color, bookmarks, duration: 0, waveform: [], position,
+  const makeEffect = useCallback(({ id, name, position, settings, color, bookmarks, deviceParentId }: StoredEffect): SoundThingNode => {
+    const node = makeNode({ id, sourceId: "", sourceName: name, color, bookmarks, deviceParentId, duration: 0, waveform: [], position,
       ...normalizePlaybackSettings({}, 0), mode: "empty" });
     return { ...node, data: { ...node.data, effect: settings } };
   }, [makeNode]);
 
-  const makeModulator = useCallback(({ id, name, position, settings, color, bookmarks }: StoredModulator): SoundThingNode => {
-    const node = makeNode({ id, sourceId: "", sourceName: name, color, bookmarks, duration: 0, waveform: [], position,
+  const makeModulator = useCallback(({ id, name, position, settings, color, bookmarks, deviceParentId }: StoredModulator): SoundThingNode => {
+    const node = makeNode({ id, sourceId: "", sourceName: name, color, bookmarks, deviceParentId, duration: 0, waveform: [], position,
       ...normalizePlaybackSettings({}, 0), mode: "empty" });
     return { ...node, data: { ...node.data, modulator: settings } };
   }, [makeNode]);
@@ -4612,6 +4977,7 @@ function Canvas() {
     cancelMapping();
     setTarget(null);
     setArmedId(null);
+    setOpenDevicePath([]);
     cancelScene();
     setLearningScene(null);
     scenesRef.current = readScenes(snapshot.scenes, nextNodes);
@@ -4620,7 +4986,7 @@ function Canvas() {
     for (const node of nextNodes) {
       if (!node.data.sourceId || node.data.rack) continue;
       const { x, y } = node.position;
-      node.data.narrowLayout = nextNodes.some(other => other.position.x > x
+      node.data.narrowLayout = nextNodes.some(other => other.data.deviceParentId === node.data.deviceParentId && other.position.x > x
         && other.position.x < x + defaultCardWidth + canvasGridPitch + 40
         && Math.abs(other.position.y - y) < 900);
     }
@@ -4646,6 +5012,108 @@ function Canvas() {
     setWorkspaceNeedsFit(nextNodes.length > 0);
   }, [applyMasterEq, applyMasterLimiter, cancelLayout, cancelMapping, cancelMidiLearning, history, makeEffect, makeModulator, makeNode, refreshHistoryControls, setNodes, setTarget, stopPattern, stopRackSequence, stopSequencer]);
 
+  // Instantiate a stored patch (one card, or a device + descendants) as
+  // fresh nodes with new IDs. The root lands at `position` with no parent,
+  // so editNodes nests it into the open device when there is one;
+  // descendants keep their internal layout relative to the root.
+  const instantiateStoredPatch = useCallback((
+    sounds: StoredSoundThing[], routing: RoutingGraph | undefined,
+    position: { x: number; y: number }, sourceMap?: Map<string, string>,
+  ): SoundThingNode[] => {
+    const remapSource = (id: string) => sourceMap?.get(id) ?? id;
+    const remappedRouting = sourceMap ? remapRoutingSources(routing, sourceMap) : routing;
+    const effects = remappedRouting ? routingEffects(remappedRouting) : [];
+    const modulators = remappedRouting?.modulators ?? [];
+    const ids = new Map([...sounds, ...effects, ...modulators]
+      .map((card) => [card.id, crypto.randomUUID()]));
+    const remap = (id: string) => ids.get(id) ?? id;
+    const root = sounds.find((card) => !card.deviceParentId) ?? sounds[0];
+    const delta = root ? { x: position.x - root.position.x, y: position.y - root.position.y } : { x: 0, y: 0 };
+    const shift = (card: { position: { x: number; y: number } }) =>
+      ({ x: card.position.x + delta.x, y: card.position.y + delta.y });
+    const remapSound = (card: StoredSoundThing): StoredSoundThing => ({
+      ...card,
+      id: ids.get(card.id)!,
+      position: card === root ? position : shift(card),
+      sourceId: card.sourceId ? remapSource(card.sourceId) : card.sourceId,
+      device: card.device ? remapDevice(structuredClone(card.device), remap) : undefined,
+      deviceParentId: card.deviceParentId && ids.has(card.deviceParentId)
+        ? ids.get(card.deviceParentId) : undefined,
+      pattern: card.pattern ? { ...structuredClone(card.pattern), columns: card.pattern.columns.map((column) => ({
+        ...column, cells: column.cells.map((cell) => ({ ...cell,
+          cardId: cell.cardId && ids.has(cell.cardId) ? ids.get(cell.cardId)! : null })),
+      })) } : undefined,
+      sequencer: card.sequencer ? { ...structuredClone(card.sequencer),
+        rows: card.sequencer.rows.filter((row) => ids.has(row.cardId))
+          .map((row) => ({ ...row, cardId: ids.get(row.cardId)! })) } : undefined,
+      crossfader: card.crossfader ? { ...card.crossfader,
+        a: card.crossfader.a.filter((id) => ids.has(id)).map(remap),
+        b: card.crossfader.b.filter((id) => ids.has(id)).map(remap) } : undefined,
+      tempo: card.tempo ? { ...card.tempo,
+        linkReferenceId: card.tempo.linkReferenceId && ids.has(card.tempo.linkReferenceId)
+          ? ids.get(card.tempo.linkReferenceId) : undefined,
+        linkRatio: card.tempo.linkReferenceId && ids.has(card.tempo.linkReferenceId)
+          ? card.tempo.linkRatio : undefined } : undefined,
+      overdubSource: card.overdubSource?.startsWith("card:")
+        ? (ids.has(card.overdubSource.slice(5))
+          ? `card:${ids.get(card.overdubSource.slice(5))}` as OverdubSource : undefined)
+        : card.overdubSource,
+      solo: undefined,
+      midiBindings: undefined,
+      rack: card.rack ? { ...structuredClone(card.rack), samples: Object.fromEntries(
+        Object.entries(card.rack.samples ?? {}).map(([pad, sample]) => [pad,
+          { ...sample, sourceId: sample.sourceId ? remapSource(sample.sourceId) : sample.sourceId }])) } : undefined,
+      parts: card.parts?.map((part) => ({ ...part, sourceId: remapSource(part.sourceId) })),
+    });
+    const nodes = sounds.map((card) => makeNode(remapSound(card)));
+    const effectNodes = effects.map((effect) => makeEffect({
+      ...effect, id: ids.get(effect.id)!, position: shift(effect),
+      deviceParentId: effect.deviceParentId && ids.has(effect.deviceParentId)
+        ? ids.get(effect.deviceParentId) : undefined,
+    }));
+    const modulatorNodes = modulators.map((modulator) => makeModulator({
+      ...modulator, id: ids.get(modulator.id)!, position: shift(modulator),
+      deviceParentId: modulator.deviceParentId && ids.has(modulator.deviceParentId)
+        ? ids.get(modulator.deviceParentId) : undefined,
+    }));
+    const all = [...nodes, ...effectNodes, ...modulatorNodes];
+    const byId = new Map(all.map((node) => [node.id, node]));
+    if (remappedRouting) {
+      for (const route of remappedRouting.routes) {
+        const source = ids.get(route.soundId), target = ids.get(route.filterId);
+        if (!source || !target) continue;
+        const node = byId.get(source)!;
+        node.data = { ...node.data, outputEffectIds: [...(node.data.outputEffectIds ?? []), target] };
+      }
+      for (const id of remappedRouting.masterSends ?? []) {
+        const mapped = ids.get(id);
+        if (!mapped) continue;
+        const node = byId.get(mapped)!;
+        node.data = { ...node.data, masterOutput: true };
+      }
+      for (const link of remappedRouting.noteLinks ?? []) {
+        const source = ids.get(link.sourceId), target = ids.get(link.targetId);
+        if (!source || !target) continue;
+        const node = byId.get(source)!;
+        node.data = { ...node.data, noteOutputIds: [...(node.data.noteOutputIds ?? []), target] };
+      }
+      for (const entry of remappedRouting.controls ?? []) {
+        const source = ids.get(entry.sourceId), target = ids.get(entry.targetId);
+        if (!source || !target) continue;
+        const node = byId.get(target)!;
+        node.data = { ...node.data, controlSourceId: source };
+      }
+      for (const modulation of remappedRouting.modulations ?? []) {
+        const source = ids.get(modulation.sourceId), target = ids.get(modulation.targetId);
+        if (!source || !target) continue;
+        const node = byId.get(source)!;
+        node.data = { ...node.data, modulationTargets: [...(node.data.modulationTargets ?? []),
+          { targetId: target, parameter: modulation.parameter }] };
+      }
+    }
+    return all;
+  }, [makeEffect, makeModulator, makeNode]);
+
   const addFiles = useCallback(async (files: FileList | File[] | (() => Promise<File>), position: { x: number; y: number }) => {
     if (!beginOperation("Importing audio…")) return;
     try {
@@ -4656,7 +5124,7 @@ function Canvas() {
         return;
       }
       // Import a few files at a time (decode/hash overlap), keeping order.
-      const slots = new Array<SoundThingNode | undefined>(audioFiles.length);
+      const slots = new Array<SoundThingNode[] | undefined>(audioFiles.length);
       let nextFile = 0;
       await Promise.all(Array.from({ length: Math.min(4, audioFiles.length) }, async () => {
         while (nextFile < audioFiles.length) {
@@ -4667,8 +5135,11 @@ function Canvas() {
             const archive = await readProjectFile(file);
             const effects = routingEffects(archive.routing);
             const modulators = archive.routing?.modulators ?? [];
-            if (archive.soundThings.length + effects.length + modulators.length !== 1) {
-              throw new Error("A card preset must contain exactly one card.");
+            const roots = archive.soundThings.filter((card) => !card.deviceParentId);
+            const isDevicePatch = roots.length === 1 && Boolean(roots[0].device)
+              && archive.soundThings.every((card) => card === roots[0] || card.deviceParentId);
+            if (!isDevicePatch && archive.soundThings.length + effects.length + modulators.length !== 1) {
+              throw new Error("A card preset must contain exactly one card or one device.");
             }
             const managed = new Map<string, string>();
             const usedSources = referencedSourceIds(archive.soundThings, archive.routing);
@@ -4682,20 +5153,24 @@ function Canvas() {
               setMessage(`Skipped ${file.name}.`);
               continue;
             }
+            if (isDevicePatch) {
+              slots[index] = instantiateStoredPatch(archive.soundThings, archive.routing, position, managed);
+              continue;
+            }
             const id = crypto.randomUUID();
             const [sound] = archive.soundThings;
             const [effect] = routingEffects(remapRoutingSources(archive.routing, managed));
-            if (sound) slots[index] = makeNode({ ...remapSources(standaloneSound(sound), managed), id, position });
-            else if (effect) slots[index] = makeEffect({ ...effect, id, position });
-            else slots[index] = makeModulator({ ...modulators[0], id, position });
+            if (sound) slots[index] = [makeNode({ ...remapSources(standaloneSound(sound), managed), id, position })];
+            else if (effect) slots[index] = [makeEffect({ ...effect, id, position })];
+            else slots[index] = [makeModulator({ ...modulators[0], id, position })];
             continue;
           }
           if (isImageFile(file)) {
             const converted = await imageToSound(file, "spectrogram");
             const audio = await manageAudio(converted.wav, file.name.replace(/\.[^.]+$/, "") + ".wav");
             if (!audio) { setMessage(`Skipped ${file.name}.`); continue; }
-            slots[index] = makeNode({ id: crypto.randomUUID(), ...wholeAudio({ ...audio, sourceName: file.name }),
-              imageSound: converted.settings, position });
+            slots[index] = [makeNode({ id: crypto.randomUUID(), ...wholeAudio({ ...audio, sourceName: file.name }),
+              imageSound: converted.settings, position })];
             continue;
           }
           const audio = await manageAudio(file, file.name);
@@ -4703,13 +5178,14 @@ function Canvas() {
             setMessage(`Skipped ${file.name}.`);
             continue;
           }
-          slots[index] = makeNode({ id: crypto.randomUUID(), ...wholeAudio(audio), position });
+          slots[index] = [makeNode({ id: crypto.randomUUID(), ...wholeAudio(audio), position })];
           } catch (error) {
             setMessage(error instanceof Error ? error.message : `Could not import ${file.name}.`);
           }
         }
       }));
-      const batch = slots.filter((node): node is SoundThingNode => Boolean(node));
+      const batch = slots.flatMap((slot) => slot ?? []);
+      const batchRoots = slots.flatMap((slot) => slot?.length ? [slot[0]] : []);
       if (batch.length) {
         // A drop anchors the top left. Fit a first sample after measurement so
         // its lower controls stay clear of the footer, even on short screens.
@@ -4717,7 +5193,10 @@ function Canvas() {
           firstImport.current = batch[0].id;
           setWorkspaceNeedsFit(true);
         }
-        editNodes((current) => batch.reduce(appendCard, current));
+        const rootIds = new Set(batchRoots.map((card) => card.id));
+        editNodes((current) => batch.reduce((nodes, card) => rootIds.has(card.id)
+          ? appendCard(nodes, { ...card, selected: true }) : [...nodes, card],
+          current.map((node) => node.selected ? { ...node, selected: false } : node)));
         // Overlap avoidance can shift an imported card off-screen, where
         // virtualized rendering culls it and the import looks lost.
         revealCard(batch[0].id, true);
@@ -4727,7 +5206,7 @@ function Canvas() {
     } finally {
       finishOperation();
     }
-  }, [beginOperation, editNodes, finishOperation, makeEffect, makeModulator, makeNode, revealCard]);
+  }, [beginOperation, editNodes, finishOperation, instantiateStoredPatch, makeEffect, makeModulator, makeNode, revealCard]);
 
   const placeCard = useCallback(() => {
     const center = screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
@@ -4743,7 +5222,8 @@ function Canvas() {
       const top = flowToScreenPosition(position);
       const right = flowToScreenPosition({ x: position.x + wideCardWidth, y: position.y + 310 });
       return top.x >= 12 && top.y >= 112 && right.x <= window.innerWidth - 12 && right.y <= window.innerHeight - 44
-        && nodesRef.current.every((node) => (
+        && nodesRef.current.filter((node) =>
+          (node.data.deviceParentId ?? undefined) === openDevicePathRef.current.at(-1)).every((node) => (
           position.x + wideCardWidth + 16 <= node.position.x || node.position.x + (node.measured?.width ?? wideCardWidth) + 16 <= position.x
           || position.y + 436 <= node.position.y || node.position.y + (node.measured?.height ?? 420) + 16 <= position.y
         ));
@@ -5254,11 +5734,13 @@ function Canvas() {
     if (!(element instanceof Element) || operationInProgress.current) return false;
     const control = element.closest<HTMLInputElement>("input[data-modulation-parameter]");
     const id = control?.closest(".react-flow__node")?.getAttribute("data-id");
-    const kind = parameterTarget(nodesRef.current.find((node) => node.id === id)?.data);
+    const card = nodesRef.current.find((node) => node.id === id);
+    const kind = parameterTarget(card?.data);
     const parameter = control?.dataset.modulationParameter;
-    if (!control || !id || !acceptsModulation(kind, parameter)) return false;
+    const macroParam = parameter === "macro1" || parameter === "macro2" || parameter === "macro3" || parameter === "macro4";
+    if (!control || !id || !parameter || !(macroParam ? card?.data.device : acceptsModulation(kind, parameter))) return false;
     const rect = control.getBoundingClientRect();
-    setParameterMenu({ target: { targetId: id, parameter }, control,
+    setParameterMenu({ target: { targetId: id, parameter: parameter as MacroParameter }, control,
       x: Math.max(8, Math.min(x ?? rect.right, window.innerWidth - 210)),
       y: Math.max(8, Math.min(y ?? rect.bottom, window.innerHeight - 160)) });
     return true;
@@ -5267,8 +5749,10 @@ function Canvas() {
     if (restoreFocus) parameterMenu?.control.focus({ preventScroll: true });
     setParameterMenu(undefined);
   }
-  const menuSource = parameterMenu && nodes.find(({ data }) => data.modulationTargets?.some((entry) =>
-    modulationTargetKey(entry) === modulationTargetKey(parameterMenu.target)));
+  const menuIsMacro = parameterMenu?.target.parameter === "macro1" || parameterMenu?.target.parameter === "macro2"
+    || parameterMenu?.target.parameter === "macro3" || parameterMenu?.target.parameter === "macro4";
+  const menuSource = parameterMenu && !menuIsMacro && nodes.find(({ data }) => data.modulationTargets?.some((entry) =>
+    modulationTargetKey(entry) === modulationTargetKey(parameterMenu.target as ModulationTarget)));
 
   // Arrange layout: sound cards grouped by named color on the left
   // (stable palette order), each group a grid sized by its count
@@ -5479,13 +5963,358 @@ function Canvas() {
     };
   }, [getViewport, setViewport]);
 
-  const filesSelection = filesOpen ? nodes.filter((node) => node.selected) : [];
+  // --- Dream Synth devices ---
+  const visibleNodes = nodes.filter((node) => (node.data.deviceParentId ?? undefined) === openDeviceId);
+  const openDevice = openDeviceId ? nodes.find((node) => node.id === openDeviceId) : undefined;
+  useEffect(() => {
+    if (!openDevicePath.length) return;
+    const valid: string[] = [];
+    let parent: string | undefined;
+    for (const id of openDevicePath) {
+      const node = nodesRef.current.find((entry) => entry.id === id);
+      if (!node?.data.device || (node.data.deviceParentId ?? undefined) !== parent) break;
+      valid.push(id); parent = id;
+    }
+    if (valid.length !== openDevicePath.length) setOpenDevicePath(valid);
+  }, [nodes, openDevicePath]);
+
+  const goToDeviceLevel = useCallback((index: number) => {
+    const path = openDevicePathRef.current;
+    const next = path.slice(0, index);
+    const exited = path[index];
+    setOpenDevicePath(next);
+    setNodes((current) => current.map((node) => ({ ...node, selected: node.id === exited })));
+    window.setTimeout(() => void fitView({ maxZoom: 1.2, padding: 0.08, duration: 220 }), 60);
+  }, [fitView, setNodes]);
+
+  const openDeviceCard = useCallback((id: string) => {
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    if (!node?.data.device) return;
+    setOpenDevicePath([...openDevicePathRef.current, id]);
+    setNodes((current) => current.map((entry) => ({ ...entry, selected: false })));
+    window.setTimeout(() => void fitView({ maxZoom: 1.2, padding: 0.08, duration: 220 }), 60);
+  }, [fitView, setNodes]);
+
+  const createDevice = useCallback(() => {
+    const openId = openDevicePathRef.current.at(-1);
+    const all = nodesRef.current;
+    const selected = all.filter((node) => node.selected
+      && (node.data.deviceParentId ?? undefined) === openId);
+    if (!selected.length || operationInProgress.current) return;
+    const patchIds = new Set(selected.map((node) => node.id));
+    for (const node of selected) for (const id of deviceDescendants(all, node.id)) patchIds.add(id);
+    const patch = all.filter((node) => patchIds.has(node.id));
+    const byId = new Map(all.map((node) => [node.id, node]));
+    const playable = (node: SoundThingNode) => Boolean(node.data.sourceId || node.data.rack
+      || node.data.effect?.type === "synth" || node.data.effect?.type === "resonator"
+      || node.data.effect?.type === "noteEcho" || node.data.device?.noteInputs.length);
+    const audioIncoming = new Set(patch.flatMap((node) => (node.data.outputEffectIds ?? [])
+      .filter((id) => patchIds.has(id))));
+    const noteIncoming = new Set(patch.flatMap((node) => (node.data.noteOutputIds ?? [])
+      .filter((id) => patchIds.has(id))));
+    const expandAudioIn = (node: SoundThingNode): string[] => node.data.device
+      ? node.data.device.audioInputs : node.data.effect && node.data.effect.type !== "noteEcho" ? [node.id] : [];
+    const expandAudioOut = (node: SoundThingNode): string[] => node.data.device
+      ? node.data.device.audioOutputs
+      : (node.data.sourceId || (node.data.effect && node.data.effect.type !== "noteEcho")) ? [node.id] : [];
+    const expandNoteIn = (node: SoundThingNode): string[] => node.data.device ? node.data.device.noteInputs : playable(node) ? [node.id] : [];
+    const expandNoteOut = (node: SoundThingNode): string[] => node.data.device ? node.data.device.noteOutputs : playable(node) ? [node.id] : [];
+    const unique = (ids: string[]) => [...new Set(ids)];
+    let audioInputs = unique(selected.filter((node) => !audioIncoming.has(node.id)).flatMap(expandAudioIn));
+    if (!audioInputs.length) audioInputs = unique(selected.flatMap(expandAudioIn)).slice(0, 1);
+    const audioOutputs = unique(selected.filter((node) => {
+      const outs = node.data.outputEffectIds ?? [];
+      return node.data.masterOutput || outs.some((id) => !patchIds.has(id)) || !outs.length;
+    }).flatMap(expandAudioOut));
+    const noteInputs = unique(selected.filter((node) => playable(node) && !noteIncoming.has(node.id)).flatMap(expandNoteIn));
+    const noteOutputs = unique(selected.filter((node) => {
+      const outs = node.data.noteOutputIds ?? [];
+      return playable(node) && (outs.some((id) => !patchIds.has(id)) || !outs.length);
+    }).flatMap(expandNoteOut));
+    const modulationOutputs = unique(selected.flatMap((node) => node.data.device
+      ? node.data.device.modulationOutputs : node.data.modulator ? [node.id] : []));
+    // Default macros from the most musical knobs in the patch; the macro
+    // starts at the knob's current position so creating changes no sound.
+    const candidates: { label: string; targetId: string; parameter: MacroParameter; score: number }[] = [];
+    for (const node of patch) {
+      if (node.data.device) {
+        node.data.device.macros.forEach((macro, index) => {
+          if (macro.targets.length) candidates.push({ label: macro.name, targetId: node.id,
+            parameter: `macro${index + 1}` as MacroParameter, score: 40 - index });
+        });
+        continue;
+      }
+      for (const parameter of availableTargetParameters(node.data)) {
+        const score = parameter === "cutoff" ? 100 : parameter === "mix" && node.data.effect?.type === "delay" ? 95
+          : parameter === "decay" ? 90 : parameter === "mix" && node.data.effect?.type === "reverb" ? 85
+          : parameter === "level" ? 50 : parameter === "resonance" ? 45 : 10;
+        const label = parameter === "cutoff" ? "Brightness"
+          : parameter === "mix" && node.data.effect?.type === "delay" ? "Echo"
+          : parameter === "decay" ? "Decay"
+          : parameter === "mix" && node.data.effect?.type === "reverb" ? "Space"
+          : parameterRegistry[parameter].label;
+        candidates.push({ label, targetId: node.id, parameter, score });
+      }
+    }
+    candidates.sort((a, b) => b.score - a.score);
+    const device = defaultDevice(selected.map((node) => node.id));
+    device.audioInputs = audioInputs; device.audioOutputs = audioOutputs;
+    device.noteInputs = noteInputs; device.noteOutputs = noteOutputs;
+    device.modulationOutputs = modulationOutputs;
+    const used = new Set<string>();
+    let macroIndex = 0;
+    for (const candidate of candidates) {
+      if (macroIndex >= 4) break;
+      const key = `${candidate.targetId}:${candidate.parameter}`;
+      if (used.has(key)) continue;
+      used.add(key);
+      const target = byId.get(candidate.targetId)!;
+      const current = currentParameterPosition(target.data, candidate.parameter);
+      device.macros[macroIndex] = { name: candidate.label, value: current,
+        targets: [{ targetId: candidate.targetId, parameter: candidate.parameter, min: 0, max: 100 }] };
+      macroIndex++;
+    }
+    const base = selected.find((node) => node.data.sourceId || node.data.device)?.data.sourceName
+      ?? selected[0].data.sourceName;
+    const stem = base.replace(/\.(wav|mp3|ogg|flac|m4a|aiff?)$/i, "").replace(/\s+\d+$/, "");
+    const names = new Set(all.map((node) => node.data.sourceName));
+    let name = `Dream ${stem}`;
+    for (let n = 2; names.has(name); n++) name = `Dream ${stem} ${n}`;
+    const position = { x: Math.min(...selected.map((node) => node.position.x)),
+      y: Math.min(...selected.map((node) => node.position.y)) };
+    const id = crypto.randomUUID();
+    const card = makeNode({ id, sourceId: "", sourceName: name, duration: 0, waveform: [],
+      ...normalizePlaybackSettings({}, 0), mode: "device", device, position });
+    const selectedIds = new Set(selected.map((node) => node.id));
+    editNodes((current) => [...current.map((node) => selectedIds.has(node.id)
+      ? { ...node, selected: false, data: { ...node.data, deviceParentId: id } }
+      : node.selected ? { ...node, selected: false } : node),
+      { ...card, selected: true }]);
+    setMessage(`Created device ${name} from ${selected.length} card${selected.length === 1 ? "" : "s"} — double-click to open, macros on the front.`);
+  }, [editNodes, makeNode]);
+
+  const ungroupDevice = useCallback((id: string) => {
+    const all = nodesRef.current;
+    const node = all.find((entry) => entry.id === id);
+    if (!node?.data.device) return;
+    if (openDevicePathRef.current.includes(id)) {
+      setOpenDevicePath(openDevicePathRef.current.slice(0, openDevicePathRef.current.indexOf(id)));
+    }
+    const parentId = node.data.deviceParentId;
+    const childIds = new Set(node.data.device.childIds);
+    editNodes((current) => current.filter((entry) => entry.id !== id).map((entry) => {
+      if (childIds.has(entry.id)) return { ...entry, selected: true,
+        data: { ...entry.data, deviceParentId: parentId } };
+      if (parentId && entry.id === parentId && entry.data.device) {
+        return { ...entry, data: { ...entry.data, device: { ...entry.data.device,
+          childIds: entry.data.device.childIds.flatMap((child) => child === id ? [...childIds] : [child]) } } };
+      }
+      return entry.selected ? { ...entry, selected: false } : entry;
+    }));
+    setMessage(`Ungrouped ${node.data.sourceName}.`);
+  }, [editNodes]);
+
+  const applyMacro = useCallback((deviceId: string, index: number, value: number) => {
+    const at = Math.max(0, Math.min(100, value));
+    editNodes((current) => {
+      const byId = new Map(current.map((node) => [node.id, node]));
+      const seen = new Set<string>();
+      const write = (id: string, macroIndex: number, macroValue: number) => {
+        const key = `${id}:${macroIndex}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        const node = byId.get(id);
+        if (!node?.data.device) return;
+        const macros = node.data.device.macros.map((macro, i) =>
+          i === macroIndex ? { ...macro, value: macroValue } : macro);
+        byId.set(id, { ...node, data: { ...node.data, device: { ...node.data.device, macros } } });
+        for (const target of macros[macroIndex].targets) {
+          const position = macroTargetPosition(macros[macroIndex], target);
+          const targetNode = byId.get(target.targetId);
+          if (!targetNode) continue;
+          if ((target.parameter === "macro1" || target.parameter === "macro2"
+            || target.parameter === "macro3" || target.parameter === "macro4") && targetNode.data.device) {
+            write(target.targetId, Number(target.parameter.slice(5)) - 1, position);
+          } else if (target.parameter !== "macro1" && target.parameter !== "macro2"
+            && target.parameter !== "macro3" && target.parameter !== "macro4") {
+            byId.set(target.targetId, { ...targetNode,
+              data: applyParameterPositionToData(targetNode.data, target.parameter, position) });
+          }
+        }
+      };
+      write(deviceId, index, at);
+      return current.map((node) => byId.get(node.id) ?? node);
+    });
+  }, [editNodes]);
+
+  const renameMacro = useCallback((deviceId: string, index: number, name: string) => {
+    editNodes((current) => current.map((node) => node.id === deviceId && node.data.device
+      ? { ...node, data: { ...node.data, device: { ...node.data.device,
+        macros: node.data.device.macros.map((macro, i) => i === index ? { ...macro, name } : macro) } } }
+      : node));
+  }, [editNodes]);
+
+  const assignMacro = useCallback((deviceId: string, index: number, targetId: string, parameter: MacroParameter) => {
+    const all = nodesRef.current;
+    const deviceNode = all.find((node) => node.id === deviceId);
+    const targetNode = all.find((node) => node.id === targetId);
+    if (!deviceNode?.data.device || !targetNode) return;
+    if (!deviceDescendants(all, deviceId).has(targetId)) {
+      setMessage("Macros can only drive cards inside the device.");
+      return;
+    }
+    const macro = deviceNode.data.device.macros[index];
+    const current = currentParameterPosition(targetNode.data, parameter);
+    const range = macro.targets.length ? macroRangeFor(current, macro.value) : { min: 0, max: 100 };
+    const value = macro.targets.length ? macro.value : current;
+    const targets = [...macro.targets.filter((entry) =>
+      !(entry.targetId === targetId && entry.parameter === parameter)),
+      { targetId, parameter, ...range }];
+    editNodes((currentNodes) => currentNodes.map((node) => node.id === deviceId && node.data.device
+      ? { ...node, data: { ...node.data, device: { ...node.data.device,
+        macros: node.data.device.macros.map((entry, i) => i === index ? { ...entry, value, targets } : entry) } } }
+      : node));
+    setMessage(`Assigned ${targetNode.data.sourceName} to ${macro.name}.`);
+  }, [editNodes]);
+
+  const updateMacroTarget = useCallback((deviceId: string, index: number, targetIndex: number,
+    patch: Partial<DeviceMacroTarget> | null) => {
+    editNodes((current) => current.map((node) => {
+      if (node.id !== deviceId || !node.data.device) return node;
+      const macros = node.data.device.macros.map((macro, i) => i !== index ? macro : {
+        ...macro,
+        targets: patch === null
+          ? macro.targets.filter((_, j) => j !== targetIndex)
+          : macro.targets.map((target, j) => j === targetIndex ? { ...target, ...patch } : target),
+      });
+      return { ...node, data: { ...node.data, device: { ...node.data.device, macros } } };
+    }));
+    const macro = nodesRef.current.find((node) => node.id === deviceId)?.data.device?.macros[index];
+    if (macro && patch !== null) window.setTimeout(() => applyMacro(deviceId, index, macro.value), 0);
+  }, [applyMacro, editNodes]);
+
+  const devicePlaying = useMemo(() => {
+    const playing = new Set<string>();
+    for (const node of nodes) {
+      if (!node.data.device) continue;
+      const descendants = deviceDescendants(nodes, node.id);
+      if (nodes.some((entry) => descendants.has(entry.id)
+        && (entry.data.playing || entry.data.sequencePlaying))) playing.add(node.id);
+    }
+    return playing;
+  }, [nodes]);
+
+  const playDevice = useCallback((id: string) => {
+    const all = nodesRef.current;
+    const descendants = deviceDescendants(all, id);
+    const inside = all.filter((node) => descendants.has(node.id));
+    const driven = new Set(inside.flatMap((node) => [
+      ...(node.data.pattern?.columns.flatMap((column) => column.cells.map((cell) => cell.cardId ?? "")) ?? []),
+      ...(node.data.sequencer?.rows.map((row) => row.cardId) ?? []),
+    ]));
+    for (const node of inside) {
+      if (node.data.pattern) void playPattern(node.id);
+      else if (node.data.sequencer) void playSequencer(node.id);
+      else if (node.data.rack?.sequence) void playRackSequence(node.id);
+      else if (node.data.sourceId && node.data.loop && !driven.has(node.id) && !node.data.playing) {
+        void play(node.id, node.data.sourceId, node.data, node.data.tempo);
+      }
+    }
+  }, [play, playPattern, playRackSequence, playSequencer]);
+
+  const stopDevice = useCallback((id: string) => {
+    const all = nodesRef.current;
+    const descendants = deviceDescendants(all, id);
+    for (const node of all) {
+      if (!descendants.has(node.id)) continue;
+      if (node.data.pattern) stopPattern(node.id);
+      if (node.data.sequencer) stopSequencer(node.id);
+      if (node.data.rack) stopRackSequence(node.id);
+      if (node.data.sourceId && node.data.playing) stop(node.id);
+    }
+  }, [stop, stopPattern, stopRackSequence, stopSequencer]);
+
+  const deviceControlsValue = useMemo(() => ({
+    playing: devicePlaying,
+    open: openDeviceCard,
+    ungroup: ungroupDevice,
+    macro: applyMacro,
+    macroName: renameMacro,
+    play: playDevice,
+    stop: stopDevice,
+  }), [applyMacro, devicePlaying, openDeviceCard, playDevice, renameMacro, stopDevice, ungroupDevice]);
+
+  type SavedDevice = { id: string; name: string; savedAt: number;
+    soundThings: StoredSoundThing[]; routing?: RoutingGraph };
+  const [savedDevices, setSavedDevices] = useState<SavedDevice[]>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem("soundthing-devices-v1") ?? "[]") as SavedDevice[];
+      return Array.isArray(parsed) ? parsed.filter((entry) => entry?.soundThings?.length) : [];
+    } catch { return []; }
+  });
+  const persistDevices = useCallback((next: SavedDevice[]) => {
+    setSavedDevices(next);
+    try { localStorage.setItem("soundthing-devices-v1", JSON.stringify(next)); } catch { /* quota */ }
+  }, []);
+  const devicePatch = useCallback((id: string) => {
+    const all = nodesRef.current;
+    const descendants = deviceDescendants(all, id);
+    const patch = all.filter((node) => node.id === id || descendants.has(node.id));
+    const patchIds = new Set(patch.map((node) => node.id));
+    const sounds = storedSoundThings(patch).map((card) => card.id === id
+      ? { ...card, position: { x: 0, y: 0 }, deviceParentId: undefined }
+      : { ...card, position: { x: card.position.x - (all.find((n) => n.id === id)?.position.x ?? 0),
+          y: card.position.y - (all.find((n) => n.id === id)?.position.y ?? 0) } });
+    const routing = canvasRouting(patch);
+    const filtered: RoutingGraph | undefined = routing && {
+      ...routing,
+      routes: routing.routes.filter((route) => patchIds.has(route.soundId) && patchIds.has(route.filterId)),
+      masterSends: routing.masterSends?.filter((entry) => patchIds.has(entry)),
+      noteLinks: routing.noteLinks?.filter((link) => patchIds.has(link.sourceId) && patchIds.has(link.targetId)),
+      controls: routing.controls?.filter((link) => patchIds.has(link.sourceId) && patchIds.has(link.targetId)),
+      modulations: routing.modulations?.filter((link) => patchIds.has(link.sourceId) && patchIds.has(link.targetId)),
+      midiCcBindings: undefined,
+    };
+    return { sounds, routing: filtered };
+  }, []);
+  const saveDeviceToLibrary = useCallback((id: string) => {
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    if (!node?.data.device) return;
+    const { sounds, routing } = devicePatch(id);
+    persistDevices([{ id: crypto.randomUUID(), name: node.data.sourceName, savedAt: Date.now(),
+      soundThings: sounds, routing }, ...savedDevices]);
+    setMessage(`Saved ${node.data.sourceName} to Files → Devices.`);
+  }, [devicePatch, persistDevices, savedDevices]);
+  const insertSavedDevice = useCallback((entry: SavedDevice) => {
+    const cards = instantiateStoredPatch(entry.soundThings, entry.routing, placeCard());
+    if (!cards.length) return;
+    const rootId = cards[0].id;
+    editNodes((current) => cards.reduce((nodes, card) => card.id === rootId
+      ? appendCard(nodes, { ...card, selected: true }) : [...nodes, card],
+      current.map((node) => node.selected ? { ...node, selected: false } : node)));
+    revealCard(rootId);
+    setMessage(`Inserted ${entry.name} — an independent copy.`);
+  }, [editNodes, instantiateStoredPatch, placeCard, revealCard]);
+
+  const filesSelection = filesOpen ? visibleNodes.filter((node) => node.selected) : [];
   const filesCard = filesSelection.length === 1 ? filesSelection[0] : undefined;
 
   function cardExport(id: string): FileExport | undefined {
     const card = nodesRef.current.find((node) => node.id === id);
     if (!card) return;
-    const standalone = { ...card, position: { x: 0, y: 0 } };
+    if (card.data.device) {
+      const { sounds, routing } = devicePatch(id);
+      const bpm = masterBpmRef.current;
+      return {
+        name: exportName(card.data.sourceName, cardPresetExtension),
+        async contents() {
+          const sources = await loadAudioSources([...referencedSourceIds(sounds, routing)]);
+          return createProjectFile(sounds, sources, bpm, routing);
+        },
+      };
+    }
+    const standalone = { ...card, position: { x: 0, y: 0 },
+      data: { ...card.data, deviceParentId: undefined } };
     const sounds = storedSoundThings([standalone]).map(standaloneSound);
     const routing = canvasRouting([standalone]);
     const bpm = masterBpmRef.current;
@@ -5566,15 +6395,17 @@ function Canvas() {
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addSequencer}>Sequencer</button>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={() => addModulator("lfo")}>LFO</button>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={() => addModulator("pattern")}>Automation</button>
+            <button type="button" className="toolbar-button" title="Create a device from the selected patch (macro knobs on the front, cards inside)"
+              disabled={busy !== null || !visibleNodes.some((node) => node.selected)} onClick={createDevice}>Create Device</button>
           </div>
           <div className="toolbar-group toolbar-view" role="group" aria-label="View">
             <span className="toolbar-group-label" aria-hidden="true">View</span>
             <button type="button" className="toolbar-button" title="Arrange: sounds by color group left, modulators right, effects below"
-              disabled={busy !== null || !nodes.length} onClick={arrangeCards}>Arrange</button>
+              disabled={busy !== null || !visibleNodes.length} onClick={arrangeCards}>Arrange</button>
             <button type="button" className="toolbar-button" title="Select all cards (Ctrl or Command + A)"
-              disabled={busy !== null || !nodes.length || nodes.every((node) => node.selected)} onClick={selectAllCards}>Select all</button>
+              disabled={busy !== null || !visibleNodes.length || visibleNodes.every((node) => node.selected)} onClick={selectAllCards}>Select all</button>
             <button type="button" className="toolbar-button" title="Zoom to selected card(s) (Shift+F)"
-              disabled={busy !== null || !nodes.some((node) => node.selected)} onClick={zoomToSelection}>Zoom selection</button>
+              disabled={busy !== null || !visibleNodes.some((node) => node.selected)} onClick={zoomToSelection}>Zoom selection</button>
             <button type="button" className="toolbar-button" aria-pressed={performanceMode}
               title="Hide detailed editing controls while performing" onClick={() => setPerformanceMode(value => !value)}>Perform</button>
             <details className="wire-visibility" ref={wireMenu}>
@@ -5618,7 +6449,12 @@ function Canvas() {
         exportSelection={(id, transfer) => selectionExport(nodesRef.current.find((node) => node.id === id)?.data, transfer)}
         exportCard={cardExport}
         onClose={() => { setFilesOpen(false); filesButton.current?.focus(); }}
-        canvasSounds={nodes
+        devices={savedDevices.map((entry) => ({ id: entry.id, name: entry.name }))}
+        canSaveDevice={Boolean(filesCard?.data.device)}
+        onSaveDevice={() => { if (filesCard) saveDeviceToLibrary(filesCard.id); }}
+        onInsertDevice={(id) => { const entry = savedDevices.find((candidate) => candidate.id === id); if (entry) insertSavedDevice(entry); }}
+        onDeleteDevice={(id) => persistDevices(savedDevices.filter((entry) => entry.id !== id))}
+        canvasSounds={visibleNodes
           .filter((node) => !node.data.effect && !node.data.modulator && !node.data.pattern && !node.data.sequencer)
           .map((node) => ({ id: node.id, name: node.data.sourceName,
             color: node.data.color ? cardColorHex[node.data.color] : undefined, selected: node.selected }))}
@@ -5649,6 +6485,58 @@ function Canvas() {
             setPortMenu({ ...press, x: event.clientX, y: event.clientY });
           }
         }}>
+        {openDevicePath.length > 0 && <div className="device-bar nodrag nopan nowheel">
+          <nav className="device-breadcrumb" aria-label="Device path">
+            <button type="button" onClick={() => goToDeviceLevel(0)}>Canvas</button>
+            {openDevicePath.map((id, index) => {
+              const entry = nodes.find((node) => node.id === id);
+              return <span key={id}><span aria-hidden="true"> / </span>
+                <button type="button" aria-current={index === openDevicePath.length - 1 || undefined}
+                  onClick={() => goToDeviceLevel(index + 1)}>{entry?.data.sourceName ?? "Device"}</button></span>;
+            })}
+          </nav>
+          {openDevice?.data.device && <div className="device-macro-panel" aria-label={`${openDevice.data.sourceName} macros`}>
+            {openDevice.data.device.macros.map((macro, index) => <div className="device-macro-row" key={index}>
+              <strong>{macro.name}</strong>
+              {macro.targets.map((target, targetIndex) => {
+                const targetNode = nodes.find((node) => node.id === target.targetId);
+                const label = target.parameter.startsWith("macro")
+                  ? targetNode?.data.device?.macros[Number(target.parameter.slice(5)) - 1]?.name ?? target.parameter
+                  : parameterRegistry[target.parameter as ParameterId]?.label ?? target.parameter;
+                return <span className="device-macro-target" key={targetIndex}>
+                  <span>{targetNode?.data.sourceName ?? "?"} · {label}</span>
+                  <input type="number" min={0} max={100} value={Math.round(target.min)} aria-label={`${macro.name} target ${targetIndex + 1} minimum`}
+                    onChange={(event) => updateMacroTarget(openDevice.id, index, targetIndex,
+                      { min: Math.max(0, Math.min(100, event.currentTarget.valueAsNumber || 0)) })} />
+                  <span aria-hidden="true">–</span>
+                  <input type="number" min={0} max={100} value={Math.round(target.max)} aria-label={`${macro.name} target ${targetIndex + 1} maximum`}
+                    onChange={(event) => updateMacroTarget(openDevice.id, index, targetIndex,
+                      { max: Math.max(0, Math.min(100, event.currentTarget.valueAsNumber || 0)) })} />
+                  <button type="button" aria-pressed={Boolean(target.inverted)} title="Invert this target"
+                    aria-label={`Invert ${macro.name} target ${targetIndex + 1}`}
+                    onClick={() => updateMacroTarget(openDevice.id, index, targetIndex, { inverted: !target.inverted })}>Inv</button>
+                  <button type="button" aria-label={`Remove ${macro.name} target ${targetIndex + 1}`}
+                    onClick={() => updateMacroTarget(openDevice.id, index, targetIndex, null)}>×</button>
+                </span>;
+              })}
+              <select aria-label={`Add target to ${macro.name}`} value=""
+                onChange={(event) => {
+                  const [targetId, parameter] = event.currentTarget.value.split("|");
+                  if (targetId && parameter) assignMacro(openDevice.id, index, targetId, parameter as MacroParameter);
+                }}>
+                <option value="" disabled>Add target…</option>
+                {nodes.filter((node) => deviceDescendants(nodes, openDevice.id).has(node.id)).flatMap((node) =>
+                  node.data.device
+                    ? node.data.device.macros.map((childMacro, childIndex) =>
+                      <option key={`${node.id}|macro${childIndex + 1}`} value={`${node.id}|macro${childIndex + 1}`}>
+                        {node.data.sourceName} · {childMacro.name}</option>)
+                    : availableTargetParameters(node.data).map((parameter) =>
+                      <option key={`${node.id}|${parameter}`} value={`${node.id}|${parameter}`}>
+                        {node.data.sourceName} · {parameterRegistry[parameter].label}</option>))}
+              </select>
+            </div>)}
+          </div>}
+        </div>}
         <tempoPanel.Provider value={tempoPanelValue}>
           <instrumentRouting.Provider value={instrumentRoutingValue}>
             <routingControls.Provider value={routingValue}>
@@ -5657,6 +6545,7 @@ function Canvas() {
             <cardViewContext.Provider value={cardView}>
             <patternSourcesContext.Provider value={patternSources}>
             <wireActions.Provider value={{ removeWire: removeWireById }}>
+            <deviceControls.Provider value={deviceControlsValue}>
             <ReactFlow
               onlyRenderVisibleElements
               inert={busy !== null}
@@ -5673,23 +6562,23 @@ function Canvas() {
               }}
               onNodeContextMenu={(event, node) => {
                 const { data } = node;
-                if (!data.sourceId && !data.effect && !data.pattern && !data.sequencer) return;
+                if (!data.sourceId && !data.effect && !data.pattern && !data.sequencer && !data.device && !data.modulator) return;
                 event.preventDefault();
                 setPortMenu(null);
                 setWireContextMenu(null);
                 setCardContextMenu({ nodeId: node.id, x: event.clientX, y: event.clientY });
               }}
               onPaneClick={() => { setSelectedWireId(null); setPortMenu(null); setWireContextMenu(null); setCardContextMenu(null); }}
-              nodes={nodes.map(node => ({ ...node,
+              nodes={visibleNodes.map(node => ({ ...node,
                 // Estimates let visible-only rendering cull (and the minimap
                 // place) cards before they have ever been measured on screen.
-                initialWidth: node.data.rack ? rackCardWidth
+                initialWidth: node.data.device ? 460 : node.data.rack ? rackCardWidth
                   : node.data.sourceId && !node.data.narrowLayout ? wideCardWidth
                   : node.data.sourceId || node.data.effect || node.data.modulator || node.data.pattern || node.data.sequencer
                   ? defaultCardWidth : defaultCardWidth * 1.2,
                 // Empty Pattern/Sequencer cards are ~210 tall; estimating
                 // 460 culled/panned them as if much taller (CI #308).
-                initialHeight: node.data.pattern || node.data.sequencer ? 220
+                initialHeight: node.data.device ? 300 : node.data.pattern || node.data.sequencer ? 220
                   : node.data.rack ? 1070
                   : node.data.effect?.type === "recorder" || node.data.effect?.type === "synth" ? 700
                   : node.data.effect?.type === "limiter" || node.data.effect?.type === "eq" || node.data.effect?.type === "resonator" || node.data.effect?.type === "tape" ? 620
@@ -5751,7 +6640,10 @@ function Canvas() {
               }}
               nodeTypes={nodeTypes}
               onNodesChange={onNodesChange}
-              onNodesDelete={(removed) => {
+              onNodesDelete={(removedTop) => {
+                const removedIds = new Set(removedTop.map((node) => node.id));
+                for (const node of removedTop) for (const id of deviceDescendants(nodesRef.current, node.id)) removedIds.add(id);
+                const removed = nodesRef.current.filter((node) => removedIds.has(node.id));
                 const active = captureActive.current;
                 for (const node of removed) { cancelMidiLearning(node.id); stopPattern(node.id); stopSequencer(node.id); stopRackSequence(node.id); }
                 if (active && removed.some((node) => node.id === active.cardId || node.id === active.sourceCardId)) {
@@ -5788,6 +6680,7 @@ function Canvas() {
               <MiniMap position="bottom-left" pannable zoomable maskColor="rgba(12, 11, 10, 0.7)"
                 nodeColor={(node) => { const color = (node.data as SoundThingData)?.color; return color ? cardColorHex[color] : "#a78368"; }} />
             </ReactFlow>
+            </deviceControls.Provider>
             </wireActions.Provider>
             </patternSourcesContext.Provider>
             {portMenu && (() => {
@@ -5825,10 +6718,17 @@ function Canvas() {
                 style={{ left: Math.max(8, Math.min(cardContextMenu.x + 8, window.innerWidth - 280)),
                   top: Math.max(8, Math.min(cardContextMenu.y + 8, window.innerHeight - 180)) }}>
                 <strong>{card.data.sourceName}</strong>
-                <button type="button" className="card-context-print"
+                <button type="button" onClick={() => { setCardContextMenu(null); createDevice(); }}>Create Device from selection</button>
+                {card.data.device && <>
+                  <button type="button" onClick={() => { setCardContextMenu(null); openDeviceCard(card.id); }}>Open inside</button>
+                  <button type="button" onClick={() => { setCardContextMenu(null); ungroupDevice(card.id); }}>Ungroup</button>
+                  <button type="button" onClick={() => { setCardContextMenu(null); saveDeviceToLibrary(card.id); }}>Save to Devices</button>
+                </>}
+                {(card.data.sourceId || card.data.effect || card.data.pattern || card.data.sequencer) && <button type="button" className="card-context-print"
                   title="Capture this card's processed output, downstream effects included, into a new sound card"
-                  onClick={() => { setCardContextMenu(null); void printToSound(card.id); }}>Print to Sound</button>
-                <span>Processed output incl. downstream effects, one cycle plus tail.</span>
+                  onClick={() => { setCardContextMenu(null); void printToSound(card.id); }}>Print to Sound</button>}
+                {(card.data.sourceId || card.data.effect || card.data.pattern || card.data.sequencer) &&
+                  <span>Processed output incl. downstream effects, one cycle plus tail.</span>}
                 <button type="button" className="port-wire-close" onClick={() => setCardContextMenu(null)}>Close</button>
               </div>;
             })()}
@@ -5843,11 +6743,11 @@ function Canvas() {
             </routingControls.Provider>
           </instrumentRouting.Provider>
         </tempoPanel.Provider>
-        {nodes.length === 0 && (
+        {visibleNodes.length === 0 && (
           <div className="empty-state">
             <div className="empty-icon">↳</div>
-            <h1>Make a sound thing.</h1>
-            <p>Drop audio here, or use Add above / browse a sample folder.</p>
+            <h1>{openDevice ? `Inside ${openDevice.data.sourceName}.` : "Make a sound thing."}</h1>
+            <p>{openDevice ? "Add or drop cards here — they land inside this device." : "Drop audio here, or use Add above / browse a sample folder."}</p>
             <button className="toolbar-button primary" disabled={busy !== null} onClick={() => setFilesOpen(true)}>Browse files</button>
           </div>
         )}
@@ -6031,23 +6931,46 @@ function Canvas() {
           setDownloadSuggestion(undefined);
           void saveProject(true, filename);
         }} />}
-      {parameterMenu && <div ref={parameterMenuRef} className="parameter-context-menu nodrag nopan nowheel" role="dialog"
-        aria-label={`${parameterRegistry[parameterMenu.target.parameter].label} modulation`} style={{ left: parameterMenu.x, top: parameterMenu.y }}>
-        <strong>{parameterRegistry[parameterMenu.target.parameter].label}</strong>
-        {menuSource ? <>
-          <span>{menuSource.data.sourceName}</span>
-          <button type="button" onClick={() => { unmapParameter(menuSource.id, parameterMenu.target); closeParameterMenu(); }}>Remove modulation</button>
-        </> : <>
-          <button type="button" onClick={() => { addModulator("lfo", parameterMenu.target); closeParameterMenu(); }}>Add LFO</button>
-          <button type="button" onClick={() => { addModulator("pattern", parameterMenu.target); closeParameterMenu(); }}>Add Automation</button>
-        </>}
-        <button type="button" onClick={() => { startGesture(parameterMenu.target); closeParameterMenu(false); }}>Record movement</button>
-        {nodes.find(({ id }) => id === parameterMenu.target.targetId)?.data.midiCcBindings
-          ?.some((binding) => binding.parameter === parameterMenu.target.parameter)
-          ? <button type="button" onClick={() => { clearMidiCc(parameterMenu.target); closeParameterMenu(); }}>Clear MIDI CC</button>
-          : <button type="button" onClick={() => { startMidiLearn(parameterMenu.target); closeParameterMenu(false); }}>MIDI Learn CC</button>}
-        <button type="button" onClick={() => closeParameterMenu()}>Cancel</button>
-      </div>}
+      {parameterMenu && (() => {
+        const targetCard = nodes.find(({ id }) => id === parameterMenu.target.targetId);
+        const parentDevice = targetCard?.data.deviceParentId
+          ? nodes.find((node) => node.id === targetCard.data.deviceParentId) : undefined;
+        const label = menuIsMacro
+          ? targetCard?.data.device?.macros[Number(parameterMenu.target.parameter.slice(5)) - 1]?.name ?? "Macro"
+          : parameterRegistry[parameterMenu.target.parameter as ParameterId].label;
+        const plain = parameterMenu.target as ModulationTarget;
+        return <div ref={parameterMenuRef} className="parameter-context-menu nodrag nopan nowheel" role="dialog"
+          aria-label={`${label} modulation`} style={{ left: parameterMenu.x, top: parameterMenu.y }}>
+          <strong>{label}</strong>
+          {menuIsMacro && <span>Open the device to assign targets to this macro.</span>}
+          {!menuIsMacro && (menuSource ? <>
+            <span>{menuSource.data.sourceName}</span>
+            <button type="button" onClick={() => { unmapParameter(menuSource.id, plain); closeParameterMenu(); }}>Remove modulation</button>
+          </> : <>
+            <button type="button" onClick={() => { addModulator("lfo", plain); closeParameterMenu(); }}>Add LFO</button>
+            <button type="button" onClick={() => { addModulator("pattern", plain); closeParameterMenu(); }}>Add Automation</button>
+          </>)}
+          {parentDevice?.data.device && parentDevice.data.device.macros.map((macro, index) => {
+            const assigned = macro.targets.some((entry) => entry.targetId === parameterMenu.target.targetId
+              && entry.parameter === parameterMenu.target.parameter);
+            return <button key={index} type="button" aria-pressed={assigned}
+              onClick={() => {
+                if (assigned) {
+                  const targetIndex = macro.targets.findIndex((entry) =>
+                    entry.targetId === parameterMenu.target.targetId && entry.parameter === parameterMenu.target.parameter);
+                  updateMacroTarget(parentDevice.id, index, targetIndex, null);
+                } else assignMacro(parentDevice.id, index, parameterMenu.target.targetId, parameterMenu.target.parameter);
+                closeParameterMenu();
+              }}>{assigned ? "✓ " : ""}Assign to {macro.name}</button>;
+          })}
+          {!menuIsMacro && <button type="button" onClick={() => { startGesture(plain); closeParameterMenu(false); }}>Record movement</button>}
+          {!menuIsMacro && (targetCard?.data.midiCcBindings
+            ?.some((binding) => binding.parameter === parameterMenu.target.parameter)
+            ? <button type="button" onClick={() => { clearMidiCc(plain); closeParameterMenu(); }}>Clear MIDI CC</button>
+            : <button type="button" onClick={() => { startMidiLearn(plain); closeParameterMenu(false); }}>MIDI Learn CC</button>)}
+          <button type="button" onClick={() => closeParameterMenu()}>Cancel</button>
+        </div>;
+      })()}
       {shortcutsOpen && (
         <div className="shortcuts-backdrop" onClick={() => setShortcutsOpen(false)}>
           <div className="shortcuts-panel" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts"

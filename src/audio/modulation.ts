@@ -213,9 +213,10 @@ function isBounded(value: unknown, min: number, max: number): value is number {
 
 export function isStoredModulator(value: unknown): value is StoredModulator {
   if (!value || typeof value !== "object") return false;
-  const { id, name, position, settings, color, bookmarks } = value as Partial<StoredModulator>;
+  const { id, name, position, settings, color, bookmarks, deviceParentId } = value as Partial<StoredModulator>;
   if (typeof id !== "string" || !id.length || typeof name !== "string" || !name.trim()
     || (color !== undefined && !isCardColor(color)) || (bookmarks !== undefined && !validBookmarks(bookmarks))
+    || (deviceParentId !== undefined && (typeof deviceParentId !== "string" || !deviceParentId.length))
     || !position || !Number.isFinite(position.x) || !Number.isFinite(position.y)
     || !settings || typeof settings.bypass !== "boolean") return false;
   if (settings.type === "lfo") {

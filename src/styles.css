@@ -1740,3 +1740,36 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .perf-card-list { margin: 8px 0; padding-left: 20px; display: grid; gap: 4px; }
 .perf-card-list li { display: flex; gap: 8px; justify-content: space-between; }
 .perf-card-list li span:first-child { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Dream Synth devices */
+.device-card { --card-width: 460px; border-color: var(--design-accent, #c99a75); --knob-accent: var(--design-accent, #c99a75); }
+.device-header-actions { display: inline-flex; gap: 6px; align-items: center; }
+.device-transport { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.device-transport button { min-height: var(--card-control-height); padding: 4px 10px; border: 1px solid #51453a; border-radius: 5px; background: #231e1a; color: #eee8df; font: inherit; font-size: 12px; cursor: pointer; }
+.device-transport button:hover, .device-transport button:focus-visible { border-color: #d9a784; }
+.device-count { color: var(--design-muted, #a89a8c); font-size: 12px; }
+.device-ungroup { margin-left: auto; }
+.device-macros { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; margin-top: 14px; padding: 16px 8px 10px; border: 1px solid #51453a; border-radius: 6px; background: #211b16; }
+.device-macro { display: grid; justify-items: center; gap: 2px; min-width: 0; }
+.device-macro-name { width: 100%; min-width: 0; border: 0; background: transparent; color: var(--design-muted, #a89a8c); font: inherit; font-size: 11px; text-align: center; }
+.device-macro-name:focus-visible { outline: 1px solid #d9a784; color: #eee8df; }
+.device-bar { position: absolute; z-index: 20; top: 10px; left: 12px; right: 12px; display: grid; gap: 8px; pointer-events: none; }
+.device-bar > * { pointer-events: auto; }
+.device-breadcrumb { justify-self: start; display: flex; align-items: center; gap: 2px; padding: 5px 10px; border: 1px solid #51453a; border-radius: 6px; background: rgb(32 26 21 / .94); color: #d6bda6; font-size: 13px; box-shadow: 0 8px 24px rgb(0 0 0 / .45); }
+.device-breadcrumb button { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 2px 4px; }
+.device-breadcrumb button[aria-current] { color: #fff3df; font-weight: 700; }
+.device-breadcrumb button:hover, .device-breadcrumb button:focus-visible { color: #fff3df; text-decoration: underline; }
+.device-macro-panel { justify-self: start; max-width: min(880px, 100%); display: grid; gap: 5px; padding: 8px 10px; border: 1px solid #51453a; border-radius: 6px; background: rgb(32 26 21 / .94); color: #eee8df; font-size: 12px; box-shadow: 0 8px 24px rgb(0 0 0 / .45); }
+.device-macro-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.device-macro-row > strong { min-width: 76px; color: #d6bda6; }
+.device-macro-row select { max-width: 230px; background: #231e1a; border: 1px solid #51453a; border-radius: 5px; color: #eee8df; padding: 3px 5px; font: inherit; }
+.device-macro-target { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: 1px solid #51453a; border-radius: 999px; background: #2a231d; }
+.device-macro-target input[type="number"] { width: 44px; background: #1b1713; border: 1px solid #51453a; border-radius: 4px; color: #eee8df; font: inherit; padding: 1px 3px; }
+.device-macro-target button { border: 1px solid #51453a; border-radius: 4px; background: #231e1a; color: inherit; font: inherit; cursor: pointer; padding: 1px 6px; }
+.device-macro-target button[aria-pressed="true"] { border-color: #d9a784; background: #503b2c; }
+.files-device-row { display: flex; align-items: center; gap: 2px; }
+.files-device-row .files-entry { flex: 1; min-width: 0; }
+@media (max-width: 720px) {
+  .device-card { --card-width: min(460px, 92vw); }
+  .device-macro-panel { max-width: 100%; }
+}

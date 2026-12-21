@@ -3,6 +3,7 @@ import { useNodeId } from "@xyflow/react";
 import { CardIdentity } from "./CardHeading";
 
 import { modulationTargetKey, parameterRegistry, type ParameterId } from "../audio/modulation";
+import type { MacroParameter } from "../audio/device";
 import { readModulationFeedback, subscribeModulationFeedback } from "../audio/modulationEngine";
 import { OverviewContext } from "./CardOverview";
 
@@ -28,7 +29,7 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
   fineStepPerPixel?: boolean;
   pageStep?: number;
   resetValue: number;
-  modulationParameter?: ParameterId;
+  modulationParameter?: MacroParameter;
   // Live modulation values arrive in registry units; multiply by this to
   // get knob units (e.g. ADSR registry ms -> knob seconds: 0.001).
   modulationScale?: number;
@@ -53,11 +54,11 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
   const arcD = bipolar ? arcPath(0, valueAngle) : arcPath(-135, valueAngle);
   const nodeId = useNodeId();
   const overview = useContext(OverviewContext);
-  const feedbackKey = !overview && nodeId && modulationParameter ? modulationTargetKey({ targetId: nodeId, parameter: modulationParameter }) : undefined;
+  const feedbackKey = !overview && nodeId && modulationParameter && Object.hasOwn(parameterRegistry, modulationParameter) ? modulationTargetKey({ targetId: nodeId, parameter: modulationParameter as ParameterId }) : undefined;
   const subscribe = useCallback((listener: () => void) => feedbackKey ? subscribeModulationFeedback(feedbackKey, listener) : () => {}, [feedbackKey]);
   const read = useCallback(() => feedbackKey ? readModulationFeedback(feedbackKey) : undefined, [feedbackKey]);
   const live = useSyncExternalStore(subscribe, read);
-  const spec = modulationParameter ? parameterRegistry[modulationParameter] : undefined;
+  const spec = modulationParameter && Object.hasOwn(parameterRegistry, modulationParameter) ? parameterRegistry[modulationParameter as ParameterId] : undefined;
   const livePosition = live !== undefined && spec
     ? Math.max(0, Math.min(1, spec.scale === "log" ? Math.log(live / spec.min) / Math.log(spec.max / spec.min) : (live - min) / (max - min)))
     : position;

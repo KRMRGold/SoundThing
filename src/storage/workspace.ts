@@ -18,6 +18,7 @@ import { isMasterLimiterSettings, type MasterLimiterSettings } from "../audio/dy
 import { isEqSettings, type EqSettings } from "../audio/eq";
 import { normalizeCreationState, type CreationState } from "../audio/creationState";
 import { normalizeImageSound, type ImageSoundSettings } from "../audio/imageSound";
+import { normalizeDevice, type DeviceSettings } from "../audio/device";
 
 const DATABASE_NAME = "soundthing-workspace";
 const DATABASE_VERSION = 1;
@@ -51,7 +52,8 @@ export type StoredSoundThing = SampleFades & CardPresentation & CardMix & {
   loopEnd: number;
   loopCrossfadeMs?: number;
   playheads?: ExtraPlayhead[];
-  mode?: "sample" | "instrument" | "sound" | "drumRack" | "empty" | "pattern" | "sequencer";
+  mode?: "sample" | "instrument" | "sound" | "drumRack" | "empty" | "pattern" | "sequencer" | "device";
+  device?: DeviceSettings;
   instrument?: InstrumentSettings;
   tempo?: SampleTempo;
   rack?: DrumRackSettings;
@@ -90,14 +92,15 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
   const sampleEnd = Math.min(Math.max(Number.isFinite(value.sampleEnd) ? value.sampleEnd : duration, sampleStart + minimumRegion), duration);
   const loopStart = Math.min(Math.max(Number.isFinite(value.loopStart) ? value.loopStart : sampleStart, sampleStart), sampleEnd - minimumRegion);
   const loopEnd = Math.min(Math.max(Number.isFinite(value.loopEnd) ? value.loopEnd : sampleEnd, loopStart + minimumRegion), sampleEnd);
-  const { crossfader, stretch, playheads, rack, parts, overdubs, overdubSource, overdubMode, midiBindings, loopRecording, pattern, sequencer, creation, imageSound, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
+  const { crossfader, stretch, playheads, rack, parts, overdubs, overdubSource, overdubMode, midiBindings, loopRecording, pattern, sequencer, creation, imageSound, device, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
   const blank = value.mode === "empty";
   const patternCard = value.mode === "pattern";
   const sequencerCard = value.mode === "sequencer";
+  const deviceCard = value.mode === "device";
   // Sample and instrument are one merged sound card now: legacy sample /
   // instrument modes (and modeless sampler cards) normalize to "sound",
   // keeping loop/tempo/parts/overdubs and instrument settings together.
-  const sound = !blank && !patternCard && !sequencerCard && value.mode !== "drumRack";
+  const sound = !blank && !patternCard && !sequencerCard && !deviceCard && value.mode !== "drumRack";
   const sample = sound;
   const midiActions = blank ? recordMidiActions : loopMidiActions;
   const versions = sample && Array.isArray(overdubs) ? overdubs.filter(isOverdubVersion).slice(-maxOverdubs) : [];
@@ -133,9 +136,11 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     ...(sound && stretch === true && { stretch }),
     ...(blank && validCrossfader(crossfader) && { crossfader }),
     color: isCardColor(value.color) ? value.color : undefined,
+    deviceParentId: typeof value.deviceParentId === "string" && value.deviceParentId ? value.deviceParentId : undefined,
+    ...(deviceCard && normalizeDevice(device) && { device: normalizeDevice(device) }),
     bookmarks: validBookmarks(value.bookmarks) && Object.keys(value.bookmarks).length ? value.bookmarks : undefined,
     pan: typeof value.pan === "number" && Number.isFinite(value.pan) && value.pan >= -1 && value.pan <= 1 && value.pan !== 0 ? value.pan : undefined,
-    width: !patternCard && !sequencerCard && validStereoWidth(value.width) && value.width !== defaultStereoWidth ? value.width : undefined,
+    width: !patternCard && !sequencerCard && !deviceCard && validStereoWidth(value.width) && value.width !== defaultStereoWidth ? value.width : undefined,
     samplePitch: storedMode === "instrument" ? undefined : pitch,
     muted: value.muted === true ? true : undefined,
     solo: value.solo === true ? true : undefined,

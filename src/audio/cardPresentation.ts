@@ -17,7 +17,7 @@ export function validSamplePitch(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && Math.abs(value) <= maxSamplePitch;
 }
 export type KnobBookmarks = Record<string, number[]>;
-export type CardPresentation = { color?: CardColor; bookmarks?: KnobBookmarks };
+export type CardPresentation = { color?: CardColor; bookmarks?: KnobBookmarks; deviceParentId?: string };
 /** Named color groups: a name per card color (e.g. blue = "Drums"). */
 export type ColorGroups = Partial<Record<CardColor, string>>;
 export function normalizeColorGroups(value: unknown): ColorGroups | undefined {

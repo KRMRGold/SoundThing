@@ -128,6 +128,8 @@ User-confirmed priority for future exploration: let musicians assemble their own
 
 #### Dream Synth and nested devices
 
+**Shipped in 0.219.0** (Alex approved the mock 2026-12-21): create device from selected patch, four assignable front-panel macros with range/invert, exposed audio/note/modulation ports, inside edit with breadcrumb, Files → Devices library, nesting and independent copies, portable device presets, format 76. Scope limits: modulation-in drives the first macro; saved-device library is browser-local (portable path is the `.soundthing-card` export); drag-from-Files is click-to-insert.
+
 Confirmed design direction for future development. When someone asks for a new instrument or effect, first try building it from the existing cards. Add a built-in processor when the patch needs a capability the engine lacks. Ship useful patches as editable examples so players can open them, learn the wiring and save their own variations. References include [FL Studio Patcher](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Patcher.htm) and [Ableton Instrument and Effect Racks](https://www.ableton.com/en/manual/instrument-drum-and-effect-racks/).
 
 1. Select a connected patch and choose **Create Device**. Give it a name and choose which audio, MIDI, note and modulation connections appear on the outer card. Preview any external dependencies before saving.

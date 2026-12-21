@@ -286,9 +286,10 @@ function isDuckerSettings(value: unknown): value is DuckerSettings {
 
 function isStoredEffect<T extends EffectSettings>(value: unknown, validate: (settings: unknown) => settings is T): value is StoredEffect<T> {
   if (!value || typeof value !== "object") return false;
-  const { id, name, position, settings, color, bookmarks } = value as Partial<StoredEffect>;
+  const { id, name, position, settings, color, bookmarks, deviceParentId } = value as Partial<StoredEffect>;
   return typeof id === "string" && id.length > 0 && typeof name === "string" && name.trim().length > 0
     && (color === undefined || isCardColor(color)) && (bookmarks === undefined || validBookmarks(bookmarks))
+    && (deviceParentId === undefined || (typeof deviceParentId === "string" && deviceParentId.length > 0))
     && !!position && Number.isFinite(position.x) && Number.isFinite(position.y) && validate(settings);
 }
 
