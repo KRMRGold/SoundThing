@@ -12,6 +12,9 @@ import { isShufflerSettings, type ShufflerSettings } from "./shuffler";
 import { isGranulatorSettings, type GranulatorSettings } from "./granulator";
 import { isBitcrushSettings, isMultitapSettings, isNoisifySettings, type BitcrushSettings, type MultitapSettings, type NoisifySettings } from "./bespokeEffects";
 import { validEffectGainDb } from "./effectGain";
+import { isNoteEchoSettings, type NoteEchoSettings } from "./noteEcho";
+import { isMidiCcBinding, type MidiCcBinding } from "./performanceControls";
+export type { MidiCcBinding };
 import { acceptsModulation, expandedParameters, isStoredModulator, modulationRouteKey, modulationTargetKey, parameterRegistry, validModulationAmount,
   type ModulationRoute, type ParameterTarget, type StoredModulator } from "./modulation";
 
@@ -69,11 +72,11 @@ export const defaultDucker: DuckerSettings = { type: "ducker", amount: 70, relea
 export function duckerUsesRhythm(settings: DuckerSettings) {
   return settings.mode === "rhythm" || settings.rhythmBeats !== undefined || settings.rhythmShape !== undefined;
 }
-export type EffectSettings = FilterSettings | DelaySettings | ReverbSettings | DuckerSettings | DynamicsSettings | EqSettings | ResonatorSettings | TapeSettings | RecorderSettings | SynthSettings | ShufflerSettings | GranulatorSettings | MultitapSettings | BitcrushSettings | NoisifySettings;
+export type EffectSettings = FilterSettings | DelaySettings | ReverbSettings | DuckerSettings | DynamicsSettings | EqSettings | ResonatorSettings | TapeSettings | RecorderSettings | SynthSettings | ShufflerSettings | GranulatorSettings | MultitapSettings | BitcrushSettings | NoisifySettings | NoteEchoSettings;
 
 export function effectParameterTarget({ type }: EffectSettings): ParameterTarget {
   return type === "delay" || type === "reverb" || type === "ducker"
-    || type === "distortion" || type === "compressor" || type === "limiter" || type === "eq" || type === "resonator" || type === "tape" || type === "recorder" || type === "synth" || type === "shuffler" || type === "granulator" || type === "multitap" || type === "bitcrush" || type === "noisify" ? type : "filter";
+    || type === "distortion" || type === "compressor" || type === "limiter" || type === "eq" || type === "resonator" || type === "tape" || type === "recorder" || type === "synth" || type === "shuffler" || type === "granulator" || type === "multitap" || type === "bitcrush" || type === "noisify" || type === "noteEcho" ? type : "filter";
 }
 
 // Expanded modulation (format 44): new parameters, dynamics/modulator
@@ -81,7 +84,7 @@ export function effectParameterTarget({ type }: EffectSettings): ParameterTarget
 export function usesExpandedModulation(routing: RoutingGraph | undefined) {
   if (!routing?.modulations?.length) return false;
   const modulatorIds = new Set(routing.modulators?.map(({ id }) => id));
-  const dynamicsIds = new Set([...(routing.dynamics ?? []), ...(routing.eqs ?? []), ...(routing.resonators ?? []), ...(routing.tapes ?? []), ...(routing.recorders ?? []), ...(routing.synths ?? []), ...(routing.shufflers ?? []), ...(routing.granulators ?? []), ...(routing.multitaps ?? []), ...(routing.bitcrushes ?? []), ...(routing.noisifies ?? [])].map(({ id }) => id));
+  const dynamicsIds = new Set([...(routing.dynamics ?? []), ...(routing.eqs ?? []), ...(routing.resonators ?? []), ...(routing.tapes ?? []), ...(routing.recorders ?? []), ...(routing.synths ?? []), ...(routing.shufflers ?? []), ...(routing.granulators ?? []), ...(routing.multitaps ?? []), ...(routing.bitcrushes ?? []), ...(routing.noisifies ?? []), ...(routing.noteEchoes ?? [])].map(({ id }) => id));
   const filterIds = new Set(routing.filters.map(({ id }) => id));
   const seenTargets = new Set<string>();
   for (const link of routing.modulations) {
@@ -132,6 +135,8 @@ export type RoutingGraph = {
   multitaps?: StoredEffect<MultitapSettings>[];
   bitcrushes?: StoredEffect<BitcrushSettings>[];
   noisifies?: StoredEffect<NoisifySettings>[];
+  noteEchoes?: StoredEffect<NoteEchoSettings>[];
+  midiCcBindings?: MidiCcBinding[];
   routes: AudioRoute[];
   // Sources that also send to Master alongside their effect routes.
   // Absent/empty keeps the legacy rule: Master only when unrouted.
@@ -143,7 +148,7 @@ export type RoutingGraph = {
 };
 
 export function routingEffects(routing: RoutingGraph | undefined): StoredEffect[] {
-  return routing ? [...routing.filters, ...(routing.delays ?? []), ...(routing.reverbs ?? []), ...(routing.duckers ?? []), ...(routing.dynamics ?? []), ...(routing.eqs ?? []), ...(routing.resonators ?? []), ...(routing.tapes ?? []), ...(routing.recorders ?? []), ...(routing.synths ?? []), ...(routing.shufflers ?? []), ...(routing.granulators ?? []), ...(routing.multitaps ?? []), ...(routing.bitcrushes ?? []), ...(routing.noisifies ?? [])] : [];
+  return routing ? [...routing.filters, ...(routing.delays ?? []), ...(routing.reverbs ?? []), ...(routing.duckers ?? []), ...(routing.dynamics ?? []), ...(routing.eqs ?? []), ...(routing.resonators ?? []), ...(routing.tapes ?? []), ...(routing.recorders ?? []), ...(routing.synths ?? []), ...(routing.shufflers ?? []), ...(routing.granulators ?? []), ...(routing.multitaps ?? []), ...(routing.bitcrushes ?? []), ...(routing.noisifies ?? []), ...(routing.noteEchoes ?? [])] : [];
 }
 
 type SignalOutputs = ReadonlyMap<string, ReadonlySet<string>>;
@@ -293,9 +298,9 @@ function isStoredEffect<T extends EffectSettings>(value: unknown, validate: (set
 // acyclic rules for older project formats.
 export function validateRouting(value: unknown, soundIds: Set<string>, cardIds = soundIds, allowEffectRoutes = true, allowDelays = true,
   allowReverbs = true, allowControls = true, allowModulation = true, allowDynamics = true, allowMultiRouting = true, allowExpandedModulation = true,
-  allowNoteLinks = true, playableIds: ReadonlySet<string> = soundIds, allowEq = true, allowResonators = true, allowTapes = true, allowRecorders = true, allowSynths = true, allowShufflers = true, allowGranulators = true, allowBespoke = true): RoutingGraph {
+  allowNoteLinks = true, playableIds: ReadonlySet<string> = soundIds, allowEq = true, allowResonators = true, allowTapes = true, allowRecorders = true, allowSynths = true, allowShufflers = true, allowGranulators = true, allowBespoke = true, allowPerformance = true): RoutingGraph {
   if (!value || typeof value !== "object") throw new Error("This project has no valid audio routing.");
-  const { filters, delays, reverbs, duckers, dynamics, eqs, resonators, tapes, recorders, synths, shufflers, granulators, multitaps, bitcrushes, noisifies, routes, masterSends, controls, noteLinks, modulators, modulations } = value as Partial<RoutingGraph>;
+  const { filters, delays, reverbs, duckers, dynamics, eqs, resonators, tapes, recorders, synths, shufflers, granulators, multitaps, bitcrushes, noisifies, noteEchoes, midiCcBindings, routes, masterSends, controls, noteLinks, modulators, modulations } = value as Partial<RoutingGraph>;
   if (!Array.isArray(filters) || !filters.every((filter) => isStoredEffect(filter, isFilterSettings)) || !Array.isArray(routes)
     || (delays !== undefined && (!allowDelays || !Array.isArray(delays) || !delays.every((delay) => isStoredEffect(delay, isDelaySettings))))
     || (reverbs !== undefined && (!allowReverbs || !Array.isArray(reverbs) || !reverbs.every((reverb) => isStoredEffect(reverb, isReverbSettings))))
@@ -311,6 +316,8 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
     || (multitaps !== undefined && (!allowBespoke || !Array.isArray(multitaps) || !multitaps.every(effect => isStoredEffect(effect, isMultitapSettings))))
     || (bitcrushes !== undefined && (!allowBespoke || !Array.isArray(bitcrushes) || !bitcrushes.every(effect => isStoredEffect(effect, isBitcrushSettings))))
     || (noisifies !== undefined && (!allowBespoke || !Array.isArray(noisifies) || !noisifies.every(effect => isStoredEffect(effect, isNoisifySettings))))
+    || (noteEchoes !== undefined && (!allowPerformance || !Array.isArray(noteEchoes) || !noteEchoes.every(effect => isStoredEffect(effect, isNoteEchoSettings))))
+    || (midiCcBindings !== undefined && (!allowPerformance || !Array.isArray(midiCcBindings) || !midiCcBindings.every(isMidiCcBinding)))
     || (controls !== undefined && (!allowControls || !Array.isArray(controls)))
     || (noteLinks !== undefined && (!allowNoteLinks || !Array.isArray(noteLinks)))
     || (modulators !== undefined && (!allowModulation || !Array.isArray(modulators) || !modulators.every(isStoredModulator)))
@@ -322,7 +329,7 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
 
   const effectIds = new Set<string>();
   const routing = { filters, ...(delays?.length && { delays }), ...(reverbs?.length && { reverbs }), ...(duckers?.length && { duckers }),
-    ...(dynamics?.length && { dynamics }), ...(eqs?.length && { eqs }), ...(resonators?.length && { resonators }), ...(tapes?.length && { tapes }), ...(recorders?.length && { recorders }), ...(synths?.length && { synths }), ...(shufflers?.length && { shufflers }), ...(granulators?.length && { granulators }), ...(multitaps?.length && { multitaps }), ...(bitcrushes?.length && { bitcrushes }), ...(noisifies?.length && { noisifies }),
+    ...(dynamics?.length && { dynamics }), ...(eqs?.length && { eqs }), ...(resonators?.length && { resonators }), ...(tapes?.length && { tapes }), ...(recorders?.length && { recorders }), ...(synths?.length && { synths }), ...(shufflers?.length && { shufflers }), ...(granulators?.length && { granulators }), ...(multitaps?.length && { multitaps }), ...(bitcrushes?.length && { bitcrushes }), ...(noisifies?.length && { noisifies }), ...(noteEchoes?.length && { noteEchoes }), ...(midiCcBindings?.length && { midiCcBindings }),
     routes, ...(masterSends?.length && { masterSends }), ...(controls?.length && { controls }), ...(noteLinks?.length && { noteLinks }),
     ...(modulators?.length && { modulators }), ...(modulations?.length && { modulations }) };
   const parameterTargets = new Map<string, ParameterTarget>([...soundIds].map((id) => [id, "sound"]));
@@ -349,9 +356,10 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
     || masterSends.some((id) => !soundIds.has(id) && !effectIds.has(id)))) {
     throw new Error("This project has an invalid audio connection.");
   }
+  const notePlayableIds = new Set([...playableIds, ...(noteEchoes ?? []).map(({ id }) => id)]);
   const seenNoteLinks = new Set<string>();
   for (const entry of noteLinks ?? []) {
-    if (!entry || typeof entry !== "object" || !playableIds.has(entry.sourceId) || !playableIds.has(entry.targetId)
+    if (!entry || typeof entry !== "object" || !notePlayableIds.has(entry.sourceId) || !notePlayableIds.has(entry.targetId)
       || entry.sourceId === entry.targetId || seenNoteLinks.has(routeKey(entry.sourceId, entry.targetId))) {
       throw new Error("This project has an invalid note connection.");
     }
@@ -365,6 +373,15 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
       throw new Error("This project has an invalid control connection.");
     }
     keyed.add(entry.targetId);
+  }
+  const seenCc = new Set<string>();
+  for (const binding of midiCcBindings ?? []) {
+    const key = `${binding.channel}:${binding.number}`;
+    if (seenCc.has(key) || (!soundIds.has(binding.targetId) && !effectIds.has(binding.targetId)
+      && !(modulators ?? []).some(({ id }) => id === binding.targetId))) {
+      throw new Error("This project has an invalid MIDI CC binding.");
+    }
+    seenCc.add(key);
   }
   if (!allowMultiRouting && hasSignalCycle(signalOutputs(routing))) throw new Error("This project contains an audio routing cycle.");
 
@@ -383,7 +400,7 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
       || !acceptsModulation(parameterTargets.get(link.targetId), link.parameter) || !validModulationAmount(link)
       || (!allowExpandedModulation && (expandedParameters.has(link.parameter)
         || parameterTargets.get(link.targetId) === "modulator"
-        || ["distortion", "compressor", "limiter", "eq", "resonator", "tape", "recorder", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify"].includes(parameterTargets.get(link.targetId) ?? "")
+        || ["distortion", "compressor", "limiter", "eq", "resonator", "tape", "recorder", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "noteEcho"].includes(parameterTargets.get(link.targetId) ?? "")
         || (link.parameter === "mix" && parameterTargets.get(link.targetId) !== "delay"
           && parameterTargets.get(link.targetId) !== "reverb")))) {
       throw new Error("This project has an incompatible modulation connection.");

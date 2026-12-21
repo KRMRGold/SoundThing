@@ -18,6 +18,7 @@ export const effectRowModeLabels: Record<EffectRowMode, string> = {
 export function defaultEffectParameter(settings: EffectSettings): ParameterId {
   switch (settings.type) {
     case "delay": case "reverb": case "resonator": case "tape": case "recorder": case "synth": case "shuffler": case "granulator": case "multitap": case "bitcrush": case "noisify": return "mix";
+    case "noteEcho": return "echoRepeats";
     case "ducker": return "amount";
     case "distortion": return "drive";
     case "compressor": return "threshold";
@@ -41,8 +42,13 @@ export function lockParameterValue(parameter: ParameterId, position: number): nu
  * settings unchanged (apart from un-bypassing).
  */
 export function applyEffectLock(settings: EffectSettings, parameter: ParameterId, position: number): EffectSettings {
+  return applyEffectParameter(settings, parameter, position, true);
+}
+
+/** Like applyEffectLock, but preserves bypass (MIDI CC / gesture writes). */
+export function applyEffectParameter(settings: EffectSettings, parameter: ParameterId, position: number, unbypass = false): EffectSettings {
   const value = lockParameterValue(parameter, position);
-  const base = { ...settings, bypass: false };
+  const base = unbypass ? { ...settings, bypass: false } : { ...settings };
   if (parameter === "outputGain") return { ...base, outputGainDb: value };
   if (parameter === "mix") {
     if ("mix" in base) return { ...base, mix: value };
@@ -134,6 +140,11 @@ export function applyEffectLock(settings: EffectSettings, parameter: ParameterId
     case "noisify":
       if (parameter === "noiseAmount") return { ...base, amount: value };
       if (parameter === "noiseColor") return { ...base, color: value };
+      return base;
+    case "noteEcho":
+      if (parameter === "echoRepeats") return { ...base, repeats: Math.round(value) };
+      if (parameter === "echoDecay") return { ...base, decay: Math.round(value) };
+      if (parameter === "echoTranspose") return { ...base, transpose: Math.round(value) };
       return base;
     case "granulator":
       if (parameter === "grainSize") return { ...base, size: Math.round(value) };

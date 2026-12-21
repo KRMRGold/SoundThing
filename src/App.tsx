@@ -70,7 +70,6 @@ import {
   triggerDrumPad,
   updateSoundThingBeatTiming,
   updateSoundThingSettings,
-  type DrumTarget,
   type LazyAudioSource,
   type PlaybackSettings,
   type PreparedAudioSource,
@@ -97,7 +96,7 @@ import { normalizeDrumRack, padsPerPage, padVoiceSettings, rackPadCount, rackPad
 import { createSilence, encodeWave, generateWave, joinWithSilence, maxParts, rebaseAudioParts, renderAudioRange, renderParts,
   renderNormalizedAudio, renderSequence, renderDrawnAudio, renderSilencedAudio, rangeAfterGap, splitSequenceForSilence, trimSilenceRange,
   type AudioEdit, type AudioRegion, type WaveShape } from "./audio/sampleEditing";
-import { applyModulatedVoice, openInstrumentBank, useInstrumentPlayer, type InstrumentTarget } from "./audio/useInstrumentPlayer";
+import { applyModulatedVoice, openInstrumentBank, useInstrumentPlayer, type PlayTarget } from "./audio/useInstrumentPlayer";
 import { readModulationFeedback } from "./audio/modulationEngine";
 import { useMidiInput } from "./audio/useMidiInput";
 import { defaultBpm, isBeatOrigin, linkRatios, playbackBpmsMatch, resolveBeatOrigin, tapTempoBpm, tapTempoResetMs, type SampleTempo } from "./audio/tempo";
@@ -107,7 +106,7 @@ import PatternCard, { patternSourcesContext, type PatternSource } from "./compon
 import DjSyncStrip from "./components/DjSyncStrip";
 import SequencerCard from "./components/SequencerCard";
 import { normalizeSequencerSettings, stepSeconds, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
-import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer";
+import { applyEffectLock, applyEffectParameter, defaultEffectParameter } from "./audio/effectSequencer";
 import { addPatternColumn, updatePatternCellBeats, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, patternStructure, patternTotalBeats, type PatternSettings } from "./audio/patternCard";
 import { capturePrintedOutput, printChainIds, printTailSeconds, printTerminalIds } from "./audio/printToSound";
 import EmptySound from "./components/EmptySound";
@@ -139,6 +138,9 @@ import { defaultShuffler } from "./audio/shuffler";
 import GranulatorCard from "./components/GranulatorCard";
 import { defaultGranulator } from "./audio/granulator";
 import { BitcrushCard, MultitapCard, NoisifyCard } from "./components/BespokeEffectCards";
+import NoteEchoCard from "./components/NoteEchoCard";
+import { combineNoteEcho, defaultNoteEcho, noteEchoSpec, type NoteEchoSpec } from "./audio/noteEcho";
+import { gestureBars, gestureSteps, gestureToSteps, parameterPosition, type MidiCcBinding } from "./audio/performanceControls";
 import { defaultBitcrush, defaultMultitap, defaultNoisify } from "./audio/bespokeEffects";
 import { defaultRecorder, tapeLengthSeconds } from "./audio/recorder";
 import SynthCard from "./components/SynthCard";
@@ -213,6 +215,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   overdubSource?: OverdubSource;
   overdubMode?: OverdubMode;
   midiBindings?: LoopMidiBindings;
+  midiCcBindings?: Omit<MidiCcBinding, "targetId">[];
   loopRecording?: BlankLoopSettings;
   pattern?: PatternSettings;
   stepProgress?: (id: string, lane: number) => number;
@@ -858,7 +861,7 @@ export const CanvasCard = memo(function CanvasCard(props: NodeProps<SoundThingNo
 
 function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   const { id, data } = props;
-  const { effects, outputs, bpm, signalSources, hasModulators, destinations, mapped, pending,
+  const { effects, outputs, bpm, signalSources, hasModulators, destinations, mapped, pending, noteDestinations, setNoteOutputs,
     setOutputs, setControlSource, mapParameter, unmapParameter, updateMapping, updateModulator, cancelMapping } = useContext(routingControls);
   const { armedId, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld } = useContext(instrumentRouting);
   if (data.crossfader) return <CrossfaderCard id={id} name={data.sourceName} value={data.crossfader}
@@ -895,10 +898,16 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
       onChange={(settings) => updateModulator(id, settings)} />;
   }
   if (!data.effect) return <SoundThing {...props} />;
+  if (data.effect.type === "noteEcho") return <NoteEchoCard id={id} name={data.sourceName} settings={data.effect} bpm={bpm}
+    armed={armedId === id} onArm={() => data.onArm(id)}
+    onChange={(changes) => data.onEffectChange(id, (current) => current.type === "noteEcho" ? { ...current, ...changes } : current)}>
+    <NotePicker selfId={id} destinations={noteDestinations} targetIds={data.noteOutputIds}
+      onTargets={(ids) => setNoteOutputs(id, ids)} />
+  </NoteEchoCard>;
   const ports = { id, name: data.sourceName, outputIds: data.outputEffectIds, masterOutput: data.masterOutput,
     controlOutput: effects.some((effect) => effect.id !== id && effect.settings.type === "ducker"),
     modulationInput: hasModulators,
-    destinations: effects,
+    destinations: effects.filter((effect) => effect.settings.type !== "noteEcho"),
     onOutputs: (effectIds: string[], master: boolean | undefined) => setOutputs(id, effectIds, master) };
   if (data.effect.type === "delay") return <DelayCard {...ports} settings={data.effect} bpm={bpm}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "delay" ? { ...current, ...changes } : current)} />;
@@ -959,6 +968,7 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
   const multitaps: NonNullable<RoutingGraph["multitaps"]> = [];
   const bitcrushes: NonNullable<RoutingGraph["bitcrushes"]> = [];
   const noisifies: NonNullable<RoutingGraph["noisifies"]> = [];
+  const noteEchoes: NonNullable<RoutingGraph["noteEchoes"]> = [];
   const controlLinks: NonNullable<RoutingGraph["controls"]> = [];
   const modulators: StoredModulator[] = [];
   const modulationLinks: ModulationRoute[] = [];
@@ -992,24 +1002,30 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     else if (data.effect.type === "multitap") multitaps.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
     else if (data.effect.type === "bitcrush") bitcrushes.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
     else if (data.effect.type === "noisify") noisifies.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
+    else if (data.effect.type === "noteEcho") noteEchoes.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
     else filters.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }) });
   }
-  const playableIds = new Set(nodes.flatMap(({ id, data }) => (data.instrument || data.rack) && data.sourceId ? [id] : []));
+  const playableIds = new Set(nodes.flatMap(({ id, data }) =>
+    ((data.instrument || data.rack) && data.sourceId) || data.effect?.type === "noteEcho" ? [id] : []));
   const noteLinks = nodes.flatMap(({ id, data }) => playableIds.has(id)
     ? [...new Set(data.noteOutputIds ?? [])].filter((targetId) => playableIds.has(targetId) && targetId !== id)
       .map((targetId) => ({ sourceId: id, targetId }))
     : []);
-  if (!effectIds.size && !modulators.length && !noteLinks.length) return undefined;
-  const routes = nodes.flatMap(({ id, data }) => (data.sourceId || data.effect)
-    ? [...new Set(data.outputEffectIds ?? [])].filter((filterId) => effectIds.has(filterId))
+  const midiCcBindings = nodes.flatMap(({ id, data }) => (data.midiCcBindings ?? [])
+    .map((binding) => ({ ...binding, targetId: id })));
+  if (!effectIds.size && !modulators.length && !noteLinks.length && !midiCcBindings.length) return undefined;
+  const audioEffectIds = new Set([...effectIds].filter((id) =>
+    nodes.find((node) => node.id === id)?.data.effect?.type !== "noteEcho"));
+  const routes = nodes.flatMap(({ id, data }) => (data.sourceId || (data.effect && data.effect.type !== "noteEcho"))
+    ? [...new Set(data.outputEffectIds ?? [])].filter((filterId) => audioEffectIds.has(filterId))
       .map((filterId) => ({ soundId: id, filterId }))
     : []);
-  const masterSends = nodes.flatMap(({ id, data }) => (data.sourceId || data.effect) && data.masterOutput
-    && (data.outputEffectIds?.some((filterId) => effectIds.has(filterId))) ? [id] : []);
+  const masterSends = nodes.flatMap(({ id, data }) => (data.sourceId || (data.effect && data.effect.type !== "noteEcho")) && data.masterOutput
+    && (data.outputEffectIds?.some((filterId) => audioEffectIds.has(filterId))) ? [id] : []);
   const sourceIds = new Set(nodes.flatMap(({ id, data }) => data.sourceId || data.effect ? [id] : []));
   const controls = controlLinks.filter(({ sourceId }) => sourceIds.has(sourceId));
   return { filters, ...(delays.length && { delays }), ...(reverbs.length && { reverbs }), ...(duckers.length && { duckers }),
-    ...(dynamics.length && { dynamics }), ...(eqs.length && { eqs }), ...(resonators.length && { resonators }), ...(tapes.length && { tapes }), ...(recorders.length && { recorders }), ...(synths.length && { synths }), ...(shufflers.length && { shufflers }), ...(granulators.length && { granulators }), ...(multitaps.length && { multitaps }), ...(bitcrushes.length && { bitcrushes }), ...(noisifies.length && { noisifies }),
+    ...(dynamics.length && { dynamics }), ...(eqs.length && { eqs }), ...(resonators.length && { resonators }), ...(tapes.length && { tapes }), ...(recorders.length && { recorders }), ...(synths.length && { synths }), ...(shufflers.length && { shufflers }), ...(granulators.length && { granulators }), ...(multitaps.length && { multitaps }), ...(bitcrushes.length && { bitcrushes }), ...(noisifies.length && { noisifies }), ...(noteEchoes.length && { noteEchoes }), ...(midiCcBindings.length && { midiCcBindings }),
     routes, ...(masterSends.length && { masterSends }), ...(controls.length && { controls }),
     ...(noteLinks.length && { noteLinks }), ...(modulators.length && { modulators }),
     ...(modulationLinks.length && { modulations: modulationLinks }) };
@@ -1625,7 +1641,8 @@ function Canvas() {
   }, []);
   const selectedReceivers = nodes.filter((node) => node.selected && (node.data.instrument || node.data.rack));
   const scopeCard = nodes.find((node) => node.selected && (node.data.sourceId || node.data.effect));
-  const armed = nodes.find((node) => node.id === armedId && (node.data.instrument || node.data.rack));
+  const armed = nodes.find((node) => node.id === armedId
+    && (node.data.instrument || node.data.rack || node.data.effect?.type === "noteEcho"));
   const receiver = armed ?? (selectedReceivers.length === 1 ? selectedReceivers[0] : undefined);
   const receiverId = receiver?.id;
   const rack = receiver?.data.rack;
@@ -1634,19 +1651,38 @@ function Canvas() {
 
   // Primary receiver plus every playable card reachable through note
   // wires, so keys/MIDI layer all of them with the same notes.
-  const playTargets = useMemo<(InstrumentTarget | DrumTarget)[]>(() => {
+  const playTargets = useMemo<PlayTarget[]>(() => {
     if (!receiver) return [];
-    const links = cardContents.flatMap(({ id, data }) => (data.noteOutputIds ?? [])
-      .map((targetId) => ({ sourceId: id, targetId })));
-    const ids = [receiver.id, ...noteLinkTargets(links, receiver.id)];
-    return ids.flatMap((id): (InstrumentTarget | DrumTarget)[] => {
-      const node = cardContents.find((entry) => entry.id === id);
-      const data = node?.data;
+    // Walk note wires carrying an echo spec: direct targets play
+    // immediately, targets behind a NoteEcho repeat. A card reached
+    // both ways gets both entries (dry + echoes).
+    const byId = new Map(cardContents.map((node) => [node.id, node]));
+    const found: { id: string; echo?: NoteEchoSpec }[] = [];
+    const seen = new Set<string>();
+    const walk = (id: string, echo: NoteEchoSpec | undefined, depth: number) => {
+      if (depth > 8) return;
+      const key = id + JSON.stringify(echo ?? null);
+      if (seen.has(key)) return;
+      seen.add(key);
+      const data = byId.get(id)?.data;
+      if (!data) return;
+      if (data.effect?.type === "noteEcho") {
+        const spec = noteEchoSpec(data.effect, masterBpm);
+        const combined = echo ? combineNoteEcho(echo, spec) : spec;
+        for (const targetId of data.noteOutputIds ?? []) walk(targetId, combined, depth + 1);
+        return;
+      }
+      if (data.sourceId && (data.instrument || data.rack)) found.push({ id, echo });
+      for (const targetId of data.noteOutputIds ?? []) walk(targetId, echo, depth + 1);
+    };
+    walk(receiver.id, undefined, 0);
+    return found.flatMap(({ id, echo }): PlayTarget[] => {
+      const data = byId.get(id)?.data;
       if (!data?.sourceId) return [];
-      if (data.rack) return [{ id, sourceId: data.sourceId, sampleEnd: data.sampleEnd, volumeDb: data.volumeDb, rack: data.rack }];
+      if (data.rack) return [{ id, sourceId: data.sourceId, sampleEnd: data.sampleEnd, volumeDb: data.volumeDb, rack: data.rack, echo }];
       if (data.instrument) return [{ id, sourceId: data.sourceId, sampleStart: data.sampleStart, sampleEnd: data.sampleEnd,
         volumeDb: data.volumeDb, instrument: data.instrument, fadeIn: data.fadeIn, fadeOut: data.fadeOut,
-        fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, tempoRate: cardTempoRate(data, masterBpm) }];
+        fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, tempoRate: cardTempoRate(data, masterBpm), echo }];
       return [];
     });
   }, [receiver, cardContents, masterBpm]);
@@ -1727,17 +1763,17 @@ function Canvas() {
   const validOutput = useCallback((sourceId: string, effectId: string) => {
     const cards = nodesRef.current;
     const source = cards.find((node) => node.id === sourceId);
-    if (!source || (!source.data.sourceId && !source.data.effect)) return false;
-    if (!cards.some((node) => node.id === effectId && node.data.effect)) return false;
+    if (!source || (!source.data.sourceId && !source.data.effect) || source.data.effect?.type === "noteEcho") return false;
+    if (!cards.some((node) => node.id === effectId && node.data.effect && node.data.effect.type !== "noteEcho")) return false;
     return !(source.data.outputEffectIds ?? []).includes(effectId);
   }, []);
   const setOutputs = useCallback((sourceId: string, effectIds: string[], masterOutput: boolean | undefined) => {
     if (operationInProgress.current) return;
     const cards = nodesRef.current;
     const source = cards.find((node) => node.id === sourceId);
-    if (!source || (!source.data.sourceId && !source.data.effect)) return;
+    if (!source || (!source.data.sourceId && !source.data.effect) || source.data.effect?.type === "noteEcho") return;
     const valid = [...new Set(effectIds)].filter((effectId) =>
-      cards.some((node) => node.id === effectId && node.data.effect));
+      cards.some((node) => node.id === effectId && node.data.effect && node.data.effect.type !== "noteEcho"));
     if (JSON.stringify(valid) === JSON.stringify(source.data.outputEffectIds ?? [])
       && masterOutput === source.data.masterOutput) return;
     editNodes((current) => current.map((node) => node.id === sourceId
@@ -1758,11 +1794,13 @@ function Canvas() {
     setOutputs(sourceId, (source.data.outputEffectIds ?? []).filter((id) => id !== effectId), source.data.masterOutput);
   }, [setOutputs]);
   const noteDestinations = useMemo(() => cardContents.flatMap(({ id, data }) =>
-    (data.instrument || data.rack) && data.sourceId ? [{ id, name: data.sourceName }] : []), [cardContents]);
+    ((data.instrument || data.rack) && data.sourceId) || data.effect?.type === "noteEcho"
+      ? [{ id, name: data.sourceName }] : []), [cardContents]);
   const validNoteLink = useCallback((sourceId: string, targetId: string) => {
     if (sourceId === targetId) return false;
     const cards = nodesRef.current;
-    const playable = (id: string) => cards.some((node) => node.id === id && (node.data.instrument || node.data.rack) && node.data.sourceId);
+    const playable = (id: string) => cards.some((node) => node.id === id
+      && (((node.data.instrument || node.data.rack) && node.data.sourceId) || node.data.effect?.type === "noteEcho"));
     if (!playable(sourceId) || !playable(targetId)) return false;
     return !(cards.find((node) => node.id === sourceId)?.data.noteOutputIds ?? []).includes(targetId);
   }, []);
@@ -1770,9 +1808,10 @@ function Canvas() {
     if (operationInProgress.current) return;
     const cards = nodesRef.current;
     const source = cards.find((node) => node.id === sourceId);
-    if (!source || !(source.data.instrument || source.data.rack)) return;
+    if (!source || !((source.data.instrument || source.data.rack) || source.data.effect?.type === "noteEcho")) return;
     const valid = [...new Set(targetIds)].filter((targetId) => targetId !== sourceId
-      && cards.some((node) => node.id === targetId && (node.data.instrument || node.data.rack) && node.data.sourceId));
+      && cards.some((node) => node.id === targetId
+        && (((node.data.instrument || node.data.rack) && node.data.sourceId) || node.data.effect?.type === "noteEcho")));
     if (JSON.stringify(valid) === JSON.stringify(source.data.noteOutputIds ?? [])) return;
     editNodes((current) => current.map((node) => node.id === sourceId
       ? { ...node, data: { ...node.data, noteOutputIds: valid.length ? valid : undefined } } : node));
@@ -1829,9 +1868,98 @@ function Canvas() {
     editNodes((current) => current.map((node) => node.id === id && node.data.modulator
       ? { ...node, data: { ...node.data, modulator: settings } } : node));
   }, [editNodes]);
+  // --- Record movement + MIDI Learn (docs idea 4) ---
+  // Write a parameter from a normalized 0..100 position (MIDI CC).
+  const ccGroups = useRef(new Map<string, { group: symbol; at: number }>());
+  const setParameterPosition = useCallback((target: ModulationTarget, position: number, group?: symbol) => {
+    if (operationInProgress.current) return;
+    const at = Math.max(0, Math.min(100, position));
+    const value = (parameter: ParameterId) => {
+      const spec = parameterRegistry[parameter];
+      return spec.scale === "log" && spec.min > 0
+        ? spec.min * (spec.max / spec.min) ** (at / 100)
+        : spec.min + (spec.max - spec.min) * at / 100;
+    };
+    editNodes((current) => current.map((node) => {
+      if (node.id !== target.targetId) return node;
+      const { data } = node;
+      if (data.effect) return { ...node, data: { ...data, effect: applyEffectParameter(data.effect, target.parameter, at) } };
+      if (data.modulator?.type === "lfo") {
+        return { ...node, data: { ...data, modulator: target.parameter === "lfoRate"
+          ? { ...data.modulator, rateMode: "hz" as const, hz: value("lfoRate") }
+          : { ...data.modulator, depth: at } } };
+      }
+      if (!data.sourceId) return node;
+      switch (target.parameter) {
+        case "level": return { ...node, data: { ...data, volumeDb: Math.round(value("level")) } };
+        case "pan": return { ...node, data: { ...data, pan: value("pan") } };
+        case "width": return { ...node, data: { ...data, width: Math.round(at * 2) } };
+        case "sampleStart": return { ...node, data: { ...data,
+          sampleStart: Math.min(at / 100 * data.duration, Math.max(0, data.sampleEnd - 0.01)) } };
+        case "sampleEnd": return { ...node, data: { ...data,
+          sampleEnd: Math.max(at / 100 * data.duration, Math.min(data.duration, data.sampleStart + 0.01)) } };
+        case "attack": case "decay": case "sustain": case "envRelease": case "gateLength": {
+          if (!data.instrument) return node;
+          const instrument = { ...data.instrument };
+          if (target.parameter === "attack") instrument.attack = value("attack") / 1000;
+          else if (target.parameter === "decay") instrument.decay = value("decay") / 1000;
+          else if (target.parameter === "sustain") instrument.sustain = at / 100;
+          else if (target.parameter === "envRelease") instrument.release = value("envRelease") / 1000;
+          else instrument.gateLength = Math.max(5, Math.round(at));
+          return { ...node, data: { ...data, instrument } };
+        }
+        default: return node;
+      }
+    }), group);
+  }, [editNodes]);
+  const [learningCc, setLearningCc] = useState<ModulationTarget | null>(null);
+  const learningCcRef = useRef<ModulationTarget | null>(null);
+  const startMidiLearn = useCallback((target: ModulationTarget) => {
+    // Learn applies to the armed card: arm the knob's card first.
+    setArmedId(target.targetId);
+    learningCcRef.current = target;
+    setLearningCc(target);
+    setMessage(`MIDI Learn: move a controller knob for ${parameterRegistry[target.parameter].label}.`);
+  }, []);
+  const clearMidiCc = useCallback((target: ModulationTarget) => {
+    editNodes((current) => current.map((node) => node.id === target.targetId
+      ? { ...node, data: { ...node.data, midiCcBindings: node.data.midiCcBindings
+          ?.filter((binding) => binding.parameter !== target.parameter) } } : node));
+    setMessage(`Cleared MIDI CC for ${parameterRegistry[target.parameter].label}.`);
+  }, [editNodes]);
+  const onMidiControlChange = useCallback((control: { channel: number; number: number; value: number }) => {
+    const learning = learningCcRef.current;
+    if (learning) {
+      learningCcRef.current = null;
+      setLearningCc(null);
+      editNodes((current) => current.map((node) => {
+        const kept = (node.data.midiCcBindings ?? []).filter((binding) =>
+          !(binding.channel === control.channel && binding.number === control.number)
+          && !(node.id === learning.targetId && binding.parameter === learning.parameter));
+        return { ...node, data: { ...node.data, midiCcBindings: node.id === learning.targetId
+          ? [...kept, { parameter: learning.parameter, channel: control.channel, number: control.number }]
+          : kept.length ? kept : undefined } };
+      }));
+      setMessage(`MIDI Learn: Ch ${control.channel} CC ${control.number} → ${parameterRegistry[learning.parameter].label}.`);
+      return true;
+    }
+    for (const node of nodesRef.current) {
+      const binding = node.data.midiCcBindings?.find((entry) =>
+        entry.channel === control.channel && entry.number === control.number);
+      if (!binding) continue;
+      const key = `${control.channel}:${control.number}`;
+      const now = performance.now();
+      const burst = ccGroups.current.get(key);
+      const group = burst && now - burst.at < 1000 ? burst.group : Symbol();
+      ccGroups.current.set(key, { group, at: now });
+      setParameterPosition({ targetId: node.id, parameter: binding.parameter }, control.value / 127 * 100, group);
+      return true;
+    }
+    return false;
+  }, [editNodes, setParameterPosition]);
   const hasModulators = Boolean(routing?.modulators?.length);
   const routingValue = useMemo(() => ({
-    effects: effectCards, outputs, bpm: masterBpm, signalSources, setOutputs, addOutput, removeOutput, setControlSource,
+    effects: effectCards.filter((effect) => effect.settings.type !== "noteEcho"), outputs, bpm: masterBpm, signalSources, setOutputs, addOutput, removeOutput, setControlSource,
     noteDestinations, setNoteOutputs,
     hasModulators, destinations, mapped, pending: pendingMapping, cancelMapping, mapParameter, unmapParameter, updateMapping, updateModulator,
   }), [effectCards, outputs, masterBpm, signalSources, setOutputs, addOutput, removeOutput, setControlSource, noteDestinations, setNoteOutputs, hasModulators, destinations, mapped,
@@ -3218,7 +3346,7 @@ function Canvas() {
       sequencerMidiReleases.current.delete(note.note);
     }
   }, [armedId, onMidiNote, triggerSequencerTarget]);
-  const midi = useMidiInput(onSequencerMidiNote, releaseAll, onLoopMidi, onMidiPitchBend);
+  const midi = useMidiInput(onSequencerMidiNote, releaseAll, onLoopMidi, onMidiPitchBend, onMidiControlChange);
   // Computer keys play an armed resonator like an armed instrument
   // (E F T G Y H U J K = D#4..C5); WASD stays canvas pan.
   useEffect(() => {
@@ -3248,7 +3376,8 @@ function Canvas() {
   }, [armedId, nodes, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld]);
   const midiAvailable = Boolean(midi.input);
   const activeArmedId = armed?.id ?? (nodes.some((node) => node.id === armedId
-    && (node.data.sequencer || node.data.effect?.type === "resonator" || node.data.effect?.type === "synth")) ? armedId : null);
+    && (node.data.sequencer || node.data.effect?.type === "resonator" || node.data.effect?.type === "synth"
+      || node.data.effect?.type === "noteEcho")) ? armedId : null);
   const instrumentRoutingValue = useMemo(() => ({ armedId: activeArmedId, receiverId, midiInput: midiAvailable,
     resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld }),
     [activeArmedId, receiverId, midiAvailable, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld]);
@@ -3532,6 +3661,7 @@ function Canvas() {
         controlSourceId: original.data.controlSourceId ? remap(original.data.controlSourceId) : undefined,
         solo: undefined,
         midiBindings: undefined,
+        midiCcBindings: undefined,
         playing: false,
         paused: false,
       },
@@ -3557,6 +3687,7 @@ function Canvas() {
         tempo: original.data.tempo ? { ...original.data.tempo, linkReferenceId: undefined, linkRatio: undefined } : undefined,
         solo: undefined,
         midiBindings: undefined,
+        midiCcBindings: undefined,
         patternCells: undefined,
         sequencePlaying: undefined,
         sequenceStep: undefined,
@@ -3600,7 +3731,8 @@ function Canvas() {
       id: crypto.randomUUID(), type: "soundThing", selected: true,
       position: { x: original.position.x + (original.measured?.width ?? wideCardWidth) + 40, y: original.position.y + 45 },
       data: { ...original.data, instrument: original.data.instrument ?? defaultInstrument,
-        midiBindings: undefined, playing: false, paused: false },
+        midiBindings: undefined,
+        midiCcBindings: undefined, playing: false, paused: false },
     };
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), copy));
     setMessage("");
@@ -4431,9 +4563,16 @@ function Canvas() {
       return { ...node, data: { ...node.data, outputEffectIds: outputs.get(node.id),
         noteOutputIds: noteOutputs.get(node.id), masterOutput: masterSends.has(node.id) || undefined } };
     });
+    const ccByTarget = new Map<string, Omit<MidiCcBinding, "targetId">[]>();
+    for (const { targetId, ...binding } of snapshot.routing?.midiCcBindings ?? []) {
+      ccByTarget.set(targetId, [...(ccByTarget.get(targetId) ?? []), binding]);
+    }
+    for (const node of nextNodes) node.data.midiCcBindings = ccByTarget.get(node.id);
     for (const effect of routingEffects(snapshot.routing)) {
       const node = makeEffect(effect);
-      nextNodes.push({ ...node, data: { ...node.data, outputEffectIds: outputs.get(node.id), masterOutput: masterSends.has(node.id) || undefined, controlSourceId: controlSources.get(node.id) } });
+      nextNodes.push({ ...node, data: { ...node.data, outputEffectIds: outputs.get(node.id),
+        noteOutputIds: noteOutputs.get(node.id), midiCcBindings: ccByTarget.get(node.id),
+        masterOutput: masterSends.has(node.id) || undefined, controlSourceId: controlSources.get(node.id) } });
     }
     const modulationTargets = new Map<string, ModulationTarget[]>();
     for (const { sourceId, ...target } of snapshot.routing?.modulations ?? []) {
@@ -4443,7 +4582,7 @@ function Canvas() {
     }
     for (const modulator of snapshot.routing?.modulators ?? []) {
       const node = makeModulator(modulator);
-      nextNodes.push({ ...node, data: { ...node.data, modulationTargets: modulationTargets.get(node.id) } });
+      nextNodes.push({ ...node, data: { ...node.data, modulationTargets: modulationTargets.get(node.id), midiCcBindings: ccByTarget.get(node.id) } });
     }
     cancelMapping();
     setTarget(null);
@@ -4627,13 +4766,13 @@ function Canvas() {
     revealCard(node.id);
   }, [makeNode, placeCard, editNodes, revealCard]);
 
-  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Recorder" | "Synth" | "Shuffler" | "Granulator" | "Multitap" | "Bitcrush" | "Noisify") => {
+  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Recorder" | "Synth" | "Shuffler" | "Granulator" | "Multitap" | "Bitcrush" | "Noisify" | "NoteEcho") => {
     if (operationInProgress.current) return;
     const names = new Set(nodesRef.current.filter((node) => node.data.effect).map((node) => node.data.sourceName));
     let index = 1;
     while (names.has(`${kind} ${index}`)) index += 1;
     const settings = { Filter: defaultFilter, EQ: defaultEq, Delay: defaultDelay, Reverb: defaultReverb, Ducker: defaultDucker,
-      Distortion: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter, Resonator: defaultResonator, Tape: defaultTape, Recorder: defaultRecorder, Synth: defaultSynth, Shuffler: defaultShuffler, Granulator: defaultGranulator, Multitap: defaultMultitap, Bitcrush: defaultBitcrush, Noisify: defaultNoisify };
+      Distortion: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter, Resonator: defaultResonator, Tape: defaultTape, Recorder: defaultRecorder, Synth: defaultSynth, Shuffler: defaultShuffler, Granulator: defaultGranulator, Multitap: defaultMultitap, Bitcrush: defaultBitcrush, Noisify: defaultNoisify, NoteEcho: defaultNoteEcho };
     const card = makeEffect({ id: crypto.randomUUID(), name: `${kind} ${index}`, position: placeCard(), settings: settings[kind] });
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), { ...card, selected: true }));
     revealCard(card.id);
@@ -4657,6 +4796,69 @@ function Canvas() {
       : appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
     revealCard(node.id);
   }, [editNodes, makeModulator, placeCard, revealCard]);
+
+  // Gesture automation: record one bar of knob movement into an
+  // Automation card mapped to that knob (created or overwritten).
+  const [gestureRecording, setGestureRecording] = useState<ModulationTarget | null>(null);
+  const gestureRef = useRef<{ target: ModulationTarget; startedAt: number; durationMs: number;
+    startPosition: number; samples: { at: number; position: number }[]; timer: number; interval: number } | null>(null);
+  const knobPosition = useCallback((target: ModulationTarget) => {
+    const node = nodesRef.current.find(({ id }) => id === target.targetId);
+    const control = document.querySelector<HTMLInputElement>(
+      `.react-flow__node[data-id="${CSS.escape(target.targetId)}"] input[data-modulation-parameter="${target.parameter}"]`);
+    if (!control || !node) return undefined;
+    const value = control.valueAsNumber;
+    if (target.parameter === "sampleStart" || target.parameter === "sampleEnd") {
+      return node.data.duration > 0 ? Math.max(0, Math.min(1, value / node.data.duration)) : 0;
+    }
+    if (target.parameter === "attack" || target.parameter === "decay" || target.parameter === "envRelease") {
+      return parameterPosition(target.parameter, value * 1000);
+    }
+    if (target.parameter === "sustain") return Math.max(0, Math.min(1, value));
+    return parameterPosition(target.parameter, value);
+  }, []);
+  const finishGesture = useCallback(() => {
+    const gesture = gestureRef.current;
+    if (!gesture) return;
+    gestureRef.current = null;
+    window.clearTimeout(gesture.timer);
+    window.clearInterval(gesture.interval);
+    setGestureRecording(null);
+    const steps = gestureToSteps(gesture.samples, gesture.durationMs, gesture.startPosition, gestureSteps);
+    const settings: ModulatorSettings = { type: "pattern", bars: gestureBars, curve: "ramp", steps, bypass: false };
+    const existing = nodesRef.current.find(({ data }) => data.modulator?.type === "pattern"
+      && data.modulationTargets?.some((entry) => modulationTargetKey(entry) === modulationTargetKey(gesture.target)));
+    if (existing) {
+      editNodes((current) => current.map((node) => node.id === existing.id
+        ? { ...node, data: { ...node.data, modulator: settings } } : node));
+    } else {
+      const names = new Set(nodesRef.current.filter(({ data }) => data.modulator).map(({ data }) => data.sourceName));
+      let index = 1;
+      while (names.has(`Automation ${index}`)) index++;
+      const node = makeModulator({ id: crypto.randomUUID(), name: `Automation ${index}`,
+        position: placeCard(), settings });
+      editNodes((current) => appendCard(current,
+        { ...node, data: { ...node.data, modulationTargets: [gesture.target] } }));
+      revealCard(node.id);
+    }
+    setMessage(`Recorded ${parameterRegistry[gesture.target.parameter].label} movement — looping over ${gestureBars} bar.`);
+  }, [editNodes, makeModulator, placeCard, revealCard]);
+  const startGesture = useCallback((target: ModulationTarget) => {
+    if (operationInProgress.current || gestureRef.current) return;
+    const startPosition = knobPosition(target);
+    if (startPosition === undefined) { setMessage("That knob is not on screen to record."); return; }
+    const durationMs = gestureBars * 4 * 60_000 / masterBpmRef.current;
+    const gesture = { target, startedAt: performance.now(), durationMs, startPosition,
+      samples: [] as { at: number; position: number }[], timer: 0, interval: 0 };
+    gesture.interval = window.setInterval(() => {
+      const position = knobPosition(target);
+      if (position !== undefined) gesture.samples.push({ at: performance.now() - gesture.startedAt, position });
+    }, 30);
+    gesture.timer = window.setTimeout(finishGesture, durationMs);
+    gestureRef.current = gesture;
+    setGestureRecording(target);
+    setMessage(`Recording ${parameterRegistry[target.parameter].label} movement — drag the knob for one bar.`);
+  }, [finishGesture, knobPosition]);
 
   const addRecording = useCallback(async (file: File) => {
     if (!beginOperation("Preparing recording…")) { setMessage("The recording is ready. Choose Add recorded take when the current operation finishes."); return false; }
@@ -5312,7 +5514,7 @@ function Canvas() {
                 const type = event.currentTarget.value;
                 if (type === "Crossfader") return addCrossfader();
                 if (type === "Filter" || type === "EQ" || type === "Delay" || type === "Reverb" || type === "Ducker"
-                  || type === "Distortion" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Recorder" || type === "Synth" || type === "Shuffler" || type === "Granulator" || type === "Multitap" || type === "Bitcrush" || type === "Noisify") addEffect(type);
+                  || type === "Distortion" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Recorder" || type === "Synth" || type === "Shuffler" || type === "Granulator" || type === "Multitap" || type === "Bitcrush" || type === "Noisify" || type === "NoteEcho") addEffect(type);
               }}>
               <option value="" disabled hidden>Effect</option>
               <option value="Filter">Filter</option>
@@ -5333,6 +5535,7 @@ function Canvas() {
               <option value="Multitap">Multitap</option>
               <option value="Bitcrush">Bitcrush</option>
               <option value="Noisify">Noisify</option>
+              <option value="NoteEcho">NoteEcho</option>
             </select>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addPattern}>Chain</button>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addSequencer}>Sequencer</button>
@@ -5744,7 +5947,21 @@ function Canvas() {
           <button type="button" onClick={() => { addModulator("lfo", parameterMenu.target); closeParameterMenu(); }}>Add LFO</button>
           <button type="button" onClick={() => { addModulator("pattern", parameterMenu.target); closeParameterMenu(); }}>Add Automation</button>
         </>}
+        <button type="button" onClick={() => { startGesture(parameterMenu.target); closeParameterMenu(false); }}>Record movement</button>
+        {nodes.find(({ id }) => id === parameterMenu.target.targetId)?.data.midiCcBindings
+          ?.some((binding) => binding.parameter === parameterMenu.target.parameter)
+          ? <button type="button" onClick={() => { clearMidiCc(parameterMenu.target); closeParameterMenu(); }}>Clear MIDI CC</button>
+          : <button type="button" onClick={() => { startMidiLearn(parameterMenu.target); closeParameterMenu(false); }}>MIDI Learn CC</button>}
         <button type="button" onClick={() => closeParameterMenu()}>Cancel</button>
+      </div>}
+      {(gestureRecording || learningCc) && <div className="demo-banner" role="status">
+        <span>{gestureRecording
+          ? `Recording ${parameterRegistry[gestureRecording.parameter].label} movement — drag the knob…`
+          : `MIDI Learn: move a controller knob for ${parameterRegistry[learningCc!.parameter].label}…`}</span>
+        <button type="button" className="toolbar-button" onClick={() => {
+          if (gestureRecording) finishGesture();
+          else { learningCcRef.current = null; setLearningCc(null); }
+        }}>{gestureRecording ? "Stop" : "Cancel"}</button>
       </div>}
       {!demoDismissed && nodes.some((node) => node.id.startsWith("demo-")) && (
         <div className="demo-banner" role="note">

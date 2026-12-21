@@ -169,6 +169,10 @@ class EffectChannel implements MixerOutput {
     } else if (settings.type === "noisify") {
       this.noisify = createNoisify(context, settings);
       this.processor = this.noisify.input;
+    } else if (settings.type === "noteEcho") {
+      // Note processor: no audio DSP. A gain keeps the (unused) audio
+      // path harmless if a legacy route ever points at it.
+      this.processor = context.createGain();
     } else if (settings.type === "synth") {
       this.synth = createSynth(context);
       this.processor = this.synth.input;

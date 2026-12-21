@@ -1,7 +1,7 @@
 import { maxReverbPreDelay } from "./reverb";
 import { isCardColor, validBookmarks, type CardPresentation } from "./cardPresentation";
 
-export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "recorder" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "modulator";
+export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "recorder" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "noteEcho" | "modulator";
 
 type ParameterSpec = {
   label: string;
@@ -12,7 +12,7 @@ type ParameterSpec = {
   targets: readonly ParameterTarget[];
 };
 
-const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter", "eq", "resonator", "tape", "recorder", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify"] as const;
+const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter", "eq", "resonator", "tape", "recorder", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "noteEcho"] as const;
 export const parameterRegistry = {
   level: { label: "Level", min: -60, max: 6, scale: "linear", unit: "dB", targets: ["sound"] },
   pan: { label: "Pan", min: -1, max: 1, scale: "linear", unit: "", targets: ["sound"] },
@@ -85,6 +85,9 @@ export const parameterRegistry = {
   crushBits: { label: "Bits", min: 1, max: 16, scale: "linear", unit: "-bit", targets: ["bitcrush"] },
   noiseAmount: { label: "Amount", min: 0, max: 100, scale: "linear", unit: "%", targets: ["noisify"] },
   noiseColor: { label: "Color", min: 200, max: 16000, scale: "log", unit: "Hz", targets: ["noisify"] },
+  echoRepeats: { label: "Repeats", min: 1, max: 8, scale: "linear", unit: "", targets: ["noteEcho"] },
+  echoDecay: { label: "Decay", min: 10, max: 95, scale: "linear", unit: "%", targets: ["noteEcho"] },
+  echoTranspose: { label: "Transpose", min: -12, max: 12, scale: "linear", unit: "st", targets: ["noteEcho"] },
   outputGain: { label: "Gain", min: -24, max: 24, scale: "linear", unit: "dB", targets: effectTargets },
   lfoRate: { label: "Rate", min: 0.05, max: 20, scale: "log", unit: "Hz", targets: ["modulator"] },
   lfoDepth: { label: "Depth", min: 0, max: 100, scale: "linear", unit: "%", targets: ["modulator"] },
@@ -104,7 +107,7 @@ export const expandedParameters = new Set<ParameterId>([
   "synthAttack", "synthDecay", "synthSustain", "synthRelease", "synthBrightness",
   "shuffleChance", "shuffleReverse",
   "grainSize", "grainDensity", "grainPosition", "grainPitch",
-  "tapSpacing", "tapDecay", "crushRate", "crushBits", "noiseAmount", "noiseColor",
+  "tapSpacing", "tapDecay", "crushRate", "crushBits", "noiseAmount", "noiseColor", "echoRepeats", "echoDecay", "echoTranspose",
 ]);
 
 export type ParameterId = keyof typeof parameterRegistry;

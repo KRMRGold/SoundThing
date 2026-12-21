@@ -98,6 +98,9 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
     case "noisify":
       return { ...settings, ...base, amount: int(rng, 20, 95),
         color: Math.round(logRange(rng, 400, 14000) / 100) * 100, mix: int(rng, 50, 100) };
+    case "noteEcho":
+      return { ...settings, ...base, repeats: int(rng, 1, 6), decay: int(rng, 35, 85),
+        transpose: pick(rng, [-12, -7, -5, 0, 0, 0, 5, 7, 12]), dry: rng() < 0.75 };
     case "granulator":
       return { ...settings, ...base, size: int(rng, 40, 350), density: int(rng, 6, 40),
         position: int(rng, 100, 1500), pitch: pick(rng, [-12, -7, -5, 0, 0, 0, 5, 7, 12]),

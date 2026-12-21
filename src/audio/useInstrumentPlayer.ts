@@ -7,6 +7,7 @@ import { instrumentKeys, pitchBendRange, updateNoteInput } from "./noteInputFeed
 import type { SampleFades } from "./playback";
 import { modulationTargetKey } from "./modulation";
 import { readModulationFeedback } from "./modulationEngine";
+import type { NoteEchoSpec } from "./noteEcho";
 
 type Bank = ReturnType<typeof createInstrumentVoiceBank>;
 type Press = { note: number; gated: boolean; released: boolean; releases: (() => void)[] };
@@ -15,7 +16,8 @@ function heldNotes(held: Map<string, Press[]>) {
   return [...held.values()].flatMap((entries) => entries.map((entry) => entry.note));
 }
 
-export type InstrumentTarget = SampleFades & {
+export type EchoTarget = { echo?: NoteEchoSpec };
+export type InstrumentTarget = SampleFades & EchoTarget & {
   id: string;
   sourceId: string;
   sampleStart: number;
@@ -66,9 +68,11 @@ export function openInstrumentBank({ id, sourceId, instrument, fadeIn, fadeOut, 
   });
 }
 
-type PlayTarget = InstrumentTarget | DrumTarget;
+type PlayTarget = (InstrumentTarget | DrumTarget) & EchoTarget;
+export type { PlayTarget };
 
 function sameTargetShape(previous: PlayTarget, next: PlayTarget) {
+  if (JSON.stringify(previous.echo ?? null) !== JSON.stringify(next.echo ?? null)) return false;
   if (previous.id !== next.id || previous.sourceId !== next.sourceId || previous.volumeDb !== next.volumeDb
     || previous.sampleEnd !== next.sampleEnd) return false;
   if ("rack" in previous || "rack" in next) {
@@ -161,25 +165,45 @@ export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message:
     function start() {
       if ((press.gated && press.released) || busy.current || previousGeneration !== generation.current) return;
       for (const active of targets.current) {
-        try {
-          if ("rack" in active) {
-            if (padIndex < 0 || padIndex >= rackPadCount(active.rack)) continue;
-            const release = triggerDrumPad(active, padIndex, velocity);
-            if (release) press.releases.push(release);
-            continue;
+        // NoteEcho targets repeat: dry (immediate) plus decaying,
+        // optionally transposing repeats. Note-off cancels pending
+        // repeats and releases sounding ones via press.releases.
+        const echo = active.echo;
+        const first = echo && !echo.dry ? 1 : 0;
+        const last = echo ? echo.repeats : 0;
+        for (let repeat = first; repeat <= last; repeat++) {
+          const atNote = note + (echo ? echo.transpose * repeat : 0);
+          const atVelocity = velocity * (echo ? echo.decay ** repeat : 1);
+          const fire = () => {
+            if ((press.gated && press.released) || previousGeneration !== generation.current) return;
+            try {
+              if ("rack" in active) {
+                const index = padForMidiNote(atNote);
+                if (index < 0 || index >= rackPadCount(active.rack)) return;
+                const release = triggerDrumPad(active, index, atVelocity);
+                if (release && press.gated) press.releases.push(release);
+                return;
+              }
+              let bank = banks.current.get(active.id);
+              if (!bank) {
+                bank = openInstrumentBank(active);
+                bank.setPitchBend(bend.current);
+                banks.current.set(active.id, bank);
+              }
+              bank.setTempoRate(active.tempoRate ?? 1);
+              applyModulatedVoice(bank, active);
+              const voice = bank.noteOn(atNote,
+                1 - active.instrument.velocitySensitivity * (1 - atVelocity));
+              if (press.gated) press.releases.push(voice.release);
+            } catch (error) {
+              onError(error instanceof Error ? error.message : "The instrument could not play.");
+            }
+          };
+          if (!echo || repeat === 0) fire();
+          else {
+            const timer = window.setTimeout(fire, echo.delayMs * repeat);
+            if (press.gated) press.releases.push(() => window.clearTimeout(timer));
           }
-          let bank = banks.current.get(active.id);
-          if (!bank) {
-            bank = openInstrumentBank(active);
-            bank.setPitchBend(bend.current);
-            banks.current.set(active.id, bank);
-          }
-          bank.setTempoRate(active.tempoRate ?? 1);
-          applyModulatedVoice(bank, active);
-          const voice = bank.noteOn(note, 1 - active.instrument.velocitySensitivity * (1 - velocity));
-          if (press.gated) press.releases.push(voice.release);
-        } catch (error) {
-          onError(error instanceof Error ? error.message : "The instrument could not play.");
         }
       }
     }
