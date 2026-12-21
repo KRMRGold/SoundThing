@@ -87,8 +87,19 @@ export function startAdaptivePerformance() {
     requestAnimationFrame(tick);
     const delta = now - last;
     last = now;
-    // Hidden tab / long stall (dialog, tab switch): not load, reset.
-    if (document.hidden || delta > 250) {
+    // Hidden tab: rAF was paused, not load. A long visible stall IS load
+    // (or a dialog) — record it capped so the inspector's FPS stays honest
+    // under severe jank instead of dropping the slowest frames, but reset
+    // the tier window so one stall doesn't step the tier down.
+    if (document.hidden) {
+      windowStart = now;
+      frames = 0;
+      totalMs = 0;
+      return;
+    }
+    recentDeltas.push(Math.min(delta, 1000));
+    if (recentDeltas.length > 300) recentDeltas.shift();
+    if (delta > 250) {
       windowStart = now;
       frames = 0;
       totalMs = 0;
@@ -96,8 +107,6 @@ export function startAdaptivePerformance() {
     }
     frames += 1;
     totalMs += delta;
-    recentDeltas.push(delta);
-    if (recentDeltas.length > 300) recentDeltas.shift();
     if (now - windowStart < 1000 || frames < 10) return;
     const average = totalMs / frames;
     windowStart = now;

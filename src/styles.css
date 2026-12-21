@@ -690,11 +690,11 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .setting-row output { color: #c9b7a6; font-size: 9px; text-align: right; font-variant-numeric: tabular-nums; }
 .statusbar {
   min-height: 29px; flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center;
-  gap: 9px; padding: 4px 15px; color: #a39a90; border-top: 1px solid #2b2723; background: #171513; font-size: 9px;
+  gap: 7px; padding: 4px 12px; color: #a39a90; border-top: 1px solid #2b2723; background: #171513; font-size: 9px;
   position: relative; z-index: 2;
 }
 .master-meter { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
-.master-meter-track { width: clamp(34px, 5vw, 84px); height: 6px; overflow: hidden; background: #352e26; border-radius: 3px; }
+.master-meter-track { width: clamp(34px, 3.5vw, 56px); height: 6px; overflow: hidden; background: #352e26; border-radius: 3px; }
 .master-meter-track span { height: 100%; display: block; background: #86aa8f; border-radius: inherit; }
 .clip-indicator { border: 1px solid #59473c; background: #2f2520; color: #c4ada0; padding: 1px 4px; border-radius: 4px; }
 .clip-indicator[data-clipped="true"] { background: #8e3c2d; border-color: #ec927e; color: #fff1e8; }
@@ -703,7 +703,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .master-limiter-ceiling output { min-width: 34px; font-variant-numeric: tabular-nums; }
 .master-limiter-toggle { min-width: 58px; flex-shrink: 0; }
 .master-limiter-toggle[aria-pressed="true"] { color: #c3e2cc; border-color: #66826d; background: #25342a; }
-.master-limiter-ceiling .range-slider { width: 72px; }
+.master-limiter-ceiling .range-slider { width: 54px; }
 .master-limiter-reduction { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .master-limiter-reduction[data-active="false"] { visibility: hidden; }
 .master-eq-wrap { position: relative; display: inline-flex; flex-shrink: 0; }
@@ -763,7 +763,6 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .pad-options form { grid-template-columns: 1fr auto; grid-column: 1/-1; width: 100%; }
 .pad-options label { display: flex; align-items: center; gap: 4px; font-size: 11px; }
 .pad-options button { white-space: normal; }
-.app-shell.has-live-strip .status-toast { bottom: 145px; }
 .live-pads .pad-launch span:first-child { min-width: 0; }
 .live-pads .pad-launch { grid-template-columns: minmax(0,1fr); }
 /* Compact Chain fields: hide native increment arrows (Firefox crowds
@@ -802,14 +801,14 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .blend-groups fieldset { min-width: 0; margin: 0; padding: 6px; border: 1px solid var(--design-border); border-radius: 6px; }
 .blend-groups label { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
 .status-toast {
-  position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 70;
+  position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 70;
   max-width: min(560px, calc(100vw - 32px)); padding: 8px 14px; border-radius: 9px;
   border: 1px solid #51453a; background: rgba(33, 28, 23, .97); color: #e9e1d8;
   font-size: 12px; text-align: center; overflow-wrap: anywhere; pointer-events: none;
   box-shadow: 0 12px 35px rgb(0 0 0 / .45);
 }
 .tempo-offer {
-  position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 71;
+  position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 71;
   display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 6px;
   max-width: min(780px, calc(100vw - 32px)); padding: 8px 12px; border-radius: 9px;
   border: 1px solid #51453a; background: rgba(33, 28, 23, .97); color: #e9e1d8;
@@ -1526,9 +1525,9 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .app-shell.has-live-strip .demo-banner { visibility: hidden; }
 .demo-banner .toolbar-button { flex: none; }
 @media (max-width: 700px) {
-  .app-shell .demo-banner { width: calc(100vw - 24px); bottom: 80px; border-radius: 10px; font-size: 11px; }
+  .app-shell .demo-banner { width: calc(100vw - 24px); border-radius: 10px; font-size: 11px; }
 }
-.demo-banner { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); z-index: 55; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); border: 1px solid var(--design-border, #4a4038); border-radius: 999px; background: var(--design-panel, #211c18); color: var(--design-text, #e8ddd2); padding: 7px 8px 7px 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); font-size: 13px; }
+.demo-banner { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 55; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); border: 1px solid var(--design-border, #4a4038); border-radius: 999px; background: var(--design-panel, #211c18); color: var(--design-text, #e8ddd2); padding: 7px 8px 7px 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); font-size: 13px; }
 
 /* Drum rack A1 layout: pads left, ADSR + pad controls right, groove bottom. */
 .sound-thing.drum-rack { --card-width: calc(var(--design-width, 530px) + 270px + 4 * (var(--design-padWidth, 86px) - 86px) + 3 * var(--design-padGap, 0px) + 2 * (var(--design-padding, 9px) - 9px)); }
@@ -1564,7 +1563,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 /* Adaptive performance: shadows kept until the last tier. */
 html[data-perf-tier="3"] .sound-thing { box-shadow: none; }
 html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0 0 0 1px var(--card-tint, var(--design-selectedCard,#c99a75)); }
-.perf-indicator { white-space: nowrap; font-size: 12px; opacity: .85; }
+.perf-indicator { white-space: nowrap; font-size: 12px; opacity: .85; min-width: 100px; padding-inline: 8px; text-align: center; }
 
 /* Playground recent chrome: top/bottom bars, toast, Files/Settings panels,
    master EQ, overview tile, steps and input meters preview the workspace

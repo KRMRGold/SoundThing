@@ -31,7 +31,7 @@ export function PerformanceInspector({ cards, onClose }: { cards: InspectorCard[
     <ol className="perf-card-list">
       {ranked.slice(0, 12).map(card => <li key={card.id} data-perf-card={card.name}>
         <span>{card.name}</span><span>{card.kind}{card.bypassed ? " · bypassed" : card.playing ? " · playing" : ""}</span>
-        <span>≈{card.estimateMs.toFixed(2)}ms · {card.domNodes} nodes{card.canvases ? ` · ${card.canvases} canvas` : ""}</span>
+        <span>≈{card.estimateMs.toFixed(2)}ms · {card.domNodes ? `${card.domNodes} nodes` : "off-screen"}{card.canvases ? ` · ${card.canvases} canvas` : ""}</span>
       </li>)}
     </ol>
     <p>Per-card ms is an estimate (processor weight + measured DOM/canvas size) for ranking expensive cards — browsers don't expose per-card audio CPU. FPS/frame are measured live, production included.</p>

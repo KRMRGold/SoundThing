@@ -10,6 +10,13 @@ test("adaptive performance throttles visuals under load and recovers", async ({ 
   await readyCanvas(page);
   const indicator = page.locator(".perf-indicator");
   await expect(indicator).toHaveText("Perf");
+  // The tier label must not resize the footer: a wider "Perf · Reduced"
+  // used to wrap it to two rows, shrinking the canvas and sliding the
+  // transport under the demo banner (hosted CI #379-#382).
+  const footerHeight = async () => (await page.locator("footer.statusbar").boundingBox())!.height;
+  const indicatorWidth = async () => (await indicator.boundingBox())!.width;
+  const heightBefore = await footerHeight();
+  const widthBefore = await indicatorWidth();
 
   await page.evaluate(() => {
     const w = window as unknown as { __loadStop?: boolean };
@@ -27,6 +34,8 @@ test("adaptive performance throttles visuals under load and recovers", async ({ 
   await expect(indicator).toContainText(/Perf · (Reduced|Low|Minimal)/);
   const tier = await page.evaluate(() => document.documentElement.dataset.perfTier);
   expect(Number(tier)).toBeGreaterThan(0);
+  expect(await footerHeight()).toBe(heightBefore);
+  expect(await indicatorWidth()).toBe(widthBefore);
 
   // Settings shows the tier and Off restores full refresh immediately.
   await page.evaluate(() => { (window as unknown as { __loadStop?: boolean }).__loadStop = true; });

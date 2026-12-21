@@ -15,11 +15,18 @@ const processorWeight: Record<string, number> = {
   ducker: 0.2, filter: 0.15, rack: 0.4, chain: 0.2, sequencer: 0.2,
   modulator: 0.1, sound: 0.25,
 };
+// Filter cards carry their filter type as kind (lowpass/comb/…).
+const filterKinds = new Set(["lowpass", "highpass", "bandpass", "notch", "allpass", "lowshelf", "highshelf", "peaking", "comb", "formant"]);
+// Only these kinds have a visualizer Pause visualizers actually throttles
+// (waveform playhead, modulation cursor, EQ spectrum, limiter visual).
+const visualKinds = new Set(["sound", "modulator", "eq", "limiter"]);
 export function estimateCardCost(card: CardCostInput): CardCost {
-  const processor = card.bypassed ? 0.02 : (processorWeight[card.kind] ?? 0.2) * (card.playing || card.kind !== "sound" ? 1 : 0.3);
+  const kind = filterKinds.has(card.kind) ? "filter" : card.kind;
+  const processor = card.bypassed ? 0.02 : (processorWeight[kind] ?? 0.2) * (card.playing || kind !== "sound" ? 1 : 0.3);
   const render = card.domNodes / 900 + card.canvases * 0.06;
-  const visualSavingMs = card.visual ? 0.12 + card.canvases * 0.06 : 0;
-  return { ...card, estimateMs: processor + render, visualSavingMs };
+  const visual = card.visual && visualKinds.has(kind);
+  const visualSavingMs = visual ? 0.12 + card.canvases * 0.06 : 0;
+  return { ...card, kind, visual, estimateMs: processor + render, visualSavingMs };
 }
 export function rankCards(cards: CardCostInput[]): CardCost[] {
   return cards.map(estimateCardCost).sort((a, b) => b.estimateMs - a.estimateMs);

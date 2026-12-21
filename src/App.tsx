@@ -5931,6 +5931,64 @@ function Canvas() {
           <p>Removes unused browser-stored audio only. Current cards, saved workspaces and undo history are kept. Does not save or download a project.</p>
         </section>
       </aside>}
+      {/* Banner/toast/tempo offer anchor inside the workspace (absolute,
+          above whatever strip/footer sits below it) instead of fixed
+          viewport offsets: a wrapped two-row footer used to slide under
+          the fixed demo banner, which then covered the Record button. */}
+      {(gestureRecording || learningCc) && <div className="demo-banner" role="status">
+        <span>{gestureRecording
+          ? `Recording ${parameterRegistry[gestureRecording.parameter].label} movement — drag the knob…`
+          : `MIDI Learn: move a controller knob for ${parameterRegistry[learningCc!.parameter].label}…`}</span>
+        <button type="button" className="toolbar-button" onClick={() => {
+          if (gestureRecording) finishGesture();
+          else { learningCcRef.current = null; setLearningCc(null); }
+        }}>{gestureRecording ? "Stop" : "Cancel"}</button>
+      </div>}
+      {!demoDismissed && nodes.some((node) => node.id.startsWith("demo-")) && (
+        <div className="demo-banner" role="note">
+          <span>Demo project — press ▶ Play for the full mix or launch Intro in Scenes.</span>
+          <button type="button" className="toolbar-button" onClick={() => {
+            editNodes((current) => current.filter((node) => !node.id.startsWith("demo-")));
+            setScenes((current) => current.filter((scene) =>
+              !scene.cards.some((id) => id.startsWith("demo-"))));
+            setDemoDismissed(true);
+          }}>Clear demo</button>
+          <button type="button" className="toolbar-button" aria-label="Dismiss demo banner"
+            onClick={() => setDemoDismissed(true)}>×</button>
+        </div>
+      )}
+      {(busy ?? message) && <div className="status-toast" role="status">{busy ?? message}</div>}
+      {tempoOffer && <div className="tempo-offer" role="group" aria-label="First take tempo">
+        <span>First take ≈ <strong>{tempoOffer.bpm} BPM</strong> ({tempoOffer.beats} beats). Audition:</span>
+        {firstTakeCandidates(tempoOffer.bpm).map((candidate) => (
+          <button key={candidate.label} type="button" className="toolbar-button click-toggle"
+            aria-label={`Audition ${candidate.bpm} BPM`} aria-pressed={tempoOffer.audition === candidate.bpm}
+            title="Click against the take without changing it or the master clock"
+            onClick={() => {
+              stopTempoAudition();
+              if (tempoOffer.audition === candidate.bpm) {
+                setTempoOffer({ ...tempoOffer, audition: undefined });
+                return;
+              }
+              const card = nodesRef.current.find((node) => node.id === tempoOffer.cardId)?.data;
+              const loopSeconds = card ? card.sampleEnd - card.sampleStart : tempoOffer.beats * 60 / tempoOffer.bpm;
+              tempoAuditionStop.current = startTempoAudition(candidate.bpm, loopSeconds,
+                getSoundThingPlayhead(tempoOffer.cardId) ?? 0);
+              setTempoOffer({ ...tempoOffer, audition: candidate.bpm });
+            }}>{candidate.label} · {candidate.bpm}</button>
+        ))}
+        <button type="button" className="toolbar-button tempo-offer-set"
+          onClick={() => {
+            const bpm = tempoOffer.audition ?? tempoOffer.bpm;
+            stopTempoAudition();
+            updateTempo(tempoOffer.cardId, { originalBpm: bpm, sync: "off", quantize: "none" });
+            applyMasterBpm(bpm);
+            setTempoOffer(null);
+            setMessage(`Master tempo set to ${bpm} BPM from the first take.`);
+          }}>Set master {tempoOffer.audition ?? tempoOffer.bpm} BPM</button>
+        <button type="button" className="toolbar-button"
+          onClick={() => { stopTempoAudition(); setTempoOffer(null); }}>Keep {masterBpm} BPM</button>
+      </div>}
       </div>
       {downloadSuggestion !== undefined && <ProjectDownloadDialog suggestion={downloadSuggestion}
         onCancel={() => setDownloadSuggestion(undefined)} onDownload={(filename) => {
@@ -5954,28 +6012,6 @@ function Canvas() {
           : <button type="button" onClick={() => { startMidiLearn(parameterMenu.target); closeParameterMenu(false); }}>MIDI Learn CC</button>}
         <button type="button" onClick={() => closeParameterMenu()}>Cancel</button>
       </div>}
-      {(gestureRecording || learningCc) && <div className="demo-banner" role="status">
-        <span>{gestureRecording
-          ? `Recording ${parameterRegistry[gestureRecording.parameter].label} movement — drag the knob…`
-          : `MIDI Learn: move a controller knob for ${parameterRegistry[learningCc!.parameter].label}…`}</span>
-        <button type="button" className="toolbar-button" onClick={() => {
-          if (gestureRecording) finishGesture();
-          else { learningCcRef.current = null; setLearningCc(null); }
-        }}>{gestureRecording ? "Stop" : "Cancel"}</button>
-      </div>}
-      {!demoDismissed && nodes.some((node) => node.id.startsWith("demo-")) && (
-        <div className="demo-banner" role="note">
-          <span>Demo project — press ▶ Play for the full mix or launch Intro in Scenes.</span>
-          <button type="button" className="toolbar-button" onClick={() => {
-            editNodes((current) => current.filter((node) => !node.id.startsWith("demo-")));
-            setScenes((current) => current.filter((scene) =>
-              !scene.cards.some((id) => id.startsWith("demo-"))));
-            setDemoDismissed(true);
-          }}>Clear demo</button>
-          <button type="button" className="toolbar-button" aria-label="Dismiss demo banner"
-            onClick={() => setDemoDismissed(true)}>×</button>
-        </div>
-      )}
       {shortcutsOpen && (
         <div className="shortcuts-backdrop" onClick={() => setShortcutsOpen(false)}>
           <div className="shortcuts-panel" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts"
@@ -6016,38 +6052,6 @@ function Canvas() {
           </div>
         </div>
       )}
-      {(busy ?? message) && <div className="status-toast" role="status">{busy ?? message}</div>}
-      {tempoOffer && <div className="tempo-offer" role="group" aria-label="First take tempo">
-        <span>First take ≈ <strong>{tempoOffer.bpm} BPM</strong> ({tempoOffer.beats} beats). Audition:</span>
-        {firstTakeCandidates(tempoOffer.bpm).map((candidate) => (
-          <button key={candidate.label} type="button" className="toolbar-button click-toggle"
-            aria-label={`Audition ${candidate.bpm} BPM`} aria-pressed={tempoOffer.audition === candidate.bpm}
-            title="Click against the take without changing it or the master clock"
-            onClick={() => {
-              stopTempoAudition();
-              if (tempoOffer.audition === candidate.bpm) {
-                setTempoOffer({ ...tempoOffer, audition: undefined });
-                return;
-              }
-              const card = nodesRef.current.find((node) => node.id === tempoOffer.cardId)?.data;
-              const loopSeconds = card ? card.sampleEnd - card.sampleStart : tempoOffer.beats * 60 / tempoOffer.bpm;
-              tempoAuditionStop.current = startTempoAudition(candidate.bpm, loopSeconds,
-                getSoundThingPlayhead(tempoOffer.cardId) ?? 0);
-              setTempoOffer({ ...tempoOffer, audition: candidate.bpm });
-            }}>{candidate.label} · {candidate.bpm}</button>
-        ))}
-        <button type="button" className="toolbar-button tempo-offer-set"
-          onClick={() => {
-            const bpm = tempoOffer.audition ?? tempoOffer.bpm;
-            stopTempoAudition();
-            updateTempo(tempoOffer.cardId, { originalBpm: bpm, sync: "off", quantize: "none" });
-            applyMasterBpm(bpm);
-            setTempoOffer(null);
-            setMessage(`Master tempo set to ${bpm} BPM from the first take.`);
-          }}>Set master {tempoOffer.audition ?? tempoOffer.bpm} BPM</button>
-        <button type="button" className="toolbar-button"
-          onClick={() => { stopTempoAudition(); setTempoOffer(null); }}>Keep {masterBpm} BPM</button>
-      </div>}
       {historyView !== null && <MixHistoryPanel snapshot={historyView} refresh={() => setHistoryView(captureMix())}
         close={() => setHistoryView(null)} disabled={busy !== null} onRecorded={addRecording}
         onDragFile={startFileDrag} onDragEnd={() => { folderDrag.current = null; }} />}
