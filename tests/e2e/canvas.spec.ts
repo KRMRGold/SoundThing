@@ -268,7 +268,25 @@ test("waveform, settings and transport interactions stay inside the sound card",
   // #367-#371, while the same test passes locally); Enter on the focused
   // button cannot be swallowed by node drag/selection handling.
   await card.getByRole("button", { name: "Play", exact: true }).press("Enter");
-  await expect(card.getByRole("button", { name: "Pause", exact: true })).toBeVisible({ timeout: 15_000 });
+  try {
+    await expect(card.getByRole("button", { name: "Pause", exact: true })).toBeVisible({ timeout: 15_000 });
+  } catch {
+    // Hosted CI fails here deterministically while local runs pass; name
+    // the actual state (busy toast, engine, overview, zoom) in the
+    // failure instead of a bare "Pause not found".
+    const diagnostic = await page.evaluate(() => ({
+      toast: document.querySelector(".status-toast")?.textContent ?? null,
+      inert: document.querySelector(".react-flow")?.hasAttribute("inert") ?? null,
+      overviewTiles: document.querySelectorAll(".card-overview").length,
+      viewport: (document.querySelector(".react-flow__viewport") as HTMLElement | null)?.style.transform ?? null,
+      transport: [...document.querySelectorAll(".react-flow__node .transport-strip button")]
+        .map((button) => button.textContent),
+      engine: window.__soundthingTest?.inspectEngine() ?? null,
+      audioState: window.__soundthingTest?.context.state ?? null,
+      sampleRate: window.__soundthingTest?.context.sampleRate ?? null,
+    }));
+    throw new Error(`Play did not start playback: ${JSON.stringify(diagnostic)}`);
+  }
   await card.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(card.getByRole("button", { name: "Play", exact: true })).toBeVisible();
   expect(await translations(nodes)).toEqual(before);

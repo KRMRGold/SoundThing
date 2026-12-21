@@ -2030,7 +2030,12 @@ function Canvas() {
   }, [releaseAll]);
 
   const play = useCallback(async (id: string, sourceId: string, settings: PlaybackSettings, tempo?: SampleTempo, startAt?: { offset?: number; fadeIn?: number }) => {
-    if (operationInProgress.current) return;
+    if (operationInProgress.current) {
+      // Never a silent no-op: if an operation is somehow stuck, Play
+      // says so instead of looking broken.
+      setMessage("Another operation is still finishing — press Play again in a moment.");
+      return;
+    }
     try {
       const liveStart = readModulationFeedback(modulationTargetKey({ targetId: id, parameter: "sampleStart" }));
       const liveEnd = readModulationFeedback(modulationTargetKey({ targetId: id, parameter: "sampleEnd" }));
@@ -3666,7 +3671,14 @@ function Canvas() {
         paused: false,
       },
     }));
-    editNodes((current) => [...current.map((node) => node.selected ? { ...node, selected: false } : node), ...copies]);
+    // Place each copy in open space (like single duplicate): copies at
+    // +48px overlap their originals, and measured-card separation then
+    // shoves the originals aside — far enough to leave the viewport,
+    // where virtualization culls them (CI mixHistory count 3 of 4).
+    editNodes((current) => copies.reduce(
+      (nodes, copy) => appendCard(nodes, copy),
+      current.map((node) => node.selected ? { ...node, selected: false } : node),
+    ));
   }, [editNodes]);
 
   const duplicate = useCallback((id: string, keepSettings = false) => {

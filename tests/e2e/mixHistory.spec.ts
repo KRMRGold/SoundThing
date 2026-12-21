@@ -34,7 +34,11 @@ test("recover and play a recent selection, duplicate a selection and undo", asyn
   await page.keyboard.press("Control+a");
   await expect(page.locator(".react-flow__node.selected")).toHaveCount(2);
   await result.getByRole("button", { name: "Duplicate with settings" }).click();
+  // Copies land in open space beside the originals, which can be
+  // off-viewport and virtualized out of the DOM; fit before counting.
+  await page.getByRole("button", { name: "Fit View" }).click();
   await expect(page.locator(".sample-card")).toHaveCount(4);
   await page.keyboard.press("Control+z");
+  await page.getByRole("button", { name: "Fit View" }).click();
   await expect(page.locator(".sample-card")).toHaveCount(2);
 });
