@@ -137,6 +137,7 @@ import { defaultRecorder, tapeLengthSeconds } from "./audio/recorder";
 import SynthCard from "./components/SynthCard";
 import { analyzeSampleToSynth, defaultSynth } from "./audio/synth";
 import { noteName } from "./audio/resonator";
+import { firstTakeCandidates, inferFirstTakeTempo, startTempoAudition } from "./audio/firstTakeTempo";
 import { defaultEq, defaultMasterEq, type EqSettings } from "./audio/eq";
 import { defaultCompressor, defaultDistortion, defaultLimiter, defaultMasterLimiter, type MasterLimiterSettings } from "./audio/dynamics";
 import { setMasterLimiter } from "./audio/masterLimiter";
@@ -1288,6 +1289,17 @@ function Canvas() {
     return () => { for (const timer of retries.values()) window.clearTimeout(timer); retries.clear(); };
   }, []);
   const [message, setMessage] = useState("");
+  // Idea 2: first take sets tempo. Offer state + audition click cleanup;
+  // eligibility is decided when recording starts (empty transport, free
+  // manual take, no count-in) so a running set is never re-clocked.
+  const [tempoOffer, setTempoOffer] = useState<{ cardId: string; bpm: number; beats: number; audition?: number } | null>(null);
+  const tempoAuditionStop = useRef<(() => void) | null>(null);
+  const firstTakeEligible = useRef<string | null>(null);
+  const stopTempoAudition = useCallback(() => {
+    tempoAuditionStop.current?.();
+    tempoAuditionStop.current = null;
+  }, []);
+  useEffect(() => stopTempoAudition, [stopTempoAudition]);
   // Bumped when a lazy source finishes decoding so its card re-renders with
   // the full waveform instead of the persisted peaks.
   const [decodedVersion, setDecodedVersion] = useState(0);
@@ -1953,6 +1965,20 @@ function Canvas() {
     }
     if (!stored) return false;
     if (!take.resample) await play(id, stored.audio.sourceId, stored.settings, take.tempo);
+    // First free take on an empty transport: offer its inferred tempo.
+    // Nothing changes until Alex picks a reading; audition only clicks.
+    if (firstTakeEligible.current === id && !take.tempo && !take.resample) {
+      firstTakeEligible.current = null;
+      const decoded = getDecodedAudio(stored.audio.sourceId);
+      const inferred = decoded && inferFirstTakeTempo(
+        Array.from({ length: decoded.numberOfChannels }, (_, channel) => decoded.getChannelData(channel)),
+        decoded.sampleRate);
+      const stillEmpty = !nodesRef.current.some((node) => node.id !== id
+        && (node.data.playing || node.data.paused || node.data.patternCells !== undefined));
+      if (inferred && stillEmpty && Math.abs(inferred.bpm - masterBpmRef.current) > 0.5) {
+        setTempoOffer({ cardId: id, bpm: inferred.bpm, beats: inferred.beats });
+      }
+    }
     return true;
   }, [beginOperation, editNodes, finishOperation, play]);
 
@@ -1971,8 +1997,15 @@ function Canvas() {
     }
     cancelMidiLearning();
     setMessage("");
+    stopTempoAudition();
+    setTempoOffer(null);
+    const freeTake = !("overdubId" in settings) && !("padIndex" in settings)
+      && settings.bars === 0 && settings.source !== "resample" && !countInRef.current;
+    const emptyTransport = !nodesRef.current.some((node) =>
+      node.data.playing || node.data.paused || node.data.patternCells !== undefined);
+    firstTakeEligible.current = freeTake && emptyTransport ? id : null;
     await startLoopCapture(id, "overdubId" in settings || "padIndex" in settings ? settings : { ...settings, countIn: countInRef.current });
-  }, [cancelMidiLearning, captureActive, startLoopCapture]);
+  }, [cancelMidiLearning, captureActive, startLoopCapture, stopTempoAudition]);
 
   const overdub = useCallback(async (id: string) => {
     const before = nodesRef.current.find(node => node.id === id)?.data;
@@ -5506,6 +5539,37 @@ function Canvas() {
         </div>
       )}
       {(busy ?? message) && <div className="status-toast" role="status">{busy ?? message}</div>}
+      {tempoOffer && <div className="tempo-offer" role="group" aria-label="First take tempo">
+        <span>First take ≈ <strong>{tempoOffer.bpm} BPM</strong> ({tempoOffer.beats} beats). Audition:</span>
+        {firstTakeCandidates(tempoOffer.bpm).map((candidate) => (
+          <button key={candidate.label} type="button" className="toolbar-button click-toggle"
+            aria-label={`Audition ${candidate.bpm} BPM`} aria-pressed={tempoOffer.audition === candidate.bpm}
+            title="Click against the take without changing it or the master clock"
+            onClick={() => {
+              stopTempoAudition();
+              if (tempoOffer.audition === candidate.bpm) {
+                setTempoOffer({ ...tempoOffer, audition: undefined });
+                return;
+              }
+              const card = nodesRef.current.find((node) => node.id === tempoOffer.cardId)?.data;
+              const loopSeconds = card ? card.sampleEnd - card.sampleStart : tempoOffer.beats * 60 / tempoOffer.bpm;
+              tempoAuditionStop.current = startTempoAudition(candidate.bpm, loopSeconds,
+                getSoundThingPlayhead(tempoOffer.cardId) ?? 0);
+              setTempoOffer({ ...tempoOffer, audition: candidate.bpm });
+            }}>{candidate.label} · {candidate.bpm}</button>
+        ))}
+        <button type="button" className="toolbar-button tempo-offer-set"
+          onClick={() => {
+            const bpm = tempoOffer.audition ?? tempoOffer.bpm;
+            stopTempoAudition();
+            updateTempo(tempoOffer.cardId, { originalBpm: bpm, sync: "off", quantize: "none" });
+            applyMasterBpm(bpm);
+            setTempoOffer(null);
+            setMessage(`Master tempo set to ${bpm} BPM from the first take.`);
+          }}>Set master {tempoOffer.audition ?? tempoOffer.bpm} BPM</button>
+        <button type="button" className="toolbar-button"
+          onClick={() => { stopTempoAudition(); setTempoOffer(null); }}>Keep {masterBpm} BPM</button>
+      </div>}
       {historyView !== null && <MixHistoryPanel snapshot={historyView} refresh={() => setHistoryView(captureMix())}
         close={() => setHistoryView(null)} disabled={busy !== null} onRecorded={addRecording}
         onDragFile={startFileDrag} onDragEnd={() => { folderDrag.current = null; }} />}

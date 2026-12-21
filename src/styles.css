@@ -817,6 +817,14 @@ details.card-output .output-options label { display: flex; align-items: center; 
   font-size: 12px; text-align: center; overflow-wrap: anywhere; pointer-events: none;
   box-shadow: 0 12px 35px rgb(0 0 0 / .45);
 }
+.tempo-offer {
+  position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 71;
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 6px;
+  max-width: min(780px, calc(100vw - 32px)); padding: 8px 12px; border-radius: 9px;
+  border: 1px solid #51453a; background: rgba(33, 28, 23, .97); color: #e9e1d8;
+  font-size: 12px; box-shadow: 0 12px 35px rgb(0 0 0 / .45);
+}
+.tempo-offer-set { border-color: #a6e0c7; color: #a6e0c7; }
 .storage-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 12px; }
 .storage-protection-button { white-space: nowrap; flex-shrink: 0; }
 .storage-warning {

@@ -145,7 +145,9 @@ The waveform stays still while you work. Scroll to zoom, drag to select, then **
 2. Select **SoundThing mix** to capture what is playing, or **Mic / audio input** to record a new part while the current loops keep playing.
 3. Choose **Manual**, click **Start loop recording**, and finish with **Stop and loop**. For a synced take, choose **1**, **2**, **4**, or **8 bars** and click **Arm loop**. Recording starts on the next bar and finishes automatically.
 
-The same card begins looping as soon as SoundThing prepares the take. **Cancel take** leaves it blank. Undo restores the blank card after a successful recording. Fixed takes follow the master clock. You can save both kinds of recorded loop like any other sound card.
+The same card begins looping as soon as SoundThing prepares the take.
+
+**First take sets tempo:** if nothing else is playing and you record a free **Manual** take with no count-in, SoundThing listens to the take's pulse and offers its inferred BPM (for example "First take ≈ 98 BPM (8 beats)"). **½× / 1× / 2×** audition each reading as monitor clicks aligned to the looping take, without changing the take or the master clock. **Set master** applies the chosen reading to the master BPM and the card's own tempo, so the loop sits on the grid at its recorded speed. **Keep** leaves the clock alone. Takes recorded over a playing set, fixed-bar takes and count-in takes never offer this, so a running set is never re-clocked. **Cancel take** leaves it blank. Undo restores the blank card after a successful recording. Fixed takes follow the master clock. You can save both kinds of recorded loop like any other sound card.
 
 To flatten a performance, add **Sound**, open **Record** and choose **Resample master (WAV)** as the loop input. Choose manual or a bar count and start the take. With manual length, use **Stop and save**. The new loop contains the mix after master EQ and limiting. It starts stopped so it won't double the live mix. Playing it through the same master settings applies them again.
 
