@@ -383,7 +383,7 @@ Define event identity, pitch/velocity/duration, note-on/off ownership, fan-out, 
 
 ### Note processing and expanded audio routing
 
-- Add composable musical event processors using the typed note/trigger graph: arpeggiator, chord generation, scale quantization, transposition, strumming, note repeat and velocity manipulation. Support applicable automation/MIDI controls and explicit timing/clock semantics. Verify note-off ownership, repeated notes, polyphony, cancellation and loop prevention.
+- Add composable musical event processors using the typed note/trigger graph: arpeggiator, chord generation, scale quantization, transposition, strumming, note repeat and velocity manipulation. **Shipped (0.214 NoteEcho repeat/transpose; 0.230 Arp/Chord/Scale note FX card, format 80)** — strumming/velocity manipulation remain open. Support applicable automation/MIDI controls and explicit timing/clock semantics. Verify note-off ownership, repeated notes, polyphony, cancellation and loop prevention.
 - Extend audio routing beyond the current single-output chain to optional parallel paths and sends/returns, with independent send levels and clear source/destination identity. Support mixer and bus cards to sum/control multiple signals, and shared effects, parallel compression and layered instruments. Preserve existing simple routing behavior for users who do not need multiple paths.
 - Provide stereo pan and width controls where meaningful, with predictable mono/stereo handling. Consider signal gain, clipping, dry/wet duplication, shared-effect behavior, latency compensation and feedback prevention when designing parallel routing. Keep audio routing, event connections and parameter modulation semantically distinct.
 

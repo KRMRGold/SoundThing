@@ -8,6 +8,7 @@ import type { SampleFades } from "./playback";
 import { modulationTargetKey } from "./modulation";
 import { readModulationFeedback } from "./modulationEngine";
 import type { NoteEchoSpec } from "./noteEcho";
+import { playTransformedNote, type NoteFxSpec } from "./noteFx";
 
 type Bank = ReturnType<typeof createInstrumentVoiceBank>;
 type Press = { note: number; gated: boolean; released: boolean; releases: (() => void)[] };
@@ -16,7 +17,7 @@ function heldNotes(held: Map<string, Press[]>) {
   return [...held.values()].flatMap((entries) => entries.map((entry) => entry.note));
 }
 
-export type EchoTarget = { echo?: NoteEchoSpec };
+export type EchoTarget = { echo?: NoteEchoSpec; fx?: NoteFxSpec[] };
 export type InstrumentTarget = SampleFades & EchoTarget & {
   id: string;
   sourceId: string;
@@ -73,6 +74,7 @@ export type { PlayTarget };
 
 function sameTargetShape(previous: PlayTarget, next: PlayTarget) {
   if (JSON.stringify(previous.echo ?? null) !== JSON.stringify(next.echo ?? null)) return false;
+  if (JSON.stringify(previous.fx ?? null) !== JSON.stringify(next.fx ?? null)) return false;
   if (previous.id !== next.id || previous.sourceId !== next.sourceId || previous.volumeDb !== next.volumeDb
     || previous.sampleEnd !== next.sampleEnd) return false;
   if ("rack" in previous || "rack" in next) {
@@ -179,28 +181,33 @@ export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message:
           const atVelocity = velocity * (echo ? echo.decay ** repeat : 1);
           const fire = () => {
             if ((press.gated && press.released) || previousGeneration !== generation.current) return;
-            try {
-              if ("rack" in active) {
-                const index = padForMidiNote(atNote);
-                if (index < 0 || index >= rackPadCount(active.rack)) return;
-                const release = triggerDrumPad(active, index, atVelocity);
-                if (release && press.gated) press.releases.push(release);
-                return;
+            // Note FX transform (arp/chord/scale) between the echo
+            // repeat and the voice; cleanup releases transformed
+            // notes and stops a held arp on note-off.
+            const cleanup = playTransformedNote(active.fx, atNote, atVelocity, (fxNote, fxVelocity) => {
+              try {
+                if ("rack" in active) {
+                  const index = padForMidiNote(fxNote);
+                  if (index < 0 || index >= rackPadCount(active.rack)) return undefined;
+                  return triggerDrumPad(active, index, fxVelocity);
+                }
+                let bank = banks.current.get(active.id);
+                if (!bank) {
+                  bank = openInstrumentBank(active);
+                  bank.setPitchBend(bend.current);
+                  banks.current.set(active.id, bank);
+                }
+                bank.setTempoRate(active.tempoRate ?? 1);
+                applyModulatedVoice(bank, active);
+                const voice = bank.noteOn(fxNote,
+                  1 - active.instrument.velocitySensitivity * (1 - fxVelocity));
+                return voice.release;
+              } catch (error) {
+                onError(error instanceof Error ? error.message : "The instrument could not play.");
+                return undefined;
               }
-              let bank = banks.current.get(active.id);
-              if (!bank) {
-                bank = openInstrumentBank(active);
-                bank.setPitchBend(bend.current);
-                banks.current.set(active.id, bank);
-              }
-              bank.setTempoRate(active.tempoRate ?? 1);
-              applyModulatedVoice(bank, active);
-              const voice = bank.noteOn(atNote,
-                1 - active.instrument.velocitySensitivity * (1 - atVelocity));
-              if (press.gated) press.releases.push(voice.release);
-            } catch (error) {
-              onError(error instanceof Error ? error.message : "The instrument could not play.");
-            }
+            }, press.gated);
+            if (press.gated) press.releases.push(cleanup);
           };
           if (!echo || repeat === 0) fire();
           else {

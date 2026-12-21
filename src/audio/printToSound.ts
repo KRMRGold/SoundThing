@@ -66,7 +66,7 @@ export function printTailSeconds(effects: readonly EffectSettings[], bpm: number
       tail = Math.max(tail, multitapLengthSeconds(effect, bpm) * repeats);
     } else if (effect.type === "resonator") {
       tail = Math.max(tail, effect.decay);
-    } else if (effect.type === "tape" || effect.type === "recorder" || effect.type === "shuffler" || effect.type === "granulator" || effect.type === "bitcrush" || effect.type === "noisify") {
+    } else if (effect.type === "tape" || effect.type === "recorder" || effect.type === "shuffler" || effect.type === "granulator" || effect.type === "bitcrush" || effect.type === "noisify" || effect.type === "vocoder") {
       tail = Math.max(tail, 1);
     }
   }

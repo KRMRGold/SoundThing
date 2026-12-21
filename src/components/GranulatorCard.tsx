@@ -16,8 +16,18 @@ export default function GranulatorCard({ settings, onChange, ...ports }: EffectC
         onClick={() => onChange({ freeze: !settings.freeze })}>
         {settings.freeze ? "Frozen" : "Freeze"}
       </button>
+      <span className="segmented" role="group" aria-label="Granulator mode">
+        <button type="button" aria-pressed={!settings.sea}
+          className={!settings.sea ? "toolbar-button is-active" : "toolbar-button"}
+          title="Steady grain cloud"
+          onClick={() => onChange({ sea: undefined })}>Cloud</button>
+        <button type="button" aria-pressed={Boolean(settings.sea)}
+          className={settings.sea ? "toolbar-button is-active" : "toolbar-button"}
+          title="SeaOfGrains: slow swells breathe density, position and grain size like waves"
+          onClick={() => onChange({ sea: true, swell: settings.swell ?? 60 })}>Sea</button>
+      </span>
       <output aria-label="Granulator state">
-        {settings.freeze ? "holding one moment" : `${settings.density} grains/s`}
+        {settings.freeze ? "holding one moment" : settings.sea ? "sea of grains" : `${settings.density} grains/s`}
       </output>
     </div>
     <EffectKnobs>
@@ -46,6 +56,10 @@ export default function GranulatorCard({ settings, onChange, ...ports }: EffectC
         min={0} max={100} step={1} value={settings.spread} display={`${Math.round(settings.spread)}%`}
         title="Random stereo placement per grain"
         onChange={(spread) => onChange({ spread: Math.round(spread) })} />
+      {settings.sea && <CardKnob label="Swell" modulationParameter="grainSwell" resetValue={60}
+        min={0} max={100} step={1} value={settings.swell ?? 60} display={`${Math.round(settings.swell ?? 60)}%`}
+        title="Sea swell depth: how far density, position and size breathe"
+        onChange={(swell) => onChange({ swell: Math.round(swell) })} />}
       <CardKnob label="Mix" modulationParameter="mix" resetValue={defaultGranulator.mix}
         min={0} max={100} step={1} value={settings.mix} display={`${settings.mix}%`}
         title="Blend the grain cloud with the dry input"

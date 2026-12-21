@@ -101,10 +101,22 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
     case "noteEcho":
       return { ...settings, ...base, repeats: int(rng, 1, 6), decay: int(rng, 35, 85),
         transpose: pick(rng, [-12, -7, -5, 0, 0, 0, 5, 7, 12]), dry: rng() < 0.75 };
+    case "vocoder":
+      return { ...settings, ...base, pitch: pick(rng, [36, 41, 43, 45, 48, 50, 53, 55]),
+        wave: pick(rng, ["sawtooth", "sawtooth", "square", "noise"] as const),
+        bands: pick(rng, [8, 12, 12, 16] as const), formant: int(rng, -7, 7),
+        drive: int(rng, 80, 220), release: int(rng, 20, 180), mix: int(rng, 70, 100) };
+    case "noteFx":
+      return { ...settings, ...base,
+        pattern: pick(rng, ["up", "down", "updown", "random"] as const),
+        chord: pick(rng, ["major", "minor", "maj7", "min7", "dom7", "sus4"] as const),
+        scale: pick(rng, ["major", "minor", "dorian", "pentMinor", "blues"] as const),
+        root: int(rng, 0, 11), octaves: int(rng, 1, 3), gate: int(rng, 40, 100) };
     case "granulator":
       return { ...settings, ...base, size: int(rng, 40, 350), density: int(rng, 6, 40),
         position: int(rng, 100, 1500), pitch: pick(rng, [-12, -7, -5, 0, 0, 0, 5, 7, 12]),
-        variation: int(rng, 0, 70), spread: int(rng, 20, 100), freeze: false, mix: int(rng, 60, 100) };
+        variation: int(rng, 0, 70), spread: int(rng, 20, 100), freeze: false,
+        ...(rng() < 0.35 ? { sea: true, swell: int(rng, 30, 95) } : { sea: undefined }), mix: int(rng, 60, 100) };
     case "synth": {
       // Roll a new additive spectrum + envelope; root note is identity.
       const rolloff = range(rng, 0.6, 1.8);

@@ -11,6 +11,7 @@ import { createSynth, type SynthSettings } from "./synth";
 import { createShuffler, type ShufflerSettings } from "./shuffler";
 import { createGranulator, type GranulatorSettings } from "./granulator";
 import { createBitcrush, createMultitap, createNoisify, type BitcrushSettings, type MultitapSettings, type NoisifySettings } from "./bespokeEffects";
+import { createVocoder, type VocoderSettings } from "./vocoder";
 import { effectGainLinear } from "./effectGain";
 import { lfoBaseRate, type ModulationClock, type ModulationRoute, type ParameterId, type StoredModulator } from "./modulation";
 import { ModulationEngine, type ParameterBinding } from "./modulationEngine";
@@ -92,7 +93,9 @@ class EffectChannel implements MixerOutput {
   private readonly shuffler?: ReturnType<typeof createShuffler>;
   private shufflerLive?: Pick<ShufflerSettings, "chance" | "reverse">;
   private readonly granulator?: ReturnType<typeof createGranulator>;
-  private granulatorLive?: Pick<GranulatorSettings, "size" | "density" | "position" | "pitch">;
+  private granulatorLive?: Pick<GranulatorSettings, "size" | "density" | "position" | "pitch" | "swell">;
+  private readonly vocoder?: ReturnType<typeof createVocoder>;
+  private vocoderLive?: Pick<VocoderSettings, "pitch" | "formant">;
   private readonly multitap?: ReturnType<typeof createMultitap>;
   private multitapLive?: Pick<MultitapSettings, "spacing" | "decay" | "feedback">;
   private readonly bitcrush?: ReturnType<typeof createBitcrush>;
@@ -169,7 +172,10 @@ class EffectChannel implements MixerOutput {
     } else if (settings.type === "noisify") {
       this.noisify = createNoisify(context, settings);
       this.processor = this.noisify.input;
-    } else if (settings.type === "noteEcho") {
+    } else if (settings.type === "vocoder") {
+      this.vocoder = createVocoder(context, settings);
+      this.processor = this.vocoder.input;
+    } else if (settings.type === "noteEcho" || settings.type === "noteFx") {
       // Note processor: no audio DSP. A gain keeps the (unused) audio
       // path harmless if a legacy route ever points at it.
       this.processor = context.createGain();
@@ -196,7 +202,7 @@ class EffectChannel implements MixerOutput {
     else this.input.connect(this.processor);
     if (this.wetLimiter) (this.resonator?.output ?? this.processor).connect(this.wetLimiter).connect(this.wet);
     else if (this.standardFilterWet) this.processor.connect(this.standardFilterWet).connect(this.wet);
-    else (this.distortion?.output ?? this.compressor?.output ?? this.limiter?.output ?? this.eq?.output ?? this.resonator?.output ?? this.tape?.output ?? this.recorder?.output ?? this.synth?.output ?? this.shuffler?.output ?? this.granulator?.output ?? this.multitap?.output ?? this.bitcrush?.output ?? this.noisify?.output ?? this.processor).connect(this.wet);
+    else (this.distortion?.output ?? this.compressor?.output ?? this.limiter?.output ?? this.eq?.output ?? this.resonator?.output ?? this.tape?.output ?? this.recorder?.output ?? this.synth?.output ?? this.shuffler?.output ?? this.granulator?.output ?? this.multitap?.output ?? this.bitcrush?.output ?? this.noisify?.output ?? this.vocoder?.output ?? this.processor).connect(this.wet);
     this.dry.connect(this.send);
     this.wet.connect(this.send);
   }
@@ -255,8 +261,11 @@ class EffectChannel implements MixerOutput {
     } else if (settings.type === "shuffler" && this.shuffler) {
       this.shufflerLive = { chance: settings.chance, reverse: settings.reverse };
       this.shuffler.update(settings, bpm);
+    } else if (settings.type === "vocoder" && this.vocoder) {
+      this.vocoderLive = { pitch: settings.pitch, formant: settings.formant };
+      this.vocoder.update(settings);
     } else if (settings.type === "granulator" && this.granulator) {
-      this.granulatorLive = { size: settings.size, density: settings.density, position: settings.position, pitch: settings.pitch };
+      this.granulatorLive = { size: settings.size, density: settings.density, position: settings.position, pitch: settings.pitch, swell: settings.swell };
       this.granulator.update(settings);
     } else if (settings.type === "multitap" && this.multitap) {
       this.multitapLive = { spacing: settings.spacing, decay: settings.decay, feedback: settings.feedback };
@@ -360,6 +369,7 @@ class EffectChannel implements MixerOutput {
     if (settings?.type === "synth") this.synth?.allNotesOff();
     if (settings?.type === "shuffler") this.shuffler?.flush();
     if (settings?.type === "granulator") this.granulator?.flush();
+    if (settings?.type === "vocoder") this.vocoder?.flush();
     if (settings?.type === "multitap") this.multitap?.flush();
     if (settings?.type === "resonator") this.resonator?.flush();
     const wet = this.wet.gain;
@@ -482,11 +492,20 @@ class EffectChannel implements MixerOutput {
           this.shuffler?.update({ ...settings, ...this.shufflerLive }, this.bpm ?? defaultBpm);
         } };
     }
-    if (settings.type === "granulator" && this.granulator
-      && (id === "grainSize" || id === "grainDensity" || id === "grainPosition" || id === "grainPitch")) {
-      const key = id === "grainSize" ? "size" : id === "grainDensity" ? "density"
-        : id === "grainPosition" ? "position" : "pitch";
+    if (settings.type === "vocoder" && this.vocoder
+      && (id === "vocoderPitch" || id === "vocoderFormant")) {
+      const key = id === "vocoderPitch" ? "pitch" : "formant";
       return { base: settings[key], outputs: [], enabled: !settings.bypass,
+        apply: (value) => {
+          this.vocoderLive = { ...(this.vocoderLive ?? settings), [key]: Math.round(value) };
+          this.vocoder?.update({ ...settings, ...this.vocoderLive });
+        } };
+    }
+    if (settings.type === "granulator" && this.granulator
+      && (id === "grainSize" || id === "grainDensity" || id === "grainPosition" || id === "grainPitch" || id === "grainSwell")) {
+      const key = id === "grainSize" ? "size" : id === "grainDensity" ? "density"
+        : id === "grainPosition" ? "position" : id === "grainSwell" ? "swell" : "pitch";
+      return { base: settings[key] ?? 60, outputs: [], enabled: !settings.bypass,
         apply: (value) => {
           this.granulatorLive = { ...(this.granulatorLive ?? settings), [key]: Math.round(value) };
           this.granulator?.update({ ...settings, ...this.granulatorLive });
@@ -596,6 +615,7 @@ class EffectChannel implements MixerOutput {
     this.multitap?.dispose();
     this.bitcrush?.dispose();
     this.noisify?.dispose();
+    this.vocoder?.dispose();
     this.wet.disconnect();
     this.dry.disconnect();
   }

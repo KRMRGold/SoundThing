@@ -105,7 +105,8 @@ export function currentParameterPosition(data: SoundThingData, parameter: MacroP
       grainSize: "size", grainDensity: "density", grainPosition: "position", grainPitch: "pitch",
       tapSpacing: "spacing", tapDecay: "decay", crushRate: "rate", crushBits: "bits",
       noiseAmount: "amount", noiseColor: "color", echoRepeats: "repeats", echoDecay: "decay",
-      echoTranspose: "transpose",
+      echoTranspose: "transpose", grainSwell: "swell",
+      vocoderPitch: "pitch", vocoderFormant: "formant", noteFxOctaves: "octaves", noteFxGate: "gate",
     };
     const eq = /^eqBand([1-4])(Frequency|Gain)$/.exec(param);
     if (eq && Array.isArray(effect.bands)) {

@@ -17,8 +17,9 @@ export const effectRowModeLabels: Record<EffectRowMode, string> = {
 /** The parameter a Lock row drives first: Mix where the effect has one. */
 export function defaultEffectParameter(settings: EffectSettings): ParameterId {
   switch (settings.type) {
-    case "delay": case "reverb": case "resonator": case "tape": case "recorder": case "synth": case "shuffler": case "granulator": case "multitap": case "bitcrush": case "noisify": return "mix";
+    case "delay": case "reverb": case "resonator": case "tape": case "recorder": case "synth": case "shuffler": case "granulator": case "multitap": case "bitcrush": case "noisify": case "vocoder": return "mix";
     case "noteEcho": return "echoRepeats";
+    case "noteFx": return "noteFxOctaves";
     case "ducker": return "amount";
     case "distortion": return "drive";
     case "compressor": return "threshold";
@@ -148,7 +149,16 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
       if (parameter === "echoDecay") return { ...base, decay: Math.round(value) };
       if (parameter === "echoTranspose") return { ...base, transpose: Math.round(value) };
       return base;
+    case "vocoder":
+      if (parameter === "vocoderPitch") return { ...base, pitch: Math.round(value) };
+      if (parameter === "vocoderFormant") return { ...base, formant: Math.round(value) };
+      return base;
+    case "noteFx":
+      if (parameter === "noteFxOctaves") return { ...base, octaves: Math.round(value) };
+      if (parameter === "noteFxGate") return { ...base, gate: Math.round(value) };
+      return base;
     case "granulator":
+      if (parameter === "grainSwell") return { ...base, swell: Math.round(value) };
       if (parameter === "grainSize") return { ...base, size: Math.round(value) };
       if (parameter === "grainDensity") return { ...base, density: Math.round(value) };
       if (parameter === "grainPosition") return { ...base, position: Math.round(value) };

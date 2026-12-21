@@ -26,6 +26,8 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
   const bitcrushes: NonNullable<RoutingGraph["bitcrushes"]> = [];
   const noisifies: NonNullable<RoutingGraph["noisifies"]> = [];
   const noteEchoes: NonNullable<RoutingGraph["noteEchoes"]> = [];
+  const noteFxs: NonNullable<RoutingGraph["noteFxs"]> = [];
+  const vocoders: NonNullable<RoutingGraph["vocoders"]> = [];
   const controlLinks: NonNullable<RoutingGraph["controls"]> = [];
   const modulators: StoredModulator[] = [];
   const modulationLinks: ModulationRoute[] = [];
@@ -41,7 +43,7 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     }
     if (!data.effect) continue;
     effectIds.add(id);
-    if (data.effect.type !== "noteEcho") audioEffectIds.add(id);
+    if (data.effect.type !== "noteEcho" && data.effect.type !== "noteFx") audioEffectIds.add(id);
     if (data.effect.type === "delay") delays.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
     else if (data.effect.type === "reverb") reverbs.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
     else if (data.effect.type === "ducker") {
@@ -62,11 +64,13 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     else if (data.effect.type === "bitcrush") bitcrushes.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
     else if (data.effect.type === "noisify") noisifies.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
     else if (data.effect.type === "noteEcho") noteEchoes.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "noteFx") noteFxs.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "vocoder") vocoders.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
     else filters.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
   }
   const playableIds = new Set(nodes.flatMap(({ id, data }) =>
     ((data.instrument || data.rack) && data.sourceId)
-      || data.effect?.type === "noteEcho" || data.effect?.type === "synth"
+      || data.effect?.type === "noteEcho" || data.effect?.type === "noteFx" || data.effect?.type === "synth"
       || data.effect?.type === "resonator" ? [id] : []));
   const noteLinks = nodes.flatMap(({ id, data }) => playableIds.has(id)
     ? [...new Set(data.noteOutputIds ?? [])].filter((targetId) => playableIds.has(targetId) && targetId !== id)
@@ -75,16 +79,16 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
   const midiCcBindings = nodes.flatMap(({ id, data }) => (data.midiCcBindings ?? [])
     .map((binding) => ({ ...binding, targetId: id })));
   if (!effectIds.size && !modulators.length && !noteLinks.length && !midiCcBindings.length) return undefined;
-  const routes = nodes.flatMap(({ id, data }) => (data.sourceId || (data.effect && data.effect.type !== "noteEcho"))
+  const routes = nodes.flatMap(({ id, data }) => (data.sourceId || (data.effect && data.effect.type !== "noteEcho" && data.effect.type !== "noteFx"))
     ? [...new Set(data.outputEffectIds ?? [])].filter((filterId) => audioEffectIds.has(filterId))
       .map((filterId) => ({ soundId: id, filterId }))
     : []);
-  const masterSends = nodes.flatMap(({ id, data }) => (data.sourceId || (data.effect && data.effect.type !== "noteEcho")) && data.masterOutput
+  const masterSends = nodes.flatMap(({ id, data }) => (data.sourceId || (data.effect && data.effect.type !== "noteEcho" && data.effect.type !== "noteFx")) && data.masterOutput
     && (data.outputEffectIds?.some((filterId) => audioEffectIds.has(filterId))) ? [id] : []);
   const sourceIds = new Set(nodes.flatMap(({ id, data }) => data.sourceId || data.effect ? [id] : []));
   const controls = controlLinks.filter(({ sourceId }) => sourceIds.has(sourceId));
   return { filters, ...(delays.length && { delays }), ...(reverbs.length && { reverbs }), ...(duckers.length && { duckers }),
-    ...(dynamics.length && { dynamics }), ...(eqs.length && { eqs }), ...(resonators.length && { resonators }), ...(tapes.length && { tapes }), ...(recorders.length && { recorders }), ...(synths.length && { synths }), ...(shufflers.length && { shufflers }), ...(granulators.length && { granulators }), ...(multitaps.length && { multitaps }), ...(bitcrushes.length && { bitcrushes }), ...(noisifies.length && { noisifies }), ...(noteEchoes.length && { noteEchoes }), ...(midiCcBindings.length && { midiCcBindings }),
+    ...(dynamics.length && { dynamics }), ...(eqs.length && { eqs }), ...(resonators.length && { resonators }), ...(tapes.length && { tapes }), ...(recorders.length && { recorders }), ...(synths.length && { synths }), ...(shufflers.length && { shufflers }), ...(granulators.length && { granulators }), ...(multitaps.length && { multitaps }), ...(bitcrushes.length && { bitcrushes }), ...(noisifies.length && { noisifies }), ...(noteEchoes.length && { noteEchoes }), ...(noteFxs.length && { noteFxs }), ...(vocoders.length && { vocoders }), ...(midiCcBindings.length && { midiCcBindings }),
     routes, ...(masterSends.length && { masterSends }), ...(controls.length && { controls }),
     ...(noteLinks.length && { noteLinks }), ...(modulators.length && { modulators }),
     ...(modulationLinks.length && { modulations: modulationLinks }) };
