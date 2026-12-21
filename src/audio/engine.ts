@@ -569,7 +569,7 @@ function reversedRegion(audio: AudioBuffer, start: number, end: number): AudioBu
 /** Extra heads loop their own region through their own panner into the
  * same card input, so wires/effects/mute treat the card as one. */
 function startHeadVoices(id: string, audio: AudioBuffer, settings: PlaybackSettings,
-  baseRate: number, startTime: number): HeadVoice[] {
+  baseRate: number, startTime: number, fadeIn = 0): HeadVoice[] {
   return (settings.playheads ?? []).map((head) => {
     const start = head.start * audio.duration;
     const end = head.end * audio.duration;
@@ -584,7 +584,8 @@ function startHeadVoices(id: string, audio: AudioBuffer, settings: PlaybackSetti
     player.playbackRate = baseRate * head.speed;
     // Each extra head sits a little under head 1 so adding heads
     // thickens instead of jumping in level.
-    player.volume.value = settings.volumeDb - 3;
+    player.volume.value = fadeIn > 0 ? -Infinity : settings.volumeDb - 3;
+    if (fadeIn > 0) player.volume.linearRampToValueAtTime(settings.volumeDb - 3, startTime + fadeIn);
     player.start(startTime, head.direction === 1 ? start : 0);
     return { player, panner, head, startedAt: startTime, baseRate };
   });
@@ -620,7 +621,7 @@ function createActivePlayer(
   player.setLoopPoints(settings.sampleStart - sourceOffset, settings.sampleEnd - sourceOffset);
 
   const active: ActivePlayer = {
-    heads: startHeadVoices(soundThingId, buffer.get()!, settings, settings.playbackRate, handoff?.time ?? Tone.now()),
+    heads: startHeadVoices(soundThingId, buffer.get()!, settings, settings.playbackRate, handoff?.time ?? Tone.now(), handoff?.fadeIn ?? 0),
     player,
     buffer,
     startedAt: handoff?.time ?? Tone.now(),
@@ -764,6 +765,7 @@ export async function playSoundThing(
   settings: PlaybackSettings,
   onStop?: () => void,
   tempo?: SampleTempo,
+  startAt?: { offset?: number; fadeIn?: number },
 ): Promise<boolean> {
   const start = { settings, tempo };
   pendingStarts.set(soundThingId, start);
@@ -784,15 +786,18 @@ export async function playSoundThing(
   stopSoundThing(soundThingId);
 
   if (config.loop && activeTempo?.sync === "repitch") {
-    const voice = startSyncedLoop(soundThingId, buffer.get()!, config, activeTempo);
-    const heads = startHeadVoices(soundThingId, buffer.get()!, config, voice.playbackRate, voice.startedAt);
+    const now = Tone.now() + 0.02;
+    const voice = startSyncedLoop(soundThingId, buffer.get()!, config, activeTempo, undefined,
+      startAt ? { time: now, beat: tempoClock.beatAt(now), position: startAt.offset, fadeIn: startAt.fadeIn } : undefined);
+    const heads = startHeadVoices(soundThingId, buffer.get()!, config, voice.playbackRate, voice.startedAt, startAt?.fadeIn ?? 0);
     syncedLoops.set(soundThingId, { voice, heads, onStop });
     return true;
   }
 
   const initialOffset = config.loop && activeTempo?.offsetBeats
     ? shiftedLoopPosition(config, config.sampleStart, activeTempo.originalBpm, activeTempo.offsetBeats) : undefined;
-  createActivePlayer(soundThingId, buffer, config, offset ?? initialOffset, onStop);
+  createActivePlayer(soundThingId, buffer, config, startAt?.offset ?? offset ?? initialOffset, onStop, undefined,
+    startAt?.fadeIn ? { time: Tone.now(), fadeIn: startAt.fadeIn } : undefined);
   return true;
 }
 
@@ -840,6 +845,38 @@ export function stopSoundThing(soundThingId: string): void {
   active.player.onstop = () => undefined;
   active.player.stop();
   active.player.dispose();
+}
+
+/** Scene variation crossfade: ramp a loop out over `seconds`, then stop
+ * it. The card is already marked stopped by the caller; a later Play
+ * starts a fresh voice because the maps are cleared here. */
+export function fadeOutSoundThing(soundThingId: string, seconds: number): void {
+  pendingStarts.delete(soundThingId);
+  pausedOffsets.delete(soundThingId);
+  const now = Tone.now();
+  const fadeHeads = (heads: HeadVoice[]) => {
+    for (const { player } of heads) {
+      player.volume.cancelScheduledValues(now);
+      player.volume.linearRampToValueAtTime(-Infinity, now + seconds);
+    }
+    stopHeadVoices(heads, now + seconds);
+  };
+  const synced = syncedLoops.get(soundThingId);
+  if (synced) {
+    syncedLoops.delete(soundThingId);
+    fadeHeads(synced.heads);
+    synced.voice.fadeOut(now, seconds);
+  }
+  const active = players.get(soundThingId);
+  if (!active) return;
+  players.delete(soundThingId);
+  fadeHeads(active.heads);
+  const { player } = active;
+  player.onstop = () => { if (!player.context.isOffline) player.dispose(); };
+  player.volume.cancelScheduledValues(now);
+  player.volume.setValueAtTime(active.settings.volumeDb, now);
+  player.volume.linearRampToValueAtTime(-Infinity, now + seconds);
+  try { player.stop(now + seconds); } catch { /* already stopped */ }
 }
 
 function playbackAudioChanged(previous: SyncedLoop["region"], next: SyncedLoop["region"]) {

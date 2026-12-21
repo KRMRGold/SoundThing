@@ -1,7 +1,7 @@
 import { CrossfaderCard } from "./components/CrossfaderCard";
 import { blockedChildren, chainEdges, reachable } from "./audio/chainGraph";
 import { ScenePanel } from "./components/ScenePanel";
-import { nextScene, sceneRange, withSceneRange, readScenes, type Scene } from "./audio/scenes";
+import { nextScene, sceneRange, variationOffset, withSceneRange, readScenes, type Scene } from "./audio/scenes";
 import ThemeEditor from "./components/ThemeEditor";
 import { readThemes, themeEvent, themeStorageKey, writeThemes, type CanvasBackground } from "./themes";
 import CardOverview, { noteGestureViewportMove, noteViewportMoveEnd, noteViewportMoveStart, OverviewContext, useOverview } from "./components/CardOverview";
@@ -34,6 +34,7 @@ import {
   describeAudio,
   disposeAudioEngine,
   ensureAudioSource,
+  fadeOutSoundThing,
   prefetchAudioSource,
   registerLazyAudioSource,
   subscribeToDecodedAudio,
@@ -824,6 +825,9 @@ export const CanvasCard = memo(function CanvasCard(props: NodeProps<SoundThingNo
   return <CardIdentity.Provider value={{ color: data.color, bookmarks: data.bookmarks, colorGroups, renameColorGroup,
     compact, toggleCompact: () => setCompact(value => !value),
     locked: locked.has(id), toggleLock: () => toggleLock(id),
+    scenePinned: data.scenePinned,
+    toggleScenePin: (data.pattern || data.sequencer || data.rack || (data.sourceId && data.loop))
+      ? () => data.onCardChange(id, { scenePinned: !data.scenePinned }) : undefined,
     randomize: data.rack || !data.onRandomize ? undefined : () => data.onRandomize!(id),
     setBookmarks: bookmarks => data.onCardChange(id, { bookmarks: Object.keys(bookmarks).length ? bookmarks : undefined }),
     rename: sourceName => data.onCardChange(id, { sourceName }),
@@ -991,6 +995,7 @@ function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.samplePitch && !node.data.rack && !node.data.pattern && !node.data.sequencer && { samplePitch: node.data.samplePitch }),
     ...(node.data.muted && { muted: true }),
     ...(node.data.solo && { solo: true }),
+    ...(node.data.scenePinned && { scenePinned: true }),
     duration: node.data.duration,
     waveform: node.data.waveform,
     position: node.position,
@@ -1838,7 +1843,7 @@ function Canvas() {
     setArmedId((current) => current === id ? null : id);
   }, [releaseAll]);
 
-  const play = useCallback(async (id: string, sourceId: string, settings: PlaybackSettings, tempo?: SampleTempo) => {
+  const play = useCallback(async (id: string, sourceId: string, settings: PlaybackSettings, tempo?: SampleTempo, startAt?: { offset?: number; fadeIn?: number }) => {
     if (operationInProgress.current) return;
     try {
       const liveStart = readModulationFeedback(modulationTargetKey({ targetId: id, parameter: "sampleStart" }));
@@ -1853,7 +1858,7 @@ function Canvas() {
         setNodes((current) => current.map((node) =>
           node.id === id ? { ...node, data: { ...node.data, playing: false, paused: false } } : node,
         ));
-      }, tempo);
+      }, tempo, startAt);
       if (!started) return;
       if (settings.loop) masterBeatPhase(); // Anchor the bar grid on the first free loop.
       setNodes((current) => current.map((node) =>
@@ -2035,9 +2040,9 @@ function Canvas() {
     if (captureActive.current?.overdub && captureActive.current.cardId === id) cancelLoopCapture();
   }, [captureActive, cancelLoopCapture]);
 
-  const stop = useCallback((id: string) => {
+  const stop = useCallback((id: string, fadeSeconds?: number) => {
     cancelOverdub(id);
-    stopSoundThing(id);
+    if (fadeSeconds) fadeOutSoundThing(id, fadeSeconds); else stopSoundThing(id);
     setNodes((current) => current.map((node) =>
       node.id === id ? { ...node, data: { ...node.data, playing: false, paused: false } } : node,
     ));
@@ -2783,7 +2788,7 @@ function Canvas() {
   }, [cancelScene, releaseAll, stop, stopPattern, stopRackSequence, stopSequencer]);
 
   const sceneMembers = () => nodesRef.current.filter(({ id, data }) => {
-    if (childRuns.current.has(id)) return false;
+    if (data.scenePinned || childRuns.current.has(id)) return false;
     if (data.pattern) return patternRuns.current.has(id);
     if (data.sequencer) return sequencerRuns.current.has(id);
     if (data.rack) return rackRuns.current.has(id) && !rackRuns.current.get(id)?.owner;
@@ -2806,7 +2811,7 @@ function Canvas() {
     if ((!follow && queuedScene === scene) || captureActive.current || operationInProgress.current) return;
     const generation = sceneGeneration.current;
     setQueuedScene(scene);
-    const targets = () => nodesRef.current.filter(({ id, data }) => scene.cards.includes(id)
+    const targets = () => nodesRef.current.filter(({ id, data }) => !data.scenePinned && scene.cards.includes(id)
       && (data.pattern?.columns.length || data.sequencer?.rows.length || data.rack?.sequence
         || (data.sourceId && data.loop && !data.rack)));
     try {
@@ -2851,12 +2856,24 @@ function Canvas() {
       const next = targets();
       if (!next.length) { setMessage("No playable cards left in this scene."); return; }
       const keep = new Set(next.map(node => node.id));
-      for (const id of sceneMembers()) {
-        if (keep.has(id)) continue;
+      // Variation switch: an outgoing loop hands its beat position to
+      // incoming loops (wrapped by beats for unequal lengths) and both
+      // sides crossfade, so related variations swap mid-phrase instead
+      // of restarting. Pinned cards are absent from sceneMembers and
+      // targets, so launches never start or stop them.
+      const outgoing = sceneMembers().filter(id => !keep.has(id));
+      const reference = outgoing.map(id => nodesRef.current.find(node => node.id === id))
+        .find(node => node && !node.data.pattern && !node.data.sequencer && !node.data.rack && node.data.loop);
+      const referencePosition = reference ? getSoundThingPlayhead(reference.id) : null;
+      const referenceBeats = reference && referencePosition !== null
+        ? (referencePosition - reference.data.sampleStart)
+          * (reference.data.tempo?.originalBpm ?? masterBpmRef.current) / 60 : undefined;
+      const crossfade = referenceBeats !== undefined ? 0.25 : undefined;
+      for (const id of outgoing) {
         if (patternRuns.current.has(id)) stopPattern(id);
         else if (sequencerRuns.current.has(id)) stopSequencer(id);
         else if (rackRuns.current.has(id)) stopRackSequence(id);
-        else stop(id);
+        else stop(id, crossfade);
       }
       const running = new Set(sceneMembers());
       for (const { id, data } of next) {
@@ -2864,7 +2881,9 @@ function Canvas() {
         if (data.pattern) void playPattern(id, true);
         else if (data.sequencer) void playSequencer(id, true);
         else if (data.rack) void playRackSequence(id, undefined, true);
-        else void play(id, data.sourceId, data, data.tempo && { ...data.tempo, quantize: "none" });
+        else void play(id, data.sourceId, data, data.tempo && { ...data.tempo, quantize: "none" },
+          crossfade ? { fadeIn: crossfade, offset: variationOffset(referenceBeats!,
+            data.tempo?.originalBpm ?? masterBpmRef.current, data.sampleStart, data.sampleEnd) } : undefined);
       }
       lastScene.current = scene.name;
       const list = scenesRef.current;
@@ -3937,7 +3956,7 @@ function Canvas() {
         sourceId: normalized.sourceId,
         sourceName: normalized.sourceName,
         color: normalized.color, bookmarks: normalized.bookmarks, pan: normalized.pan, width: normalized.width,
-        muted: normalized.muted, solo: normalized.solo,
+        muted: normalized.muted, solo: normalized.solo, scenePinned: normalized.scenePinned,
         crossfader: normalized.crossfader, stretch: normalized.stretch,
         samplePitch: normalized.samplePitch ?? (normalized.instrument?.tune || undefined),
         onCardChange: changeCard,

@@ -209,6 +209,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
   border-color: #8a594a; background: #402b24; color: #f0b29b;
 }
 .header-mode { font-size: 11px; padding: 0 4px; }
+.scene-pin[aria-pressed="true"], .overview-pin[aria-pressed="true"] { color: #fff; background: #7a5c1e; border-color: #c69b56; }
 .arm-button[aria-pressed="true"] { color: #fff; background: #c0392b; border-color: #e74c3c; }
 .bypass-button { color: #8a8a8a; }
 .bypass-button[aria-pressed="true"] { color: #fff; background: #c0392b; border-color: #e74c3c; }

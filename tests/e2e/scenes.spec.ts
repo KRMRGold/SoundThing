@@ -312,3 +312,47 @@ test("demo scenes launch Intro and auto-advance through Groove to Full", async (
     { timeout: 8000, intervals: [100, 200] }).toBeGreaterThan(0.005);
   await page.getByRole("button", { name: "Stop all" }).click();
 });
+
+test("pinned card survives scene launch, Stop all still stops it, variation keeps phase", async ({ page }) => {
+  test.setTimeout(60000);
+  await page.goto("/?demo=1");
+  await readyCanvas(page);
+  await demoOverview(page);
+  const tile = (name: string) => page.locator(".card-overview").filter({ hasText: name });
+  const bass = tile("Demo bass.wav");
+  const hats = tile("Demo hats.wav");
+  await bass.getByText("Play", { exact: true }).click();
+  await expect(bass.getByText("Stop")).toBeVisible();
+  await bass.getByLabel("Pin for scenes").click();
+  await expect(bass.getByLabel("Pin for scenes")).toHaveAttribute("aria-pressed", "true");
+  await hats.getByText("Play", { exact: true }).click();
+  await expect(hats.getByText("Stop")).toBeVisible();
+  await scenes(page);
+  await page.getByText("+ Capture playing").click();
+  // Pinned bass is excluded from capture: only hats are in the scene.
+  await expect(page.getByText("Scene 1 · 1")).toBeVisible();
+  await page.getByLabel("Settings for Scene 1").click();
+  await page.getByLabel("Scene launch timing").selectOption("now");
+  await hats.getByText("Stop").click();
+  await expect(hats.getByText("Play", { exact: true })).toBeVisible();
+  await page.getByText("Scene 1 · 1").click();
+  await expect(hats.getByText("Stop")).toBeVisible();
+  await expect(bass.getByText("Stop")).toBeVisible();
+  // Stop all overrides the pin.
+  await page.getByRole("button", { name: "Stop all" }).click();
+  await expect(bass.getByText("Play", { exact: true })).toBeVisible();
+  // Variation: unpin, let bass run mid-loop, launch hats-only scene;
+  // hats should enter at bass's beat position, not at its start.
+  await bass.getByLabel("Pin for scenes").click();
+  await bass.getByText("Play", { exact: true }).click();
+  await expect(bass.getByText("Stop")).toBeVisible();
+  await page.waitForTimeout(1100);
+  await scenes(page);
+  await page.getByText("Scene 1 · 1").click();
+  await expect(hats.getByText("Stop")).toBeVisible();
+  await expect(bass.getByText("Play", { exact: true })).toBeVisible();
+  const positions = await page.evaluate(() =>
+    window.__soundthingTest!.inspectEngine().playing.map(entry => entry.position));
+  expect(Math.max(...positions)).toBeGreaterThan(0.35);
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeGreaterThan(0.001);
+});

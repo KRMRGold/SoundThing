@@ -137,6 +137,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     samplePitch: storedMode === "instrument" ? undefined : pitch,
     muted: value.muted === true ? true : undefined,
     solo: value.solo === true ? true : undefined,
+    scenePinned: value.scenePinned === true && !blank && !value.crossfader ? true : undefined,
     sampleStart,
     sampleEnd,
     loopStart,

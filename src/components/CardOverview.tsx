@@ -114,10 +114,13 @@ export default function CardOverview({ id, data, armed }: { id: string; data: So
     {(sample || rack || instrument) && data.waveform.length > 0 && <Peaks values={data.waveform} />}
     {data.crossfader && <CrossfadeSlider id={id} overview position={data.crossfader.position}
       change={position => data.onCardChange(id, { crossfader: { ...data.crossfader!, position } })} />}
-    {(toggle || instrument || rack || sequencer || effect) && <div className="overview-actions">
+    {(toggle || instrument || rack || sequencer || effect || pattern) && <div className="overview-actions">
       {(instrument || rack || sequencer) && <button type="button" className="overview-toggle overview-arm nodrag nopan"
         aria-pressed={!!armed} title="Arm MIDI / keys for this card"
         onClick={() => data.onArm(id)}>Arm</button>}
+      {(sample || rack || pattern || sequencer) && <button type="button" className="overview-toggle overview-pin nodrag nopan"
+        aria-label="Pin for scenes" title="Pin: scene launches leave this card playing" aria-pressed={!!data.scenePinned}
+        onClick={() => data.onCardChange(id, { scenePinned: !data.scenePinned })}>Pin</button>}
       {(sample || rack) && <button type="button" className="overview-toggle overview-mute nodrag nopan"
         aria-label="Mute" title="Mute without stopping playback" aria-pressed={!!data.muted}
         onClick={() => data.onCardChange(id, { muted: !data.muted })}>M</button>}

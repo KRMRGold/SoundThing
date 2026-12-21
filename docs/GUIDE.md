@@ -25,7 +25,9 @@ The strip stays open while you play. Click **Scenes** again to collapse it. The 
 
 Turn on **Loop** in Scenes and drag the two arrows above the pads. With the range on Groove and Chorus, Intro plays once if launched with Advance enabled, then Groove and Chorus alternate. A pad with manual Advance inside a multi-pad loop plays for one bar. Put both ends on one pad to hold it. Use Left or Right on a focused handle for precise changes. Turn Loop off to restore normal Advance behavior. Master Record stays accessible with the strip open.
 
-Scenes save with the workspace and portable project. Color, MIDI and click timing use format 59. Automatic advances use format 60. Loop ranges and Chain lengths over 64 beats use format 61. Finish recording before switching. For rehearsing a transition, sync your loops to the master tempo first. A free-running loop can drift from the bar.
+**Pin** a loop, rack, Chain or Sequencer (Pin in its header or overview tile) to protect it from scenes: manual, MIDI and automatic scene launches neither start nor stop a pinned card, capture and the lit-pad match ignore it, and Stop all / Panic still stop it. When a scene switch replaces a playing loop with another loop, the incoming loop enters at the outgoing loop's beat position — wrapped by beats when lengths differ, so a 6-beat variation entered at beat 7 starts at its beat 1 — and the two crossfade over 250 ms, so related variations swap mid-phrase instead of restarting.
+
+Scenes save with the workspace and portable project. Pinned cards use format 69. Color, MIDI and click timing use format 59. Automatic advances use format 60. Loop ranges and Chain lengths over 64 beats use format 61. Finish recording before switching. For rehearsing a transition, sync your loops to the master tempo first. A free-running loop can drift from the bar.
 
 ## First prototype
 

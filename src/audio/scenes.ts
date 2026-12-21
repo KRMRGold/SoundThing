@@ -41,3 +41,13 @@ export function readScenes(value: unknown, cards: readonly { id: string }[]): Sc
     }] : [];
   });
 }
+
+/** Map a playing loop's beat position into a variation loop. Unequal
+ * lengths wrap by beats, so a 6-beat variation entered at beat 7 starts
+ * at its beat 1, keeping the musical position instead of restarting. */
+export function variationOffset(beats: number, bpm: number, start: number, end: number) {
+  const length = Math.max(0.001, end - start);
+  const cycleBeats = length * bpm / 60;
+  const wrapped = ((beats % cycleBeats) + cycleBeats) % cycleBeats;
+  return start + wrapped * 60 / bpm;
+}

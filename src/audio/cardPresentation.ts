@@ -9,7 +9,7 @@ export const cardColorHex: Record<CardColor, string> = {
 export const maxSamplePitch = 12;
 export const defaultStereoWidth = 100;
 export const maxStereoWidth = 200;
-export type CardMix = { crossfader?: import("./crossfader").Crossfader; stretch?: boolean; pan?: number; width?: number; muted?: boolean; solo?: boolean; samplePitch?: number };
+export type CardMix = { crossfader?: import("./crossfader").Crossfader; stretch?: boolean; pan?: number; width?: number; muted?: boolean; solo?: boolean; samplePitch?: number; scenePinned?: boolean };
 export function validStereoWidth(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= maxStereoWidth;
 }
@@ -38,8 +38,9 @@ export function validBookmarks(value: unknown): value is KnobBookmarks {
 export function isCardColor(value: unknown): value is CardColor {
   return cardColors.some(color => color === value);
 }
-export function validCardMix(value: { pan?: unknown; muted?: unknown; solo?: unknown }) {
+export function validCardMix(value: { pan?: unknown; muted?: unknown; solo?: unknown; scenePinned?: unknown }) {
   return (value.pan === undefined || (typeof value.pan === "number" && Number.isFinite(value.pan) && value.pan >= -1 && value.pan <= 1))
     && (value.muted === undefined || typeof value.muted === "boolean")
-    && (value.solo === undefined || typeof value.solo === "boolean");
+    && (value.solo === undefined || typeof value.solo === "boolean")
+    && (value.scenePinned === undefined || typeof value.scenePinned === "boolean");
 }

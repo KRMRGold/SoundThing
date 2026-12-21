@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { cardColorHex, cardColors, type CardColor, type ColorGroups, type KnobBookmarks } from "../audio/cardPresentation";
 
-export const CardIdentity = createContext<{ color?: CardColor; bookmarks?: KnobBookmarks; setBookmarks?: (bookmarks: KnobBookmarks) => void; compact?: boolean; toggleCompact?: () => void; locked?: boolean; toggleLock?: () => void; randomize?: () => void; colorGroups?: ColorGroups; renameColorGroup?: (color: CardColor, name: string) => void; rename: (name: string) => void; recolor: (color?: CardColor) => void }>({
+export const CardIdentity = createContext<{ color?: CardColor; bookmarks?: KnobBookmarks; setBookmarks?: (bookmarks: KnobBookmarks) => void; compact?: boolean; toggleCompact?: () => void; locked?: boolean; toggleLock?: () => void; scenePinned?: boolean; toggleScenePin?: () => void; randomize?: () => void; colorGroups?: ColorGroups; renameColorGroup?: (color: CardColor, name: string) => void; rename: (name: string) => void; recolor: (color?: CardColor) => void }>({
   rename: () => {}, recolor: () => {},
 });
 
@@ -13,7 +13,7 @@ export const CardIdentity = createContext<{ color?: CardColor; bookmarks?: KnobB
  */
 export default function CardHeading({ name, mode, actions, children }:
   { name: string; mode?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
-  const { color, rename, recolor, compact, toggleCompact, locked, toggleLock, randomize, colorGroups, renameColorGroup } = useContext(CardIdentity);
+  const { color, rename, recolor, compact, toggleCompact, locked, toggleLock, scenePinned, toggleScenePin, randomize, colorGroups, renameColorGroup } = useContext(CardIdentity);
   const [groupDraft, setGroupDraft] = useState<string>();
   const [draft, setDraft] = useState<string>();
   const [colorsOpen, setColorsOpen] = useState(false);
@@ -92,6 +92,9 @@ export default function CardHeading({ name, mode, actions, children }:
           {locked ? <path d="M5 7V5a3 3 0 0 1 6 0v2" /> : <path d="M5 7V5a3 3 0 0 1 6 0" />}
         </svg>
       </button>}
+      {toggleScenePin && <button type="button" className="header-glyph header-mode scene-pin nodrag nopan nowheel"
+        title={scenePinned ? "Pinned: scene launches leave this card playing. Click to unpin." : "Pin for scenes: scene launches leave this card's playback alone"}
+        aria-label="Pin for scenes" aria-pressed={Boolean(scenePinned)} onClick={toggleScenePin}>Pin</button>}
       {randomize && <button type="button" className="header-glyph randomize-card nodrag nopan nowheel"
         title="Randomize this card (one undo step)" aria-label="Randomize" onClick={randomize}>
         <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.4">
