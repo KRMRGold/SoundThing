@@ -25,8 +25,9 @@ async function linkWire(page: Page, from: Locator, fromName: string, to: Locator
 }
 async function unlinkWire(page: Page, card: Locator, name: string) {
   await card.getByLabel(`Sync input for ${name}`, { exact: true }).click();
-  const menu = page.getByRole("menu", { name: "Wires on this port" });
-  await menu.getByRole("button", { name: /Remove wire/ }).click();
+  const menu = page.getByRole("menu", { name: new RegExp(`Feed ${name.replace(".", "\\.")} from`) });
+  await menu.getByRole("menuitemcheckbox", { checked: true }).first().click();
+  await page.keyboard.press("Escape");
 }
 
 test("Link Sync tracks a reference's tempo and phase, restores a saved pair, and unlinks live", async ({ page }, testInfo) => {

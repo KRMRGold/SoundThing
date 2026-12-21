@@ -1,5 +1,6 @@
 import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import CardKnob from "./CardKnob";
+import RootHeader from "./RootHeader";
 import { noteName } from "../audio/resonator";
 import { defaultSynth, type SynthSettings } from "../audio/synth";
 
@@ -32,8 +33,9 @@ export default function SynthCard({ settings, armed, heldNotes, onArm, onHeldNot
     onGainChange={outputGainDb => onChange({ outputGainDb })}
     onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="resonator-top nodrag nopan nowheel">
-      <span className="synth-root" title="Pitch analyzed from the sample; keys play any note">
-        Root {noteName(settings.rootNote)}</span>
+      <RootHeader rootNote={settings.rootNote} transpose={settings.transpose ?? 0}
+        onRoot={(rootNote) => onChange({ rootNote: Math.max(24, Math.min(96, rootNote)) })}
+        onTranspose={(transpose) => onChange({ transpose: Math.max(-36, Math.min(36, transpose)) || undefined })} />
       <button type="button" className="card-action arm-button" aria-pressed={armed}
         title="Arm MIDI / keys for this synth" onClick={onArm}>Arm</button>
       <output aria-label="Synth notes">{heldNotes.length ? heldNotes.map(noteName).join(" ") : "—"}</output>

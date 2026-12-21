@@ -14,6 +14,7 @@ export const maxSynthNote = 96;
 export type SynthSettings = {
   type: "synth";
   rootNote: number; // analyzed pitch; keys are absolute, root is reference
+  transpose?: number; // semitones added to played notes (octave/transpose header)
   harmonics: number[]; // 16 amplitudes 0..1, fundamental first
   attack: number; // seconds
   decay: number; // seconds to sustain
@@ -36,10 +37,11 @@ const inRange = (value: unknown, min: number, max: number): value is number =>
 
 export function isSynthSettings(value: unknown): value is SynthSettings {
   if (!value || typeof value !== "object") return false;
-  const { type, rootNote, harmonics, attack, decay, sustain, release, brightness, mix, outputGainDb, bypass } =
+  const { type, rootNote, transpose, harmonics, attack, decay, sustain, release, brightness, mix, outputGainDb, bypass } =
     value as Partial<SynthSettings>;
   return type === "synth"
     && typeof rootNote === "number" && Number.isInteger(rootNote) && rootNote >= minSynthNote && rootNote <= maxSynthNote
+    && (transpose === undefined || (Number.isInteger(transpose) && transpose >= -36 && transpose <= 36))
     && Array.isArray(harmonics) && harmonics.length === synthHarmonics
     && harmonics.every((entry) => inRange(entry, 0, 1)) && harmonics.some((entry) => entry > 0)
     && inRange(attack, 0.001, 2) && inRange(decay, 0.02, 4) && inRange(sustain, 0, 100)
@@ -243,7 +245,7 @@ export function createSynth(context: BaseAudioContext) {
       const oscillators: OscillatorNode[] = [];
       settings.harmonics.forEach((amplitude, index) => {
         if (amplitude < 0.01) return;
-        const frequency = noteFrequency(note) * (index + 1);
+        const frequency = noteFrequency(note + (settings.transpose ?? 0)) * (index + 1);
         if (frequency >= context.sampleRate / 2) return;
         const oscillator = context.createOscillator();
         oscillator.type = "sine";

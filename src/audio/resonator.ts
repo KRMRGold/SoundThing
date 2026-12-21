@@ -13,6 +13,7 @@ export type ResonatorSettings = {
   type: "resonator";
   mode: ResonatorMode;
   rootNote: number;
+  transpose?: number; // semitones added to ringing notes
   chordNotes: number[];
   decay: number; // seconds of ring
   damping: number; // percent
@@ -32,9 +33,10 @@ const validNote = (value: unknown): value is number =>
 
 export function isResonatorSettings(value: unknown): value is ResonatorSettings {
   if (!value || typeof value !== "object") return false;
-  const { type, mode, rootNote, chordNotes, decay, damping, brightness, mix, outputGainDb, bypass } =
+  const { type, mode, rootNote, transpose, chordNotes, decay, damping, brightness, mix, outputGainDb, bypass } =
     value as Partial<ResonatorSettings>;
   return type === "resonator" && resonatorModes.includes(mode as ResonatorMode) && validNote(rootNote)
+    && (transpose === undefined || (Number.isInteger(transpose) && transpose >= -36 && transpose <= 36))
     && Array.isArray(chordNotes) && chordNotes.length >= 1 && chordNotes.length <= maxResonatorNotes
     && chordNotes.every(validNote) && new Set(chordNotes).size === chordNotes.length
     && typeof decay === "number" && decay >= 0.1 && decay <= 8
@@ -52,13 +54,13 @@ export const noteName = (note: number) =>
 // falls back to the root so the card still sounds before keys are held.
 export function resonatorFrequencies(settings: ResonatorSettings, heldNotes: readonly number[] = []): number[] {
   if (settings.mode === "harmonic") {
-    const root = noteFrequency(settings.rootNote);
+    const root = noteFrequency(settings.rootNote + (settings.transpose ?? 0));
     return [1, 2, 3, 4, 5, 6].map((harmonic) => root * harmonic);
   }
   const notes = settings.mode === "note" ? [settings.rootNote]
     : settings.mode === "chord" ? settings.chordNotes
     : heldNotes.length ? heldNotes.slice(0, maxResonatorNotes) : [settings.rootNote];
-  return notes.map(noteFrequency);
+  return notes.map((note) => noteFrequency(note + (settings.transpose ?? 0)));
 }
 
 type ApplyParameter = (param: AudioParam, value: number, glide: number) => void;

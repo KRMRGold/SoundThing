@@ -52,7 +52,7 @@ test("Make synth spawns an editable synth card and keys play any pitch", async (
   await card.getByRole("button", { name: "Make synth", exact: true }).click();
   const synth = page.locator(".synth-card");
   await expect(synth).toBeVisible();
-  await expect(synth).toContainText("Root A3");
+  await expect(synth.getByLabel("Root note", { exact: true })).toHaveText("A3");
   await expect(page.getByText(/Made synth from pluck\.wav — root A3/)).toBeVisible();
   // Original untouched and still on the canvas.
   await expect(card).toBeVisible();

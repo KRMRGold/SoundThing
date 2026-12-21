@@ -1,5 +1,6 @@
 import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import CardKnob from "./CardKnob";
+import RootHeader from "./RootHeader";
 import {
   defaultResonator, maxResonatorNotes, noteName, resonatorModeLabels, resonatorModes,
   type ResonatorMode, type ResonatorSettings,
@@ -41,6 +42,9 @@ export default function ResonatorCard({ settings, armed, heldNotes, onArm, onHel
           {resonatorModes.map((mode) => <option key={mode} value={mode}>{resonatorModeLabels[mode]}</option>)}
         </select>
       </label>
+      <RootHeader rootNote={settings.rootNote} transpose={settings.transpose ?? 0}
+        onRoot={(rootNote) => onChange({ rootNote: Math.max(36, Math.min(84, rootNote)) })}
+        onTranspose={(transpose) => onChange({ transpose: Math.max(-36, Math.min(36, transpose)) || undefined })} />
       <button type="button" className="card-action arm-button" aria-pressed={armed}
         title="Arm MIDI / keys for this resonator" onClick={onArm}>Arm</button>
       <output aria-label="Resonator notes">{active.length ? active.map(noteName).join(" ") : noteName(settings.rootNote)}</output>

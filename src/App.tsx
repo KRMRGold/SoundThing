@@ -1454,7 +1454,7 @@ function Canvas() {
     learningRef.current = null;
     setLearning(null);
   }, []);
-  const selectedReceivers = nodes.filter((node) => node.selected && (node.data.deviceParentId ?? undefined) === openDeviceId && (node.data.instrument || node.data.rack || (node.data.device && node.data.device.noteInputs.length)));
+  const selectedReceivers = nodes.filter((node) => node.selected && (node.data.deviceParentId ?? undefined) === openDeviceId && (node.data.instrument || node.data.rack || node.data.effect?.type === "synth" || node.data.effect?.type === "resonator" || (node.data.device && node.data.device.noteInputs.length)));
   const scopeCard = nodes.find((node) => node.selected && (node.data.deviceParentId ?? undefined) === openDeviceId && (node.data.sourceId || node.data.effect));
   const armed = nodes.find((node) => node.id === armedId
     && (node.data.instrument || node.data.rack || node.data.effect?.type === "noteEcho"
@@ -1556,14 +1556,14 @@ function Canvas() {
   }, [setOutputs]);
   const noteDestinations = useMemo(() => cardContents.flatMap(({ id, data }) =>
     (data.deviceParentId ?? undefined) === openDeviceId
-      && (((data.instrument || data.rack) && data.sourceId) || data.effect?.type === "noteEcho"
+      && (((data.instrument || data.rack) && data.sourceId) || data.effect?.type === "noteEcho" || data.effect?.type === "synth" || data.effect?.type === "resonator"
         || (data.device && data.device.noteInputs.length > 0))
       ? [{ id, name: data.sourceName }] : []), [cardContents, openDeviceId]);
   const validNoteLink = useCallback((sourceId: string, targetId: string) => {
     if (sourceId === targetId) return false;
     const cards = nodesRef.current;
     const playable = (id: string) => cards.some((node) => node.id === id
-      && (((node.data.instrument || node.data.rack) && node.data.sourceId) || node.data.effect?.type === "noteEcho"));
+      && (((node.data.instrument || node.data.rack) && node.data.sourceId) || node.data.effect?.type === "noteEcho" || node.data.effect?.type === "synth" || node.data.effect?.type === "resonator"));
     if (!playable(sourceId) || !playable(targetId)) return false;
     return !(cards.find((node) => node.id === sourceId)?.data.noteOutputIds ?? []).includes(targetId);
   }, []);
@@ -1573,7 +1573,7 @@ function Canvas() {
     const source = cards.find((node) => node.id === sourceId);
     if (!source) return;
     const playable = (id: string) => cards.some((node) => node.id === id
-      && (((node.data.instrument || node.data.rack) && node.data.sourceId) || node.data.effect?.type === "noteEcho"));
+      && (((node.data.instrument || node.data.rack) && node.data.sourceId) || node.data.effect?.type === "noteEcho" || node.data.effect?.type === "synth" || node.data.effect?.type === "resonator"));
     const expandTarget = (id: string): string[] => {
       const node = cards.find((entry) => entry.id === id);
       return node?.data.device ? node.data.device.noteInputs : [id];
@@ -1896,7 +1896,7 @@ function Canvas() {
         return {
           ...node,
           data: {
-            ...node.data, ...audio, ...settings, ...(take.resample && { volumeDb: 0 }), tempo: take.tempo, loopRecording: undefined,
+            ...node.data, ...audio, ...settings, volumeDb: 0, tempo: take.tempo, loopRecording: undefined,
             midiBindings: recordBinding && { overdub: recordBinding },
             overdubSource: recordBinding && node.data.loopRecording?.source === "mic" ? "mic" : undefined,
           },
@@ -3187,35 +3187,49 @@ function Canvas() {
   // unarmed sequencers leave the instrument path untouched.
   const sequencerMidiReleases = useRef(new Map<number, () => void>());
   const onSequencerMidiNote = useCallback((note: Parameters<typeof onMidiNote>[0]) => {
-    const armedNode = nodesRef.current.find((node) => node.id === armedId);
-    const armedTargets = armedNode?.data.device ? armedNode.data.device.noteInputs : armedId ? [armedId] : [];
-    const synthNode = nodesRef.current.find((node) => armedTargets.includes(node.id) && node.data.effect?.type === "synth");
-    if (synthNode) {
-      setSynthHeldState((current) => {
-        const held = current.get(synthNode.id) ?? [];
-        const next = note.type === "on"
-          ? held.includes(note.note) ? [...held] : [...held, note.note].slice(-16)
-          : held.filter((entry) => entry !== note.note);
-        return new Map(current).set(synthNode.id, next);
-      });
-      if (note.type === "on") void resumeAudioEngine().then(() => synthNote(synthNode.id, note.note, note.velocity, true)).catch(() => {});
-      else synthNote(synthNode.id, note.note, 0, false);
-      return;
+    const primaryId = armedId ?? receiverId;
+    const primaryNode = nodesRef.current.find((node) => node.id === primaryId);
+    const starts = primaryNode?.data.device ? primaryNode.data.device.noteInputs : primaryId ? [primaryId] : [];
+    // Synth/resonator reachable from the armed/selected card through
+    // note wires receive the same notes (selected synth just plays).
+    const effectTargets: typeof nodesRef.current = [];
+    const seen = new Set<string>();
+    const walk = (id: string, depth: number) => {
+      if (depth > 8 || seen.has(id)) return;
+      seen.add(id);
+      const node = nodesRef.current.find((entry) => entry.id === id);
+      if (!node) return;
+      if (node.data.device) { for (const t of node.data.device.noteInputs) walk(t, depth + 1); return; }
+      if (node.data.effect?.type === "synth" || node.data.effect?.type === "resonator") effectTargets.push(node);
+      for (const t of node.data.noteOutputIds ?? []) walk(t, depth + 1);
+    };
+    for (const id of starts) walk(id, 0);
+    for (const target of effectTargets) {
+      if (target.data.effect?.type === "synth") {
+        setSynthHeldState((current) => {
+          const held = current.get(target.id) ?? [];
+          const next = note.type === "on"
+            ? held.includes(note.note) ? [...held] : [...held, note.note].slice(-16)
+            : held.filter((entry) => entry !== note.note);
+          return new Map(current).set(target.id, next);
+        });
+        if (note.type === "on") void resumeAudioEngine().then(() => synthNote(target.id, note.note, note.velocity, true)).catch(() => {});
+        else synthNote(target.id, note.note, 0, false);
+      } else {
+        void resumeAudioEngine().catch(() => {});
+        setResonatorHeldState((current) => {
+          const held = current.get(target.id) ?? [];
+          const next = note.type === "on"
+            ? held.includes(note.note) ? [...held] : [...held, note.note].slice(-8)
+            : held.filter((entry) => entry !== note.note);
+          setResonatorNotes(target.id, next);
+          return new Map(current).set(target.id, next);
+        });
+      }
     }
-    const resonatorNode = nodesRef.current.find((node) => armedTargets.includes(node.id) && node.data.effect?.type === "resonator");
-    if (resonatorNode) {
-      void resumeAudioEngine().catch(() => {});
-      setResonatorHeldState((current) => {
-        const held = current.get(resonatorNode.id) ?? [];
-        const next = note.type === "on"
-          ? held.includes(note.note) ? [...held] : [...held, note.note].slice(-8)
-          : held.filter((entry) => entry !== note.note);
-        setResonatorNotes(resonatorNode.id, next);
-        return new Map(current).set(resonatorNode.id, next);
-      });
-      return;
-    }
-    const sequencerNode = nodesRef.current.find((node) => armedTargets.includes(node.id) && node.data.sequencer);
+    const primaryIsEffect = primaryNode?.data.effect?.type === "synth" || primaryNode?.data.effect?.type === "resonator";
+    if (primaryIsEffect) return;
+    const sequencerNode = nodesRef.current.find((node) => starts.includes(node.id) && node.data.sequencer);
     if (!sequencerNode?.data.sequencer) { onMidiNote(note); return; }
     const row = sequencerNode.data.sequencer.rows[note.note - 36];
     if (!row || row.muted) return;
@@ -3229,16 +3243,27 @@ function Canvas() {
       sequencerMidiReleases.current.get(note.note)?.();
       sequencerMidiReleases.current.delete(note.note);
     }
-  }, [armedId, onMidiNote, triggerSequencerTarget]);
+  }, [armedId, receiverId, onMidiNote, triggerSequencerTarget]);
   const midi = useMidiInput(onSequencerMidiNote, releaseAll, onLoopMidi, onMidiPitchBend, onMidiControlChange);
   // Computer keys play an armed resonator like an armed instrument
   // (E F T G Y H U J K = D#4..C5); WASD stays canvas pan.
   useEffect(() => {
-    const armedEntry = nodes.find((entry) => entry.id === armedId);
-    const targets = armedEntry?.data.device ? armedEntry.data.device.noteInputs : armedId ? [armedId] : [];
-    const node = nodes.find((entry) => targets.includes(entry.id) && (entry.data.effect?.type === "resonator" || entry.data.effect?.type === "synth"));
-    if (!node) return;
-    const isSynth = node.data.effect?.type === "synth";
+    const primaryId = armedId ?? receiverId;
+    const primaryEntry = nodes.find((entry) => entry.id === primaryId);
+    const starts = primaryEntry?.data.device ? primaryEntry.data.device.noteInputs : primaryId ? [primaryId] : [];
+    const effectNodes: typeof nodes = [];
+    const seen = new Set<string>();
+    const walk = (id: string, depth: number) => {
+      if (depth > 8 || seen.has(id)) return;
+      seen.add(id);
+      const entry = nodes.find((candidate) => candidate.id === id);
+      if (!entry) return;
+      if (entry.data.device) { for (const t of entry.data.device.noteInputs) walk(t, depth + 1); return; }
+      if (entry.data.effect?.type === "resonator" || entry.data.effect?.type === "synth") effectNodes.push(entry);
+      for (const t of entry.data.noteOutputIds ?? []) walk(t, depth + 1);
+    };
+    for (const id of starts) walk(id, 0);
+    if (!effectNodes.length) return;
     const codes = ["KeyE", "KeyF", "KeyT", "KeyG", "KeyY", "KeyH", "KeyU", "KeyJ", "KeyK"];
     const down = (event: KeyboardEvent) => {
       const index = codes.indexOf(event.code);
@@ -3247,19 +3272,23 @@ function Canvas() {
       event.preventDefault();
       void resumeAudioEngine().catch(() => {});
       const note = 63 + index;
-      if (isSynth) setSynthHeld(node.id, [...new Set([...(synthHeld.get(node.id) ?? []), note])].slice(-16), { note, on: true });
-      else setResonatorHeld(node.id, [...new Set([...(resonatorHeld.get(node.id) ?? []), note])].slice(-8));
+      for (const node of effectNodes) {
+        if (node.data.effect?.type === "synth") setSynthHeld(node.id, [...new Set([...(synthHeld.get(node.id) ?? []), note])].slice(-16), { note, on: true });
+        else setResonatorHeld(node.id, [...new Set([...(resonatorHeld.get(node.id) ?? []), note])].slice(-8));
+      }
     };
     const up = (event: KeyboardEvent) => {
       const index = codes.indexOf(event.code);
       if (index < 0) return;
-      if (isSynth) setSynthHeld(node.id, (synthHeld.get(node.id) ?? []).filter((entry) => entry !== 63 + index), { note: 63 + index, on: false });
-      else setResonatorHeld(node.id, (resonatorHeld.get(node.id) ?? []).filter((entry) => entry !== 63 + index));
+      for (const node of effectNodes) {
+        if (node.data.effect?.type === "synth") setSynthHeld(node.id, (synthHeld.get(node.id) ?? []).filter((entry) => entry !== 63 + index), { note: 63 + index, on: false });
+        else setResonatorHeld(node.id, (resonatorHeld.get(node.id) ?? []).filter((entry) => entry !== 63 + index));
+      }
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
-  }, [armedId, nodes, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld]);
+  }, [armedId, receiverId, nodes, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld]);
   const midiAvailable = Boolean(midi.input);
   const activeArmedId = armed?.id ?? (nodes.some((node) => node.id === armedId
     && (node.data.sequencer || node.data.effect?.type === "resonator" || node.data.effect?.type === "synth"
@@ -5889,25 +5918,24 @@ function Canvas() {
                   || type === "Distortion" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Recorder" || type === "Synth" || type === "Shuffler" || type === "Granulator" || type === "Multitap" || type === "Bitcrush" || type === "Noisify" || type === "NoteEcho") addEffect(type);
               }}>
               <option value="" disabled hidden>Effect</option>
-              <option value="Filter">Filter</option>
-              <option value="EQ">EQ</option>
-              <option value="Delay">Delay</option>
-              <option value="Reverb">Reverb</option>
-              <option value="Ducker">Ducker</option>
-              <option value="Distortion">Distortion</option>
-              <option value="Compressor">Compressor</option>
-              <option value="Crossfader">Crossfader</option>
-              <option value="Limiter">Limiter</option>
-              <option value="Resonator">Resonator</option>
-              <option value="Tape">Tape</option>
-              <option value="Recorder">Recorder</option>
-              <option value="Synth">Synth</option>
-              <option value="Shuffler">Shuffler</option>
-              <option value="Granulator">Granulator</option>
-              <option value="Multitap">Multitap</option>
-              <option value="Bitcrush">Bitcrush</option>
-              <option value="Noisify">Noisify</option>
-              <option value="NoteEcho">NoteEcho</option>
+              <optgroup label="Tone">
+                <option value="Filter">Filter</option><option value="EQ">EQ</option>
+                <option value="Distortion">Distortion</option><option value="Bitcrush">Bitcrush</option>
+                <option value="Noisify">Noisify</option>
+              </optgroup>
+              <optgroup label="Time">
+                <option value="Delay">Delay</option><option value="Reverb">Reverb</option>
+                <option value="Multitap">Multitap</option><option value="Tape">Tape</option>
+                <option value="Shuffler">Shuffler</option><option value="Granulator">Granulator</option>
+              </optgroup>
+              <optgroup label="Instruments &amp; texture">
+                <option value="Synth">Synth</option><option value="Resonator">Resonator</option>
+                <option value="Recorder">Recorder</option><option value="NoteEcho">NoteEcho</option>
+              </optgroup>
+              <optgroup label="Dynamics &amp; mix">
+                <option value="Ducker">Ducker</option><option value="Compressor">Compressor</option>
+                <option value="Limiter">Limiter</option><option value="Crossfader">Crossfader</option>
+              </optgroup>
             </select>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addPattern}>Chain</button>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addSequencer}>Sequencer</button>

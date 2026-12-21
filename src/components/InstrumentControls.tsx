@@ -5,6 +5,7 @@ import { instrumentKeys, midiNoteName, useNoteInputFeedback } from "../audio/not
 import { applyModulatedVoice, canRetuneInstrument, openInstrumentBank, type InstrumentTarget } from "../audio/useInstrumentPlayer";
 import EnvelopeControls from "./EnvelopeControls";
 import CardKnob from "./CardKnob";
+import RootHeader from "./RootHeader";
 
 const notes = Array.from({ length: 128 }, (_, note) => midiNoteName(note));
 const voiceCounts = Array.from({ length: instrumentRanges.polyphony[1] }, (_, index) => index + 1);
@@ -103,35 +104,9 @@ export default function InstrumentControls({ target, onError, onChange, previewO
   return (
     <div className="instrument-controls nodrag nopan nowheel">
       <div className="instrument-options">
-        <div className="root-controls">
-          <span>Root</span>
-          <span className="root-chip" title="Root note: this note plays the sample at its original pitch when Pitch is zero. Scroll to step semitones; Alt-click or right-click a key to set it."
-            onWheel={(event) => onChange({ rootNote: Math.max(0, Math.min(127, settings.rootNote + (event.deltaY < 0 ? 1 : -1))) })}>
-            <button type="button" aria-label="Root note down semitone" disabled={settings.rootNote <= 0}
-              onClick={() => onChange({ rootNote: settings.rootNote - 1 })}>−</button>
-            <output aria-label="Root note">{notes[settings.rootNote]}</output>
-            <button type="button" aria-label="Root note up semitone" disabled={settings.rootNote >= 127}
-              onClick={() => onChange({ rootNote: settings.rootNote + 1 })}>+</button>
-          </span>
-        </div>
-        <div className="root-controls">
-          <span>Octave</span>
-          <span className="root-chip" title="Shift played notes by an octave (moves the root the other way; the loop is unchanged)">
-            <button type="button" aria-label="Octave down" disabled={settings.rootNote > 115}
-              onClick={() => onChange({ rootNote: settings.rootNote + 12 })}>−</button>
-            <button type="button" aria-label="Octave up" disabled={settings.rootNote < 12}
-              onClick={() => onChange({ rootNote: settings.rootNote - 12 })}>+</button>
-          </span>
-        </div>
-        <div className="root-controls">
-          <span>Transpose</span>
-          <span className="root-chip" title="Transpose played notes by a semitone (moves the root the other way; the loop is unchanged)">
-            <button type="button" aria-label="Transpose down semitone" disabled={settings.rootNote >= 127}
-              onClick={() => onChange({ rootNote: settings.rootNote + 1 })}>−</button>
-            <button type="button" aria-label="Transpose up semitone" disabled={settings.rootNote <= 0}
-              onClick={() => onChange({ rootNote: settings.rootNote - 1 })}>+</button>
-          </span>
-        </div>
+        <RootHeader rootNote={settings.rootNote} invert
+          onRoot={(rootNote) => onChange({ rootNote })}
+          onTranspose={(semitones) => onChange({ rootNote: Math.max(0, Math.min(127, settings.rootNote - semitones)) })} />
         <label>Voices
           <select aria-label="Polyphony" value={settings.polyphony} onChange={(event) => onChange({ polyphony: Number(event.target.value) })}>
             {voiceCounts.map((count) => <option key={count}>{count}</option>)}
