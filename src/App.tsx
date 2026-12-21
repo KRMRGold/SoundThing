@@ -1189,9 +1189,16 @@ function Canvas() {
     function escape(event: DocumentEventMap["keydown"]) {
       if (event.key === "Escape" && wireMenu.current?.open) wireMenu.current.open = false;
     }
+    // MiniMap drops below the renderer only while a picker is open (CSS
+    // .picker-open), so popovers stay clickable without breaking its drag.
+    function pickerToggle() {
+      const open = document.querySelector("details.card-output[open]") !== null;
+      document.querySelector(".app-shell")?.classList.toggle("picker-open", open);
+    }
     document.addEventListener("pointerdown", dismiss, true);
     document.addEventListener("keydown", escape);
-    return () => { document.removeEventListener("pointerdown", dismiss, true); document.removeEventListener("keydown", escape); };
+    document.addEventListener("toggle", pickerToggle, true);
+    return () => { document.removeEventListener("pointerdown", dismiss, true); document.removeEventListener("keydown", escape); document.removeEventListener("toggle", pickerToggle, true); };
   }, []);
   const [hiddenWires, setHiddenWires] = useState<Set<string>>(() => new Set());
   const [perfInspectorOpen, setPerfInspectorOpen] = useState(false);

@@ -374,7 +374,7 @@ for (const mode of ["one-shot", "loop", "repitch"]) {
     await page.mouse.up();
     await expectFrequency(page, 880 * rate);
 
-    const cardId = (await card.locator("..").getAttribute("data-id"))!;
+    const cardId = (await card.locator("xpath=ancestor::*[@data-id][1]").getAttribute("data-id"))!;
     const position = () => page.evaluate(async (id) => {
       const { getSoundThingPlayhead } = await import("/src/audio/engine.ts");
       return getSoundThingPlayhead(id) ?? -1;

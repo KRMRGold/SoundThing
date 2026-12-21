@@ -40,7 +40,7 @@ async function hearTone(page: Page, pitch: number) {
 }
 
 async function loopDuration(page: Page, card: Locator) {
-  const id = await card.locator("..").getAttribute("data-id");
+  const id = await card.locator("xpath=ancestor::*[@data-id][1]").getAttribute("data-id");
   return page.evaluate(async (cardId) => {
     const engine = await import("/src/audio/engine.ts");
     const sources = window.__soundthingTest!.inspectEngine();

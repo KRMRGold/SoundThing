@@ -15,7 +15,7 @@ async function importTone(page: Page, name: string, freq: number, seconds = 2) {
 }
 
 async function bandLevels(page: Page, card: Locator) {
-  const id = await card.locator("..").getAttribute("data-id");
+  const id = await card.locator("xpath=ancestor::*[@data-id][1]").getAttribute("data-id");
   return page.evaluate((cardId) => {
     const { analyser, context } = window.__soundthingTest!;
     const levels = new Float32Array(analyser.frequencyBinCount);

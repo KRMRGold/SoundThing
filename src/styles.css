@@ -886,10 +886,12 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .react-flow__controls { border: 1px solid #514338; border-radius: 8px; background: #28221d; box-shadow: 0 5px 18px rgba(0,0,0,.28); overflow: hidden; }
 .react-flow__controls-button { background-color: #302820 !important; color: #e9dfd5; fill: #e9dfd5; border-bottom: 1px solid #514338; }
 .react-flow__controls-button:hover { background-color: #49382b !important; }
-/* Below the renderer (z 4) so card popovers (Notes/Output pickers) stay
-   clickable where they overlap the MiniMap; !important beats RF panel z 5. */
-.react-flow__minimap { z-index: 3 !important; background-color: #28221d !important; border: 1px solid #514338; border-radius: 8px; cursor: grab; }
+.react-flow__minimap { background-color: #28221d !important; border: 1px solid #514338; border-radius: 8px; cursor: grab; }
 .react-flow__minimap:active { cursor: grabbing; }
+/* While a Notes/Output picker is open, drop the MiniMap below the renderer
+   (z 4) so the popover stays clickable where they overlap; otherwise the
+   renderer pane would intercept MiniMap drags. !important beats RF z 5. */
+.app-shell.picker-open .react-flow__minimap { z-index: 3 !important; }
 .react-flow__selection { background: rgba(201, 154, 117, .16); border: 1px solid rgba(217, 173, 137, .9); }
 .react-flow__node { border-radius: 11px; }
 /* Keep measurements and wire anchors stable while switching detail levels. */
