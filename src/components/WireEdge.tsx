@@ -59,6 +59,8 @@ export default function WireEdge(props: EdgeProps<WireEdgeType>) {
       <BaseEdge id={id} path={path} style={style} interactionWidth={44} />
       {showRemove && (
         <EdgeLabelRenderer>
+          {data?.caption && <span className="wire-caption nodrag nopan" aria-hidden="true"
+            style={{ transform: `translate(-50%, -100%) translate(${labelX}px, ${labelY - 18}px)` }}>{data.caption}</span>}
           <button type="button" className="wire-remove nodrag nopan"
             aria-label={`Remove wire ${data?.caption ?? ""}`.trim()}
             title="Remove this wire"

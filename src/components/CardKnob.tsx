@@ -11,7 +11,7 @@ const keySteps = new Map([["ArrowLeft", -1], ["ArrowDown", -1], ["ArrowRight", 1
 export type KnobBookmarkControl = { positions?: number[]; onChange: (positions: number[]) => void };
 
 export default function CardKnob({ id, label, min, max, step, value, display, valueText, renderValue, dragRange, exactValue, commitOnRelease,
-  fineStep, fineStepPerPixel, pageStep, resetValue, modulationParameter, modulationScale = 1, bookmark, disabled, title = "Drag up or down. Arrow keys adjust; double-click or press 0 to reset.", onChange }: {
+  fineStep, fineStepPerPixel, pageStep, resetValue, modulationParameter, modulationScale = 1, bookmark, disabled, title = "Drag up or down (Alt-drag for fine). Arrow keys adjust; double-click or press 0 to reset.", onChange }: {
   id?: string;
   label: string;
   min: number;
@@ -38,7 +38,7 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
   onChange: (value: number) => void;
 }) {
   const reset = () => onChange(Math.max(min, Math.min(max, resetValue)));
-  const drag = useRef<{ clientY: number; value: number; travel: number; draft?: number } | null>(null);
+  const drag = useRef<{ clientY: number; startY: number; value: number; travel: number; draft?: number; altClick?: boolean } | null>(null);
   const [draft, setDraft] = useState<number>();
   const displayedValue = draft ?? value;
   const readout = typeof display === "function" ? display(displayedValue) : display;
@@ -99,17 +99,19 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
     event.preventDefault();
     const control = event.currentTarget;
     control.focus({ preventScroll: true });
-    if (event.altKey && canBookmark) { saveBookmark(); return; }
     control.setPointerCapture(event.pointerId);
-    drag.current = { clientY: event.clientY, value, travel: control.getBoundingClientRect().height * 3 };
+    // Alt-drag is fine control; a plain Alt-click (no travel) still bookmarks.
+    drag.current = { clientY: event.clientY, startY: event.clientY, value,
+      travel: control.getBoundingClientRect().height * 3, altClick: event.altKey && canBookmark };
   }
 
   function move(event: PointerEvent<HTMLInputElement>) {
     const active = drag.current;
     if (!active || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
     if (active.clientY === event.clientY) return;
-    const increment = event.ctrlKey ? fineStep ?? step : step;
-    const perPixel = event.ctrlKey && fineStepPerPixel && fineStep !== undefined
+    const fine = event.ctrlKey || event.altKey;
+    const increment = fine ? fineStep ?? step / 10 : step;
+    const perPixel = fine && fineStepPerPixel && fineStep !== undefined
       ? fineStep : (dragRange ?? max - min) * (increment / step) / active.travel;
     const next = active.value + (active.clientY - event.clientY) * perPixel;
     active.clientY = event.clientY;
@@ -122,7 +124,8 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
     } else onChange(clamped);
   }
 
-  function finish() {
+  function finish(event: PointerEvent<HTMLInputElement>) {
+    if (drag.current?.altClick && Math.abs(event.clientY - drag.current.startY) < 3) saveBookmark();
     const next = drag.current?.draft;
     if (next !== undefined) onChange(next);
     clearDrag();
@@ -148,7 +151,7 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
       return;
     }
     const delta = pageStep !== undefined && event.key.startsWith("Page")
-      ? Math.sign(steps) * pageStep : steps * (event.ctrlKey ? fineStep ?? step : step);
+      ? Math.sign(steps) * pageStep : steps * (event.ctrlKey || event.altKey ? fineStep ?? step / 10 : step);
     const next = displayedValue + delta;
     onChange(next >= max ? max : Math.max(min, Number(next.toFixed(6))));
   }

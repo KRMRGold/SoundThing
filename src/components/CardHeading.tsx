@@ -1,9 +1,68 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { cardColorHex, cardColors, type CardColor, type ColorGroups, type KnobBookmarks } from "../audio/cardPresentation";
+import { getCardOutput } from "../audio/cardMixer";
+import { visualRefreshInterval } from "../adaptivePerformance";
+import { OverviewContext } from "./CardOverview";
 
-export const CardIdentity = createContext<{ color?: CardColor; bookmarks?: KnobBookmarks; setBookmarks?: (bookmarks: KnobBookmarks) => void; compact?: boolean; toggleCompact?: () => void; locked?: boolean; toggleLock?: () => void; scenePinned?: boolean; toggleScenePin?: () => void; randomize?: () => void; colorGroups?: ColorGroups; renameColorGroup?: (color: CardColor, name: string) => void; rename: (name: string) => void; recolor: (color?: CardColor) => void }>({
+export const CardIdentity = createContext<{ cardId?: string; playing?: boolean; color?: CardColor; bookmarks?: KnobBookmarks; setBookmarks?: (bookmarks: KnobBookmarks) => void; compact?: boolean; toggleCompact?: () => void; locked?: boolean; toggleLock?: () => void; scenePinned?: boolean; toggleScenePin?: () => void; randomize?: () => void; colorGroups?: ColorGroups; renameColorGroup?: (color: CardColor, name: string) => void; rename: (name: string) => void; recolor: (color?: CardColor) => void }>({
   rename: () => {}, recolor: () => {},
 });
+
+
+/**
+ * Header activity: a playing dot plus a mini level meter tapped from the
+ * card's output send. Fixed width so headers never shift; paints via refs
+ * at the adaptive visual rate, no re-renders. The dot lights while the
+ * card is playing or its output is actually sounding (effects, notes).
+ */
+function CardActivity() {
+  const { cardId, playing } = useContext(CardIdentity);
+  const overview = useContext(OverviewContext);
+  const dot = useRef<HTMLSpanElement>(null);
+  const fill = useRef<HTMLSpanElement>(null);
+  const playingRef = useRef(playing);
+  playingRef.current = playing;
+  useEffect(() => {
+    if (!cardId || overview) return;
+    let analyser: AnalyserNode | undefined;
+    let tapped: AudioNode | undefined;
+    let samples: Float32Array | undefined;
+    let level = 0;
+    let last = 0;
+    const tick = () => {
+      const now = performance.now();
+      if (document.hidden || now - last < visualRefreshInterval(90)) return;
+      last = now;
+      const output = getCardOutput(cardId);
+      if (output && output !== tapped) {
+        if (analyser && tapped) { try { tapped.disconnect(analyser); } catch { /* already gone */ } }
+        analyser = output.context.createAnalyser();
+        analyser.fftSize = 256;
+        samples = new Float32Array(analyser.fftSize);
+        output.connect(analyser);
+        tapped = output;
+      }
+      let peak = 0;
+      if (analyser && samples) {
+        analyser.getFloatTimeDomainData(samples as Float32Array<ArrayBuffer>);
+        for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
+      }
+      level = Math.max(peak, level * 0.72);
+      if (fill.current) fill.current.style.width = `${Math.min(100, level * 130)}%`;
+      if (dot.current) dot.current.dataset.active = String(Boolean(playingRef.current || level > 0.015));
+    };
+    const timer = window.setInterval(tick, 45);
+    tick();
+    return () => {
+      window.clearInterval(timer);
+      if (analyser && tapped) { try { tapped.disconnect(analyser); } catch { /* already gone */ } }
+    };
+  }, [cardId, overview]);
+  return <span className="card-activity" aria-hidden="true" title={playing ? "Playing" : undefined}>
+    <span ref={dot} className="card-activity-dot" data-active={String(Boolean(playing))} />
+    <span className="card-activity-meter"><span ref={fill} className="card-activity-fill" /></span>
+  </span>;
+}
 
 /**
  * Card header, option 3 (split row): identity left (filled color dot + title),
@@ -93,6 +152,7 @@ export default function CardHeading({ name, mode, actions, children }:
         }} /> : <strong title="Double-click to rename" tabIndex={0}
           onDoubleClick={event => { event.stopPropagation(); setDraft(name); }}
           onKeyDown={event => { if (event.key === "Enter") { event.stopPropagation(); setDraft(name); } }}>{name}</strong>}
+      <CardActivity />
       {mode}
       {mode && <span className="card-header-divider" aria-hidden="true" />}
       {toggleCompact && <button type="button" className="header-glyph nodrag nopan nowheel"

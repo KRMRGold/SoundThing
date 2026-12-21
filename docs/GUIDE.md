@@ -269,13 +269,13 @@ Use ⧉ or Shift-click + to duplicate a sound card with settings intact. On a se
 
 Reverb Wet/Dry become independent when either knob is edited. Legacy linked Mix modulation behaves as before until an independent setting is saved. Independent gains use archive format 26.
 
-Alt-click a supported knob or press Alt+B while focused to bookmark its position (up to eight). Click a dot to recall. Shift-click or Delete removes a bookmark. Resetting the knob keeps its bookmarks. Drum pad Level, Pitch, Fade In and Fade Out each keep their own bookmarks. These follow the pad sound when you move it, and projects and card presets preserve them.
+Knobs: drag up/down, **Alt-drag (or Ctrl-drag) for fine control**, double-click or press 0 to reset to the default. Alt-click a supported knob (no drag) or press Alt+B while focused to bookmark its position (up to eight). Click a dot to recall. Shift-click or Delete removes a bookmark. Resetting the knob keeps its bookmarks. Drum pad Level, Pitch, Fade In and Fade Out each keep their own bookmarks. These follow the pad sound when you move it, and projects and card presets preserve them.
 
 Each modulation destination has a strength from 0–100% and independent inversion. At 0%, the saved target value is unchanged; at 100%, the prior full-range behavior is preserved. Inversion reverses LFO polarity or mirrors a pattern's normalized values. Archive format 28 stores nondefault mapping amounts. Use Perform to temporarily hide detailed editors without changing sound or settings. 
 
 Shift-click or right-click a waveform fade handle (or focus it and press C) to cycle Smooth, Linear, Slow and Fast curves. Drag the handle to change duration. Smooth is the original taper; nondefault fade curves use archive format 29.
 
-Use the small minus/plus and lock icons by a card's name to collapse its editors and prevent manual dragging. These view controls are session-only; automatic layout may still reposition a locked card to avoid overlaps. Hover a wire to highlight its endpoints, or click a mapped parameter's name to center its target card. Fullscreen is available where the browser supports it.
+Each card header shows a playing dot and a mini level meter tapped from the card's output, so sounding cards (including effects) light up at a glance. Use the small minus/plus and lock icons by a card's name to collapse its editors and prevent manual dragging. These view controls are session-only; automatic layout may still reposition a locked card to avoid overlaps. Hover a wire to highlight its endpoints, or click a mapped parameter's name to center its target card. Fullscreen is available where the browser supports it.
 
 
 ## Demo, shortcuts, duplicate, master volume

@@ -844,7 +844,7 @@ export const CanvasCard = memo(function CanvasCard(props: NodeProps<SoundThingNo
   const overview = useOverview();
   const { armedId } = useContext(instrumentRouting);
   const { locked, toggleLock, colorGroups, renameColorGroup } = useContext(cardViewContext);
-  return <CardIdentity.Provider value={{ color: data.color, bookmarks: data.bookmarks, colorGroups, renameColorGroup,
+  return <CardIdentity.Provider value={{ cardId: id, playing: Boolean(data.playing || data.sequencePlaying), color: data.color, bookmarks: data.bookmarks, colorGroups, renameColorGroup,
     compact, toggleCompact: () => setCompact(value => !value),
     locked: locked.has(id), toggleLock: () => toggleLock(id),
     scenePinned: data.scenePinned,

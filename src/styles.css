@@ -212,6 +212,11 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .arm-button[aria-pressed="true"] { color: #fff; background: #c0392b; border-color: #e74c3c; }
 .bypass-button { color: #8a8a8a; }
 .bypass-button[aria-pressed="true"] { color: #fff; background: #c0392b; border-color: #e74c3c; }
+.card-activity { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; }
+.card-activity-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--pg-border, var(--design-border, #51453a)); }
+.card-activity-dot[data-active="true"] { background: #7fc97f; box-shadow: 0 0 5px rgb(127 201 127 / .8); }
+.card-activity-meter { width: 28px; height: 5px; border-radius: 3px; overflow: hidden; background: rgb(0 0 0 / .35); border: 1px solid var(--pg-border, var(--design-border, #51453a)); }
+.card-activity-fill { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #7fc97f, #e5c5a6 75%, #d15a61); }
 .card-header-divider { flex: 0 0 auto; width: 1px; height: 16px; background: var(--pg-border, var(--design-border, #51453a)); }
 .card-mix { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
 .card-mix .card-knob { grid-template-columns: minmax(0, 1fr); gap: 2px; align-items: center; }
@@ -1295,6 +1300,14 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
   display: grid; place-items: center; box-shadow: 0 2px 8px rgb(0 0 0 / .6); z-index: 12;
 }
 .wire-remove:hover { background: #d15a61; }
+.wire-caption {
+  position: absolute; left: 0; top: 0; z-index: 11; pointer-events: none; white-space: nowrap;
+  padding: 2px 8px; border-radius: 999px; font-size: 11px; line-height: 1.5;
+  color: var(--pg-text, var(--design-text, #eee8df));
+  background: var(--pg-surface, var(--design-surface, #28231f));
+  border: 1px solid var(--pg-border, var(--design-border, #51453a));
+  box-shadow: 0 2px 8px rgb(0 0 0 / .45);
+}
 .port-wire-menu, .wire-context-menu, .card-context-menu {
   position: fixed; z-index: 40; width: 264px; display: grid; gap: 6px; padding: 10px;
   border: 1px solid #78665a; border-radius: 8px; background: #25211e; color: #e9e1d8;
