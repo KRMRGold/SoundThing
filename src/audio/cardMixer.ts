@@ -10,6 +10,7 @@ import { createRecorder, type RecorderSettings } from "./recorder";
 import { createSynth, type SynthSettings } from "./synth";
 import { createShuffler, type ShufflerSettings } from "./shuffler";
 import { createGranulator, type GranulatorSettings } from "./granulator";
+import { createBitcrush, createMultitap, createNoisify, type BitcrushSettings, type MultitapSettings, type NoisifySettings } from "./bespokeEffects";
 import { effectGainLinear } from "./effectGain";
 import { lfoBaseRate, type ModulationClock, type ModulationRoute, type ParameterId, type StoredModulator } from "./modulation";
 import { ModulationEngine, type ParameterBinding } from "./modulationEngine";
@@ -92,6 +93,12 @@ class EffectChannel implements MixerOutput {
   private shufflerLive?: Pick<ShufflerSettings, "chance" | "reverse">;
   private readonly granulator?: ReturnType<typeof createGranulator>;
   private granulatorLive?: Pick<GranulatorSettings, "size" | "density" | "position" | "pitch">;
+  private readonly multitap?: ReturnType<typeof createMultitap>;
+  private multitapLive?: Pick<MultitapSettings, "spacing" | "decay" | "feedback">;
+  private readonly bitcrush?: ReturnType<typeof createBitcrush>;
+  private bitcrushLive?: Pick<BitcrushSettings, "rate" | "bits">;
+  private readonly noisify?: ReturnType<typeof createNoisify>;
+  private noisifyLive?: Pick<NoisifySettings, "amount" | "color">;
   private synthLive?: Pick<SynthSettings, "attack" | "decay" | "sustain" | "release" | "brightness">;
   private readonly feedback?: GainNode;
   private readonly preDelay?: DelayNode;
@@ -153,6 +160,15 @@ class EffectChannel implements MixerOutput {
     } else if (settings.type === "granulator") {
       this.granulator = createGranulator(context, settings, onParametersChanged);
       this.processor = this.granulator.input;
+    } else if (settings.type === "multitap") {
+      this.multitap = createMultitap(context, settings, bpm);
+      this.processor = this.multitap.input;
+    } else if (settings.type === "bitcrush") {
+      this.bitcrush = createBitcrush(context, settings, onParametersChanged);
+      this.processor = this.bitcrush.input;
+    } else if (settings.type === "noisify") {
+      this.noisify = createNoisify(context, settings);
+      this.processor = this.noisify.input;
     } else if (settings.type === "synth") {
       this.synth = createSynth(context);
       this.processor = this.synth.input;
@@ -176,7 +192,7 @@ class EffectChannel implements MixerOutput {
     else this.input.connect(this.processor);
     if (this.wetLimiter) (this.resonator?.output ?? this.processor).connect(this.wetLimiter).connect(this.wet);
     else if (this.standardFilterWet) this.processor.connect(this.standardFilterWet).connect(this.wet);
-    else (this.distortion?.output ?? this.compressor?.output ?? this.limiter?.output ?? this.eq?.output ?? this.resonator?.output ?? this.tape?.output ?? this.recorder?.output ?? this.synth?.output ?? this.shuffler?.output ?? this.granulator?.output ?? this.processor).connect(this.wet);
+    else (this.distortion?.output ?? this.compressor?.output ?? this.limiter?.output ?? this.eq?.output ?? this.resonator?.output ?? this.tape?.output ?? this.recorder?.output ?? this.synth?.output ?? this.shuffler?.output ?? this.granulator?.output ?? this.multitap?.output ?? this.bitcrush?.output ?? this.noisify?.output ?? this.processor).connect(this.wet);
     this.dry.connect(this.send);
     this.wet.connect(this.send);
   }
@@ -188,7 +204,7 @@ class EffectChannel implements MixerOutput {
       this.recorder?.loadPending(readSource);
       return;
     }
-    if (previous === settings && ((settings.type !== "delay" && settings.type !== "ducker" && settings.type !== "shuffler") || this.bpm === bpm)) return;
+    if (previous === settings && ((settings.type !== "delay" && settings.type !== "ducker" && settings.type !== "shuffler" && settings.type !== "multitap") || this.bpm === bpm)) return;
     const previousBpm = this.bpm;
     const wasReady = !("buffer" in this.processor) || this.processor.buffer !== null;
     this.settings = settings;
@@ -238,6 +254,15 @@ class EffectChannel implements MixerOutput {
     } else if (settings.type === "granulator" && this.granulator) {
       this.granulatorLive = { size: settings.size, density: settings.density, position: settings.position, pitch: settings.pitch };
       this.granulator.update(settings);
+    } else if (settings.type === "multitap" && this.multitap) {
+      this.multitapLive = { spacing: settings.spacing, decay: settings.decay, feedback: settings.feedback };
+      this.multitap.update(settings, bpm);
+    } else if (settings.type === "bitcrush" && this.bitcrush) {
+      this.bitcrushLive = { rate: settings.rate, bits: settings.bits };
+      this.bitcrush.update(settings);
+    } else if (settings.type === "noisify" && this.noisify) {
+      this.noisifyLive = { amount: settings.amount, color: settings.color };
+      this.noisify.update(settings);
     } else if (settings.type === "synth" && this.synth) {
       this.synthLive = { attack: settings.attack, decay: settings.decay, sustain: settings.sustain,
         release: settings.release, brightness: settings.brightness };
@@ -449,6 +474,31 @@ class EffectChannel implements MixerOutput {
           this.granulator?.update({ ...settings, ...this.granulatorLive });
         } };
     }
+    if (settings.type === "multitap" && this.multitap
+      && (id === "feedback" || id === "tapSpacing" || id === "tapDecay")) {
+      const key = id === "feedback" ? "feedback" : id === "tapSpacing" ? "spacing" : "decay";
+      return { base: settings[key], outputs: [], enabled: !settings.bypass,
+        apply: (value) => {
+          this.multitapLive = { ...(this.multitapLive ?? settings), [key]: value };
+          this.multitap?.update({ ...settings, ...this.multitapLive }, this.bpm ?? defaultBpm);
+        } };
+    }
+    if (settings.type === "bitcrush" && this.bitcrush && (id === "crushRate" || id === "crushBits")) {
+      const key = id === "crushRate" ? "rate" : "bits";
+      return { base: settings[key], outputs: [], enabled: !settings.bypass,
+        apply: (value) => {
+          this.bitcrushLive = { ...(this.bitcrushLive ?? settings), [key]: Math.round(value) };
+          this.bitcrush?.update({ ...settings, ...this.bitcrushLive });
+        } };
+    }
+    if (settings.type === "noisify" && this.noisify && (id === "noiseAmount" || id === "noiseColor")) {
+      const key = id === "noiseAmount" ? "amount" : "color";
+      return { base: settings[key], outputs: [], enabled: !settings.bypass,
+        apply: (value) => {
+          this.noisifyLive = { ...(this.noisifyLive ?? settings), [key]: value };
+          this.noisify?.update({ ...settings, ...this.noisifyLive });
+        } };
+    }
     if (settings.type === "synth" && this.synth
       && (id === "synthAttack" || id === "synthDecay" || id === "synthSustain" || id === "synthRelease" || id === "synthBrightness")) {
       const key = id === "synthAttack" ? "attack" : id === "synthDecay" ? "decay"
@@ -508,7 +558,7 @@ class EffectChannel implements MixerOutput {
     this.disposeCreative();
     this.input.disconnect();
     // Tape and Recorder own their input and detach specific worklet connections on disposal.
-    if (!this.tape && !this.recorder && !this.shuffler && !this.granulator) this.processor.disconnect();
+    if (!this.tape && !this.recorder && !this.shuffler && !this.granulator && !this.bitcrush) this.processor.disconnect();
     this.standardFilterWet?.disconnect();
     this.feedback?.disconnect();
     this.preDelay?.disconnect();
@@ -524,6 +574,9 @@ class EffectChannel implements MixerOutput {
     this.synth?.dispose();
     this.shuffler?.dispose();
     this.granulator?.dispose();
+    this.multitap?.dispose();
+    this.bitcrush?.dispose();
+    this.noisify?.dispose();
     this.wet.disconnect();
     this.dry.disconnect();
   }

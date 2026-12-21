@@ -17,7 +17,7 @@ export const effectRowModeLabels: Record<EffectRowMode, string> = {
 /** The parameter a Lock row drives first: Mix where the effect has one. */
 export function defaultEffectParameter(settings: EffectSettings): ParameterId {
   switch (settings.type) {
-    case "delay": case "reverb": case "resonator": case "tape": case "recorder": case "synth": case "shuffler": case "granulator": return "mix";
+    case "delay": case "reverb": case "resonator": case "tape": case "recorder": case "synth": case "shuffler": case "granulator": case "multitap": case "bitcrush": case "noisify": return "mix";
     case "ducker": return "amount";
     case "distortion": return "drive";
     case "compressor": return "threshold";
@@ -121,6 +121,19 @@ export function applyEffectLock(settings: EffectSettings, parameter: ParameterId
     case "shuffler":
       if (parameter === "shuffleChance") return { ...base, chance: Math.round(value) };
       if (parameter === "shuffleReverse") return { ...base, reverse: Math.round(value) };
+      return base;
+    case "multitap":
+      if (parameter === "feedback") return { ...base, feedback: value };
+      if (parameter === "tapSpacing") return { ...base, spacing: value };
+      if (parameter === "tapDecay") return { ...base, decay: value };
+      return base;
+    case "bitcrush":
+      if (parameter === "crushRate") return { ...base, rate: Math.round(value) };
+      if (parameter === "crushBits") return { ...base, bits: Math.round(value) };
+      return base;
+    case "noisify":
+      if (parameter === "noiseAmount") return { ...base, amount: value };
+      if (parameter === "noiseColor") return { ...base, color: value };
       return base;
     case "granulator":
       if (parameter === "grainSize") return { ...base, size: Math.round(value) };

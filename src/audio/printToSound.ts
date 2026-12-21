@@ -3,6 +3,7 @@ import { captureCardOutputs } from "./cardMixer";
 import { delaySeconds, type EffectSettings } from "./routing";
 import { reverbPresets, isReverbPreset } from "./reverb";
 import { encodeWave } from "./sampleEditing";
+import { multitapLengthSeconds } from "./bespokeEffects";
 
 export type PrintRouteNode = {
   id: string;
@@ -59,9 +60,13 @@ export function printTailSeconds(effects: readonly EffectSettings[], bpm: number
         ? reverbPresets[effect.impulse].seconds
         : Math.max(0, effect.impulse.end - effect.impulse.start);
       tail = Math.max(tail, seconds * (effect.decay / 100) + effect.preDelayMs / 1000);
+    } else if (effect.type === "multitap") {
+      const feedback = Math.min(0.95, Math.max(0, effect.feedback / 100));
+      const repeats = feedback > 0.01 ? Math.min(8, Math.log(0.01) / Math.log(feedback)) : 1;
+      tail = Math.max(tail, multitapLengthSeconds(effect, bpm) * repeats);
     } else if (effect.type === "resonator") {
       tail = Math.max(tail, effect.decay);
-    } else if (effect.type === "tape" || effect.type === "recorder" || effect.type === "shuffler" || effect.type === "granulator") {
+    } else if (effect.type === "tape" || effect.type === "recorder" || effect.type === "shuffler" || effect.type === "granulator" || effect.type === "bitcrush" || effect.type === "noisify") {
       tail = Math.max(tail, 1);
     }
   }
