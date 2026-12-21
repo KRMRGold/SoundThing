@@ -118,6 +118,19 @@ export function createResonator(context: BaseAudioContext) {
       retune((param, value, glide) => param.setTargetAtTime(value, time, glide));
     },
     get heldNotes() { return heldNotes; },
+    // Panic: drop Q and voice gains so the ring dies now instead of
+    // re-emerging when the wet mute lifts; retune restores settings.
+    flush() {
+      const time = context.currentTime;
+      for (const voice of voices) {
+        voice.filter.Q.cancelScheduledValues(time);
+        voice.filter.Q.setTargetAtTime(0.5, time, 0.005);
+        voice.gain.gain.cancelScheduledValues(time);
+        voice.gain.gain.setTargetAtTime(0, time, 0.005);
+      }
+      window.setTimeout(() => retune((param, value, glide) =>
+        param.setTargetAtTime(value, context.currentTime, glide)), 350);
+    },
     dispose() {
       input.disconnect();
       for (const voice of voices) { voice.filter.disconnect(); voice.gain.disconnect(); }

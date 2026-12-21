@@ -77,7 +77,7 @@ class EffectChannel implements MixerOutput {
   readonly input: GainNode;
   readonly send: GainNode;
   readonly connections = new Map<string, RouteConnection>();
-  private readonly processor: BiquadFilterNode | DelayNode | ConvolverNode | GainNode | DynamicsCompressorNode;
+  private processor: BiquadFilterNode | DelayNode | ConvolverNode | GainNode | DynamicsCompressorNode;
   private readonly distortion?: ReturnType<typeof createDistortion>;
   private readonly compressor?: ReturnType<typeof createCompressor>;
   private readonly limiter?: ReturnType<typeof createLimiter>;
@@ -340,23 +340,28 @@ class EffectChannel implements MixerOutput {
     const time = this.context.currentTime;
     const settings = this.settings;
     if (this.feedback && settings?.type === "delay" && "delayTime" in this.processor) {
-      const gain = this.feedback.gain;
-      gain.cancelScheduledValues(time);
-      gain.setValueAtTime(0, time);
-      gain.setTargetAtTime(settings.feedback / 100, time + 0.28, 0.02);
-      // Collapse the delay line so samples stored before the panic are
-      // flushed out (muted) instead of emerging after the wet mute ends
-      // and recirculating at the restored feedback amount.
-      const delayTime = this.processor.delayTime;
-      delayTime.cancelScheduledValues(time);
-      delayTime.setTargetAtTime(0.001, time, 0.01);
-      delayTime.setTargetAtTime(delaySeconds(settings.beats, this.bpm ?? defaultBpm), time + 0.28, 0.02);
+      // Replace the delay line outright: collapsing delayTime and
+      // restoring it sweeps the read pointer back through stored
+      // audio, so echoes restarted after Panic with nothing playing.
+      const old = this.processor;
+      try { this.input.disconnect(old); } catch { /* gone */ }
+      old.disconnect();
+      const fresh = this.context.createDelay(maxDelaySeconds);
+      fresh.delayTime.value = delaySeconds(settings.beats, this.bpm ?? defaultBpm);
+      this.feedback.gain.cancelScheduledValues(time);
+      this.feedback.gain.setValueAtTime(settings.feedback / 100, time);
+      this.input.connect(fresh);
+      fresh.connect(this.feedback).connect(fresh);
+      fresh.connect(this.wet);
+      this.processor = fresh;
     }
     if (settings?.type === "tape") this.tape?.flush();
     if (settings?.type === "recorder") this.recorder?.flush();
     if (settings?.type === "synth") this.synth?.allNotesOff();
     if (settings?.type === "shuffler") this.shuffler?.flush();
     if (settings?.type === "granulator") this.granulator?.flush();
+    if (settings?.type === "multitap") this.multitap?.flush();
+    if (settings?.type === "resonator") this.resonator?.flush();
     const wet = this.wet.gain;
     const mix = settings && "mix" in settings ? settings.mix : 100;
     const ready = !("buffer" in this.processor) || this.processor.buffer !== null;
@@ -369,9 +374,18 @@ class EffectChannel implements MixerOutput {
         if (this.settings?.type === "reverb" && !convolver.buffer) convolver.buffer = buffer;
       }, 150);
     }
-    wet.cancelScheduledValues(time);
-    wet.setValueAtTime(0, time);
-    wet.setTargetAtTime(level, time + 0.28, 0.02);
+    // Ramp (not step) both paths to silence: an instant cut clicks,
+    // and muting only wet left the dry path carrying feedback cycles
+    // that re-excited the effect when wet restored. Restore after
+    // stored tails (multitap heads, resonator ring) have flushed.
+    const dryLevel = !settings || settings.bypass || !ready ? 1
+      : settings.type === "recorder" ? (settings.monitor ? 1 : 0)
+      : settings.type === "reverb" && settings.dry !== undefined ? settings.dry / 100 : 1 - level;
+    for (const [param, restore] of [[wet, level], [this.dry.gain, dryLevel]] as const) {
+      param.cancelScheduledValues(time);
+      param.setTargetAtTime(0, time, 0.004);
+      param.setTargetAtTime(restore, time + 0.35, 0.02);
+    }
   }
 
   modulationParameter(id: ParameterId): ParameterBinding | undefined {

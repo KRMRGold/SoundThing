@@ -1012,6 +1012,59 @@ function ProjectDownloadDialog({ suggestion, onCancel, onDownload }: {
   </dialog>;
 }
 
+type ConnectEntry = { key: string; label: string; group: string; connected: boolean; run: () => void };
+
+// Click a port: connect/disconnect menu (A output list, B input list,
+// C search + filter chips + create-and-wire). Checked = already wired;
+// clicking a checked entry disconnects it.
+function ConnectMenu({ title, entries, create, x, y, onClose }: {
+  title: string; entries: ConnectEntry[]; create: { label: string; run: () => void }[];
+  x: number; y: number; onClose: () => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [chip, setChip] = useState("All");
+  const [active, setActive] = useState(0);
+  const shown = entries.filter((entry) =>
+    (chip === "All" || (chip === "Connected" ? entry.connected : entry.group === chip))
+    && entry.label.toLowerCase().includes(search.trim().toLowerCase()));
+  const groups = [...new Set(shown.map((entry) => entry.group))];
+  return <div className="port-wire-menu connect-menu" role="menu" aria-label={title}
+    style={{ left: Math.max(8, Math.min(x + 14, window.innerWidth - 300)),
+      top: Math.max(8, Math.min(y - 10, window.innerHeight - 430)) }}>
+    <strong>{title}</strong>
+    <input className="connect-search" type="search" autoFocus placeholder="Search cards or parameters…"
+      aria-label="Search connections" value={search}
+      onChange={(event) => { setSearch(event.target.value); setActive(0); }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onClose();
+        else if (event.key === "ArrowDown") { event.preventDefault(); setActive((a) => Math.min(shown.length - 1, a + 1)); }
+        else if (event.key === "ArrowUp") { event.preventDefault(); setActive((a) => Math.max(0, a - 1)); }
+        else if (event.key === "Enter" && shown[active]) { event.preventDefault(); shown[active].run(); }
+      }} />
+    <div className="connect-chips">
+      {["All", "Connected", "Effects", "Other"].map((name) =>
+        <button key={name} type="button" aria-pressed={chip === name}
+          onClick={() => { setChip(name); setActive(0); }}>{name}</button>)}
+    </div>
+    <div className="connect-list">
+      {groups.map((group) => <div key={group}>
+        <div className="connect-group">{group}</div>
+        {shown.filter((entry) => entry.group === group).map((entry) =>
+          <button key={entry.key} type="button" role="menuitemcheckbox" aria-checked={entry.connected}
+            className={`connect-entry${shown[active] === entry ? " active" : ""}`}
+            onMouseEnter={() => setActive(shown.indexOf(entry))}
+            onClick={entry.run}>
+            <span aria-hidden="true">{entry.connected ? "✓" : "＋"}</span>{entry.label}
+          </button>)}
+      </div>)}
+      {!shown.length && <p className="connect-empty">No compatible cards{search ? ` for “${search}”` : ""}.</p>}
+    </div>
+    {create.map((entry) => <button key={entry.label} type="button" className="connect-create"
+      onClick={entry.run}>{entry.label}</button>)}
+    <button type="button" className="port-wire-close" onClick={onClose}>Close</button>
+  </div>;
+}
+
 function Canvas() {
   const [{ nodes, cardContents }, renderCanvas] = useState<{ nodes: SoundThingNode[]; cardContents: SoundThingNode[] }>(
     () => ({ nodes: [], cardContents: [] }),
@@ -2745,6 +2798,12 @@ function Canvas() {
   // metronome stops. Card playing flags reset so UI matches silence.
   const panic = useCallback(() => {
     cancelScene();
+    // A take finishing after Panic would save and start playing again;
+    // same for tempo-audition clicks. Cancel both, and drop child
+    // transport holds so a late release cannot restart a groove.
+    cancelLoopCapture();
+    stopTempoAudition();
+    childRuns.current.clear();
     for (const id of [...patternRuns.current.keys()]) stopPattern(id);
     for (const id of [...sequencerRuns.current.keys()]) stopSequencer(id);
     for (const id of [...rackRuns.current.keys()]) stopRackSequence(id);
@@ -2757,7 +2816,7 @@ function Canvas() {
       ? { ...node, data: { ...node.data, playing: false, paused: false, patternCells: undefined,
           sequencePlaying: undefined, sequenceStep: undefined } } : node));
     setMessage("Panic — all sound stopped.");
-  }, [cancelScene, releaseAll, setNodes, stopPattern, stopRackSequence, stopSequencer]);
+  }, [cancelLoopCapture, cancelScene, releaseAll, setNodes, stopPattern, stopRackSequence, stopSequencer, stopTempoAudition]);
 
   // Bottom transport Play/Stop: start/stop every loop, Pattern,
   // Sequencer and rack groove (cards a Pattern/Sequencer drives are
@@ -4776,6 +4835,7 @@ function Canvas() {
     const card = makeEffect({ id: crypto.randomUUID(), name: `${kind} ${index}`, position: placeCard(), settings: settings[kind] });
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), { ...card, selected: true }));
     revealCard(card.id);
+    return card.id;
   }, [editNodes, makeEffect, placeCard, revealCard]);
 
   const addModulator = useCallback((type: ModulatorSettings["type"], target?: ModulationTarget) => {
@@ -4795,6 +4855,7 @@ function Canvas() {
       ? appendCard(current, { ...node, data: { ...node.data, modulationTargets: [target] } })
       : appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
     revealCard(node.id);
+    return node.id;
   }, [editNodes, makeModulator, placeCard, revealCard]);
 
   // Gesture automation: record one bar of knob movement into an
@@ -6144,20 +6205,60 @@ function Canvas() {
             </wireActions.Provider>
             </patternSourcesContext.Provider>
             {portMenu && (() => {
-              const portWires = edges.filter((edge) =>
-                (edge.source === portMenu.nodeId && edge.sourceHandle === portMenu.handleId)
-                || (edge.target === portMenu.nodeId && edge.targetHandle === portMenu.handleId));
-              return <div className="port-wire-menu" role="menu" aria-label="Wires on this port"
-                style={{ left: Math.max(8, Math.min(portMenu.x + 14, window.innerWidth - 280)),
-                  top: Math.max(8, Math.min(portMenu.y - 10, window.innerHeight - 220)) }}>
-                <strong>{portWires.length ? "Wires here" : "No wires here"}</strong>
-                {portWires.map((edge) => <div key={edge.id} className="port-wire-row">
-                  <span>{edge.ariaLabel}</span>
-                  <button type="button" aria-label={`Remove wire ${edge.ariaLabel}`}
-                    onClick={() => removeWire(edge)}>Remove</button>
-                </div>)}
-                <button type="button" className="port-wire-close" onClick={() => setPortMenu(null)}>Close</button>
-              </div>;
+              const self = nodes.find((node) => node.id === portMenu.nodeId);
+              if (!self) return null;
+              const kind = portMenu.handleId.replace(/-(?:in|out)$/, "");
+              const isOut = portMenu.handleId.endsWith("-out");
+              const wireFor = (otherId: string): Connection => isOut
+                ? { source: self.id, target: otherId, sourceHandle: `${kind}-out`, targetHandle: `${kind}-in` }
+                : { source: otherId, target: self.id, sourceHandle: `${kind}-out`, targetHandle: `${kind}-in` };
+              const entries: ConnectEntry[] = [];
+              for (const other of visibleNodes) {
+                const wire = wireFor(other.id);
+                const edge = edges.find((candidate) => candidate.source === wire.source
+                  && candidate.target === wire.target && candidate.sourceHandle === wire.sourceHandle);
+                // Already-wired pairs fail validConnection (no duplicates)
+                // but must still list, checked, so they can disconnect.
+                if (!edge && !validConnection(wire)) continue;
+                const group = other.data.effect ? "Effects" : "Other";
+                entries.push({ key: other.id, label: other.data.sourceName, group,
+                  connected: Boolean(edge),
+                  run: () => { if (edge) removeWire(edge); else connectWire(wire); } });
+                // Parameter rows so search can land on e.g. "cut" -> Cutoff.
+                if (kind === "modulation") {
+                  const sourceId = isOut ? self.id : other.id;
+                  const targetId = isOut ? other.id : self.id;
+                  const mapped = new Set((nodes.find((node) => node.id === sourceId)?.data.modulationTargets ?? [])
+                    .filter((entry) => entry.targetId === targetId).map((entry) => entry.parameter));
+                  for (const parameter of availableParameters(sourceId, targetId)) {
+                    entries.push({ key: `${other.id}:${parameter}`,
+                      label: `${other.data.sourceName} · ${parameterRegistry[parameter].label}`,
+                      group, connected: false,
+                      run: () => { mapParameter(sourceId, { targetId, parameter }); setPortMenu(null); } });
+                  }
+                  for (const parameter of mapped) {
+                    entries.push({ key: `${other.id}:${parameter}:on`,
+                      label: `${other.data.sourceName} · ${parameterRegistry[parameter].label}`,
+                      group, connected: true,
+                      run: () => unmapParameter(sourceId, { targetId, parameter }) });
+                  }
+                }
+              }
+              entries.sort((a, b) => Number(b.connected) - Number(a.connected)
+                || a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
+              const create = kind === "audio" && isOut ? [
+                { label: "New Filter, connected", run: () => {
+                  const id = addEffect("Filter"); if (id) connectWire(wireFor(id)); setPortMenu(null); } },
+                { label: "New Delay, connected", run: () => {
+                  const id = addEffect("Delay"); if (id) connectWire(wireFor(id)); setPortMenu(null); } },
+              ] : kind === "modulation" && !isOut ? [
+                { label: "New LFO, connected", run: () => {
+                  const id = addModulator("lfo"); if (id) connectWire(wireFor(id)); setPortMenu(null); } },
+              ] : [];
+              return <ConnectMenu key={`${portMenu.nodeId}:${portMenu.handleId}`}
+                title={isOut ? `Connect ${self.data.sourceName} →` : `Feed ${self.data.sourceName} from ←`}
+                entries={entries} create={create} x={portMenu.x} y={portMenu.y}
+                onClose={() => setPortMenu(null)} />;
             })()}
             {wireContextMenu && (() => {
               const edge = edges.find((candidate) => candidate.id === wireContextMenu.edgeId);

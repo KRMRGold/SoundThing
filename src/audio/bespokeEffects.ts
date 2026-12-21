@@ -44,7 +44,7 @@ export function createMultitap(context: BaseAudioContext, initial: MultitapSetti
   const output = context.createGain();
   const feedbackGain = context.createGain();
   feedbackGain.connect(input);
-  const heads = Array.from({ length: 8 }, () => {
+  const heads: {delay: DelayNode; gain: GainNode; pan: StereoPannerNode}[] = Array.from({ length: 8 }, () => {
     const delay = context.createDelay(16);
     const gain = context.createGain();
     const pan = context.createStereoPanner();
@@ -73,6 +73,21 @@ export function createMultitap(context: BaseAudioContext, initial: MultitapSetti
   update(initial, bpm);
   return {
     input, output, update,
+    // Panic: stored head audio would otherwise emerge seconds later,
+    // after the wet mute ends. Collapse every delay line muted, then
+    // restore spacing/feedback once the stored samples have flushed.
+    flush: () => {
+      // Replace the delay nodes outright: collapsing delayTime and
+      // restoring it sweeps the read pointer back through stored
+      // audio, replaying it after Panic. Fresh lines are silent.
+      for(const head of heads){
+        try{input.disconnect(head.delay);}catch{/* gone */}
+        head.delay.disconnect();
+        head.delay=context.createDelay(16);
+        input.connect(head.delay); head.delay.connect(head.gain);
+      }
+      update(settings,tempo);
+    },
     dispose: () => {
       heads.forEach((head) => { head.delay.disconnect(); head.gain.disconnect(); head.pan.disconnect(); });
       feedbackGain.disconnect(); input.disconnect(); output.disconnect();

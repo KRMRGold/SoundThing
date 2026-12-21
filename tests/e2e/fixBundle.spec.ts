@@ -110,10 +110,9 @@ test("wires hang, and click wire / port menu / Delete each remove them", async (
   await chooseOutput(sound, "Filter 1");
   await expect(wires).toHaveCount(1);
   await filter.locator('[data-handleid="audio-in"]').click();
-  const menu = page.getByRole("menu", { name: "Wires on this port" });
+  const menu = page.getByRole("menu", { name: /Feed Filter 1 from/ });
   await expect(menu).toBeVisible();
-  await expect(menu).toContainText("Audio · fix-tone.wav → Filter 1");
-  await menu.getByRole("button", { name: /Remove wire/ }).click();
+  await menu.getByRole("menuitemcheckbox", { name: /fix-tone\.wav/ }).click();
   await expect(wires).toHaveCount(0);
 
   // Recreate, select the wire, Delete removes it (cards untouched).

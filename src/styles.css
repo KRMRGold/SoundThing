@@ -1804,3 +1804,16 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
   .device-card { --card-width: min(460px, 92vw); }
   .device-macro-panel { max-width: 100%; }
 }
+.connect-menu { width: 284px; max-height: min(430px, calc(100dvh - 16px)); }
+.connect-search { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #59473c; border-radius: 6px; background: #1d1916; color: inherit; font: inherit; }
+.connect-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.connect-chips button { border: 1px solid #59473c; border-radius: 999px; padding: 2px 9px; background: #2c251f; color: #d6bda6; font: inherit; font-size: 11px; cursor: pointer; }
+.connect-chips button[aria-pressed="true"] { background: #a78368; color: #1d1916; font-weight: 700; }
+.connect-list { overflow-y: auto; min-height: 0; display: grid; gap: 2px; }
+.connect-group { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: #a98f78; padding: 4px 2px 1px; }
+.connect-entry { display: flex; gap: 8px; align-items: center; text-align: left; border: 0; border-radius: 6px; padding: 6px 8px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.connect-entry span { width: 14px; text-align: center; color: #a6e0c7; flex: none; }
+.connect-entry.active, .connect-entry:hover { background: #3a2f28; }
+.connect-empty { margin: 4px 2px; color: #a98f78; }
+.connect-create { text-align: left; border: 1px dashed #78665a; border-radius: 6px; padding: 6px 8px; background: transparent; color: #e9d9c8; font: inherit; cursor: pointer; }
+.connect-create:hover { background: #3a2f28; }
