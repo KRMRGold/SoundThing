@@ -34,9 +34,16 @@ button { cursor: pointer; }
 .toolbar-project { justify-self: start; }
 .toolbar-add { justify-self: center; }
 .toolbar-view { justify-self: end; }
-.toolbar-group { display: flex; align-items: center; gap: 4px; padding: 3px 6px 3px 8px; border: 1px solid #2b2723; border-radius: 9px; background: rgba(255,255,255,.015); }
+.toolbar-group { display: flex; align-items: center; gap: 3px; min-width: 0; padding: 3px 6px 3px 8px; border: 1px solid #2b2723; border-radius: 9px; background: rgba(255,255,255,.015); }
 .toolbar-group-label { font-size: 9px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: #8a7a68; margin-right: 2px; }
-.toolbar .toolbar-button { padding: 6px 9px; font-size: 11px; }
+/* Below this the three groups no longer fit their 1fr/auto/1fr
+   columns with labels: View overflows its column and overlaps Add.
+   Buttons stay self-explanatory without the group labels. */
+@media (max-width: 1520px) { .toolbar-group-label { display: none; } }
+/* Compact enough that Project/Add/View fit one row at 1440px even
+   under wider CI font metrics; otherwise the View group overflows
+   its grid column and shoves Add off-center. */
+.toolbar .toolbar-button { padding: 6px 5px; font-size: 11px; white-space: nowrap; }
 .record-menu summary.record-button { display: inline-flex; align-items: center; gap: 7px; }
 .record-dot { width: 8px; height: 8px; border-radius: 50%; background: #bc4b51; flex: none; }
 .playground-entry { display: inline-flex; align-items: center; text-decoration: none; }

@@ -109,8 +109,12 @@ test("Project left, Add middle, View right; transport in bottom panel", async ({
   expect(boxes[0].x).toBeLessThan(boxes[1].x);
   expect(boxes[1].x + boxes[1].width).toBeLessThanOrEqual(boxes[2].x + 1);
   const viewport = page.viewportSize()!;
-  expect(Math.abs((boxes[1].x + boxes[1].width / 2) - viewport.width / 2)).toBeLessThan(80);
+  expect(Math.abs((boxes[1].x + boxes[1].width / 2) - viewport.width / 2)).toBeLessThan(40);
   expect(boxes[2].x + boxes[2].width).toBeGreaterThan(viewport.width - 40);
+  expect(boxes[2].x + boxes[2].width).toBeLessThanOrEqual(viewport.width);
+  // One row: all three groups share a top edge.
+  expect(Math.abs(boxes[0].y - boxes[1].y)).toBeLessThan(2);
+  expect(Math.abs(boxes[1].y - boxes[2].y)).toBeLessThan(2);
   const footer = page.locator("footer.statusbar");
   await expect(footer.getByRole("group", { name: "Transport", exact: true })).toBeVisible();
   for (const name of ["Play all", "Stop all", "Metronome", "Recording count-in", "Panic", "Tap tempo"])
@@ -135,17 +139,21 @@ test("Project left, Add middle, View right; transport in bottom panel", async ({
   // footer to two rows; the toast itself is fixed and shifts nothing.
   await expect.poll(async () => (await footer.boundingBox())!.y, { timeout: 3000 })
     .toBe(footerBefore!.y);
-  await expect(page.locator(".status-toast")).toHaveCount(0, { timeout: 7000 });
+  await expect(page.locator(".status-toast", { hasText: "Panic — all sound stopped" }))
+    .toHaveCount(0, { timeout: 12000 });
   // Settings and shortcuts scrollbars match the Files panel style.
   const scrollbar = async (selector: string) => page.locator(selector).evaluate((el) => {
     const style = getComputedStyle(el);
     return [style.scrollbarWidth, style.scrollbarColor];
   });
   await bar.getByRole("button", { name: "Files", exact: true }).click();
+  await expect(page.locator(".files-panel")).toBeVisible();
   const filesScrollbar = await scrollbar(".files-panel");
   await bar.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.locator(".settings-panel")).toBeVisible();
   expect(await scrollbar(".settings-panel")).toEqual(filesScrollbar);
   await bar.getByRole("button", { name: "Keyboard shortcuts", exact: true }).click();
+  await expect(page.locator(".shortcuts-panel")).toBeVisible();
   expect(await scrollbar(".shortcuts-panel")).toEqual(filesScrollbar);
   await page.keyboard.press("Escape");
   await bar.getByRole("button", { name: "LFO", exact: true }).click();

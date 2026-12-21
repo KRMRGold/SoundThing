@@ -29,8 +29,11 @@ test("mixed performance survives portable save and reopen", async ({ page, brows
     arp.overdubMode = "multiply";
     arp.overdubs = [{ sourceId: arp.sourceId, layerSourceId: sources[0].id, layerMode: "add" }];
     demo.soundThings[0].scenePinned = true;
-    graph.synths = [{ id: "keys", settings: defaultSynth, name: "Synth 1", position: { x: 600, y: 2200 } }];
-    graph.tapes = [{ id: "tape", settings: defaultTape, name: "Tape 1", position: { x: 1200, y: 2200 } }];
+    // Append to the demo's own effects: replacing graph.tapes would
+    // delete demo-tape while its hats route still points at it, and
+    // portable save rightly rejects the dangling connection.
+    graph.synths = [...(graph.synths ?? []), { id: "keys", settings: defaultSynth, name: "Synth 1", position: { x: 600, y: 2200 } }];
+    graph.tapes = [...(graph.tapes ?? []), { id: "tape", settings: defaultTape, name: "Tape 2", position: { x: 1200, y: 2200 } }];
     graph.recorders.push({ ...graph.recorders[0], id: "deck2", name: "Recorder 2", position: { x: 0, y: 2200 } });
     graph.routes.push({ soundId: "demo-hats", filterId: "deck2" }, { soundId: "keys", filterId: "tape" });
     const file = await createProjectFile(demo.soundThings, sources, 120, graph, undefined, undefined, undefined, demo.scenes);

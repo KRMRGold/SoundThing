@@ -72,6 +72,23 @@ test("demo workspace is valid: pattern refs, routes and modulation resolve", asy
   expect(demo!.hasUnsavedChanges).toBe(false);
 });
 
+test("demo workspace survives portable save and reopen", async () => {
+  const sources: AudioSourceRecord[] = [];
+  const demo = await buildDemoWorkspace(async (blob, name) => {
+    const id = `source-${sources.length}`;
+    sources.push({ id, name, mimeType: "audio/wav", size: blob.size, duration: 2, waveform: [0.25], blob });
+    return { sourceId: id, sourceName: name, duration: 2, waveform: [0.25] };
+  });
+  const archive = await createProjectFile(demo!.soundThings, sources, demo!.masterBpm,
+    demo!.routing, undefined, demo!.colorGroups, undefined, demo!.scenes);
+  const read = await readProjectFile(new File([archive], "demo.soundthing"));
+  expect(read.soundThings.map((thing) => thing.id)).toContain("demo-device");
+  expect(read.routing?.delays?.[0].deviceParentId).toBe("demo-device");
+  expect(read.routing?.tapes?.map((tape) => tape.id)).toEqual(["demo-tape"]);
+  expect(read.routing?.routes).toContainEqual({ soundId: "demo-hats", filterId: "demo-tape" });
+  expect(read.scenes?.map((scene) => scene.name)).toEqual(["Intro", "Groove", "Full"]);
+});
+
 test("demo synthesis is deterministic (same bytes every build)", async () => {
   const blobs: Blob[] = [];
   const manage = async (blob: Blob, name: string) => {

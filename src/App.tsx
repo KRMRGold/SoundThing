@@ -5800,7 +5800,12 @@ function Canvas() {
 
   const arrangeCards = useCallback(() => {
     if (operationInProgress.current || !nodesRef.current.length) return;
-    const all = nodesRef.current;
+    // Arrange the viewed level only: device children are real nodes but
+    // hidden behind their device card, so counting them would leave
+    // gaps in the visible grids and scramble the inside layout.
+    const openId = openDevicePathRef.current.at(-1);
+    const all = nodesRef.current.filter(node => (node.data.deviceParentId ?? undefined) === openId);
+    if (!all.length) return;
     const widthOf = (node: SoundThingNode) => node.measured?.width ?? defaultCardWidth;
     const heightOf = (node: SoundThingNode) => node.measured?.height ?? 460;
     const gap = 56, zoneGap = 140;
