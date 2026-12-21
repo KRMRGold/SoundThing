@@ -75,7 +75,7 @@ test("wheel zooms hovering a card, WASD pans, Arrange groups by named color", as
   await expect(page.getByRole("textbox", { name: "Group name for blue" })).toHaveValue("Drums");
 });
 
-test("Settings: grouped Project/Appearance/Audio/System cards, Save first, theme editor closed", async ({ page }) => {
+test("Settings: grouped Project/Audio/System/Appearance cards, theme at bottom, Save first, theme editor closed", async ({ page }) => {
   await page.goto("/");
   await readyCanvas(page);
   await page.getByRole("button", { name: "Sound", exact: true }).click();
@@ -90,7 +90,7 @@ test("Settings: grouped Project/Appearance/Audio/System cards, Save first, theme
   // Grouped cards in order; Project first.
   const groups = panel.locator(".settings-group");
   await expect(groups).toHaveCount(4);
-  for (const [index, label] of ["Project", "Appearance", "Audio", "System"].entries())
+  for (const [index, label] of ["Project", "Audio", "System", "Appearance"].entries())
     await expect(groups.nth(index)).toHaveAttribute("aria-label", label);
   // Storage merged into System (protect + clean together, not split).
   const system = panel.getByRole("region", { name: "System" });
@@ -105,5 +105,7 @@ test("Settings: grouped Project/Appearance/Audio/System cards, Save first, theme
     .toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".canvas-wrap .canvas-pole").first()).toBeAttached();
   await appearance.locator('.settings-segmented [data-background="dots"]').click();
-  await page.screenshot({ path: "../../your_files/soundthing-settings-grouped.png" });
+  await panel.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await expect(appearance).toBeInViewport();
+  await page.screenshot({ path: "../../your_files/soundthing-settings-theme-bottom.png" });
 });

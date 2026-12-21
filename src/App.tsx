@@ -6533,25 +6533,6 @@ function Canvas() {
             </li>)}
           </ul> : <p>No recent projects yet.</p>}
         </section>
-        <section className="settings-group" aria-label="Appearance">
-          <h2>Appearance</h2>
-          <ThemeEditor />
-          <div className="settings-field"><span>Background</span>
-            <div className="settings-segmented" role="group" aria-label="Canvas background">
-              {(["grid", "dots", "poles", "none"] as CanvasBackground[]).map((value) => (
-                <button key={value} type="button" data-background={value} aria-pressed={canvasBackground === value}
-                  onClick={() => {
-                    setCanvasBackground(value);
-                    try { localStorage.setItem("soundthing-canvas-background", value); } catch { /* private mode */ }
-                    try { const theme = readThemes();
-                      writeThemes({ ...theme, activeId: "custom", colors: { ...theme.colors, background: value } });
-                    } catch { /* private mode */ }
-                  }}>{value[0].toUpperCase() + value.slice(1)}</button>
-              ))}
-            </div>
-          </div>
-          <p>Overlay over the canvas style; None on a plain canvas turns snapping off.</p>
-        </section>
         <section className="settings-group" aria-label="Audio">
           <h2>Audio</h2>
           <AudioInputsPanel />
@@ -6603,6 +6584,25 @@ function Canvas() {
           </dl> : <p>{storageError ? "Could not read audio storage." : "Checking audio storage…"}</p>}
           <button className="toolbar-button" disabled={busy !== null || capturing} onClick={() => void cleanAudio()}>Clean unused audio</button>
           <p>Removes unused browser-stored audio only; current work and undo history are kept.</p>
+        </section>
+        <section className="settings-group" aria-label="Appearance">
+          <h2>Appearance</h2>
+          <ThemeEditor />
+          <div className="settings-field"><span>Background</span>
+            <div className="settings-segmented" role="group" aria-label="Canvas background">
+              {(["grid", "dots", "poles", "none"] as CanvasBackground[]).map((value) => (
+                <button key={value} type="button" data-background={value} aria-pressed={canvasBackground === value}
+                  onClick={() => {
+                    setCanvasBackground(value);
+                    try { localStorage.setItem("soundthing-canvas-background", value); } catch { /* private mode */ }
+                    try { const theme = readThemes();
+                      writeThemes({ ...theme, activeId: "custom", colors: { ...theme.colors, background: value } });
+                    } catch { /* private mode */ }
+                  }}>{value[0].toUpperCase() + value.slice(1)}</button>
+              ))}
+            </div>
+          </div>
+          <p>Overlay over the canvas style; None on a plain canvas turns snapping off.</p>
         </section>
       </aside>}
       {/* Banner/toast/tempo offer anchor inside the workspace (absolute,
