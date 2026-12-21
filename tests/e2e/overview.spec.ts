@@ -37,6 +37,26 @@ test("overview plays the demo, zooms into Pattern without restarting, and stops"
   await expect.poll(geometry).toEqual(before);
 });
 
+test("clicking an overview tile keeps the full card hidden under it", async ({ page }) => {
+  await page.goto("/?demo=1");
+  await readyCanvas(page);
+  const tile = page.locator(".card-overview").filter({ hasText: "Demo bass.wav" });
+  await expect(tile).toBeVisible();
+  // Click the tile body (not a button) to select the card while zoomed
+  // out. Selection rewrites the React Flow node wrapper's class, which
+  // used to wipe the manually added has-overview class and leave the
+  // full card showing through under the tile buttons.
+  await tile.click({ position: { x: 12, y: 12 } });
+  const node = page.locator(".react-flow__node.selected");
+  await expect(node).toHaveCount(1);
+  await expect(tile).toBeVisible();
+  const detail = node.locator(".sound-thing > :not(.react-flow__handle)").first();
+  await expect(detail).toBeHidden();
+  if (process.env.SCREENSHOT_OVERVIEW_CLICK) {
+    await page.screenshot({ path: process.env.SCREENSHOT_OVERVIEW_CLICK });
+  }
+});
+
 test("overview rack tile arms red and hysteresis holds tiles in the zoom band", async ({ page }) => {
   await page.goto("/");
   await dropAudio(page, { name: "sample.wav", mimeType: "audio/wav",

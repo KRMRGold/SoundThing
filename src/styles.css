@@ -891,7 +891,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .react-flow__selection { background: rgba(201, 154, 117, .16); border: 1px solid rgba(217, 173, 137, .9); }
 .react-flow__node { border-radius: 11px; }
 /* Keep measurements and wire anchors stable while switching detail levels. */
-.react-flow__node.has-overview .sound-thing > :not(.react-flow__handle) { visibility: hidden; }
+.card-shell.has-overview .sound-thing > :not(.react-flow__handle) { visibility: hidden; }
 .card-overview {
   position: absolute; inset: 4% 5%; display: flex; flex-direction: column; align-items: center;
   justify-content: center; gap: 6%; container-type: size; overflow: hidden;
@@ -923,7 +923,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 @keyframes overview-in { from { opacity: .65; } }
 @keyframes card-detail-in { from { opacity: .65; } }
 .card-overview { animation: overview-in 95ms ease-out; }
-.react-flow__node:not(.has-overview) .sound-thing > :not(.react-flow__handle) {
+.card-shell:not(.has-overview) .sound-thing > :not(.react-flow__handle) {
   animation: card-detail-in 95ms ease-out;
 }
 html[data-perf-tier="1"] .card-overview, html[data-perf-tier="2"] .card-overview,
@@ -932,7 +932,7 @@ html[data-perf-tier="1"] .sound-thing > :not(.react-flow__handle),
 html[data-perf-tier="2"] .sound-thing > :not(.react-flow__handle),
 html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  .card-overview, .react-flow__node:not(.has-overview) .sound-thing > :not(.react-flow__handle) { animation: none; }
+  .card-overview, .card-shell:not(.has-overview) .sound-thing > :not(.react-flow__handle) { animation: none; }
 }
 /* Selected ring takes the card's own color; uncolored cards keep the theme accent. Ring is shadow-only, so geometry never shifts. */
 .react-flow__node.selected .sound-thing { border-color: var(--card-tint, var(--design-selectedCard,#c99a75)); box-shadow: 0 0 0 1px var(--card-tint, var(--design-selectedCard,#c99a75)), 0 12px 35px rgb(0 0 0 / var(--design-shadowAlpha, .35)); }

@@ -1,6 +1,6 @@
 import { CrossfadeSlider } from "./CrossfaderCard";
 import { useReactFlow, useStoreApi } from "@xyflow/react";
-import { createContext, memo, useEffect, useRef, useSyncExternalStore } from "react";
+import { createContext, memo, useSyncExternalStore } from "react";
 import type { SoundThingData } from "../cardTypes";
 import { cardColorHex } from "../audio/cardPresentation";
 
@@ -92,15 +92,10 @@ export function useOverview() {
 
 export default function CardOverview({ id, data, armed }: { id: string; data: SoundThingData; armed?: boolean }) {
   const { fitView } = useReactFlow();
-  const root = useRef<HTMLDivElement>(null);
-  // Class on the node replaces .react-flow__node:has(> .card-overview),
-  // whose matching cost landed on every style recalc of the canvas.
-  useEffect(() => {
-    const node = root.current?.closest(".react-flow__node");
-    node?.classList.add("has-overview");
-    return () => node?.classList.remove("has-overview");
-  }, []);
-
+  // Hiding the full card is keyed off .card-shell.has-overview, rendered
+  // by CanvasCard. A .react-flow__node:has(> .card-overview) selector
+  // cost too much on every style recalc, and a hand-added class on the
+  // node wrapper was wiped when React Flow rewrote it on select/drag.
 
   const { pattern, sequencer, rack, instrument, effect, modulator, sourceId, sourceName } = data;
   const sample = sourceId && !rack && !pattern && !sequencer && !effect && !modulator;
@@ -113,7 +108,7 @@ export default function CardOverview({ id, data, armed }: { id: string; data: So
   const kind = data.device ? "Device" : data.crossfader ? "Crossfader" : pattern ? "Chain" : sequencer ? "Sequencer" : rack ? "Drum rack"
      : effect ? "Effect" : modulator ? (modulator.type === "lfo" ? "LFO" : "Automation")
     : sample ? (data.loop ? "Loop" : "Sample") : "Sound";
-  return <div ref={root} className="card-overview" role="group" aria-label={sourceName} data-running={running || undefined}
+  return <div className="card-overview" role="group" aria-label={sourceName} data-running={running || undefined}
     style={{ color: data.color ? cardColorHex[data.color] : "var(--accent)" }}>
     <span>{kind}</span>
     <button type="button" className="overview-name nodrag nopan" title={`Zoom to ${sourceName}`}

@@ -679,8 +679,14 @@ export const CanvasCard = memo(function CanvasCard(props: NodeProps<SoundThingNo
     setBookmarks: bookmarks => data.onCardChange(id, { bookmarks: Object.keys(bookmarks).length ? bookmarks : undefined }),
     rename: sourceName => data.onCardChange(id, { sourceName }),
     recolor: color => data.onCardChange(id, { color }) }}>
-    <OverviewContext.Provider value={overview}><CanvasCardBody {...props} /></OverviewContext.Provider>
-    {overview && <CardOverview id={id} data={data} armed={armedId === id} />}
+    {/* The shell carries has-overview in React's own render: adding it
+        to the React Flow node wrapper by hand lost it whenever React
+        Flow rewrote the wrapper class (selecting/dragging a tile),
+        leaving the full card showing through under the tile. */}
+    <div className={overview ? "card-shell has-overview" : "card-shell"}>
+      <OverviewContext.Provider value={overview}><CanvasCardBody {...props} /></OverviewContext.Provider>
+      {overview && <CardOverview id={id} data={data} armed={armedId === id} />}
+    </div>
   </CardIdentity.Provider>;
 });
 
