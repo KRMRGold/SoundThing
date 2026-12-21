@@ -24,6 +24,15 @@ test("mixed performance survives portable save and reopen", async ({ page, brows
       return { sourceId: id, sourceName: name, duration, waveform };
     });
     const graph = demo.routing;
+    // Nest the demo instrument while keeping the live routes to its real endpoints.
+    const inner = demo.soundThings.find((card: { id: string }) => card.id === "demo-device");
+    const outer = structuredClone(inner);
+    outer.id = "outer-device";
+    outer.sourceName = "Performance instrument";
+    outer.device.childIds = [inner.id];
+    outer.device.panel = ["Display", "Knob", "Switch", "Pad"].map((kind, index) => ({ index, kind }));
+    inner.deviceParentId = outer.id;
+    demo.soundThings.push(outer);
     const arp = demo.soundThings.find((s: {id: string}) => s.id === "demo-arp");
     arp.playheads.push({ ...arp.playheads[0], pan: -60, speed: 1 }, { ...arp.playheads[0], pan: 0, speed: .75 });
     arp.overdubMode = "multiply";
@@ -117,7 +126,7 @@ test("mixed performance survives portable save and reopen", async ({ page, brows
       const { getRecorderEngine } = await import(path);
       return ["demo-recorder","deck2"].every(id => getRecorderEngine(id)?.trackPeaks(0)?.some((p: number) => p > 0));
     }), { timeout: 12000 }).toBe(true);
-    for (const id of ["keys","tape","demo-resonator","demo-sequencer"]) await expect(fresh.locator('[data-id="' + id + '"]')).toHaveCount(1);
+    for (const id of ["outer-device","keys","tape","demo-resonator","demo-sequencer"]) await expect(fresh.locator('[data-id="' + id + '"]')).toHaveCount(1);
     await fresh.getByRole("button", { name: "Play all", exact: true }).click();
     await expect.poll(() => fresh.evaluate(() => window.__soundthingTest!.rms())).toBeGreaterThan(.001);
     await expect.poll(() => fresh.evaluate(() => window.__soundthingTest!.inspectEngine().playing

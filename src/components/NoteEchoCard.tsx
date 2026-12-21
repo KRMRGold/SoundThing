@@ -1,4 +1,5 @@
-import { Handle, Position, useReactFlow, useUpdateNodeInternals } from "@xyflow/react";
+import { useCardMeasurement } from "./useCardMeasurement";
+import { Handle, Position, useReactFlow } from "@xyflow/react";
 import { useContext, useLayoutEffect, type ReactNode } from "react";
 import CardHeading, { CardIdentity } from "./CardHeading";
 import CardKnob from "./CardKnob";
@@ -19,7 +20,7 @@ export default function NoteEchoCard({ id, name, settings, bpm, armed, onArm, on
 }) {
   const { deleteElements } = useReactFlow();
   const { compact } = useContext(CardIdentity);
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useCardMeasurement();
   useLayoutEffect(() => { updateNodeInternals(id); }, [id, updateNodeInternals]);
   const intervalMs = Math.round(settings.beats * 60_000 / Math.max(20, bpm));
   return <article className={`sound-thing effect-card noteEcho-card${compact ? " card-compact" : ""}`} aria-label={name}>

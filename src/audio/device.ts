@@ -25,7 +25,15 @@ export type DeviceMacro = {
   targets: DeviceMacroTarget[];
 };
 
+export const panelKinds = ["Knob", "Switch", "Pad", "Display"] as const;
+export type PanelSlot = { index: number; kind: typeof panelKinds[number] };
+
+export function panelSlots(device: DeviceSettings): PanelSlot[] {
+  return device.panel ?? device.macros.map((_, index) => ({ index, kind: "Knob" }));
+}
+
 export type DeviceSettings = {
+  panel?: PanelSlot[];
   childIds: string[];
   macros: DeviceMacro[];
   /** Internal effect cards external audio wires land on. */
@@ -90,6 +98,11 @@ export function normalizeDevice(value: unknown): DeviceSettings | undefined {
       targets,
     };
   });
+  const panel = raw.panel;
+  const validPanel = Array.isArray(panel) && panel.length === macroCount
+    && panel.every(slot => slot && Number.isInteger(slot.index) && slot.index >= 0
+      && slot.index < macroCount && panelKinds.includes(slot.kind))
+    && new Set(panel.map(slot => slot.index)).size === macroCount;
   return {
     childIds: idList(raw.childIds),
     macros,
@@ -98,6 +111,7 @@ export function normalizeDevice(value: unknown): DeviceSettings | undefined {
     noteInputs: idList(raw.noteInputs),
     noteOutputs: idList(raw.noteOutputs),
     modulationOutputs: idList(raw.modulationOutputs),
+    ...(validPanel && { panel: panel.map(({ index, kind }) => ({ index, kind })) }),
   };
 }
 
@@ -182,6 +196,7 @@ export function remapDevice(device: DeviceSettings, remap: (id: string) => strin
     noteInputs: device.noteInputs.map(remap),
     noteOutputs: device.noteOutputs.map(remap),
     modulationOutputs: device.modulationOutputs.map(remap),
+    ...(device.panel && { panel: device.panel.map(slot => ({ ...slot })) }),
   };
 }
 

@@ -1,5 +1,21 @@
 # SoundThing technical decisions
 
+## Canvas and audio boundaries
+
+Shared card data and node types live in `src/cardTypes.ts`. Both the app and the appearance playground use `src/cardParameters.ts` for parameter discovery and conversion. The snapshot writer and loop timing helpers depend on the shared types, so neither needs to import the React application.
+
+Device changes in `src/deviceControls.ts` return a new node list. Apply target ranges and nested macro values in the same history edit. The canvas owns selection, messages and undo. Keep these outside the parameter calculations.
+
+`src/mixerInputs.ts` derives mixer data from all cards, including hidden device children. `src/useCanvasMixer.ts` owns the connection to the audio engine, temporary effect overrides and Recorder commit handlers. Visibility changes must never disconnect a recording. The Web Audio node lifetime stays in `src/audio/cardMixer.ts`.
+
+## Performance priorities for the live instrument
+
+Prioritize responsive looping, recording, playable devices and mixing while the canvas is busy. Keep transport and audio independent of the visual scheduler. Existing synced loops use the Web Audio clock. Keep Chain and Sequencer compatibility while their future is undecided. Defer dedicated redesign or scheduling work for those cards.
+
+The shared visual scheduler suspends offscreen waveform cursors, card meters and Recorder paints. It must never run audio events or commit recordings. Cursor movement still updates the visible node, while routing and snapshot consumers retain stable inputs. The project snapshot, device tree and linked-loop timing helpers can be tested independently of the canvas.
+
+Next measurements should focus on long frames during capture, missed audio deadlines under UI load and sustained memory use. Compare identical fixtures and build modes. Keep the existing many-card benchmark in tests/bench/performance.mjs separate from the production demo and mixed recording tests.
+
 ## M9 sync wiring and sidechain Ducker
 
 Sync wires reuse the stored Link Sync reference on each follower. Drawing a wire uses the existing loop tempo and phase logic, so earlier project archives can show their saved links without a migration.

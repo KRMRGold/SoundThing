@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { cardColorHex, cardColors, type CardColor, type ColorGroups, type KnobBookmarks } from "../audio/cardPresentation";
 import { getCardOutput } from "../audio/cardMixer";
-import { visualRefreshInterval } from "../adaptivePerformance";
+import { watchVisual } from "../visualScheduler";
 import { OverviewContext } from "./CardOverview";
 
 export const CardIdentity = createContext<{ cardId?: string; playing?: boolean; color?: CardColor; bookmarks?: KnobBookmarks; setBookmarks?: (bookmarks: KnobBookmarks) => void; compact?: boolean; toggleCompact?: () => void; locked?: boolean; toggleLock?: () => void; scenePinned?: boolean; toggleScenePin?: () => void; randomize?: () => void; colorGroups?: ColorGroups; renameColorGroup?: (color: CardColor, name: string) => void; rename: (name: string) => void; recolor: (color?: CardColor) => void }>({
@@ -23,19 +23,21 @@ function CardActivity() {
   const playingRef = useRef(playing);
   playingRef.current = playing;
   useEffect(() => {
-    if (!cardId || overview) return;
+    if (!cardId || overview || !dot.current) return;
     let analyser: AnalyserNode | undefined;
     let tapped: AudioNode | undefined;
     let samples: Float32Array | undefined;
     let level = 0;
-    let last = 0;
+    const detach = () => {
+      if (analyser && tapped) { try { tapped.disconnect(analyser); } catch { /* already gone */ } }
+      tapped = undefined;
+      analyser = undefined;
+      level = 0;
+    };
     const tick = () => {
-      const now = performance.now();
-      if (document.hidden || now - last < visualRefreshInterval(90)) return;
-      last = now;
       const output = getCardOutput(cardId);
-      if (output && output !== tapped) {
-        if (analyser && tapped) { try { tapped.disconnect(analyser); } catch { /* already gone */ } }
+      if (output !== tapped) detach();
+      if (output && !tapped) {
         analyser = output.context.createAnalyser();
         analyser.fftSize = 256;
         samples = new Float32Array(analyser.fftSize);
@@ -48,15 +50,12 @@ function CardActivity() {
         for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
       }
       level = Math.max(peak, level * 0.72);
-      if (fill.current) fill.current.style.width = `${Math.min(100, level * 130)}%`;
-      if (dot.current) dot.current.dataset.active = String(Boolean(playingRef.current || level > 0.015));
+      const width = Math.min(100, Math.round(level * 130)) + "%";
+      const active = String(Boolean(playingRef.current || level > 0.015));
+      if (fill.current && fill.current.style.width !== width) fill.current.style.width = width;
+      if (dot.current && dot.current.dataset.active !== active) dot.current.dataset.active = active;
     };
-    const timer = window.setInterval(tick, 45);
-    tick();
-    return () => {
-      window.clearInterval(timer);
-      if (analyser && tapped) { try { tapped.disconnect(analyser); } catch { /* already gone */ } }
-    };
+    return watchVisual(dot.current, tick, 90, detach);
   }, [cardId, overview]);
   return <span className="card-activity" aria-hidden="true" title={playing ? "Playing" : undefined}>
     <span ref={dot} className="card-activity-dot" data-active={String(Boolean(playing))} />

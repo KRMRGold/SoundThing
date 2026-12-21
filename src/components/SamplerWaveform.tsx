@@ -4,46 +4,8 @@ import { useContext } from "react";
 import { OverviewContext } from "./CardOverview";
 import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 import { drawWaveform, observeWaveformAppearance, type WaveformEnvelope } from "../audio/waveform";
-import { visualRefreshInterval } from "../adaptivePerformance";
+import { watchVisual } from "../visualScheduler";
 import { fadeCurves, fadeGain, fitSampleFades, type FadeCurve, type SampleFades } from "../audio/playback";
-
-const playheads = new Map<Element, () => void>();
-const visiblePlayheads = new Set<() => void>();
-let playheadObserver: IntersectionObserver | undefined;
-let playheadFrame = 0;
-
-let lastPlayheadPaint = -Infinity;
-function drawPlayheads(now: number) {
-  playheadFrame = 0;
-  if (now - lastPlayheadPaint >= visualRefreshInterval(0) - 1) {
-    lastPlayheadPaint = now;
-    for (const draw of visiblePlayheads) draw();
-  }
-  if (visiblePlayheads.size) playheadFrame = requestAnimationFrame(drawPlayheads);
-}
-
-function animatePlayhead(waveform: Element, draw: () => void) {
-  playheadObserver ??= new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      const paint = playheads.get(entry.target);
-      if (!paint) continue;
-      if (entry.isIntersecting) visiblePlayheads.add(paint);
-      else visiblePlayheads.delete(paint);
-    }
-    if (!playheadFrame && visiblePlayheads.size) playheadFrame = requestAnimationFrame(drawPlayheads);
-  });
-  playheads.set(waveform, draw);
-  playheadObserver.observe(waveform);
-  return () => {
-    playheadObserver?.unobserve(waveform);
-    playheads.delete(waveform);
-    visiblePlayheads.delete(draw);
-    if (!visiblePlayheads.size && playheadFrame) {
-      cancelAnimationFrame(playheadFrame);
-      playheadFrame = 0;
-    }
-  };
-}
 
 type Region = { sampleStart: number; sampleEnd: number };
 type View = { start: number; length: number };
@@ -294,7 +256,7 @@ export default function SamplerWaveform({
       draw();
     });
     resize.observe(waveform);
-    const stop = playing ? animatePlayhead(waveform, draw) : undefined;
+    const stop = playing ? watchVisual(waveform, draw) : undefined;
     return () => {
       resize.disconnect();
       stop?.();

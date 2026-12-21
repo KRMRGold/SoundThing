@@ -1,5 +1,26 @@
 # SoundThing test record
 
+## Candidate 0.221.0
+
+- Canvas rendering follow-up in headless Brave with the development server and a 1440 × 1000 viewport. The benchmark now waits between zoom steps and reports zoom, card size in DOM elements and closed-menu descendants. With 100 distinct sources and 36 rendered cards at zoom 0.446, the full page went from 26,796 to 15,636 elements, one sample card from 723 to 413 descendants, closed menus from 218 to 8. The measured pan decoded five sources before and zero afterward. Pan p95 went from 42.4 to 24.3 ms. Timings varied across runs. The shared-source case rendered different numbers of cards across runs, so its timings are not directly comparable. This benchmark measures navigation without playback. TypeScript, production build, 266 unit tests and ten focused headless Brave checks passed, including the 20-card menu regression, panning, layout, first playback, MIDI, recording and note/audio routing.
+
+- Architecture follow-up passed TypeScript, production build, 266 unit tests and eight focused Brave cases. Verified audible macro inversion and one-step undo, nested save/reopen, live device printing, appearance playground, automation, Recorder, live crossfade, effect overrides and the mixed session. The single headless development stress run averaged 46.4 FPS with a 202 ms worst frame and no silent readings in 232 samples. Results vary with host load and do not establish a speedup. The full browser suite and hardware inputs were not tested.
+
+- The development 100-card benchmark now waits for imported card IDs instead of requiring a decoded buffer. With 100 distinct sources, open took 8.54 s and restore 3.33 s. At working zoom 36 cards rendered, with zero decoded sources initially and five after panning. Pan p95 was 48.5 ms. With one shared source open took 3.88 s and restore 3.68 s. These are idle canvas tests, not simultaneous playback.
+- Performance follow-up passed TypeScript, production build, 261 unit tests and eight focused headless Brave scenarios covering device restore, mixed playback, overview, Recorder, offscreen playheads, crossfader, meters and linked-loop timing. Large bundle, ResizeObserver and React Flow warnings remain.
+- Run `npm run build` then `node tests/productionPerformance.mjs` with PLAYWRIGHT_CHROMIUM_EXECUTABLE set as needed. This uses the production preview, a fresh browser profile, demo playback and two six-second windows at 1440 × 1000. Headless frame rates measure browser throughput and do not predict display refresh or audio continuity.
+
+| Production view | Script ms before → two runs | Frame p95 ms before → two runs | Worst frame ms before → two runs |
+| --- | --- | --- | --- |
+| Fit | 1346 → 801, 771 | 14 → 9, 8 | 31 → 40, 46 |
+| Detail | 1384 → 1067, 1064 | 17 → 13, 12 | 40 → 47, 63 |
+
+- In the separate development mixed recording test, the same nested workload averaged 18.2 FPS after the changes, with 0 silent readings in 91 samples and one 429 ms frame. Average throughput rose and worst-frame time regressed in this run. Profile the stalls before assuming real-time reliability.
+
+- Headless Brave passed both device scenarios, including grouping from inside an open device, printing a playing loop, clearing the canvas, reopening the portable project and checking the switch position, pad, display and two levels of child cards. Browser logs still include ResizeObserver and React Flow warnings.
+- The mixed performance test now nests Dream Pluck in a customized parent alongside the demo effects, two recorders and a six-note synth chord. Save, fresh-context reopen, repeated deletion and undo/redo, and final playback passed. A five-second development-server run measured 10.9 FPS, a 281 ms worst frame and zero silent master readings in 55 samples. These samples cannot exclude short dropouts. The fixture changed, so results do not establish a speedup.
+- Device unit tests cover panel normalization, ID remapping and portable format 77. Ordinary devices retain format 76.
+
 ## Candidate 0.207.2
 
 - Follow-up in headless Brave caught an InvalidAccessError when removing Tape and Recorder. After fixing worklet teardown, three delete/undo/redo/undo cycles cleared all tracked mixer counts on deletion, restored the effect count on undo and played audio after recovery. This checks mixer ownership only, not heap retention.

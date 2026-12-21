@@ -1,6 +1,9 @@
+import type { SoundThingData, SoundThingNode } from "./cardTypes";
+import { availableTargetParameters } from "./cardParameters";
+import { canvasRouting } from "./storage/canvasSnapshot";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Background, BackgroundVariant, Controls, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow, type Connection, type Edge, type NodeChange, type NodeTypes } from "@xyflow/react";
-import { CanvasCard, availableTargetParameters, canvasRouting, cardViewContext, instrumentRouting, routingControls, type SoundThingData, type SoundThingNode } from "./App";
+import { CanvasCard, cardViewContext, instrumentRouting, routingControls } from "./App";
 import { defaultFilter, defaultDelay, defaultDucker, canConnectSignal, routingEffects, signalOutputs } from "./audio/routing";
 import { defaultReverb } from "./audio/reverb";
 import { defaultDistortion, defaultCompressor, defaultLimiter, defaultMasterLimiter } from "./audio/dynamics";

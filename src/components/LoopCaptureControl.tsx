@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { captureCards } from "../audio/cardMixer";
 import { createRecordingMonitor, type RecordingPreviewSource } from "../audio/recordingMonitor";
 import { useContext, useEffect, useId, useRef, useState } from "react";
@@ -97,16 +98,32 @@ function InputLevel({ id, card, preview }: { id: string; card?: string; preview?
   return <meter ref={ref} min={0} max={1} aria-label="Recording input level" title="Incoming audio level" />;
 }
 
+// Keep the selected source mounted. Large sessions otherwise create a full
+// copy of the input list in every card, even when no picker is in use.
+function useRecordingChoices(id: string, source: OverdubSource) {
+  const { inputs } = useContext(loopCaptureContext);
+  const [expanded, setExpanded] = useState(false);
+  const selected = source.startsWith("card:")
+    ? inputs.find(input => input.id !== id && input.id === source.slice(5)) : undefined;
+  const large = inputs.length > 16;
+  const choices = !large || expanded ? inputs.filter(input => input.id !== id) : selected ? [selected] : [];
+  // Native menus may snapshot options before the subsequent focus event.
+  const picker = large ? {
+    onPointerDown: () => { if (!expanded) flushSync(() => setExpanded(true)); },
+    onFocus: () => setExpanded(true),
+    onBlur: () => setExpanded(false),
+  } : {};
+  return { choices, selected, picker, inputMissing: source.startsWith("card:") && !selected };
+}
+
 export function OverdubControl({ id, loop, playing, layerCount, source = "otherCards", mode = "add", onSourceChange, onModeChange, onRecord, onUndo, onExtract }: {
   id: string; loop: boolean; playing: boolean; layerCount: number; source?: OverdubSource; mode?: OverdubMode;
   onSourceChange: (source: OverdubSource) => void; onModeChange?: (mode: OverdubMode) => void;
   onRecord: () => void; onUndo: () => void; onExtract?: () => void;
 }) {
-  const { status, inputs, notice } = useContext(loopCaptureContext);
+  const { status, notice } = useContext(loopCaptureContext);
   const hintId = useId();
-  const choices = inputs.filter((input) => input.id !== id);
-  const selected = choices.find((input) => source === `card:${input.id}`);
-  const inputMissing = source.startsWith("card:") && !selected;
+  const { choices, selected, picker, inputMissing } = useRecordingChoices(id, source);
 
   const capture = status?.cardId === id ? status : null;
   const hint = !loop ? "Set Mode to Loop to record layers."
@@ -123,7 +140,7 @@ export function OverdubControl({ id, loop, playing, layerCount, source = "otherC
       disabled={!loop || status !== null || inputMissing}
       aria-describedby={hintId} onClick={onRecord}>● Rec</button>
     <label className="overdub-source">From
-      <select aria-label="Record from" title="Choose the input for the next loop layer" disabled={status !== null} value={source} onChange={(event) => {
+      <select {...picker} aria-label="Record from" title="Choose the input for the next loop layer" disabled={status !== null} value={source} onChange={(event) => {
         if (isOverdubSource(event.target.value)) onSourceChange(event.target.value);
       }}>
         {inputMissing && <option value={source} disabled>Input removed</option>}
@@ -159,10 +176,9 @@ export function OverdubControl({ id, loop, playing, layerCount, source = "otherC
 // Per-pad recording: every pad, empty ones included. Manual start/stop;
 // the take replaces the selected pad's sound (voice settings kept).
 export function PadRecordControl({ id, padIndex, filled }: { id: string; padIndex: number; filled: boolean }) {
-  const { status, start, inputs, notice } = useContext(loopCaptureContext);
+  const { status, start, notice } = useContext(loopCaptureContext);
   const [source, setSource] = useState<OverdubSource>("mic");
-  const choices = inputs.filter((input) => input.id !== id);
-  const inputMissing = source.startsWith("card:") && !choices.some((input) => source === `card:${input.id}`);
+  const { choices, picker, inputMissing } = useRecordingChoices(id, source);
   const capture = status?.cardId === id ? status : null;
   return <div className="pad-record nodrag nopan nowheel" role="group" aria-label={`Record pad ${padIndex + 1}`}>
     <button type="button" className="card-action transport-rec" aria-label={`Record pad ${padIndex + 1}`}
@@ -172,7 +188,7 @@ export function PadRecordControl({ id, padIndex, filled }: { id: string; padInde
         ? { source: "card", padIndex, rackId: id, sourceCardId: source.slice(5) }
         : { source: source === "mic" ? "mic" : "otherCards", padIndex, rackId: id })}>● Rec pad {padIndex + 1}</button>
     <label className="overdub-source">From
-      <select aria-label="Record pad from" disabled={status !== null} value={source} onChange={(event) => {
+      <select {...picker} aria-label="Record pad from" disabled={status !== null} value={source} onChange={(event) => {
         if (isOverdubSource(event.target.value)) setSource(event.target.value);
       }}>
         {inputMissing && <option value={source} disabled>Input removed</option>}

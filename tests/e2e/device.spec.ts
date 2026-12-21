@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { makeToneWav } from "../fixtures/audio";
-import { dropAudio, readyCanvas } from "../fixtures/canvasActions";
+import { dropAudio, projectAction, readyCanvas } from "../fixtures/canvasActions";
 
 const rms = (page: Page) => page.evaluate(() => window.__soundthingTest!.rms());
 
@@ -53,6 +53,13 @@ test("create device from patch, macro is audible, inside edit, duplicate, Files 
   await expect(page.getByRole("article", { name: "tone.wav", exact: true })).toBeVisible();
   await expect(page.getByLabel(/macros$/)).toBeVisible();
   await expect(page.getByLabel("Add target to Brightness")).toBeVisible();
+  // A target edit and its audible result are one history entry.
+  const invert = page.getByRole("button", { name: "Invert Brightness target 1" });
+  await invert.click();
+  await expect.poll(() => rms(page)).toBeLessThan(openRms * .6);
+  await page.keyboard.press("Control+z");
+  await expect(invert).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(() => rms(page)).toBeGreaterThan(openRms * .6);
   await page.getByRole("navigation", { name: "Device path" })
     .getByRole("button", { name: "Canvas", exact: true }).click();
   await expect(device).toBeVisible();
@@ -83,4 +90,58 @@ test("create device from patch, macro is audible, inside edit, duplicate, Files 
   await expect(page.locator(".device-card").getByText("3 cards inside")).toBeVisible();
   await page.locator(".device-card").getByRole("button", { name: /Open Dream/ }).click();
   await expect(page.locator(".device-card")).toHaveCount(3);
+});
+
+test("group inside a device, print live audio and reopen the custom panel", async ({ page }) => {
+  test.setTimeout(100_000);
+  await page.goto("/");
+  await readyCanvas(page);
+  await dropAudio(page, { name: "bell.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 1 }] })) });
+  const sound = page.getByRole("article", { name: "bell.wav", exact: true });
+  await sound.getByLabel("Mode", { exact: true }).selectOption("loop");
+  await sound.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => rms(page)).toBeGreaterThan(.001);
+  const device = page.locator(".device-card");
+  const group = async () => {
+    await page.keyboard.press("Control+a");
+    await page.getByRole("button", { name: "Create Device", exact: true }).click();
+    await expect(device).toHaveCount(1);
+  };
+  const inside = () => device.getByRole("button", { name: /Open Dream/ }).click();
+  await group();
+  await inside();
+  const controls = page.locator(".device-macro-panel select[aria-label^='Control for']");
+  await controls.nth(0).selectOption("Switch");
+  await controls.nth(1).selectOption("Pad");
+  await controls.nth(2).selectOption("Display");
+  await page.locator(".device-macro-panel select[aria-label^='Position of']").first().selectOption("3");
+  await sound.locator(".sound-thing-top").click();
+  await group();
+  await page.getByRole("navigation", { name: "Device path" }).getByRole("button", { name: "Canvas", exact: true }).click();
+  await expect(device.getByRole("switch")).toBeVisible();
+  await device.click({ button: "right", position: { x: 70, y: 18 } });
+  await page.getByRole("button", { name: "Print to Sound", exact: true }).click();
+  await expect(page.getByRole("article", { name: /Dream bell print.wav/ })).toBeVisible({ timeout: 30000 });
+  const saved = page.waitForEvent("download", { timeout: 15000 });
+  await projectAction(page, "Save");
+  const path = await (await saved).path();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Delete");
+  await expect(device).toHaveCount(0);
+  const picker = page.waitForEvent("filechooser");
+  await projectAction(page, "Open project");
+  page.once("dialog", dialog => dialog.accept());
+  await (await picker).setFiles(path!);
+  await expect(device.locator(".device-macro").last().getByRole("switch")).toBeVisible();
+  await expect(device.locator(".device-pad")).toBeVisible();
+  await expect(device.locator(".device-macro > output")).toHaveCount(1);
+  const toggle = device.getByRole("switch");
+  const initial = await toggle.getAttribute("aria-checked");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", initial === "true" ? "false" : "true");
+  await inside();
+  await expect(device).toHaveCount(1);
+  await inside();
+  await expect(sound).toBeVisible();
 });

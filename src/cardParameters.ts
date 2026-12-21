@@ -1,0 +1,153 @@
+import type { SoundThingData } from "./cardTypes";
+import type { MacroParameter } from "./audio/device";
+import { defaultStereoWidth } from "./audio/cardPresentation";
+import { effectParameterTarget, filterUsesGain, filterUsesResonance } from "./audio/routing";
+import { parameterRegistry, targetParameters, type ParameterId } from "./audio/modulation";
+import { applyEffectParameter } from "./audio/effectSequencer";
+import { parameterPosition } from "./audio/performanceControls";
+
+export function parameterTarget(data?: SoundThingData) {
+  if (data?.effect) return effectParameterTarget(data.effect);
+  if (data?.modulator?.type === "lfo") return "modulator" as const;
+  if (data?.sourceId) return "sound" as const;
+}
+
+export function availableTargetParameters(data?: SoundThingData) {
+  const kind = parameterTarget(data);
+  if (!kind) return [];
+  const effect = data?.effect;
+  if (effect && "cutoff" in effect) {
+    if (effect.type === "comb") return ["combFrequency", "combFeedback", "combDamping", "mix", "outputGain"] as ParameterId[];
+    if (effect.type === "formant") return ["vowel", "formantShift", "formantFocus", "mix", "outputGain"] as ParameterId[];
+    return targetParameters(kind).filter(p =>
+      (p !== "resonance" || filterUsesResonance(effect.type))
+      && (p !== "filterGain" || filterUsesGain(effect.type))
+      && !["combFrequency", "combFeedback", "combDamping", "vowel", "formantShift", "formantFocus", "mix"].includes(p));
+  }
+  if (kind === "sound") {
+    // ADSR belongs to merged sound cards (drum pads keep per-pad envelopes);
+    // Start/End apply to sample and instrument cards, not rack slices.
+    return targetParameters(kind).filter(p =>
+      (data?.instrument || !["attack", "decay", "sustain", "envRelease", "gateLength"].includes(p))
+      && (!data?.rack || !["sampleStart", "sampleEnd"].includes(p)));
+  }
+  if (effect?.type === "reverb" && effect.dry === undefined) {
+    return targetParameters(kind).filter(p => p !== "dry");
+  }
+  return targetParameters(kind);
+}
+
+
+// --- Dream Synth device helpers ---
+export function applyParameterPositionToData(data: SoundThingData, parameter: ParameterId, position: number): SoundThingData {
+  const at = Math.max(0, Math.min(100, position));
+  const value = (param: ParameterId) => {
+    const spec = parameterRegistry[param];
+    return spec.scale === "log" && spec.min > 0
+      ? spec.min * (spec.max / spec.min) ** (at / 100)
+      : spec.min + (spec.max - spec.min) * at / 100;
+  };
+  if (data.effect) return { ...data, effect: applyEffectParameter(data.effect, parameter, at) };
+  if (data.modulator?.type === "lfo") {
+    return { ...data, modulator: parameter === "lfoRate"
+      ? { ...data.modulator, rateMode: "hz" as const, hz: value("lfoRate") }
+      : { ...data.modulator, depth: at } };
+  }
+  if (!data.sourceId) return data;
+  switch (parameter) {
+    case "level": return { ...data, volumeDb: Math.round(value("level")) };
+    case "pan": return { ...data, pan: value("pan") };
+    case "width": return { ...data, width: Math.round(at * 2) };
+    case "sampleStart": return { ...data,
+      sampleStart: Math.min(at / 100 * data.duration, Math.max(0, data.sampleEnd - 0.01)) };
+    case "sampleEnd": return { ...data,
+      sampleEnd: Math.max(at / 100 * data.duration, Math.min(data.duration, data.sampleStart + 0.01)) };
+    case "attack": case "decay": case "sustain": case "envRelease": case "gateLength": {
+      if (!data.instrument) return data;
+      const instrument = { ...data.instrument };
+      if (parameter === "attack") instrument.attack = value("attack") / 1000;
+      else if (parameter === "decay") instrument.decay = value("decay") / 1000;
+      else if (parameter === "sustain") instrument.sustain = at / 100;
+      else if (parameter === "envRelease") instrument.release = value("envRelease") / 1000;
+      else instrument.gateLength = Math.max(5, Math.round(at));
+      return { ...data, instrument };
+    }
+    default: return data;
+  }
+}
+
+/** Current normalized 0..100 position of a parameter, for macro defaults. */
+export function currentParameterPosition(data: SoundThingData, parameter: MacroParameter): number {
+  if (/^macro[1-4]$/.test(parameter)) {
+    return data.device?.macros[Number(parameter.slice(5)) - 1]?.value ?? 50;
+  }
+  const param = parameter as ParameterId;
+  const pos = (value: number | undefined) => value === undefined || !Number.isFinite(value)
+    ? 50 : parameterPosition(param, value) * 100;
+  const effect = data.effect as unknown as Record<string, unknown> | undefined;
+  if (effect) {
+    if (param === "outputGain") return pos((effect.outputGainDb as number) ?? 0);
+    if (param === "mix") {
+      const comb = effect.comb as { mix?: number } | undefined;
+      const formant = effect.formant as { mix?: number } | undefined;
+      return pos((effect.mix as number) ?? comb?.mix ?? formant?.mix);
+    }
+    const field: Partial<Record<ParameterId, string>> = {
+      cutoff: "cutoff", resonance: "resonance", filterGain: "gainDb", feedback: "feedback",
+      dry: "dry", preDelay: "preDelayMs", amount: "amount", release: "releaseMs", drive: "drive",
+      tone: "tone", threshold: "threshold", ratio: "ratio", dynamicsAttack: "attack",
+      dynamicsRelease: "release", makeup: "makeup", ceiling: "ceiling",
+      resonatorDecay: "decay", resonatorDamping: "damping", resonatorBrightness: "brightness",
+      tapeSpeed: "speed", tapeGlide: "glide", tapeWow: "wow", tapeWarmth: "warmth",
+      recorderSpeed: "speed", recorderFeedback: "feedback", recorderInput: "input",
+      synthAttack: "attack", synthDecay: "decay", synthSustain: "sustain", synthRelease: "release",
+      synthBrightness: "brightness", shuffleChance: "chance", shuffleReverse: "reverse",
+      grainSize: "size", grainDensity: "density", grainPosition: "position", grainPitch: "pitch",
+      tapSpacing: "spacing", tapDecay: "decay", crushRate: "rate", crushBits: "bits",
+      noiseAmount: "amount", noiseColor: "color", echoRepeats: "repeats", echoDecay: "decay",
+      echoTranspose: "transpose",
+    };
+    const eq = /^eqBand([1-4])(Frequency|Gain)$/.exec(param);
+    if (eq && Array.isArray(effect.bands)) {
+      const band = effect.bands[Number(eq[1]) - 1] as { frequency: number; gainDb: number };
+      return pos(eq[2] === "Frequency" ? band?.frequency : band?.gainDb);
+    }
+    if (param === "combFrequency" || param === "combFeedback" || param === "combDamping") {
+      const comb = effect.comb as Record<string, number> | undefined;
+      return pos(comb?.[{ combFrequency: "frequency", combFeedback: "feedback", combDamping: "damping" }[param]]);
+    }
+    if (param === "vowel" || param === "formantShift" || param === "formantFocus") {
+      const formant = effect.formant as Record<string, number> | undefined;
+      return pos(formant?.[{ vowel: "vowel", formantShift: "shift", formantFocus: "focus" }[param]]);
+    }
+    const key = field[param];
+    return key ? pos(effect[key] as number) : 50;
+  }
+  if (data.modulator?.type === "lfo") {
+    return param === "lfoRate" ? pos(data.modulator.hz) : data.modulator.depth;
+  }
+  switch (param) {
+    case "level": return pos(data.volumeDb);
+    case "pan": return pos(data.pan ?? 0);
+    case "width": return (data.width ?? defaultStereoWidth) / 2;
+    case "sampleStart": return data.duration ? data.sampleStart / data.duration * 100 : 0;
+    case "sampleEnd": return data.duration ? data.sampleEnd / data.duration * 100 : 100;
+    case "attack": return pos((data.instrument?.attack ?? 0) * 1000);
+    case "decay": return pos((data.instrument?.decay ?? 0) * 1000);
+    case "sustain": return (data.instrument?.sustain ?? 0) * 100;
+    case "envRelease": return pos((data.instrument?.release ?? 0) * 1000);
+    case "gateLength": return data.instrument?.gateLength ?? 100;
+    default: return 50;
+  }
+}
+
+/** Range so a macro at `value` currently drives a target at `current`. */
+export function macroRangeFor(current: number, value: number): { min: number; max: number } {
+  const p = Math.max(0, Math.min(100, current));
+  const v = Math.max(0, Math.min(100, value));
+  if (v <= 0) return { min: p, max: 100 };
+  if (v >= 100) return { min: 0, max: p };
+  const width = Math.min(100, p * 100 / v, (100 - p) * 100 / (100 - v));
+  const min = p - width * v / 100;
+  return { min, max: min + width };
+}

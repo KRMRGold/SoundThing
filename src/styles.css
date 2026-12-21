@@ -1772,7 +1772,10 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .device-count { color: var(--design-muted, #a89a8c); font-size: 12px; }
 .device-ungroup { margin-left: auto; }
 .device-macros { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; margin-top: 14px; padding: 16px 8px 10px; border: 1px solid #51453a; border-radius: 6px; background: #211b16; }
-.device-macro { display: grid; justify-items: center; gap: 2px; min-width: 0; }
+.device-macro > :is(button, output) { align-self: center; display: grid; place-items: center; width: 78%; height: 44px; background: #171411; color: #e6c4a5; border: 1px solid #675448; border-radius: 7px; font: 600 13px monospace; touch-action: none; }
+.device-macro > button { cursor: pointer; }
+.device-macro > button:is([aria-checked="true"], :active) { color: #191410; background: var(--knob-accent); }
+.device-macro { display: grid; grid-template-rows: minmax(64px, 1fr) auto; justify-items: center; gap: 2px; min-width: 0; }
 .device-macro-name { width: 100%; min-width: 0; border: 0; background: transparent; color: var(--design-muted, #a89a8c); font: inherit; font-size: 11px; text-align: center; }
 .device-macro-name:focus-visible { outline: 1px solid #d9a784; color: #eee8df; }
 .device-bar { position: absolute; z-index: 20; top: 10px; left: 12px; right: 12px; display: grid; gap: 8px; pointer-events: none; }

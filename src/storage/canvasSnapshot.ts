@@ -1,0 +1,142 @@
+import { parameterTarget } from "../cardParameters";
+import type { SoundThingNode } from "../cardTypes";
+import { normalizeStoredSoundThing, type StoredSoundThing, type WorkspaceSnapshot } from "./workspace";
+import { normalizeSampleFades } from "../audio/playback";
+import { normalizeCreationState } from "../audio/creationState";
+import { defaultBpm } from "../audio/tempo";
+import { defaultMasterLimiter } from "../audio/dynamics";
+import { defaultMasterEq } from "../audio/eq";
+import { type RoutingGraph } from "../audio/routing";
+import { acceptsModulation, type ModulationRoute, type StoredModulator } from "../audio/modulation";
+
+export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined {
+  const filters: RoutingGraph["filters"] = [];
+  const delays: NonNullable<RoutingGraph["delays"]> = [];
+  const reverbs: NonNullable<RoutingGraph["reverbs"]> = [];
+  const duckers: NonNullable<RoutingGraph["duckers"]> = [];
+  const dynamics: NonNullable<RoutingGraph["dynamics"]> = [];
+  const eqs: NonNullable<RoutingGraph["eqs"]> = [];
+  const resonators: NonNullable<RoutingGraph["resonators"]> = [];
+  const tapes: NonNullable<RoutingGraph["tapes"]> = [];
+  const recorders: NonNullable<RoutingGraph["recorders"]> = [];
+  const synths: NonNullable<RoutingGraph["synths"]> = [];
+  const shufflers: NonNullable<RoutingGraph["shufflers"]> = [];
+  const granulators: NonNullable<RoutingGraph["granulators"]> = [];
+  const multitaps: NonNullable<RoutingGraph["multitaps"]> = [];
+  const bitcrushes: NonNullable<RoutingGraph["bitcrushes"]> = [];
+  const noisifies: NonNullable<RoutingGraph["noisifies"]> = [];
+  const noteEchoes: NonNullable<RoutingGraph["noteEchoes"]> = [];
+  const controlLinks: NonNullable<RoutingGraph["controls"]> = [];
+  const modulators: StoredModulator[] = [];
+  const modulationLinks: ModulationRoute[] = [];
+  const targets = new Map(nodes.map(({ id, data }) => [id, parameterTarget(data)]));
+  const effectIds = new Set<string>();
+  const audioEffectIds = new Set<string>();
+  for (const { id, position, data } of nodes) {
+    if (data.modulator) {
+      modulators.push({ id, name: data.sourceName, position, settings: data.modulator, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+      for (const target of data.modulationTargets ?? []) {
+        if (acceptsModulation(targets.get(target.targetId), target.parameter)) modulationLinks.push({ ...target, sourceId: id });
+      }
+    }
+    if (!data.effect) continue;
+    effectIds.add(id);
+    if (data.effect.type !== "noteEcho") audioEffectIds.add(id);
+    if (data.effect.type === "delay") delays.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "reverb") reverbs.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "ducker") {
+      duckers.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+      if (data.controlSourceId) controlLinks.push({ sourceId: data.controlSourceId, targetId: id });
+    }
+    else if (data.effect.type === "distortion" || data.effect.type === "compressor" || data.effect.type === "limiter") dynamics.push({
+      id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }),
+    });
+    else if (data.effect.type === "eq") eqs.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "resonator") resonators.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "tape") tapes.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "recorder") recorders.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "synth") synths.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "shuffler") shufflers.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "granulator") granulators.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "multitap") multitaps.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "bitcrush") bitcrushes.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "noisify") noisifies.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "noteEcho") noteEchoes.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else filters.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+  }
+  const playableIds = new Set(nodes.flatMap(({ id, data }) =>
+    ((data.instrument || data.rack) && data.sourceId) || data.effect?.type === "noteEcho" ? [id] : []));
+  const noteLinks = nodes.flatMap(({ id, data }) => playableIds.has(id)
+    ? [...new Set(data.noteOutputIds ?? [])].filter((targetId) => playableIds.has(targetId) && targetId !== id)
+      .map((targetId) => ({ sourceId: id, targetId }))
+    : []);
+  const midiCcBindings = nodes.flatMap(({ id, data }) => (data.midiCcBindings ?? [])
+    .map((binding) => ({ ...binding, targetId: id })));
+  if (!effectIds.size && !modulators.length && !noteLinks.length && !midiCcBindings.length) return undefined;
+  const routes = nodes.flatMap(({ id, data }) => (data.sourceId || (data.effect && data.effect.type !== "noteEcho"))
+    ? [...new Set(data.outputEffectIds ?? [])].filter((filterId) => audioEffectIds.has(filterId))
+      .map((filterId) => ({ soundId: id, filterId }))
+    : []);
+  const masterSends = nodes.flatMap(({ id, data }) => (data.sourceId || (data.effect && data.effect.type !== "noteEcho")) && data.masterOutput
+    && (data.outputEffectIds?.some((filterId) => audioEffectIds.has(filterId))) ? [id] : []);
+  const sourceIds = new Set(nodes.flatMap(({ id, data }) => data.sourceId || data.effect ? [id] : []));
+  const controls = controlLinks.filter(({ sourceId }) => sourceIds.has(sourceId));
+  return { filters, ...(delays.length && { delays }), ...(reverbs.length && { reverbs }), ...(duckers.length && { duckers }),
+    ...(dynamics.length && { dynamics }), ...(eqs.length && { eqs }), ...(resonators.length && { resonators }), ...(tapes.length && { tapes }), ...(recorders.length && { recorders }), ...(synths.length && { synths }), ...(shufflers.length && { shufflers }), ...(granulators.length && { granulators }), ...(multitaps.length && { multitaps }), ...(bitcrushes.length && { bitcrushes }), ...(noisifies.length && { noisifies }), ...(noteEchoes.length && { noteEchoes }), ...(midiCcBindings.length && { midiCcBindings }),
+    routes, ...(masterSends.length && { masterSends }), ...(controls.length && { controls }),
+    ...(noteLinks.length && { noteLinks }), ...(modulators.length && { modulators }),
+    ...(modulationLinks.length && { modulations: modulationLinks }) };
+}
+
+export function snapshotKey({ soundThings, masterBpm: bpm, masterLimiter, masterEq, routing, colorGroups, scenes }: Omit<WorkspaceSnapshot, "hasUnsavedChanges">) {
+  return JSON.stringify([bpm ?? defaultBpm, masterLimiter ?? defaultMasterLimiter, masterEq ?? defaultMasterEq, soundThings, routing ?? null, colorGroups ?? null, scenes?.length ? scenes : null]);
+}
+
+export function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
+  return nodes.filter((node) => !node.data.effect && !node.data.modulator).map((node) => ({
+    id: node.id,
+    sourceId: node.data.sourceId,
+    sourceName: node.data.sourceName,
+    ...(node.data.color && { color: node.data.color }),
+    ...(node.data.bookmarks && { bookmarks: node.data.bookmarks }),
+    ...(node.data.deviceParentId && { deviceParentId: node.data.deviceParentId }),
+    ...(node.data.device && { mode: "device" as const, device: node.data.device }),
+    ...(node.data.pan && { pan: node.data.pan }),
+    ...(node.data.width !== undefined && { width: node.data.width }),
+    ...(node.data.crossfader && { crossfader: node.data.crossfader }),
+    ...(node.data.stretch && { stretch: true }),
+    ...(node.data.playheads?.length && { playheads: node.data.playheads }),
+    ...(node.data.samplePitch && !node.data.rack && !node.data.pattern && !node.data.sequencer && { samplePitch: node.data.samplePitch }),
+    ...(node.data.muted && { muted: true }),
+    ...(node.data.solo && { solo: true }),
+    ...(node.data.scenePinned && { scenePinned: true }),
+    duration: node.data.duration,
+    waveform: node.data.waveform,
+    position: node.position,
+    playbackRate: node.data.playbackRate,
+    volumeDb: node.data.volumeDb,
+    loop: node.data.loop,
+    sampleStart: node.data.sampleStart,
+    sampleEnd: node.data.sampleEnd,
+    loopStart: node.data.loopStart,
+    loopEnd: node.data.loopEnd,
+    ...(node.data.loopCrossfadeMs !== undefined && !node.data.rack && node.data.sourceId
+      && { loopCrossfadeMs: node.data.loopCrossfadeMs }),
+    ...(node.data.sourceId && !node.data.rack && normalizeSampleFades(node.data)),
+    ...(node.data.instrument && node.data.sourceId && !node.data.rack && { mode: "sound" as const, instrument: node.data.instrument }),
+    ...(node.data.pattern && { mode: "pattern" as const, pattern: node.data.pattern }),
+    ...(node.data.sequencer && { mode: "sequencer" as const, sequencer: node.data.sequencer }),
+    ...(!node.data.sourceId && !node.data.pattern && !node.data.sequencer && !node.data.device && { mode: "empty" as const }),
+    ...(node.data.rack && { mode: "drumRack" as const, rack: node.data.rack }),
+    ...(node.data.tempo && !node.data.rack && !node.data.pattern && !node.data.sequencer && { tempo: node.data.tempo }),
+    ...(node.data.parts && !node.data.rack && !node.data.pattern && !node.data.sequencer && { parts: node.data.parts }),
+    ...(node.data.overdubs && !node.data.rack && !node.data.pattern && !node.data.sequencer && { overdubs: node.data.overdubs }),
+    ...(node.data.overdubSource && { overdubSource: node.data.overdubSource }),
+    ...(node.data.overdubMode && node.data.overdubMode !== "add" && { overdubMode: node.data.overdubMode }),
+    ...(node.data.midiBindings && { midiBindings: node.data.midiBindings }),
+    ...(node.data.loopRecording && { loopRecording: node.data.loopRecording }),
+    ...(!node.data.sourceId && !node.data.pattern && !node.data.sequencer && !node.data.device && normalizeCreationState(node.data.creation)
+      && { creation: normalizeCreationState(node.data.creation) }),
+    ...(node.data.imageSound && node.data.sourceId && !node.data.pattern && !node.data.sequencer && { imageSound: node.data.imageSound }),
+  })).map(normalizeStoredSoundThing);
+}

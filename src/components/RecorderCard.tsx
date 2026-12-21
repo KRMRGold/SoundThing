@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { watchVisual } from "../visualScheduler";
 import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import CardKnob from "./CardKnob";
 import { getRecorderEngine } from "../audio/cardMixer";
@@ -80,9 +81,8 @@ export default function RecorderCard({ settings, onChange, onLift, ...ports }: E
       }
       paint();
     };
-    tick();
-    const timer = window.setInterval(tick, 100);
-    return () => window.clearInterval(timer);
+    const element = time.current?.closest("article") ?? time.current;
+    if (element) return watchVisual(element, tick, 100);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ports.id]);
 

@@ -1,7 +1,7 @@
 import { CrossfadeSlider } from "./CrossfaderCard";
 import { useReactFlow, useStoreApi } from "@xyflow/react";
 import { createContext, memo, useEffect, useRef, useSyncExternalStore } from "react";
-import type { SoundThingData } from "../App";
+import type { SoundThingData } from "../cardTypes";
 import { cardColorHex } from "../audio/cardPresentation";
 
 // Subscribe to the zoom zone only. Pan and wheel frames shouldn't render

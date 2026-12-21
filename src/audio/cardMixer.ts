@@ -22,7 +22,7 @@ import { defaultStereoWidth, type CardMix } from "./cardPresentation";
 
 type RouteConnection = { nodes: AudioNode[]; feedback: boolean };
 type MixerOutput = { send: GainNode; connections: Map<string, RouteConnection> };
-type LiveMix = CardMix & { stretchSemitones?: number };
+export type LiveMix = CardMix & { stretchSemitones?: number };
 type SoundChannel = MixerOutput & {
   playback?: GainNode; correction?: ReturnType<typeof createSamplePitch>; interval?: number; input: GainNode; level: GainNode; pan: StereoPannerNode; gate: GainNode;
   pitch?: ReturnType<typeof createSamplePitch>; semitones?: number; width?: ReturnType<typeof connectStereoWidth> };

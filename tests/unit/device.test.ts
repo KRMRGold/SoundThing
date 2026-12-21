@@ -91,6 +91,26 @@ test("device cards normalize as devices, not merged sounds", () => {
   expect(normalized.instrument).toBeUndefined();
 });
 
+test("panel layout keeps macro identity through cloning and portable save", async () => {
+  const device = deviceCard();
+  device.panel = [{ index: 2, kind: "Display" }, { index: 0, kind: "Switch" },
+    { index: 1, kind: "Pad" }, { index: 3, kind: "Knob" }];
+  const clone = remapDevice(device, id => "copy-" + id);
+  expect(clone.panel).toEqual(device.panel);
+  expect(clone.macros[0].targets[0].targetId).toBe("copy-filter");
+  const archive = await createProjectFile([{ ...cards[0], device }, cards[1]], [source], 120, routing);
+  const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
+  expect(manifest.version).toBe(77);
+  const restored = await readProjectFile(new File([archive], "panel.soundthing"));
+  expect(restored.soundThings[0].device).toEqual(device);
+  manifest.version = 76;
+  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
+  await expect(readProjectFile(new File([zipSync(contents)], "old.soundthing"))).rejects.toThrow(/format 77/);
+  device.panel[0].index = 0;
+  expect(normalizeDevice(device)?.panel).toBeUndefined();
+});
+
 test("nested devices round-trip in format 76 and are rejected below it", async () => {
   const archive = await createProjectFile(cards, [source], 120, routing);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));

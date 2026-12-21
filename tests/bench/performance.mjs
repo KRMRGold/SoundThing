@@ -55,6 +55,9 @@ async function snapshot(page) {
       return bytes + (buffer ? buffer.length * buffer.numberOfChannels * 4 : 0);
     }, 0);
     return {
+      zoom: new DOMMatrix(getComputedStyle(document.querySelector(".react-flow__viewport")).transform).a,
+      elementsPerCard: document.querySelector(".sound-thing")?.querySelectorAll("*").length,
+      closedDetailElements: document.querySelector(".sound-thing")?.querySelectorAll("details:not([open]) > :not(summary), details:not([open]) > :not(summary) *").length,
       renderedNodes: document.querySelectorAll(".react-flow__node").length,
       renderedCards: document.querySelectorAll(".sound-thing").length,
       minimapNodes: document.querySelectorAll(".react-flow__minimap-node").length,
@@ -88,12 +91,14 @@ try {
       const importStart = performance.now();
       await (await picker).setFiles({ name: "performance.soundthing", mimeType: "application/zip", buffer });
       await page.waitForFunction(() =>
-        window.__soundthingTest?.inspectEngine().sources.length > 0
-        && document.querySelector(".react-flow__node"), null, { timeout: 60_000 });
+        window.__soundthingTest && !!document.querySelector('.react-flow__node[data-id^="card-"]'), null, { timeout: 60_000 });
       await page.waitForTimeout(750);
       const openMs = Math.round(performance.now() - importStart);
       // Zoom to a working level so only a few cards are on screen.
-      for (let i = 0; i < 6; i += 1) await page.getByRole("button", { name: "Zoom In", exact: true }).click();
+      for (let i = 0; i < 6; i += 1) {
+        await page.getByRole("button", { name: "Zoom In", exact: true }).click();
+        await page.waitForTimeout(300); // Finish each zoom transition before the next.
+      }
       await page.waitForTimeout(500);
       const atZoom = await snapshot(page);
       if (!distinct && process.argv[2]) await page.screenshot({ path: process.argv[2] });
@@ -141,8 +146,7 @@ try {
       const restored = performance.now();
       await page.reload();
       await page.waitForFunction(() =>
-        window.__soundthingTest?.inspectEngine().sources.length > 0
-        && document.querySelector(".react-flow__node"), null, { timeout: 60_000 });
+        window.__soundthingTest && !!document.querySelector('.react-flow__node[data-id^="card-"]'), null, { timeout: 60_000 });
       await page.waitForTimeout(750);
       const restoreMs = Math.round(performance.now() - restored);
       scenarios.push({ cards: count, sources: distinct ? count : 1, openMs, restoreMs, atZoom, pan, afterPan });

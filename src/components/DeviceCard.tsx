@@ -1,8 +1,35 @@
 import { Handle, Position, useReactFlow } from "@xyflow/react";
-import { useContext } from "react";
-import type { DeviceSettings, MacroParameter } from "../audio/device";
+import { useContext, useRef } from "react";
+import { panelSlots, type DeviceSettings, type MacroParameter } from "../audio/device";
 import CardKnob from "./CardKnob";
 import CardHeading, { CardIdentity } from "./CardHeading";
+
+function MacroPad({ name, value, set }: { name: string; value: number; set: (value: number) => void }) {
+  const previous = useRef<number | null>(null);
+  const press = () => {
+    if (previous.current !== null) return;
+    previous.current = value;
+    set(100);
+  };
+  const release = () => {
+    if (previous.current === null) return;
+    const restore = previous.current;
+    previous.current = null;
+    set(restore);
+  };
+  return <button type="button" className="device-pad nodrag nopan nowheel" aria-label={name}
+    title="Hold for maximum, release to return" onBlur={release}
+    onPointerDown={event => {
+      if (event.button !== 0) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      press();
+    }}
+    onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
+    onKeyDown={event => {
+      if (event.key === " " || event.key === "Enter") { event.preventDefault(); press(); }
+    }}
+    onKeyUp={event => { if (event.key === " " || event.key === "Enter") release(); }}>Hold</button>;
+}
 
 export type DevicePorts = {
   audioIn: boolean; audioOut: boolean; noteIn: boolean; noteOut: boolean;
@@ -62,10 +89,17 @@ export default function DeviceCard({ id, name, device, ports, armed, playing, on
         title="Take the cards back out onto this canvas" onClick={onUngroup}>Ungroup</button>
     </div>
     <div className="device-macros">
-      {device.macros.map((macro, index) => <div className="device-macro" key={index}>
-        <CardKnob label={macro.name} modulationParameter={`macro${index + 1}` as MacroParameter} min={0} max={100} step={1}
+      {panelSlots(device).map(({ index, kind }) => {
+        const macro = device.macros[index];
+        return <div className="device-macro" key={index}>
+        {kind === "Display" ? <output aria-label={macro.name}>{Math.round(macro.value)}%</output>
+          : kind === "Pad" ? <MacroPad name={macro.name} value={macro.value} set={value => onMacro(index, value)} />
+          : kind === "Switch" ? <button type="button" role="switch" className="nodrag nopan nowheel"
+              aria-label={macro.name} aria-checked={macro.value >= 50}
+              onClick={() => onMacro(index, macro.value >= 50 ? 0 : 100)}>{macro.value >= 50 ? "On" : "Off"}</button>
+          : <CardKnob label={macro.name} modulationParameter={`macro${index + 1}` as MacroParameter} min={0} max={100} step={1}
           resetValue={50} value={macro.value} display={`${Math.round(macro.value)}%`}
-          onChange={(value) => onMacro(index, value)} />
+          onChange={(value) => onMacro(index, value)} />}
         <input className="device-macro-name nodrag nopan nowheel" aria-label={`Macro ${index + 1} name`}
           defaultValue={macro.name} key={macro.name} maxLength={32}
           title={macro.targets.length
@@ -77,7 +111,8 @@ export default function DeviceCard({ id, name, device, ports, armed, playing, on
             else event.currentTarget.value = macro.name;
           }}
           onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
-      </div>)}
+      </div>;
+      })}
     </div>
   </article>;
 }

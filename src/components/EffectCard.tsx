@@ -1,5 +1,6 @@
-import { Handle, Position, useReactFlow, useUpdateNodeInternals } from "@xyflow/react";
-import { Children, createContext, useContext, useLayoutEffect, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { useCardMeasurement } from "./useCardMeasurement";
+import { Handle, Position, useReactFlow } from "@xyflow/react";
+import { Children, createContext, useContext, useState, useLayoutEffect, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { defaultDelay, delayDivisions, delaySeconds, maxDelayFeedback, type DelaySettings, type StoredEffect } from "../audio/routing";
 import CardKnob from "./CardKnob";
 import CardHeading, { CardIdentity } from "./CardHeading";
@@ -64,11 +65,12 @@ export function OutputPicker({ selfId, destinations, outputIds, masterOutput, on
       : !checked && next.length === 0 && masterOutput === false ? undefined
       : masterOutput);
   };
-  return <details className="card-output nodrag nopan nowheel">
+  const [open, setOpen] = useState(false);
+  return <details className="card-output nodrag nopan nowheel" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary aria-label="Audio output" title="Choose outputs: Master and/or any effects, including itself for feedback">
       Output · {summary}
     </summary>
-    <div className="output-options">
+    {open && <div className="output-options">
       <label><input type="checkbox" checked={master}
         onChange={(event) => onOutputs([...selected], event.target.checked)} /> Master</label>
       {destinations.map(({ id, name }) => <label key={id}>
@@ -76,7 +78,7 @@ export function OutputPicker({ selfId, destinations, outputIds, masterOutput, on
           onChange={(event) => toggle(id, event.target.checked)} />
         {id === selfId ? `${name} (itself)` : name}
       </label>)}
-    </div>
+    </div>}
   </details>;
 }
 
@@ -92,7 +94,7 @@ export default function EffectCard({ id, name, outputIds, masterOutput, destinat
 }) {
   const { deleteElements } = useReactFlow();
   const { compact } = useContext(CardIdentity);
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useCardMeasurement();
   useLayoutEffect(() => { updateNodeInternals(id); }, [controlOutput, id, kind, modulationInput, updateNodeInternals]);
   return <article className={`sound-thing effect-card ${kind}-card${compact ? " card-compact" : ""}`} aria-label={name} onDragOver={onDragOver} onDrop={onDrop}>
     <Handle type="target" position={Position.Left} id="audio-in" className="audio-port"

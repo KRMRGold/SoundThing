@@ -1,6 +1,15 @@
+import { useCardMeasurement } from "./components/useCardMeasurement";
+import { applyDeviceMacro, changeMacroTarget, changePanel, editDeviceMacro, withMacroTarget, type TargetEdit } from "./deviceControls";
+import { useCanvasMixer } from "./useCanvasMixer";
+import type { SoundThingData, SoundThingNode } from "./cardTypes";
+import { parameterTarget, availableTargetParameters, applyParameterPositionToData, currentParameterPosition } from "./cardParameters";
+import { sameTempoClock, changedBeatPlacement, sampleLoopTempo, runningLoopTempo, loopPlaybackBpm,
+  cardTempoRate, proposedSyncLink, reconcileLinkedLoops } from "./audio/loopTiming";
 import { CrossfaderCard } from "./components/CrossfaderCard";
 import DeviceCard from "./components/DeviceCard";
-import { defaultDevice, deviceDescendants, deviceRepresentative, macroTargetPosition, remapDevice, type DeviceMacroTarget, type DeviceSettings, type MacroParameter } from "./audio/device";
+import { canvasRouting, snapshotKey, storedSoundThings } from "./storage/canvasSnapshot";
+import { cleanDeviceRefs, playingDevices, sameCardContent } from "./canvasState";
+import { panelKinds, panelSlots, type PanelSlot, defaultDevice, deviceDescendants, deviceRepresentative, remapDevice, type MacroParameter } from "./audio/device";
 import { blockedChildren, chainEdges, reachable } from "./audio/chainGraph";
 import { ScenePanel } from "./components/ScenePanel";
 import { nextScene, sceneRange, variationOffset, withSceneRange, readScenes, type Scene } from "./audio/scenes";
@@ -23,10 +32,8 @@ import {
   ReactFlowProvider,
   useReactFlow,
   useNodesInitialized,
-  useUpdateNodeInternals,
   type Connection,
   type Edge,
-  type Node,
   type NodeChange,
   type NodeProps,
   type NodeTypes,
@@ -42,7 +49,6 @@ import {
   subscribeToDecodedAudio,
   getDecodedAudio,
   getFreeLoopPlaybackRate,
-  getModulationClock,
   getSoundThingPlayhead,
   getSoundThingPlayheads,
   masterBeatPhase,
@@ -80,16 +86,16 @@ import { largeAudioSize } from "./audio/importSize";
 import { maxCardRate, maxLoopCrossfadeMs, maxPlaybackRate, minCardRate, minPlaybackRate, normalizeSampleFades, type SampleFades } from "./audio/playback";
 import { prepareLoopBuffer } from "./audio/loopBuffer";
 import { defaultPlayhead, maxExtraPlayheads, playheadColors, type ExtraPlayhead } from "./audio/playheads";
-import { extractLayerDifference, maxOverdubs, renderOverdub, type OverdubMode, type OverdubSource, type OverdubVersion } from "./audio/overdub";
-import { allLoopMidiActions, loopMidiActions, midiTriggerKey, recordMidiActions, type LoopMidiAction, type LoopMidiBindings, type MidiTrigger } from "./audio/loopMidi";
+import { extractLayerDifference, maxOverdubs, renderOverdub, type OverdubMode, type OverdubSource } from "./audio/overdub";
+import { allLoopMidiActions, loopMidiActions, midiTriggerKey, recordMidiActions, type LoopMidiAction, type MidiTrigger } from "./audio/loopMidi";
 import { defaultBlankLoop, type BlankLoopSettings } from "./audio/loopRecordingSettings";
-import { getRecorderEngine, configureCardMixer, setResonatorNotes, synthNote } from "./audio/cardMixer";
+import { getRecorderEngine, setResonatorNotes, synthNote } from "./audio/cardMixer";
 import { cardColorHex, cardColors, defaultStereoWidth, maxSamplePitch, maxStereoWidth, normalizeColorGroups, type CardColor, type CardMix, type ColorGroups, type KnobBookmarks } from "./audio/cardPresentation";
 import CardHeading, { CardIdentity } from "./components/CardHeading";
-import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, effectParameterTarget, filterUsesGain, filterUsesResonance, noteLinkTargets, routingEffects, signalOutputs,
+import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, noteLinkTargets, routingEffects, signalOutputs,
   type EffectSettings, type RoutingGraph, type StoredEffect } from "./audio/routing";
-import { acceptsModulation, defaultLfo, defaultPattern, modulationRouteKey, modulationTargetKey, parameterRegistry, targetParameters,
-  type ModulationRoute, type ModulationTarget, type ModulatorSettings, type ParameterId, type StoredModulator } from "./audio/modulation";
+import { acceptsModulation, defaultLfo, defaultPattern, modulationRouteKey, modulationTargetKey, parameterRegistry,
+  type ModulationTarget, type ModulatorSettings, type ParameterId, type StoredModulator } from "./audio/modulation";
 import { defaultReverb, type ReverbImpulse } from "./audio/reverb";
 import { appendCard, canvasDotOffset, canvasDotSize, canvasGridPitch, constrainCardMoves, defaultCardWidth, rackCardWidth, wideCardWidth, separateMeasuredCards, snapCardsToGrid, snapCardsToPoles, snapToGrid, snapToPoles, canvasPolePitch } from "./cardLayout";
 import { EditHistory, type HistoryDirection } from "./editHistory";
@@ -108,7 +114,7 @@ import PatternCard, { patternSourcesContext, type PatternSource } from "./compon
 import DjSyncStrip from "./components/DjSyncStrip";
 import SequencerCard from "./components/SequencerCard";
 import { normalizeSequencerSettings, stepSeconds, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
-import { applyEffectLock, applyEffectParameter, defaultEffectParameter } from "./audio/effectSequencer";
+import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer";
 import { addPatternColumn, updatePatternCellBeats, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, patternStructure, patternTotalBeats, type PatternSettings } from "./audio/patternCard";
 import { capturePrintedOutput, printChainIds, printTailSeconds, printTerminalIds } from "./audio/printToSound";
 import EmptySound from "./components/EmptySound";
@@ -193,268 +199,7 @@ import { cardPresetExtension, downloadFile, exportName, isAudioFile, isCardPrese
 import { openWorkspaceAccess } from "./storage/workspaceAccess";
 import { referencedSourceIds, remapRoutingSources, remapSources } from "./storage/sourceReferences";
 
-export type SoundThingData = PlaybackSettings & CardMix & {
-  narrowLayout?: boolean;
-  previewOnly?: boolean;
-  // Un-made New Sound state (drawing/tool/settings/staged file), saved
-  // with the workspace and project until Make sample card converts it.
-  creation?: CreationState;
-  imageSound?: ImageSoundSettings;
-  device?: DeviceSettings;
-  deviceParentId?: string;
-  color?: CardColor;
-  bookmarks?: KnobBookmarks;
-  onCardChange: (id: string, changes: Partial<CardMix & { color?: CardColor; sourceName: string; bookmarks?: KnobBookmarks }>) => void;
-  sourceId: string;
-  sourceName: string;
-  duration: number;
-  waveform: number[];
-  playing: boolean;
-  paused: boolean;
-  instrument?: InstrumentSettings;
-  rack?: DrumRackSettings;
-  tempo?: SampleTempo;
-  parts?: AudioRegion[];
-  overdubs?: OverdubVersion[];
-  overdubSource?: OverdubSource;
-  overdubMode?: OverdubMode;
-  midiBindings?: LoopMidiBindings;
-  midiCcBindings?: Omit<MidiCcBinding, "targetId">[];
-  loopRecording?: BlankLoopSettings;
-  pattern?: PatternSettings;
-  stepProgress?: (id: string, lane: number) => number;
-  patternCells?: (number | undefined)[];
-  sequencer?: SequencerSettings;
-  /** Rack groove or Sequencer card currently stepping, and its step. */
-  sequencePlaying?: boolean;
-  sequenceStep?: number;
-  effect?: EffectSettings;
-  modulator?: ModulatorSettings;
-  modulationTargets?: ModulationTarget[];
-  outputEffectIds?: string[];
-  noteOutputIds?: string[];
-  masterOutput?: boolean;
-  controlSourceId?: string;
-  padPage?: number;
-  onPlay: (id: string, sourceId: string, settings: PlaybackSettings, tempo?: SampleTempo) => void;
-  onPause: (id: string) => void;
-  onStop: (id: string) => void;
-  onUndoOverdub: (id: string) => void;
-  onOverdub: (id: string) => void;
-  onOverdubSource: (id: string, source: OverdubSource) => void;
-  onOverdubMode?: (id: string, mode: OverdubMode) => void;
-  onExtractLayer?: (id: string) => void;
-  onLoopRecordingChange: (id: string, settings: BlankLoopSettings) => void;
-  onDuplicate: (id: string, keepSettings?: boolean) => void;
-  onCreateInstrument: (id: string) => void;
-  onCreateRack: (id: string) => void;
-  onMakeSynth?: (id: string) => void;
-  onRackChange: (id: string, rack: DrumRackSettings, bookmarksOnly?: boolean) => void;
-  onPadPlay: (id: string, index: number) => Promise<(() => void) | undefined>;
-  onPadsToCard?: (id: string) => void;
-  onPadPage: (id: string, page: number) => void;
-  onAudioDrop: (transfer: DataTransfer, id?: string, pad?: number) => void;
-  onStageFile: (id: string, file: File) => void;
-  onMakeStaged: (id: string) => void;
-  onCreationChange: (id: string, changes: Partial<CreationState>) => void;
-  onGenerate: (id: string, shape: WaveShape, drawing: Float32Array, seconds: number, frequency: number) => void;
-  onPartsChange: (id: string, parts: AudioRegion[]) => void;
-  onAudioEdit: (id: string, edit: AudioEdit, slot?: number) => void;
-  onArm: (id: string) => void;
-  onInstrumentChange: (id: string, settings: Partial<InstrumentSettings>) => void;
-  onPianoError: (message: string) => void;
-  onTempoChange: (id: string, tempo: SampleTempo | undefined) => void;
-  onSettingsChange: (id: string, settings: Partial<PlaybackSettings>) => void;
-  onEffectChange: (id: string, update: (settings: EffectSettings) => EffectSettings) => void;
-  onPatternChange: (id: string, settings: PatternSettings) => void;
-  onPatternPlay: (id: string) => void;
-  onPatternStop: (id: string) => void;
-  onSequencerChange: (id: string, settings: SequencerSettings) => void;
-  onSequencerPlay: (id: string) => void;
-  onSequencerStop: (id: string) => void;
-  onRackSequencePlay: (id: string) => void;
-  onRackSequenceStop: (id: string) => void;
-  onDjNudge?: (id: string, direction: -1 | 1) => void;
-  onDjBend?: (id: string, factor: number) => void;
-  onLoadImpulse: (id: string, file: File) => void;
-  onRecorderCommit?: (id: string, track: number, channels: Float32Array[], peaks: number[], sampleRate: number) => Promise<void>;
-  onRecorderLift?: (id: string, track: number, start: number, end: number,
-    channels?: { channels: Float32Array[]; sampleRate: number }) => void;
-  onImageModeChange: (id: string, mode: ImageSoundMode) => void;
-  onRandomize?: (id: string, mode?: RandomizeMode) => void;
-};
-
-export type SoundThingNode = Node<SoundThingData, "soundThing">;
 type CanvasEdit = { nodes: SoundThingNode[]; bpm: number };
-
-function parameterTarget(data?: SoundThingData) {
-  if (data?.effect) return effectParameterTarget(data.effect);
-  if (data?.modulator?.type === "lfo") return "modulator" as const;
-  if (data?.sourceId) return "sound" as const;
-}
-
-export function availableTargetParameters(data?: SoundThingData) {
-  const kind = parameterTarget(data);
-  if (!kind) return [];
-  const effect = data?.effect;
-  if (effect && "cutoff" in effect) {
-    if (effect.type === "comb") return ["combFrequency", "combFeedback", "combDamping", "mix", "outputGain"] as ParameterId[];
-    if (effect.type === "formant") return ["vowel", "formantShift", "formantFocus", "mix", "outputGain"] as ParameterId[];
-    return targetParameters(kind).filter(p =>
-      (p !== "resonance" || filterUsesResonance(effect.type))
-      && (p !== "filterGain" || filterUsesGain(effect.type))
-      && !["combFrequency", "combFeedback", "combDamping", "vowel", "formantShift", "formantFocus", "mix"].includes(p));
-  }
-  if (kind === "sound") {
-    // ADSR belongs to merged sound cards (drum pads keep per-pad envelopes);
-    // Start/End apply to sample and instrument cards, not rack slices.
-    return targetParameters(kind).filter(p =>
-      (data?.instrument || !["attack", "decay", "sustain", "envRelease", "gateLength"].includes(p))
-      && (!data?.rack || !["sampleStart", "sampleEnd"].includes(p)));
-  }
-  if (effect?.type === "reverb" && effect.dry === undefined) {
-    return targetParameters(kind).filter(p => p !== "dry");
-  }
-  return targetParameters(kind);
-}
-
-
-// --- Dream Synth device helpers ---
-export function applyParameterPositionToData(data: SoundThingData, parameter: ParameterId, position: number): SoundThingData {
-  const at = Math.max(0, Math.min(100, position));
-  const value = (param: ParameterId) => {
-    const spec = parameterRegistry[param];
-    return spec.scale === "log" && spec.min > 0
-      ? spec.min * (spec.max / spec.min) ** (at / 100)
-      : spec.min + (spec.max - spec.min) * at / 100;
-  };
-  if (data.effect) return { ...data, effect: applyEffectParameter(data.effect, parameter, at) };
-  if (data.modulator?.type === "lfo") {
-    return { ...data, modulator: parameter === "lfoRate"
-      ? { ...data.modulator, rateMode: "hz" as const, hz: value("lfoRate") }
-      : { ...data.modulator, depth: at } };
-  }
-  if (!data.sourceId) return data;
-  switch (parameter) {
-    case "level": return { ...data, volumeDb: Math.round(value("level")) };
-    case "pan": return { ...data, pan: value("pan") };
-    case "width": return { ...data, width: Math.round(at * 2) };
-    case "sampleStart": return { ...data,
-      sampleStart: Math.min(at / 100 * data.duration, Math.max(0, data.sampleEnd - 0.01)) };
-    case "sampleEnd": return { ...data,
-      sampleEnd: Math.max(at / 100 * data.duration, Math.min(data.duration, data.sampleStart + 0.01)) };
-    case "attack": case "decay": case "sustain": case "envRelease": case "gateLength": {
-      if (!data.instrument) return data;
-      const instrument = { ...data.instrument };
-      if (parameter === "attack") instrument.attack = value("attack") / 1000;
-      else if (parameter === "decay") instrument.decay = value("decay") / 1000;
-      else if (parameter === "sustain") instrument.sustain = at / 100;
-      else if (parameter === "envRelease") instrument.release = value("envRelease") / 1000;
-      else instrument.gateLength = Math.max(5, Math.round(at));
-      return { ...data, instrument };
-    }
-    default: return data;
-  }
-}
-
-/** Current normalized 0..100 position of a parameter, for macro defaults. */
-export function currentParameterPosition(data: SoundThingData, parameter: MacroParameter): number {
-  if (/^macro[1-4]$/.test(parameter)) {
-    return data.device?.macros[Number(parameter.slice(5)) - 1]?.value ?? 50;
-  }
-  const param = parameter as ParameterId;
-  const pos = (value: number | undefined) => value === undefined || !Number.isFinite(value)
-    ? 50 : parameterPosition(param, value) * 100;
-  const effect = data.effect as unknown as Record<string, unknown> | undefined;
-  if (effect) {
-    if (param === "outputGain") return pos((effect.outputGainDb as number) ?? 0);
-    if (param === "mix") {
-      const comb = effect.comb as { mix?: number } | undefined;
-      const formant = effect.formant as { mix?: number } | undefined;
-      return pos((effect.mix as number) ?? comb?.mix ?? formant?.mix);
-    }
-    const field: Partial<Record<ParameterId, string>> = {
-      cutoff: "cutoff", resonance: "resonance", filterGain: "gainDb", feedback: "feedback",
-      dry: "dry", preDelay: "preDelayMs", amount: "amount", release: "releaseMs", drive: "drive",
-      tone: "tone", threshold: "threshold", ratio: "ratio", dynamicsAttack: "attack",
-      dynamicsRelease: "release", makeup: "makeup", ceiling: "ceiling",
-      resonatorDecay: "decay", resonatorDamping: "damping", resonatorBrightness: "brightness",
-      tapeSpeed: "speed", tapeGlide: "glide", tapeWow: "wow", tapeWarmth: "warmth",
-      recorderSpeed: "speed", recorderFeedback: "feedback", recorderInput: "input",
-      synthAttack: "attack", synthDecay: "decay", synthSustain: "sustain", synthRelease: "release",
-      synthBrightness: "brightness", shuffleChance: "chance", shuffleReverse: "reverse",
-      grainSize: "size", grainDensity: "density", grainPosition: "position", grainPitch: "pitch",
-      tapSpacing: "spacing", tapDecay: "decay", crushRate: "rate", crushBits: "bits",
-      noiseAmount: "amount", noiseColor: "color", echoRepeats: "repeats", echoDecay: "decay",
-      echoTranspose: "transpose",
-    };
-    const eq = /^eqBand([1-4])(Frequency|Gain)$/.exec(param);
-    if (eq && Array.isArray(effect.bands)) {
-      const band = effect.bands[Number(eq[1]) - 1] as { frequency: number; gainDb: number };
-      return pos(eq[2] === "Frequency" ? band?.frequency : band?.gainDb);
-    }
-    if (param === "combFrequency" || param === "combFeedback" || param === "combDamping") {
-      const comb = effect.comb as Record<string, number> | undefined;
-      return pos(comb?.[{ combFrequency: "frequency", combFeedback: "feedback", combDamping: "damping" }[param]]);
-    }
-    if (param === "vowel" || param === "formantShift" || param === "formantFocus") {
-      const formant = effect.formant as Record<string, number> | undefined;
-      return pos(formant?.[{ vowel: "vowel", formantShift: "shift", formantFocus: "focus" }[param]]);
-    }
-    const key = field[param];
-    return key ? pos(effect[key] as number) : 50;
-  }
-  if (data.modulator?.type === "lfo") {
-    return param === "lfoRate" ? pos(data.modulator.hz) : data.modulator.depth;
-  }
-  switch (param) {
-    case "level": return pos(data.volumeDb);
-    case "pan": return pos(data.pan ?? 0);
-    case "width": return (data.width ?? defaultStereoWidth) / 2;
-    case "sampleStart": return data.duration ? data.sampleStart / data.duration * 100 : 0;
-    case "sampleEnd": return data.duration ? data.sampleEnd / data.duration * 100 : 100;
-    case "attack": return pos((data.instrument?.attack ?? 0) * 1000);
-    case "decay": return pos((data.instrument?.decay ?? 0) * 1000);
-    case "sustain": return (data.instrument?.sustain ?? 0) * 100;
-    case "envRelease": return pos((data.instrument?.release ?? 0) * 1000);
-    case "gateLength": return data.instrument?.gateLength ?? 100;
-    default: return 50;
-  }
-}
-
-/** Range so a macro at `value` currently drives a target at `current`. */
-export function macroRangeFor(current: number, value: number): { min: number; max: number } {
-  const p = Math.max(0, Math.min(100, current));
-  const v = Math.max(0, Math.min(100, value));
-  if (v <= 0) return { min: p, max: 100 };
-  if (v >= 100) return { min: 0, max: p };
-  const width = Math.min(100, p * 100 / v, (100 - p) * 100 / (100 - v));
-  const min = p - width * v / 100;
-  return { min, max: min + width };
-}
-
-const cleanDeviceRefs = (nodes: SoundThingNode[]): SoundThingNode[] => {
-  const ids = new Set(nodes.map((node) => node.id));
-  return nodes.map((node) => {
-    let data = node.data;
-    if (data.deviceParentId && !ids.has(data.deviceParentId)) {
-      data = { ...data, deviceParentId: undefined };
-    }
-    if (data.device) {
-      const keep = (list: string[]) => list.filter((id) => ids.has(id));
-      const device: DeviceSettings = {
-        childIds: keep(data.device.childIds),
-        macros: data.device.macros.map((macro) => ({ ...macro,
-          targets: macro.targets.filter((target) => ids.has(target.targetId)) })),
-        audioInputs: keep(data.device.audioInputs), audioOutputs: keep(data.device.audioOutputs),
-        noteInputs: keep(data.device.noteInputs), noteOutputs: keep(data.device.noteOutputs),
-        modulationOutputs: keep(data.device.modulationOutputs),
-      };
-      if (JSON.stringify(device) !== JSON.stringify(data.device)) data = { ...data, device };
-    }
-    return data === node.data ? node : { ...node, data };
-  });
-};
 
 const playbackFields = ["playbackRate", "volumeDb", "loop", "sampleStart", "sampleEnd", "loopStart", "loopEnd",
   "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "loopCrossfadeMs", "playheads"] as const;
@@ -463,79 +208,6 @@ function changedPlayback(current: PlaybackSettings, next: PlaybackSettings): Par
   return Object.fromEntries(playbackFields.filter((key) => current[key] !== next[key]).map((key) => [key, next[key]]));
 }
 
-function sameTempoClock(previous?: SampleTempo, next?: SampleTempo) {
-  return previous?.originalBpm === next?.originalBpm && previous?.sync === next?.sync
-    && previous?.quantize === next?.quantize && previous?.phaseBeat === next?.phaseBeat
-    && (previous?.linkRatio ?? 1) === (next?.linkRatio ?? 1);
-}
-
-function changedBeatPlacement(previous?: SampleTempo, next?: SampleTempo) {
-  return (previous?.offsetBeats ?? 0) !== (next?.offsetBeats ?? 0) || previous?.beatOrigin !== next?.beatOrigin;
-}
-
-function sampleLoopTempo(data?: SoundThingData): SampleTempo | undefined {
-  if (data?.sourceId && data.loop && !data.rack && !data.pattern && !data.sequencer) return data.tempo;
-}
-
-function runningLoopTempo(data?: SoundThingData): SampleTempo | undefined {
-  return data?.playing ? sampleLoopTempo(data) : undefined;
-}
-
-function loopPlaybackBpm(data: SoundThingData, tempo: SampleTempo, masterBpm: number) {
-  return tempo.sync === "repitch" ? masterBpm : tempo.originalBpm * data.playbackRate;
-}
-
-// One card, one tempo: instrument notes play/loop at the same speed
-// ratio as the loop side. Manual BPM knob = playbackRate; SYNC repitch
-// = master/original (linked loops keep playbackRate updated to match).
-function cardTempoRate(data: SoundThingData, masterBpm: number) {
-  const tempo = sampleLoopTempo(data);
-  return tempo?.sync === "repitch" ? masterBpm / tempo.originalBpm : data.playbackRate;
-}
-
-function proposedSyncLink(nodes: SoundThingNode[], targetId: string, referenceId: string, bpm: number) {
-  if (targetId === referenceId) return;
-  const tempo = sampleLoopTempo(nodes.find((node) => node.id === targetId)?.data);
-  const reference = nodes.find((node) => node.id === referenceId)?.data;
-  const referenceTempo = sampleLoopTempo(reference);
-  if (!tempo || !reference || !referenceTempo || tempo.sync !== "off" || tempo.linkReferenceId || referenceTempo.linkReferenceId
-    || nodes.some(({ data }) => data.tempo?.linkReferenceId === targetId)) return;
-  const rate = loopPlaybackBpm(reference, referenceTempo, bpm) / tempo.originalBpm;
-  return { tempo, rate };
-}
-
-function changedLoopTiming(previous: SoundThingData | undefined, next: SoundThingData) {
-  return !previous?.playing || previous.sourceId !== next.sourceId || previous.sampleStart !== next.sampleStart
-    || previous.sampleEnd !== next.sampleEnd || previous.playbackRate !== next.playbackRate
-    || !sameTempoClock(previous.tempo, next.tempo) || changedBeatPlacement(previous.tempo, next.tempo);
-}
-
-function reconcileLinkedLoops(previous: SoundThingNode[], next: SoundThingNode[], masterBpm: number, masterChanged: boolean) {
-  const toSync: string[] = [];
-  if (!next.some(({ data }) => data.tempo?.linkReferenceId)) return { nodes: next, toSync };
-
-  const cards = new Map(next.map((node) => [node.id, node.data]));
-  const before = new Map(previous.map((node) => [node.id, node.data]));
-  const nodes = next.map((node) => {
-    const { id, data } = node;
-    const referenceId = data.tempo?.linkReferenceId;
-    if (!referenceId || !data.tempo) return node;
-    const { linkReferenceId: _removed, ...independentTempo } = data.tempo;
-    const heldRate = data.playing ? getFreeLoopPlaybackRate(id) ?? data.playbackRate : data.playbackRate;
-    const unlink = () => ({ ...node, data: { ...data, playbackRate: heldRate, tempo: independentTempo } });
-    const reference = cards.get(referenceId);
-    const referenceTempo = sampleLoopTempo(reference);
-    if (!sampleLoopTempo(data) || data.tempo.sync !== "off" || !reference || !referenceTempo || referenceTempo.linkReferenceId
-      || id === referenceId) return unlink();
-    const playbackRate = reference.playing ? loopPlaybackBpm(reference, referenceTempo, masterBpm) * (data.tempo.linkRatio ?? 1) / data.tempo.originalBpm : heldRate;
-    if (playbackRate < minPlaybackRate || playbackRate > maxPlaybackRate) return unlink();
-    const old = before.get(id);
-    if (data.playing && reference.playing && (old?.tempo?.linkReferenceId !== referenceId || changedLoopTiming(old, data)
-      || changedLoopTiming(before.get(referenceId), reference) || (masterChanged && referenceTempo.sync === "repitch"))) toSync.push(id);
-    return playbackRate === data.playbackRate ? node : { ...node, data: { ...data, playbackRate } };
-  });
-  return { nodes, toSync };
-}
 export type SynthHeldChange = { note: number; on: boolean; velocity?: number };
 export const instrumentRouting = createContext<{ armedId: string | null; receiverId?: string; midiInput: boolean;
   resonatorHeld: ReadonlyMap<string, readonly number[]>; setResonatorHeld: (id: string, notes: number[]) => void;
@@ -617,26 +289,27 @@ function NotePicker({ selfId, destinations, targetIds, onTargets }: {
   onTargets: (ids: string[]) => void;
 }) {
   const selected = targetIds ?? [];
-  const names = destinations.filter(({ id }) => selected.includes(id)).map(({ name }) => name);
-  return <details className="card-output nodrag nopan nowheel">
+  const names = selected.length ? destinations.filter(({ id }) => selected.includes(id)).map(({ name }) => name) : [];
+  const [open, setOpen] = useState(false);
+  return <details className="card-output nodrag nopan nowheel" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary aria-label="Note output" title="Choose instruments and drum racks this card plays">
       Notes · {names.join(" + ") || "None"}
     </summary>
-    <div className="output-options">
+    {open && <div className="output-options">
       {destinations.filter(({ id }) => id !== selfId).map(({ id, name }) => <label key={id}>
         <input type="checkbox" checked={selected.includes(id)}
           onChange={(event) => onTargets(event.target.checked
             ? [...selected, id] : selected.filter((entry) => entry !== id))} />
         {name}
       </label>)}
-    </div>
+    </div>}
   </details>;
 }
 
 function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const { compact } = useContext(CardIdentity);
   const { deleteElements } = useReactFlow();
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useCardMeasurement();
   const readPlayhead = useCallback(() => getSoundThingPlayhead(id), [id]);
   const readPlayheads = useCallback(() => getSoundThingPlayheads(id), [id]);
   const [foldHeads, setFoldHeads] = useState(false);
@@ -1114,138 +787,6 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
 
 const nodeTypes: NodeTypes = { soundThing: CanvasCard };
 
-export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined {
-  const filters: RoutingGraph["filters"] = [];
-  const delays: NonNullable<RoutingGraph["delays"]> = [];
-  const reverbs: NonNullable<RoutingGraph["reverbs"]> = [];
-  const duckers: NonNullable<RoutingGraph["duckers"]> = [];
-  const dynamics: NonNullable<RoutingGraph["dynamics"]> = [];
-  const eqs: NonNullable<RoutingGraph["eqs"]> = [];
-  const resonators: NonNullable<RoutingGraph["resonators"]> = [];
-  const tapes: NonNullable<RoutingGraph["tapes"]> = [];
-  const recorders: NonNullable<RoutingGraph["recorders"]> = [];
-  const synths: NonNullable<RoutingGraph["synths"]> = [];
-  const shufflers: NonNullable<RoutingGraph["shufflers"]> = [];
-  const granulators: NonNullable<RoutingGraph["granulators"]> = [];
-  const multitaps: NonNullable<RoutingGraph["multitaps"]> = [];
-  const bitcrushes: NonNullable<RoutingGraph["bitcrushes"]> = [];
-  const noisifies: NonNullable<RoutingGraph["noisifies"]> = [];
-  const noteEchoes: NonNullable<RoutingGraph["noteEchoes"]> = [];
-  const controlLinks: NonNullable<RoutingGraph["controls"]> = [];
-  const modulators: StoredModulator[] = [];
-  const modulationLinks: ModulationRoute[] = [];
-  const targets = new Map(nodes.map(({ id, data }) => [id, parameterTarget(data)]));
-  const effectIds = new Set<string>();
-  for (const { id, position, data } of nodes) {
-    if (data.modulator) {
-      modulators.push({ id, name: data.sourceName, position, settings: data.modulator, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
-      for (const target of data.modulationTargets ?? []) {
-        if (acceptsModulation(targets.get(target.targetId), target.parameter)) modulationLinks.push({ ...target, sourceId: id });
-      }
-    }
-    if (!data.effect) continue;
-    effectIds.add(id);
-    if (data.effect.type === "delay") delays.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
-    else if (data.effect.type === "reverb") reverbs.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
-    else if (data.effect.type === "ducker") {
-      duckers.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
-      if (data.controlSourceId) controlLinks.push({ sourceId: data.controlSourceId, targetId: id });
-    }
-    else if (data.effect.type === "distortion" || data.effect.type === "compressor" || data.effect.type === "limiter") dynamics.push({
-      id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }),
-    });
-    else if (data.effect.type === "eq") eqs.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
-    else if (data.effect.type === "resonator") resonators.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
-    else if (data.effect.type === "tape") tapes.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
-    else if (data.effect.type === "recorder") recorders.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
-    else if (data.effect.type === "synth") synths.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
-    else if (data.effect.type === "shuffler") shufflers.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
-    else if (data.effect.type === "granulator") granulators.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
-    else if (data.effect.type === "multitap") multitaps.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
-    else if (data.effect.type === "bitcrush") bitcrushes.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
-    else if (data.effect.type === "noisify") noisifies.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
-    else if (data.effect.type === "noteEcho") noteEchoes.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
-    else filters.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
-  }
-  const playableIds = new Set(nodes.flatMap(({ id, data }) =>
-    ((data.instrument || data.rack) && data.sourceId) || data.effect?.type === "noteEcho" ? [id] : []));
-  const noteLinks = nodes.flatMap(({ id, data }) => playableIds.has(id)
-    ? [...new Set(data.noteOutputIds ?? [])].filter((targetId) => playableIds.has(targetId) && targetId !== id)
-      .map((targetId) => ({ sourceId: id, targetId }))
-    : []);
-  const midiCcBindings = nodes.flatMap(({ id, data }) => (data.midiCcBindings ?? [])
-    .map((binding) => ({ ...binding, targetId: id })));
-  if (!effectIds.size && !modulators.length && !noteLinks.length && !midiCcBindings.length) return undefined;
-  const audioEffectIds = new Set([...effectIds].filter((id) =>
-    nodes.find((node) => node.id === id)?.data.effect?.type !== "noteEcho"));
-  const routes = nodes.flatMap(({ id, data }) => (data.sourceId || (data.effect && data.effect.type !== "noteEcho"))
-    ? [...new Set(data.outputEffectIds ?? [])].filter((filterId) => audioEffectIds.has(filterId))
-      .map((filterId) => ({ soundId: id, filterId }))
-    : []);
-  const masterSends = nodes.flatMap(({ id, data }) => (data.sourceId || (data.effect && data.effect.type !== "noteEcho")) && data.masterOutput
-    && (data.outputEffectIds?.some((filterId) => audioEffectIds.has(filterId))) ? [id] : []);
-  const sourceIds = new Set(nodes.flatMap(({ id, data }) => data.sourceId || data.effect ? [id] : []));
-  const controls = controlLinks.filter(({ sourceId }) => sourceIds.has(sourceId));
-  return { filters, ...(delays.length && { delays }), ...(reverbs.length && { reverbs }), ...(duckers.length && { duckers }),
-    ...(dynamics.length && { dynamics }), ...(eqs.length && { eqs }), ...(resonators.length && { resonators }), ...(tapes.length && { tapes }), ...(recorders.length && { recorders }), ...(synths.length && { synths }), ...(shufflers.length && { shufflers }), ...(granulators.length && { granulators }), ...(multitaps.length && { multitaps }), ...(bitcrushes.length && { bitcrushes }), ...(noisifies.length && { noisifies }), ...(noteEchoes.length && { noteEchoes }), ...(midiCcBindings.length && { midiCcBindings }),
-    routes, ...(masterSends.length && { masterSends }), ...(controls.length && { controls }),
-    ...(noteLinks.length && { noteLinks }), ...(modulators.length && { modulators }),
-    ...(modulationLinks.length && { modulations: modulationLinks }) };
-}
-
-function snapshotKey({ soundThings, masterBpm: bpm, masterLimiter, masterEq, routing, colorGroups, scenes }: Omit<WorkspaceSnapshot, "hasUnsavedChanges">) {
-  return JSON.stringify([bpm ?? defaultBpm, masterLimiter ?? defaultMasterLimiter, masterEq ?? defaultMasterEq, soundThings, routing ?? null, colorGroups ?? null, scenes?.length ? scenes : null]);
-}
-
-function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
-  return nodes.filter((node) => !node.data.effect && !node.data.modulator).map((node) => ({
-    id: node.id,
-    sourceId: node.data.sourceId,
-    sourceName: node.data.sourceName,
-    ...(node.data.color && { color: node.data.color }),
-    ...(node.data.bookmarks && { bookmarks: node.data.bookmarks }),
-    ...(node.data.deviceParentId && { deviceParentId: node.data.deviceParentId }),
-    ...(node.data.device && { mode: "device" as const, device: node.data.device }),
-    ...(node.data.pan && { pan: node.data.pan }),
-    ...(node.data.width !== undefined && { width: node.data.width }),
-    ...(node.data.crossfader && { crossfader: node.data.crossfader }),
-    ...(node.data.stretch && { stretch: true }),
-    ...(node.data.playheads?.length && { playheads: node.data.playheads }),
-    ...(node.data.samplePitch && !node.data.rack && !node.data.pattern && !node.data.sequencer && { samplePitch: node.data.samplePitch }),
-    ...(node.data.muted && { muted: true }),
-    ...(node.data.solo && { solo: true }),
-    ...(node.data.scenePinned && { scenePinned: true }),
-    duration: node.data.duration,
-    waveform: node.data.waveform,
-    position: node.position,
-    playbackRate: node.data.playbackRate,
-    volumeDb: node.data.volumeDb,
-    loop: node.data.loop,
-    sampleStart: node.data.sampleStart,
-    sampleEnd: node.data.sampleEnd,
-    loopStart: node.data.loopStart,
-    loopEnd: node.data.loopEnd,
-    ...(node.data.loopCrossfadeMs !== undefined && !node.data.rack && node.data.sourceId
-      && { loopCrossfadeMs: node.data.loopCrossfadeMs }),
-    ...(node.data.sourceId && !node.data.rack && normalizeSampleFades(node.data)),
-    ...(node.data.instrument && node.data.sourceId && !node.data.rack && { mode: "sound" as const, instrument: node.data.instrument }),
-    ...(node.data.pattern && { mode: "pattern" as const, pattern: node.data.pattern }),
-    ...(node.data.sequencer && { mode: "sequencer" as const, sequencer: node.data.sequencer }),
-    ...(!node.data.sourceId && !node.data.pattern && !node.data.sequencer && !node.data.device && { mode: "empty" as const }),
-    ...(node.data.rack && { mode: "drumRack" as const, rack: node.data.rack }),
-    ...(node.data.tempo && !node.data.rack && !node.data.pattern && !node.data.sequencer && { tempo: node.data.tempo }),
-    ...(node.data.parts && !node.data.rack && !node.data.pattern && !node.data.sequencer && { parts: node.data.parts }),
-    ...(node.data.overdubs && !node.data.rack && !node.data.pattern && !node.data.sequencer && { overdubs: node.data.overdubs }),
-    ...(node.data.overdubSource && { overdubSource: node.data.overdubSource }),
-    ...(node.data.overdubMode && node.data.overdubMode !== "add" && { overdubMode: node.data.overdubMode }),
-    ...(node.data.midiBindings && { midiBindings: node.data.midiBindings }),
-    ...(node.data.loopRecording && { loopRecording: node.data.loopRecording }),
-    ...(!node.data.sourceId && !node.data.pattern && !node.data.sequencer && !node.data.device && normalizeCreationState(node.data.creation)
-      && { creation: normalizeCreationState(node.data.creation) }),
-    ...(node.data.imageSound && node.data.sourceId && !node.data.pattern && !node.data.sequencer && { imageSound: node.data.imageSound }),
-  })).map(normalizeStoredSoundThing);
-}
-
 function standaloneSound(card: StoredSoundThing): StoredSoundThing {
   return {
     ...card,
@@ -1494,12 +1035,13 @@ function Canvas() {
     const previous = nodesRef.current;
     const next = typeof update === "function" ? update(previous) : update;
     const bpm = masterBpmRef.current;
-    const linked = reconcileLinkedLoops(previous, next, bpm, lastLinkBpm.current !== bpm);
+    if (next === previous && lastLinkBpm.current === bpm) return;
+    const linked = reconcileLinkedLoops(previous, next, bpm, lastLinkBpm.current !== bpm, getFreeLoopPlaybackRate);
     lastLinkBpm.current = bpm;
     nodesRef.current = linked.nodes;
     // Keep data consumers stable when React Flow only changes layout, measurement or selection.
     const contentsChanged = previous.length !== linked.nodes.length || linked.nodes.some((node, index) =>
-      node.id !== previous[index].id || node.data !== previous[index].data);
+      node.id !== previous[index].id || !sameCardContent(node.data, previous[index].data));
     renderCanvas((current) => ({ nodes: linked.nodes, cardContents: contentsChanged ? linked.nodes : current.cardContents }));
     for (const id of linked.toSync) syncTempoLink(id);
   }, [syncTempoLink]);
@@ -1652,6 +1194,9 @@ function Canvas() {
   const [cardContextMenu, setCardContextMenu] = useState<{ x: number; y: number; nodeId: string } | null>(null);
   const portPress = useRef<{ x: number; y: number; nodeId: string; handleId: string } | null>(null);
   const viewportMove = useRef(0);
+  const hoverDecode = useRef<number | undefined>(undefined);
+  const cancelHoverDecode = useCallback(() => window.clearTimeout(hoverDecode.current), []);
+  useEffect(() => cancelHoverDecode, [cancelHoverDecode]);
   const [fullscreen, setFullscreen] = useState(Boolean(document.fullscreenElement));
   useEffect(() => {
     const update = () => setFullscreen(Boolean(document.fullscreenElement));
@@ -1899,27 +1444,7 @@ function Canvas() {
 
   const routing = useMemo(() => canvasRouting(cardContents), [cardContents]);
   const effectCards = useMemo(() => routing ? routingEffects(routing) : noEffects, [routing]);
-  // Effect Sequencer rows drive transient mixer overrides, keyed by
-  // source (a playing Sequencer, or one MIDI-triggered row). Saved
-  // effect settings never change; clearing a source restores the card.
-  const [effectStepOverrides, setEffectStepOverrides] = useState<ReadonlyMap<string, EffectSettings>>(new Map());
-  const effectOverridesBySource = useRef(new Map<string, Map<string, EffectSettings>>());
-  const setEffectOverrides = useCallback((source: string, overrides: Map<string, EffectSettings> | null) => {
-    if (overrides?.size) effectOverridesBySource.current.set(source, overrides);
-    else effectOverridesBySource.current.delete(source);
-    const merged = new Map<string, EffectSettings>();
-    for (const entries of effectOverridesBySource.current.values()) {
-      for (const [effectId, settings] of entries) merged.set(effectId, settings);
-    }
-    setEffectStepOverrides((current) =>
-      JSON.stringify([...current]) === JSON.stringify([...merged]) ? current : merged);
-  }, []);
-  const mixerEffects = useMemo(() => effectStepOverrides.size
-    ? effectCards.map((effect) => {
-        const override = effectStepOverrides.get(effect.id);
-        return override ? { ...effect, settings: override } : effect;
-      })
-    : effectCards, [effectCards, effectStepOverrides]);
+  const setEffectOverrides = useCanvasMixer(cardContents, routing, effectCards, masterBpm, decodedVersion);
   const outputs = useMemo(() => signalOutputs(routing), [routing]);
   const signalSources = useMemo(() => cardContents.flatMap(({ id, data }) =>
     (data.deviceParentId ?? undefined) === openDeviceId && (data.sourceId || data.effect)
@@ -1930,47 +1455,6 @@ function Canvas() {
     return kind ? [{ id, name: data.sourceName, parameters: availableTargetParameters(data) }] : [];
   }), [cardContents, openDeviceId]);
   const mapped = useMemo(() => new Set((routing?.modulations ?? []).map(modulationRouteKey)), [routing]);
-  useLayoutEffect(() => {
-    const levels = new Map(cardContents.flatMap(({ id, data }) => data.sourceId ? [[id, data.volumeDb] as const] : []));
-    const links = routing?.modulations ?? [];
-    const sources = routing?.modulators ?? [];
-    const clocked = sources.some(({ id, settings }) => (settings.type === "pattern" || settings.rateMode === "sync")
-      && links.some(({ sourceId }) => sourceId === id));
-    const values = new Map(cardContents.flatMap(({ id, data }) => data.sourceId ? [[id, new Map([
-      ["sampleStart", { base: data.sampleStart, min: 0, max: data.duration }],
-      ["sampleEnd", { base: data.sampleEnd, min: 0, max: data.duration }],
-      ...(data.instrument ? [
-        ["attack", { base: data.instrument.attack * 1000 }],
-        ["decay", { base: data.instrument.decay * 1000 }],
-        ["sustain", { base: data.instrument.sustain * 100 }],
-        ["envRelease", { base: data.instrument.release * 1000 }],
-        ["gateLength", { base: data.instrument.gateLength ?? 100 }],
-      ] as const : []),
-    ] as const)] as const] : []));
-    const modulation = links.length ? { links, sources, levels, values, clock: clocked ? getModulationClock() : { time: 0, beat: 0, bpm: masterBpm } } : undefined;
-    const active = new Set(levels.keys());
-    const faders = new Map(cardContents.flatMap(({ id, data }) => data.crossfader ? [[id, data.crossfader] as const] : []));
-    // Recorder track audio loads lazily like card audio; decode
-    // arrival bumps decodedVersion, which reconfigures the mixer.
-    for (const effect of mixerEffects) {
-      if (effect.settings.type === "recorder") {
-        for (const track of effect.settings.tracks) prefetchAudioSource(track.sourceId ?? "");
-      }
-    }
-    configureCardMixer(active, mixerEffects,
-      routing?.routes ?? [], masterBpm, getDecodedAudio, routing?.controls, modulation,
-      new Map(cardContents.filter(({ data }) => data.sourceId).map(({ id, data }) => [id, {
-        stretchSemitones: data.stretch && !data.rack ? -12 * Math.log2(data.loop && data.tempo?.sync === "repitch"
-          ? masterBpm / data.tempo.originalBpm : data.playbackRate) : 0,
-        pan: data.pan, width: data.width, muted: data.muted, solo: data.solo, samplePitch: data.rack ? undefined : data.samplePitch,
-      }])), routing?.masterSends, faders);
-    // Keep commits working in overview, even when no Recorder editor is mounted.
-    for (const { id, data } of cardContents) {
-      if (data.effect?.type === "recorder") getRecorderEngine(id)?.setCommitHandler(
-        (track, channels, peaks, sampleRate) => data.onRecorderCommit?.(id, track, channels, peaks, sampleRate));
-    }
-  }, [cardContents, mixerEffects, routing, masterBpm, decodedVersion]);
-
   const validOutput = useCallback((sourceId: string, effectId: string) => {
     const cards = nodesRef.current;
     const source = cards.find((node) => node.id === sourceId);
@@ -4870,6 +4354,9 @@ function Canvas() {
       let release: (() => void) | undefined;
       start = () => { release = triggerPatternEntry(id, id); };
       stopPrinted = () => release?.();
+    } else if (data.device) {
+      if (!data.device.audioOutputs.length) { setMessage("This device has no audio outputs."); return; }
+      cycle = 16 * 60 / bpm;
     } else if (data.effect) {
       // An effect prints whatever feeds it: four bars at master tempo.
       cycle = 16 * 60 / bpm;
@@ -4885,8 +4372,10 @@ function Canvas() {
     if (!(cycle > 0) || cycle > 120) { setMessage("That cycle is too long to print (over two minutes)."); return; }
     const routeNodes = nodesRef.current.map((entry) => ({ id: entry.id,
       outputEffectIds: entry.data.outputEffectIds, masterOutput: entry.data.masterOutput }));
-    const terminals = printTerminalIds(routeNodes, id);
-    const chainEffects = printChainIds(routeNodes, id).flatMap((chainId) => {
+    const roots = data.device?.audioOutputs ?? [id];
+    const terminals = [...new Set(roots.flatMap(root => printTerminalIds(routeNodes, root)))];
+    const chainIds = new Set(roots.flatMap(root => printChainIds(routeNodes, root)));
+    const chainEffects = [...chainIds].flatMap((chainId) => {
       const effect = nodesRef.current.find((entry) => entry.id === chainId)?.data.effect;
       return effect ? [effect] : [];
     });
@@ -4896,10 +4385,10 @@ function Canvas() {
     setBusy(`Printing ${data.sourceName}…`);
     try {
       if (!wasPlaying && start) await start();
-      const warmup = loop && !data.effect ? cycle : 0;
+      const warmup = loop && !data.effect && !data.device ? cycle : 0;
       const { blob, peak } = await capturePrintedOutput(terminals, warmup, cycle + tail);
       if (peak < 0.0005) {
-        setMessage(data.effect
+        setMessage(data.device ? "Play the device or feed it audio, then print again." : data.effect
           ? "Nothing reached that effect while printing — play something through it, then print again."
           : "Print captured silence — check mute/solo and the card's output, then print again.");
         return;
@@ -6125,44 +5614,16 @@ function Canvas() {
     setMessage(`Ungrouped ${node.data.sourceName}.`);
   }, [editNodes]);
 
-  const applyMacro = useCallback((deviceId: string, index: number, value: number) => {
-    const at = Math.max(0, Math.min(100, value));
-    editNodes((current) => {
-      const byId = new Map(current.map((node) => [node.id, node]));
-      const seen = new Set<string>();
-      const write = (id: string, macroIndex: number, macroValue: number) => {
-        const key = `${id}:${macroIndex}`;
-        if (seen.has(key)) return;
-        seen.add(key);
-        const node = byId.get(id);
-        if (!node?.data.device) return;
-        const macros = node.data.device.macros.map((macro, i) =>
-          i === macroIndex ? { ...macro, value: macroValue } : macro);
-        byId.set(id, { ...node, data: { ...node.data, device: { ...node.data.device, macros } } });
-        for (const target of macros[macroIndex].targets) {
-          const position = macroTargetPosition(macros[macroIndex], target);
-          const targetNode = byId.get(target.targetId);
-          if (!targetNode) continue;
-          if ((target.parameter === "macro1" || target.parameter === "macro2"
-            || target.parameter === "macro3" || target.parameter === "macro4") && targetNode.data.device) {
-            write(target.targetId, Number(target.parameter.slice(5)) - 1, position);
-          } else if (target.parameter !== "macro1" && target.parameter !== "macro2"
-            && target.parameter !== "macro3" && target.parameter !== "macro4") {
-            byId.set(target.targetId, { ...targetNode,
-              data: applyParameterPositionToData(targetNode.data, target.parameter, position) });
-          }
-        }
-      };
-      write(deviceId, index, at);
-      return current.map((node) => byId.get(node.id) ?? node);
-    });
+  const applyMacro = useCallback((id: string, index: number, value: number) => {
+    editNodes(nodes => applyDeviceMacro(nodes, id, index, value));
   }, [editNodes]);
 
-  const renameMacro = useCallback((deviceId: string, index: number, name: string) => {
-    editNodes((current) => current.map((node) => node.id === deviceId && node.data.device
-      ? { ...node, data: { ...node.data, device: { ...node.data.device,
-        macros: node.data.device.macros.map((macro, i) => i === index ? { ...macro, name } : macro) } } }
-      : node));
+  const editPanel = (id: string, index: number, change: PanelSlot["kind"] | number) => {
+    editNodes(nodes => changePanel(nodes, id, index, change));
+  };
+
+  const renameMacro = useCallback((id: string, index: number, name: string) => {
+    editNodes(nodes => editDeviceMacro(nodes, id, index, macro => ({ ...macro, name })));
   }, [editNodes]);
 
   const assignMacro = useCallback((deviceId: string, index: number, targetId: string, parameter: MacroParameter) => {
@@ -6176,44 +5637,16 @@ function Canvas() {
     }
     const macro = deviceNode.data.device.macros[index];
     const current = currentParameterPosition(targetNode.data, parameter);
-    const range = macro.targets.length ? macroRangeFor(current, macro.value) : { min: 0, max: 100 };
-    const value = macro.targets.length ? macro.value : current;
-    const targets = [...macro.targets.filter((entry) =>
-      !(entry.targetId === targetId && entry.parameter === parameter)),
-      { targetId, parameter, ...range }];
-    editNodes((currentNodes) => currentNodes.map((node) => node.id === deviceId && node.data.device
-      ? { ...node, data: { ...node.data, device: { ...node.data.device,
-        macros: node.data.device.macros.map((entry, i) => i === index ? { ...entry, value, targets } : entry) } } }
-      : node));
+    editNodes(nodes => editDeviceMacro(nodes, deviceId, index,
+      entry => withMacroTarget(entry, targetId, parameter, current)));
     setMessage(`Assigned ${targetNode.data.sourceName} to ${macro.name}.`);
   }, [editNodes]);
 
-  const updateMacroTarget = useCallback((deviceId: string, index: number, targetIndex: number,
-    patch: Partial<DeviceMacroTarget> | null) => {
-    editNodes((current) => current.map((node) => {
-      if (node.id !== deviceId || !node.data.device) return node;
-      const macros = node.data.device.macros.map((macro, i) => i !== index ? macro : {
-        ...macro,
-        targets: patch === null
-          ? macro.targets.filter((_, j) => j !== targetIndex)
-          : macro.targets.map((target, j) => j === targetIndex ? { ...target, ...patch } : target),
-      });
-      return { ...node, data: { ...node.data, device: { ...node.data.device, macros } } };
-    }));
-    const macro = nodesRef.current.find((node) => node.id === deviceId)?.data.device?.macros[index];
-    if (macro && patch !== null) window.setTimeout(() => applyMacro(deviceId, index, macro.value), 0);
-  }, [applyMacro, editNodes]);
+  const updateMacroTarget = useCallback((id: string, index: number, targetIndex: number, patch: TargetEdit) => {
+    editNodes(nodes => changeMacroTarget(nodes, id, index, targetIndex, patch));
+  }, [editNodes]);
 
-  const devicePlaying = useMemo(() => {
-    const playing = new Set<string>();
-    for (const node of nodes) {
-      if (!node.data.device) continue;
-      const descendants = deviceDescendants(nodes, node.id);
-      if (nodes.some((entry) => descendants.has(entry.id)
-        && (entry.data.playing || entry.data.sequencePlaying))) playing.add(node.id);
-    }
-    return playing;
-  }, [nodes]);
+  const devicePlaying = useMemo(() => playingDevices(cardContents), [cardContents]);
 
   const playDevice = useCallback((id: string) => {
     const all = nodesRef.current;
@@ -6509,6 +5942,16 @@ function Canvas() {
           {openDevice?.data.device && <div className="device-macro-panel" aria-label={`${openDevice.data.sourceName} macros`}>
             {openDevice.data.device.macros.map((macro, index) => <div className="device-macro-row" key={index}>
               <strong>{macro.name}</strong>
+              <select aria-label={`Control for ${macro.name}`}
+                value={panelSlots(openDevice.data.device!).find(slot => slot.index === index)?.kind}
+                onChange={event => editPanel(openDevice.id, index, event.target.value as PanelSlot["kind"])}>
+                {panelKinds.map(kind => <option key={kind}>{kind}</option>)}
+              </select>
+              <select aria-label={`Position of ${macro.name}`}
+                value={panelSlots(openDevice.data.device!).findIndex(slot => slot.index === index)}
+                onChange={event => editPanel(openDevice.id, index, Number(event.target.value))}>
+                {panelSlots(openDevice.data.device!).map((_, i) => <option key={i} value={i}>Slot {i + 1}</option>)}
+              </select>
               {macro.targets.map((target, targetIndex) => {
                 const targetNode = nodes.find((node) => node.id === target.targetId);
                 const label = target.parameter.startsWith("macro")
@@ -6605,14 +6048,20 @@ function Canvas() {
                 data: { ...edge.data, hovered: edge.id === hoveredWire?.id },
                 className: [edge.className, edge.id === hoveredWire?.id ? "wire-hovered" : ""].filter(Boolean).join(" "),
                 hidden: hiddenWires.has(edge.sourceHandle?.replace(/-out$/, "") ?? "") }))}
-              onNodeMouseEnter={(_event, node) => {
-                // Hover prefetches the lazy decode so Play/drag/edit are instant.
-                prefetchAudioSource(node.data.sourceId);
-                for (const sample of Object.values(node.data.rack?.samples ?? {})) prefetchAudioSource(sample.sourceId);
+              onNodeMouseLeave={cancelHoverDecode}
+              onNodeMouseEnter={(event, node) => {
+                cancelHoverDecode();
+                // Moving the canvas past a card should not decode its samples.
+                // Selection and playback still request audio immediately.
+                if (event.buttons) return;
+                hoverDecode.current = window.setTimeout(() => {
+                  prefetchAudioSource(node.data.sourceId);
+                  for (const sample of Object.values(node.data.rack?.samples ?? {})) prefetchAudioSource(sample.sourceId);
+                }, 80);
               }}
               onEdgeMouseEnter={(event, edge) => setWireHover({ id: edge.id, x: event.clientX, y: event.clientY })}
               onEdgeMouseLeave={() => setWireHover(null)}
-              onMoveStart={(event) => { setWireHover(null);
+              onMoveStart={(event) => { cancelHoverDecode(); setWireHover(null);
                 // Null source event = programmatic move (Fit View etc.);
                 // overview hysteresis resolves those by midpoint.
                 viewportMove.current = noteViewportMoveStart(!event); }}
@@ -6735,8 +6184,8 @@ function Canvas() {
                   <button type="button" onClick={() => { setCardContextMenu(null); ungroupDevice(card.id); }}>Ungroup</button>
                   <button type="button" onClick={() => { setCardContextMenu(null); saveDeviceToLibrary(card.id); }}>Save to Devices</button>
                 </>}
-                {(card.data.sourceId || card.data.effect || card.data.pattern || card.data.sequencer) && <button type="button" className="card-context-print"
-                  title="Capture this card's processed output, downstream effects included, into a new sound card"
+                {(card.data.sourceId || card.data.effect || card.data.pattern || card.data.sequencer || !!card.data.device?.audioOutputs.length) && <button type="button" className="card-context-print"
+                  title={card.data.device ? "Capture four bars of live device output including downstream effects. Start playback first." : "Capture this card's processed output, downstream effects included, into a new sound card"}
                   onClick={() => { setCardContextMenu(null); void printToSound(card.id); }}>Print to Sound</button>}
                 {(card.data.sourceId || card.data.effect || card.data.pattern || card.data.sequencer) &&
                   <span>Processed output incl. downstream effects, one cycle plus tail.</span>}
