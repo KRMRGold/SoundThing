@@ -91,8 +91,10 @@ export class NoteVoiceBank {
     const offset = repaired?.sourceOffset ?? 0;
     this.playable = repaired?.audio ?? audio;
     this.sourceOffset = offset;
-    this.start = sampleStart - offset;
-    this.end = sampleEnd - offset;
+    // Frame-grid epsilon can put the region a hair outside the
+    // repaired buffer; WebAudio start offsets must be >= 0.
+    this.start = Math.min(this.playable.duration, Math.max(0, sampleStart - offset));
+    this.end = Math.min(this.playable.duration, Math.max(0, sampleEnd - offset));
     this.rootNote = rootNote;
     this.loop = loop;
     this.polyphony = polyphony;

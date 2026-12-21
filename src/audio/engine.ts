@@ -618,7 +618,13 @@ function createActivePlayer(
   player.playbackRate = settings.playbackRate;
   player.volume.value = settings.volumeDb;
   player.loop = settings.loop;
-  player.setLoopPoints(settings.sampleStart - sourceOffset, settings.sampleEnd - sourceOffset);
+  // Region times sit on the decoded buffer's frame grid only after
+  // decode; before that they can land a hair below the loop buffer's
+  // first frame, and Tone rejects a negative loop/start offset
+  // ("Value must be within [0, 2.07], got: -2.9e-8" on 44.1kHz CI).
+  const playableDuration = (loopBuffer?.audio ?? buffer.get()!).duration;
+  const clampOffset = (time: number) => Math.min(playableDuration, Math.max(0, time - sourceOffset));
+  player.setLoopPoints(clampOffset(settings.sampleStart), clampOffset(settings.sampleEnd));
 
   const active: ActivePlayer = {
     heads: startHeadVoices(soundThingId, buffer.get()!, settings, settings.playbackRate, handoff?.time ?? Tone.now(), handoff?.fadeIn ?? 0),
@@ -642,7 +648,7 @@ function createActivePlayer(
   };
 
   players.set(soundThingId, active);
-  player.start(active.startedAt, plan.offset - sourceOffset, plan.sourceDuration);
+  player.start(active.startedAt, clampOffset(plan.offset), plan.sourceDuration);
   return active;
 }
 

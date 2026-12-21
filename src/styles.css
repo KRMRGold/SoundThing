@@ -1563,7 +1563,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 /* Adaptive performance: shadows kept until the last tier. */
 html[data-perf-tier="3"] .sound-thing { box-shadow: none; }
 html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0 0 0 1px var(--card-tint, var(--design-selectedCard,#c99a75)); }
-.perf-indicator { white-space: nowrap; font-size: 12px; opacity: .85; min-width: 100px; padding-inline: 8px; text-align: center; }
+.perf-indicator { white-space: nowrap; font-size: 12px; opacity: .85; width: 116px; flex: none; padding-inline: 8px; text-align: center; }
 
 /* Playground recent chrome: top/bottom bars, toast, Files/Settings panels,
    master EQ, overview tile, steps and input meters preview the workspace

@@ -42,8 +42,12 @@ export class SyncedLoop {
     this.source = context.createBufferSource();
     this.source.buffer = repaired?.audio ?? audio;
     this.source.loop = true;
-    this.source.loopStart = region.sampleStart - offset;
-    this.source.loopEnd = region.sampleEnd - offset;
+    // Same frame-grid epsilon as the plain player: never hand WebAudio
+    // a negative loop/start offset.
+    const clampOffset = (time: number) =>
+      Math.min(this.source.buffer!.duration, Math.max(0, time - offset));
+    this.source.loopStart = clampOffset(region.sampleStart);
+    this.source.loopEnd = clampOffset(region.sampleEnd);
     this.source.playbackRate.value = clock.bpm / tempo.originalBpm;
     this.output = context.createGain();
     this.setVolume(region.volumeDb);
@@ -52,7 +56,7 @@ export class SyncedLoop {
       this.output.gain.setValueAtTime(0, time);
       this.output.gain.linearRampToValueAtTime(10 ** (region.volumeDb / 20), time + this.fadeIn);
     }
-    this.source.start(time, (scheduled?.position ?? region.sampleStart + phaseAtLaunch) - offset);
+    this.source.start(time, clampOffset(scheduled?.position ?? region.sampleStart + phaseAtLaunch));
   }
 
   get playbackRate() { return this.clock.bpm / this.tempo.originalBpm * this.bendFactor; }
