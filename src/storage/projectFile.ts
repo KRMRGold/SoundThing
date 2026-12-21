@@ -27,6 +27,7 @@ import { defaultMasterEq, isEqSettings, masterEqIsDefault, type EqSettings } fro
 import { isRackSequence, isSequencerSettings } from "../audio/sequencer";
 import { normalizeImageSound } from "../audio/imageSound";
 import { isDeviceSettings, validateDeviceTree } from "../audio/device";
+import { parsePortableTheme, type PortableTheme } from "../themes";
 
 const PROJECT_FORMAT = "soundthing-project";
 
@@ -152,6 +153,9 @@ type ProjectManifest = {
   routing?: RoutingGraph;
   colorGroups?: ColorGroups;
   scenes?: Scene[];
+  // Advisory appearance snapshot: no format bump, so older builds open the
+  // project and simply ignore the theme (see readProjectFile).
+  theme?: PortableTheme;
 };
 
 export type ImportedProject = {
@@ -163,6 +167,7 @@ export type ImportedProject = {
   routing?: RoutingGraph;
   colorGroups?: ColorGroups;
   scenes?: Scene[];
+  theme?: PortableTheme;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -452,7 +457,9 @@ export async function createProjectFile(
   colorGroups?: ColorGroups,
   masterEq: EqSettings = defaultMasterEq,
   scenes?: Scene[],
+  theme?: PortableTheme,
 ): Promise<Blob> {
+  const embeddedTheme = theme ? parsePortableTheme(theme) : undefined;
   const normalized = soundThings.map(normalizeStoredSoundThing);
   validatePatternReferences(normalized);
   validateSequencerReferences(normalized);
@@ -616,6 +623,7 @@ export async function createProjectFile(
     ...(groups && { colorGroups: groups }),
     ...(savedScenes.length && { scenes: savedScenes }),
     ...(hasMasterEq && { masterEq }),
+    ...(embeddedTheme && { theme: embeddedTheme }),
   };
 
   archive[MANIFEST_PATH] = strToU8(JSON.stringify(manifest, null, 2));
@@ -672,6 +680,12 @@ export async function readProjectFile(file: File): Promise<ImportedProject> {
     throw new Error("This project has invalid master EQ settings.");
   }
 
+  // A malformed embedded theme never bricks the project: the snapshot is
+  // cosmetic, so drop it and open with the local appearance instead.
+  let embeddedTheme: PortableTheme | undefined;
+  if (parsed.theme !== undefined) {
+    try { embeddedTheme = parsePortableTheme(parsed.theme); } catch { embeddedTheme = undefined; }
+  }
   const soundThings = validateSoundThings(parsed.soundThings, parsed.version);
   if (new Set(soundThings.map((thing) => thing.id)).size !== soundThings.length) {
     throw new Error("This project contains duplicate sound-thing IDs.");
@@ -833,5 +847,6 @@ export async function readProjectFile(file: File): Promise<ImportedProject> {
     ...(parsed.version >= SCENE_VERSION && parsed.scenes !== undefined && { scenes: readScenes(parsed.scenes, soundThings) }),
     ...(parsed.colorGroups !== undefined && { colorGroups: normalizeColorGroups(parsed.colorGroups) }),
     ...(parsed.masterEq !== undefined && { masterEq: parsed.masterEq as EqSettings }),
+    ...(embeddedTheme && { theme: embeddedTheme }),
   };
 }

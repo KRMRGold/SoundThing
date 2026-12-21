@@ -98,6 +98,78 @@ export function saveTheme(state:ThemeState,name:string,colors:Theme):SavedTheme 
   writeThemes({...state,saved:[...state.saved,item]});
   return item;
 }
+// Portable themes: a standalone JSON file for backup/sharing, and the same
+// snapshot embedded in a saved project. The snapshot is independent of any
+// local theme id, so it survives the local theme being renamed or deleted.
+// Validation is strict and bounded — unknown fields, bad colors and
+// unsupported versions are rejected rather than silently half-applied.
+export type PortableTheme = { format:"soundthing-theme"; version:1; name:string; colors:Theme };
+export const maxThemeFileBytes = 65536;
+export const includeThemeStorageKey = "soundthing-include-theme-in-project";
+export function includeThemeInProject():boolean {
+  try { return localStorage.getItem(includeThemeStorageKey) !== "0"; } catch { return true; }
+}
+export function setIncludeThemeInProject(include:boolean) {
+  try { localStorage.setItem(includeThemeStorageKey, include ? "1" : "0"); } catch { /* private mode */ }
+}
+export function activeThemeName(state:ThemeState):string {
+  return appThemes.find(item=>item.id===state.activeId)?.name
+    ?? state.saved.find(item=>item.id===state.activeId)?.name ?? "My theme";
+}
+export function portableTheme(name:string,colors:Theme):PortableTheme {
+  return {format:"soundthing-theme",version:1,name:name.trim().slice(0,80)||"My theme",colors:normalizeTheme(colors)};
+}
+export function serializePortableTheme(name:string,colors:Theme):string {
+  return JSON.stringify(portableTheme(name,colors),null,2)+"\n";
+}
+export function themeFileName(name:string):string {
+  const slug=name.trim().toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"my-theme";
+  return `${slug}.soundthing-theme.json`;
+}
+const themeColorKeys = new Set<string>(themeColors.map(([key])=>key));
+export function parsePortableTheme(value:unknown):PortableTheme {
+  if(!value || typeof value!=="object" || Array.isArray(value)) throw new Error("This is not a SoundThing theme file.");
+  const source=value as Record<string,unknown>;
+  for(const key of Object.keys(source)) if(!["format","version","name","colors"].includes(key))
+    throw new Error(`This theme file has an unsupported field (${key}).`);
+  if(source.format!=="soundthing-theme") throw new Error("This is not a SoundThing theme file.");
+  if(source.version!==1) throw new Error(`This theme uses an unsupported version (${String(source.version)}).`);
+  if(typeof source.name!=="string" || !source.name.trim() || source.name.length>80)
+    throw new Error("This theme file has an invalid name.");
+  if(!source.colors || typeof source.colors!=="object" || Array.isArray(source.colors))
+    throw new Error("This theme file has no colors.");
+  const colors=source.colors as Record<string,unknown>;
+  for(const [key,entry] of Object.entries(colors)) {
+    if(themeColorKeys.has(key)) {
+      if(typeof entry!=="string" || !/^#[0-9a-f]{6}$/i.test(entry)) throw new Error(`This theme has an invalid ${key} color.`);
+    } else if(key==="gradient" || key==="knobGradient" || key==="tiledCanvas") {
+      if(typeof entry!=="boolean") throw new Error(`This theme has an invalid ${key} setting.`);
+    } else if(key==="background") {
+      if(entry!=="tiles" && !canvasBackgrounds.includes(entry as CanvasBackground))
+        throw new Error("This theme has an invalid canvas background.");
+    } else throw new Error(`This theme file has an unsupported field (${key}).`);
+  }
+  const normalized=normalizeTheme(colors);
+  // A portable theme means the same thing in every browser: a missing
+  // overlay is dots, not whatever legacy choice the recipient once made.
+  if(colors.background===undefined) { normalized.background="dots"; if(colors.tiledCanvas===undefined) normalized.tiledCanvas=false; }
+  return {format:"soundthing-theme",version:1,name:source.name.trim(),colors:normalized};
+}
+export function parseThemeFile(text:string):PortableTheme {
+  if(new TextEncoder().encode(text).length>maxThemeFileBytes) throw new Error("This theme file is too large.");
+  let parsed:unknown;
+  try { parsed=JSON.parse(text); } catch { throw new Error("This theme file could not be read as JSON."); }
+  return parsePortableTheme(parsed);
+}
+// Duplicate names never overwrite: the import lands as "Name 2", "Name 3", …
+export function importPortableTheme(state:ThemeState,theme:PortableTheme):{state:ThemeState;item:SavedTheme;renamed:boolean} {
+  if(state.saved.length>=100) throw new Error("Theme limit reached.");
+  const taken=new Set([...appThemes.map(item=>item.name.toLowerCase()),...state.saved.map(item=>item.name.toLowerCase())]);
+  let name=theme.name;
+  for(let suffix=2;taken.has(name.toLowerCase());suffix++) name=`${theme.name.slice(0,76)} ${suffix}`;
+  const item:SavedTheme={id:crypto.randomUUID(),name,colors:normalizeTheme(theme.colors)};
+  return {state:{...state,activeId:item.id,colors:item.colors,saved:[...state.saved,item]},item,renamed:name!==theme.name};
+}
 export function installWorkspaceTheme() {
   const refresh=()=>applyTheme(document.documentElement,readThemes().colors);
   refresh();

@@ -803,3 +803,30 @@ test("legacy sample and instrument cards load with both sides preserved for merg
   expect(read.soundThings[0]).toMatchObject({ tempo: sample.tempo, samplePitch: -2 });
   expect(read.soundThings[1]).toMatchObject({ mode: "instrument", instrument: instrument.instrument });
 });
+
+import { normalizeTheme, portableTheme } from "../../src/themes";
+
+test("embedded theme snapshot round-trips without a format bump; invalid snapshots are dropped", async () => {
+  const theme = portableTheme("Sunset", { ...normalizeTheme(undefined), canvas: "#123456" });
+  const archive = await createProjectFile([thing], [source], 120, undefined, undefined, undefined, undefined, undefined, theme);
+  const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
+  // Advisory metadata only: a plain sampler project stays format 1, so
+  // older builds open it and ignore the theme.
+  expect(manifest.version).toBe(1);
+  expect(manifest.theme).toEqual(theme);
+  const imported = await readProjectFile(new File([archive], "themed.soundthing"));
+  expect(imported.theme).toEqual(theme);
+  // Re-save preserves the snapshot exactly (no local theme needed).
+  const resaved = await createProjectFile(imported.soundThings, imported.audioSources, 120, undefined, undefined, undefined, undefined, undefined, imported.theme);
+  expect((await readProjectFile(new File([resaved], "themed2.soundthing"))).theme).toEqual(theme);
+  // A malformed snapshot never bricks the project.
+  manifest.theme = { format: "soundthing-theme", version: 99, name: "Broken", colors: {} };
+  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
+  const dropped = await readProjectFile(new File([zipSync(contents)], "broken-theme.soundthing"));
+  expect(dropped.theme).toBeUndefined();
+  expect(dropped.soundThings).toHaveLength(1);
+  // No theme embedded: older-style projects open with no snapshot.
+  const plain = await createProjectFile([thing], [source]);
+  expect((await readProjectFile(new File([plain], "plain.soundthing"))).theme).toBeUndefined();
+});

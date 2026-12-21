@@ -295,7 +295,7 @@ Approved future scope from 2026-12-14; these are acceptance requirements and exp
 
 ---
 
-### Follow-up acceptance — portable themes (approved 2026-12-15)
+### Follow-up acceptance — portable themes (approved 2026-12-15; shipped 0.226.0)
 
 - Keep named themes and selected global appearance in browser storage; reload, restart and switching ordinary projects do not require importing themes again.
 - Save an optional versioned theme snapshot inside a project, independent of a local theme ID. Reopen in a fresh browser profile, offer project-only use or explicit import into the local theme library, and preserve the recipient's global selection unless explicitly changed. Preserve the snapshot across project re-save even when a local theme is absent, renamed or deleted.

@@ -14,7 +14,7 @@ import { blockedChildren, chainEdges, reachable } from "./audio/chainGraph";
 import { ScenePanel } from "./components/ScenePanel";
 import { nextScene, sceneRange, variationOffset, withSceneRange, readScenes, type Scene } from "./audio/scenes";
 import ThemeEditor from "./components/ThemeEditor";
-import { readThemes, themeEvent, themeStorageKey, writeThemes, type CanvasBackground } from "./themes";
+import { activeThemeName, importPortableTheme, includeThemeInProject, portableTheme, readThemes, themeEvent, themeStorageKey, writeThemes, type CanvasBackground, type PortableTheme } from "./themes";
 import CardOverview, { noteGestureViewportMove, noteViewportMoveEnd, noteViewportMoveStart, OverviewContext, useOverview } from "./components/CardOverview";
 import RangeSlider from "./components/RangeSlider";
 import CanvasPoles from "./components/CanvasPoles";
@@ -1162,6 +1162,12 @@ function Canvas() {
   canvasBackgroundRef.current = canvasBackground;
   const canvasTiledRef = useRef(canvasTiled);
   canvasTiledRef.current = canvasTiled;
+  // Theme snapshot carried by the open project (embedded on save, offered
+  // on open). Kept in a ref + the workspace snapshot so re-saving preserves
+  // it even if the local theme was renamed or deleted; changing the theme
+  // by hand clears it, so the next save embeds the new look instead.
+  const projectThemeRef = useRef<PortableTheme | undefined>(undefined);
+  const [pendingProjectTheme, setPendingProjectTheme] = useState<PortableTheme | undefined>(undefined);
   const [filesOpen, setFilesOpen] = useState(false);
   const [recentProjects, setRecentProjects] = useState<RecentProject[]>([]);
   useEffect(() => {
@@ -3614,7 +3620,7 @@ function Canvas() {
 
   const readWorkspace = useCallback((): WorkspaceSnapshot => {
     const snapshot = {
-      soundThings: storedSoundThings(nodesRef.current), masterBpm: masterBpmRef.current, masterLimiter: masterLimiterRef.current, masterEq: masterEqRef.current, routing: canvasRouting(nodesRef.current), scenes: readScenes(scenesRef.current, nodesRef.current), colorGroups: colorGroupsRef.current,
+      soundThings: storedSoundThings(nodesRef.current), masterBpm: masterBpmRef.current, masterLimiter: masterLimiterRef.current, masterEq: masterEqRef.current, routing: canvasRouting(nodesRef.current), scenes: readScenes(scenesRef.current, nodesRef.current), colorGroups: colorGroupsRef.current, projectTheme: projectThemeRef.current,
     };
     return { ...snapshot, ...currentProject.current, hasUnsavedChanges: snapshotKey(snapshot) !== lastSavedWorkspace.current };
   }, []);
@@ -3660,6 +3666,17 @@ function Canvas() {
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [flushAutosave]);
+  useEffect(() => {
+    const clearCarriedTheme = () => {
+      const carried = projectThemeRef.current;
+      if (!carried) return;
+      if (JSON.stringify(readThemes().colors) === JSON.stringify(carried.colors)) return;
+      projectThemeRef.current = undefined;
+      void saveWorkspace(readWorkspace()).catch(() => { /* autosave retries on next change */ });
+    };
+    window.addEventListener(themeEvent, clearCarriedTheme);
+    return () => window.removeEventListener(themeEvent, clearCarriedTheme);
+  }, [readWorkspace]);
 
   // Ctrl/Cmd+D: duplicate every selected card with its settings. References
   // between duplicated cards (routes, modulation, pattern cells, control,
@@ -4691,6 +4708,8 @@ function Canvas() {
         && other.position.x < x + defaultCardWidth + canvasGridPitch + 40
         && Math.abs(other.position.y - y) < 900);
     }
+    projectThemeRef.current = snapshot.projectTheme;
+    setPendingProjectTheme(undefined);
     colorGroupsRef.current = normalizeColorGroups(snapshot.colorGroups);
     setColorGroups(colorGroupsRef.current);
     const bpm = snapshot.masterBpm ?? defaultBpm;
@@ -5183,7 +5202,10 @@ function Canvas() {
       const snapshot = readWorkspace();
       const { soundThings, masterBpm, masterLimiter: limiterSettings, masterEq: eqSettings, routing } = snapshot;
       const sources = await loadAudioSources([...referencedSourceIds(soundThings, routing)]);
-      const project = await createProjectFile(soundThings, sources, masterBpm ?? defaultBpm, routing, limiterSettings, snapshot.colorGroups, eqSettings ?? defaultMasterEq, snapshot.scenes);
+      const embeddedTheme = includeThemeInProject()
+        ? projectThemeRef.current ?? portableTheme(activeThemeName(readThemes()), readThemes().colors)
+        : undefined;
+      const project = await createProjectFile(soundThings, sources, masterBpm ?? defaultBpm, routing, limiterSettings, snapshot.colorGroups, eqSettings ?? defaultMasterEq, snapshot.scenes, embeddedTheme);
       const location = handle ? { projectHandle: handle } : { downloadName: filename };
       if (handle) {
         await writeFile(handle, project);
@@ -5191,7 +5213,7 @@ function Canvas() {
         lastSavedWorkspace.current = snapshotKey(snapshot);
       }
       try {
-        await saveWorkspace({ soundThings, masterBpm, masterLimiter: limiterSettings, masterEq: eqSettings, routing, scenes: snapshot.scenes, colorGroups: snapshot.colorGroups, ...location, hasUnsavedChanges: false });
+        await saveWorkspace({ soundThings, masterBpm, masterLimiter: limiterSettings, masterEq: eqSettings, routing, scenes: snapshot.scenes, colorGroups: snapshot.colorGroups, projectTheme: embeddedTheme, ...location, hasUnsavedChanges: false });
         lastAutosavedKey.current = snapshotKey(snapshot);
       } catch (error) {
         if (!handle) throw error;
@@ -5204,6 +5226,7 @@ function Canvas() {
         currentProject.current = location;
         lastSavedWorkspace.current = snapshotKey(snapshot);
       }
+      projectThemeRef.current = embeddedTheme;
       rememberProject(handle?.name ?? filename, handle);
       setMessage(handle ? `Saved ${handle.name}.` : `Saved and downloaded a project containing ${soundThings.length} sound thing(s).`);
     } catch (error) {
@@ -5301,9 +5324,14 @@ function Canvas() {
       const importedThings = project.soundThings.map((thing) => remapSources(thing, sourceIdMap));
       const routing = remapRoutingSources(project.routing, sourceIdMap);
       const result = await replaceWorkspace({ soundThings: importedThings, hasUnsavedChanges: false,
-        masterBpm: project.masterBpm, masterLimiter: project.masterLimiter, masterEq: project.masterEq, routing, scenes: project.scenes, colorGroups: project.colorGroups, projectHandle, downloadName: projectHandle ? undefined : file.name }, previous, importedSources);
+        masterBpm: project.masterBpm, masterLimiter: project.masterLimiter, masterEq: project.masterEq, routing, scenes: project.scenes, colorGroups: project.colorGroups, projectTheme: project.theme, projectHandle, downloadName: projectHandle ? undefined : file.name }, previous, importedSources);
       applyWorkspace(result.current, new Map(), await lazyWorkspaceAudio(result.current));
       rememberProject(file.name, projectHandle);
+      // Offer the embedded theme only when it would actually change the
+      // look; the recipient's own theme stays until they pick otherwise.
+      if (project.theme && JSON.stringify(project.theme.colors) !== JSON.stringify(readThemes().colors)) {
+        setPendingProjectTheme(project.theme);
+      }
       setSettingsOpen(false);
       setHasPreviousWorkspace(true);
       setMessage(`Opened ${file.name}: ${importedThings.length} sound thing(s) and ${new Set(result.remappedIds.values()).size} audio source(s).`);
@@ -6600,6 +6628,23 @@ function Canvas() {
             onClick={() => setDemoDismissed(true)}>×</button>
         </div>
       )}
+      {pendingProjectTheme && <div className="tempo-offer" role="group" aria-label="Project theme">
+        <span>This project carries the <strong>{pendingProjectTheme.name}</strong> theme.</span>
+        <button type="button" className="toolbar-button tempo-offer-set" onClick={() => {
+          writeThemes({ ...readThemes(), activeId: "custom", colors: pendingProjectTheme.colors });
+          setPendingProjectTheme(undefined);
+          setMessage(`Using the ${pendingProjectTheme.name} theme for this project.`);
+        }}>Use for this project</button>
+        <button type="button" className="toolbar-button" onClick={() => {
+          try {
+            const { state, item, renamed } = importPortableTheme(readThemes(), pendingProjectTheme);
+            writeThemes(state);
+            setMessage(renamed ? `Saved to My themes as ${item.name} — that name was already taken.` : `Saved ${item.name} to My themes.`);
+          } catch (error) { setMessage(error instanceof Error ? error.message : "Could not save that theme."); }
+          setPendingProjectTheme(undefined);
+        }}>Save to my themes</button>
+        <button type="button" className="toolbar-button" onClick={() => setPendingProjectTheme(undefined)}>Keep mine</button>
+      </div>}
       {busy && <div className="status-toast" role="status">{busy}</div>}
       {toasts.length > 0 && <div className="status-toasts">
         {toasts.map((toast) => <div key={toast.id} className="status-toast" role="status">

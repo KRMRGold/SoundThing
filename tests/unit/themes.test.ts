@@ -36,3 +36,44 @@ describe("app theme registry", () => {
     expect(code).toBe('appTheme("my-cool-theme","My Cool Theme!",{canvas:"#010203"}),');
   });
 });
+
+import { importPortableTheme, parsePortableTheme, parseThemeFile, portableTheme, serializePortableTheme, themeFileName, type ThemeState } from "../../src/themes";
+
+describe("portable themes", () => {
+  const colors = { ...normalizeTheme(undefined), canvas: "#123456", background: "poles" as const, tiledCanvas: true };
+  it("round-trips through standalone JSON", () => {
+    const text = serializePortableTheme("  Sunset  ", colors);
+    const parsed = parseThemeFile(text);
+    expect(parsed.name).toBe("Sunset");
+    expect(parsed.colors).toEqual(colors);
+    expect(themeFileName("Sunset Drive!")).toBe("sunset-drive.soundthing-theme.json");
+  });
+  it("fills missing colors with defaults and a deterministic background", () => {
+    const parsed = parsePortableTheme({ format: "soundthing-theme", version: 1, name: "Sparse", colors: { canvas: "#010203" } });
+    expect(parsed.colors.canvas).toBe("#010203");
+    expect(parsed.colors.surface).toBe(normalizeTheme(undefined).surface);
+    expect(parsed.colors.background).toBe("dots");
+    expect(parsed.colors.tiledCanvas).toBe(false);
+  });
+  it("rejects malformed, unsupported and oversized theme files", () => {
+    expect(() => parseThemeFile("not json")).toThrow("could not be read");
+    expect(() => parseThemeFile("{}")).toThrow("not a SoundThing theme");
+    expect(() => parsePortableTheme({ format: "soundthing-theme", version: 2, name: "X", colors: {} })).toThrow("unsupported version");
+    expect(() => parsePortableTheme({ format: "soundthing-theme", version: 1, name: "X", colors: { canvas: "red" } })).toThrow("invalid canvas color");
+    expect(() => parsePortableTheme({ format: "soundthing-theme", version: 1, name: "X", colors: { evil: "#000000" } })).toThrow("unsupported field");
+    expect(() => parsePortableTheme({ format: "soundthing-theme", version: 1, name: "X", colors: {}, library: [] })).toThrow("unsupported field");
+    expect(() => parseThemeFile(" ".repeat(70000))).toThrow("too large");
+  });
+  it("imports without overwriting duplicate names and activates the copy", () => {
+    const state: ThemeState = { activeId: "original", colors: normalizeTheme(undefined),
+      saved: [{ id: "a", name: "Sunset", colors: normalizeTheme(undefined) }] };
+    const { state: next, item, renamed } = importPortableTheme(state, portableTheme("Sunset", colors));
+    expect(renamed).toBe(true);
+    expect(item.name).toBe("Sunset 2");
+    expect(next.saved.map((entry) => entry.name)).toEqual(["Sunset", "Sunset 2"]);
+    expect(next.activeId).toBe(item.id);
+    expect(next.colors.canvas).toBe("#123456");
+    // App theme names collide too.
+    expect(importPortableTheme(state, portableTheme("Midnight", colors)).item.name).toBe("Midnight 2");
+  });
+});

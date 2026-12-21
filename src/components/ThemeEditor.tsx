@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
-import { appThemeCode, appThemes, isAppThemeId, normalizeTheme, readThemes, saveTheme, themeColors, themeEvent, themeStorageKey, writeThemes, type Theme, type ThemeState } from "../themes";
+import { useEffect, useRef, useState } from "react";
+import { activeThemeName, appThemeCode, appThemes, importPortableTheme, includeThemeInProject, isAppThemeId, normalizeTheme, parseThemeFile, readThemes, saveTheme, serializePortableTheme, setIncludeThemeInProject, themeColors, themeEvent, themeFileName, themeStorageKey, writeThemes, type Theme, type ThemeState } from "../themes";
+import { downloadFile } from "../storage/fileAccess";
 
 export default function ThemeEditor() {
   const [state,setState]=useState(readThemes);
   const [name,setName]=useState("");
   const [notice,setNotice]=useState("");
+  const [includeTheme,setIncludeTheme]=useState(includeThemeInProject);
+  const themeInput=useRef<HTMLInputElement>(null);
   useEffect(()=>{
     const sync=()=>setState(readThemes());
     const storage=(event:StorageEvent)=>{if(event.key===themeStorageKey)sync();};
@@ -39,6 +42,19 @@ export default function ThemeEditor() {
       change({...readThemes(),activeId:item.id,colors:item.colors});setName("");setNotice("Theme saved.");
     } catch(error){setNotice(error instanceof Error?error.message:"Could not save theme.");}
   }
+  function exportTheme() {
+    const themeName=name.trim()||activeThemeName(state);
+    downloadFile(new Blob([serializePortableTheme(themeName,state.colors)],{type:"application/json"}),themeFileName(themeName));
+    setNotice(`Exported “${themeName}” as a theme JSON file.`);
+  }
+  async function importTheme(file:File|undefined) {
+    if(!file)return;
+    try {
+      const {state:next,item,renamed}=importPortableTheme(readThemes(),parseThemeFile(await file.text()));
+      change(next);
+      setNotice(renamed?`Imported as “${item.name}” — that name was already taken.`:`Imported “${item.name}” into My themes.`);
+    } catch(error){setNotice(error instanceof Error?error.message:"Could not import that theme.");}
+  }
   const original=normalizeTheme(undefined);
   return <section className="theme-editor" aria-label="Theme">
     <h2>Theme</h2>
@@ -52,6 +68,16 @@ export default function ThemeEditor() {
       <option value="canvas">Canvas</option>
       <option value="tiled">Canvas tiled</option>
     </select></label>
+    <div className="theme-actions">
+      <button className="toolbar-button" onClick={exportTheme}>Export theme JSON</button>
+      <button className="toolbar-button" onClick={()=>themeInput.current?.click()}>Import theme JSON</button>
+      <input ref={themeInput} type="file" accept=".json,application/json" aria-label="Import theme file" hidden
+        onChange={event=>{void importTheme(event.currentTarget.files?.[0]);event.currentTarget.value="";}}/>
+    </div>
+    <label>Include theme in saved projects <input type="checkbox" aria-label="Include theme in saved projects" checked={includeTheme}
+      onChange={event=>{setIncludeTheme(event.currentTarget.checked);setIncludeThemeInProject(event.currentTarget.checked);}}/></label>
+    <p>Saved projects carry a snapshot of the current theme, so sharing a project shares its look. Opening one offers its theme — your own theme is never replaced without asking. Export/import moves a single theme as JSON for backup or sharing.</p>
+    {notice&&<p role="status">{notice}</p>}
     <p>Canvas tiled puts a checker floor (Tile dark / Tile light in the editor below) behind the grid, dots or poles overlay — with None, just the tiles.</p>
     <details><summary>Theme editor</summary>
       <p>App themes ship with SoundThing and can't be deleted; editing one makes an unsaved custom copy. My themes are saved in this browser only.</p>
@@ -70,7 +96,6 @@ export default function ThemeEditor() {
         <button className="toolbar-button" onClick={()=>select("original")}>Reset appearance</button></div>
       {state.saved.some(item=>item.id===state.activeId)&&<button className="toolbar-button" onClick={()=>change({...state,activeId:"custom",saved:state.saved.filter(item=>item.id!==state.activeId)})}>Delete my theme</button>}
       {isAppThemeId(state.activeId)&&<p>“{appThemes.find(item=>item.id===state.activeId)?.name}” is an app theme — it can't be deleted or overwritten here.</p>}
-      {notice&&<p role="status">{notice}</p>}
     </details>
   </section>;
 }

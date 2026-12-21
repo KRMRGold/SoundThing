@@ -19,6 +19,7 @@ import { isEqSettings, type EqSettings } from "../audio/eq";
 import { normalizeCreationState, type CreationState } from "../audio/creationState";
 import { normalizeImageSound, type ImageSoundSettings } from "../audio/imageSound";
 import { normalizeDevice, type DeviceSettings } from "../audio/device";
+import type { PortableTheme } from "../themes";
 
 const DATABASE_NAME = "soundthing-workspace";
 const DATABASE_VERSION = 1;
@@ -80,6 +81,9 @@ export type WorkspaceSnapshot = {
   downloadName?: string;
   colorGroups?: ColorGroups;
   scenes?: Scene[];
+  // Embedded theme snapshot carried by the open project, preserved across
+  // reload and re-save even if the local theme is renamed or deleted.
+  projectTheme?: PortableTheme;
 };
 
 type WorkspaceRecord = WorkspaceSnapshot & { id: "current" | "previous"; savedAt: string };
