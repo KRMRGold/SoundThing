@@ -87,6 +87,10 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
     case "shuffler":
       return { ...settings, ...base, division: pick(rng, shufflerDivisions),
         chance: int(rng, 25, 95), reverse: int(rng, 0, 50), seed: int(rng, 0, 999), mix: int(rng, 60, 100) };
+    case "granulator":
+      return { ...settings, ...base, size: int(rng, 40, 350), density: int(rng, 6, 40),
+        position: int(rng, 100, 1500), pitch: pick(rng, [-12, -7, -5, 0, 0, 0, 5, 7, 12]),
+        variation: int(rng, 0, 70), spread: int(rng, 20, 100), freeze: false, mix: int(rng, 60, 100) };
     case "synth": {
       // Roll a new additive spectrum + envelope; root note is identity.
       const rolloff = range(rng, 0.6, 1.8);

@@ -1,0 +1,56 @@
+import EffectCard, { EffectGainKnob, type EffectCardPorts } from "./EffectCard";
+import CardKnob from "./CardKnob";
+import { defaultGranulator, type GranulatorSettings } from "../audio/granulator";
+
+export default function GranulatorCard({ settings, onChange, ...ports }: EffectCardPorts & {
+  settings: GranulatorSettings;
+  onChange: (changes: Partial<GranulatorSettings>) => void;
+}) {
+  return <EffectCard {...ports} kind="granulator" bypass={settings.bypass} gainDb={settings.outputGainDb}
+    onGainChange={outputGainDb => onChange({ outputGainDb })}
+    onBypass={() => onChange({ bypass: !settings.bypass })}>
+    <div className="resonator-top nodrag nopan nowheel">
+      <button type="button" aria-pressed={settings.freeze}
+        className={settings.freeze ? "toolbar-button is-active" : "toolbar-button"}
+        title="Hold the buffer still — the grain cloud keeps reading one moment"
+        onClick={() => onChange({ freeze: !settings.freeze })}>
+        {settings.freeze ? "Frozen" : "Freeze"}
+      </button>
+      <output aria-label="Granulator state">
+        {settings.freeze ? "holding one moment" : `${settings.density} grains/s`}
+      </output>
+    </div>
+    <div className="effect-knobs">
+      <CardKnob label="Size" modulationParameter="grainSize" resetValue={defaultGranulator.size}
+        min={20} max={500} step={1} value={settings.size} display={`${Math.round(settings.size)}ms`}
+        title="Grain length"
+        onChange={(size) => onChange({ size: Math.round(size) })} />
+      <CardKnob label="Density" modulationParameter="grainDensity" resetValue={defaultGranulator.density}
+        min={1} max={60} step={1} value={settings.density} display={`${Math.round(settings.density)}/s`}
+        title="Grains spawned per second"
+        onChange={(density) => onChange({ density: Math.round(density) })} />
+      <CardKnob label="Position" modulationParameter="grainPosition" resetValue={defaultGranulator.position}
+        min={50} max={3000} step={10} value={settings.position} display={`${Math.round(settings.position)}ms`}
+        title="How far behind the live edge grains read"
+        onChange={(position) => onChange({ position: Math.round(position) })} />
+      <CardKnob label="Pitch" modulationParameter="grainPitch" resetValue={defaultGranulator.pitch}
+        min={-12} max={12} step={1} value={settings.pitch}
+        display={`${settings.pitch > 0 ? "+" : ""}${Math.round(settings.pitch)} st`}
+        title="Grain pitch in semitones"
+        onChange={(pitch) => onChange({ pitch: Math.round(pitch) })} />
+      <CardKnob label="Variation" resetValue={defaultGranulator.variation}
+        min={0} max={100} step={1} value={settings.variation} display={`${Math.round(settings.variation)}%`}
+        title="Random pitch and position spray per grain"
+        onChange={(variation) => onChange({ variation: Math.round(variation) })} />
+      <CardKnob label="Spread" resetValue={defaultGranulator.spread}
+        min={0} max={100} step={1} value={settings.spread} display={`${Math.round(settings.spread)}%`}
+        title="Random stereo placement per grain"
+        onChange={(spread) => onChange({ spread: Math.round(spread) })} />
+      <CardKnob label="Mix" modulationParameter="mix" resetValue={defaultGranulator.mix}
+        min={0} max={100} step={1} value={settings.mix} display={`${settings.mix}%`}
+        title="Blend the grain cloud with the dry input"
+        onChange={(mix) => onChange({ mix })} />
+      <EffectGainKnob />
+    </div>
+  </EffectCard>;
+}

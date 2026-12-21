@@ -12,6 +12,7 @@ import { defaultTape } from "./audio/tape";
 import { defaultRecorder } from "./audio/recorder";
 import { defaultSynth } from "./audio/synth";
 import { defaultShuffler } from "./audio/shuffler";
+import { defaultGranulator } from "./audio/granulator";
 import { defaultLfo, defaultPattern, modulationTargetKey, type ModulationTarget } from "./audio/modulation";
 import { appendCard, canvasDotSize, separateMeasuredCards } from "./cardLayout";
 import CanvasPoles from "./components/CanvasPoles";
@@ -112,6 +113,7 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-recorder",name:"Recorder",data:{effect:{...defaultRecorder,tracks:defaultRecorder.tracks.map((track,i)=>i===0?{...track,peaks:Array.from({length:120},(_,at)=>at<32?0.25+0.55*Math.abs(Math.sin(at/3)):0)}:track)}}},
   {id:"preview-synth",name:"Synth",data:{effect:defaultSynth}},
   {id:"preview-shuffler",name:"Shuffler",data:{effect:defaultShuffler}},
+  {id:"preview-granulator",name:"Granulator",data:{effect:defaultGranulator}},
   {id:"preview-sync",name:"Synced sound",data:{loop:true,instrument:defaultInstrument,tempo:{originalBpm:120,sync:"off",quantize:"none",linkReferenceId:"preview-sample"}}},
   {id:"preview-blank",name:"Blank sound",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[]}},
   {id:"preview-sequencer",name:"Sequencer",data:{color:"amber",sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],sequencer:{length:16,rows:[
@@ -351,10 +353,10 @@ function Playground() {
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-blank")}>Sound</button>
           <select className="toolbar-button" aria-label="Add effects or modulation" value=""
             onChange={event=>{const type=event.currentTarget.value;
-              const id={Filter:"preview-filter",EQ:"preview-eq",Delay:"preview-delay",Reverb:"preview-reverb",Ducker:"preview-ducker",Distortion:"preview-distortion",Compressor:"preview-compressor",Limiter:"preview-limiter",Resonator:"preview-resonator",Tape:"preview-tape",Recorder:"preview-recorder",Synth:"preview-synth",Shuffler:"preview-shuffler"}[type];
+              const id={Filter:"preview-filter",EQ:"preview-eq",Delay:"preview-delay",Reverb:"preview-reverb",Ducker:"preview-ducker",Distortion:"preview-distortion",Compressor:"preview-compressor",Limiter:"preview-limiter",Resonator:"preview-resonator",Tape:"preview-tape",Recorder:"preview-recorder",Synth:"preview-synth",Shuffler:"preview-shuffler",Granulator:"preview-granulator"}[type];
               if(id)addExample(id);}}>
             <option value="" disabled hidden>Effect</option>
-            {["Filter","EQ","Delay","Reverb","Ducker","Distortion","Compressor","Limiter","Resonator","Tape","Recorder","Synth","Shuffler"].map(type=><option key={type} value={type}>{type}</option>)}
+            {["Filter","EQ","Delay","Reverb","Ducker","Distortion","Compressor","Limiter","Resonator","Tape","Recorder","Synth","Shuffler","Granulator"].map(type=><option key={type} value={type}>{type}</option>)}
           </select>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-pattern")}>Chain</button>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-sequencer")}>Sequencer</button>

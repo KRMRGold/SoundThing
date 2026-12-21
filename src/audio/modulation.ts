@@ -1,7 +1,7 @@
 import { maxReverbPreDelay } from "./reverb";
 import { isCardColor, validBookmarks, type CardPresentation } from "./cardPresentation";
 
-export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "recorder" | "synth" | "shuffler" | "modulator";
+export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "recorder" | "synth" | "shuffler" | "granulator" | "modulator";
 
 type ParameterSpec = {
   label: string;
@@ -12,7 +12,7 @@ type ParameterSpec = {
   targets: readonly ParameterTarget[];
 };
 
-const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter", "eq", "resonator", "tape", "recorder", "synth", "shuffler"] as const;
+const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter", "eq", "resonator", "tape", "recorder", "synth", "shuffler", "granulator"] as const;
 export const parameterRegistry = {
   level: { label: "Level", min: -60, max: 6, scale: "linear", unit: "dB", targets: ["sound"] },
   pan: { label: "Pan", min: -1, max: 1, scale: "linear", unit: "", targets: ["sound"] },
@@ -37,7 +37,7 @@ export const parameterRegistry = {
   formantFocus: { label: "Formant focus", min: 2, max: 20, scale: "linear", unit: "Q", targets: ["filter"] },
   feedback: { label: "Feedback", min: 0, max: 85, scale: "linear", unit: "%", targets: ["delay"] },
   delayTime: { label: "Delay time", min: 0.01, max: 2, scale: "log", unit: "s", targets: ["delay"] },
-  mix: { label: "Mix", min: 0, max: 100, scale: "linear", unit: "%", targets: ["delay", "reverb", "filter", "distortion", "resonator", "tape", "recorder", "synth", "shuffler"] },
+  mix: { label: "Mix", min: 0, max: 100, scale: "linear", unit: "%", targets: ["delay", "reverb", "filter", "distortion", "resonator", "tape", "recorder", "synth", "shuffler", "granulator"] },
   dry: { label: "Dry", min: 0, max: 100, scale: "linear", unit: "%", targets: ["reverb"] },
   preDelay: { label: "Pre-delay", min: 0, max: maxReverbPreDelay, scale: "linear", unit: "ms", targets: ["reverb"] },
   amount: { label: "Amount", min: 0, max: 100, scale: "linear", unit: "%", targets: ["ducker"] },
@@ -75,6 +75,10 @@ export const parameterRegistry = {
   synthBrightness: { label: "Brightness", min: 0, max: 100, scale: "linear", unit: "%", targets: ["synth"] },
   shuffleChance: { label: "Chance", min: 0, max: 100, scale: "linear", unit: "%", targets: ["shuffler"] },
   shuffleReverse: { label: "Reverse", min: 0, max: 100, scale: "linear", unit: "%", targets: ["shuffler"] },
+  grainSize: { label: "Size", min: 20, max: 500, scale: "log", unit: "ms", targets: ["granulator"] },
+  grainDensity: { label: "Density", min: 1, max: 60, scale: "linear", unit: "/s", targets: ["granulator"] },
+  grainPosition: { label: "Position", min: 50, max: 3000, scale: "log", unit: "ms", targets: ["granulator"] },
+  grainPitch: { label: "Pitch", min: -12, max: 12, scale: "linear", unit: "st", targets: ["granulator"] },
   outputGain: { label: "Gain", min: -24, max: 24, scale: "linear", unit: "dB", targets: effectTargets },
   lfoRate: { label: "Rate", min: 0.05, max: 20, scale: "log", unit: "Hz", targets: ["modulator"] },
   lfoDepth: { label: "Depth", min: 0, max: 100, scale: "linear", unit: "%", targets: ["modulator"] },
@@ -93,6 +97,7 @@ export const expandedParameters = new Set<ParameterId>([
   "recorderSpeed", "recorderFeedback", "recorderInput",
   "synthAttack", "synthDecay", "synthSustain", "synthRelease", "synthBrightness",
   "shuffleChance", "shuffleReverse",
+  "grainSize", "grainDensity", "grainPosition", "grainPitch",
 ]);
 
 export type ParameterId = keyof typeof parameterRegistry;
