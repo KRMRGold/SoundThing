@@ -46,7 +46,8 @@ test("demo workspace is valid: pattern refs, routes and modulation resolve", asy
   ]);
   const sequencer = things.find((thing) => thing.sequencer)!;
   expect(sequencer.sequencer!.rows).toEqual([
-    { cardId: "demo-pluck", steps: expect.arrayContaining([true]) },
+    { cardId: "demo-pluck", steps: expect.arrayContaining([true]),
+      euclid: { hits: 5, rotation: 0, probability: 100, seed: 1 } },
     { cardId: "demo-drums", steps: [true, ...Array(15).fill(false)] },
     { cardId: "demo-delay", steps: expect.arrayContaining([true]),
       effect: { mode: "lock", parameter: "mix", lockValue: 85,

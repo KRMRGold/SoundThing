@@ -1639,12 +1639,39 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
   border-radius:min(7px,var(--pg-radius)); padding:6px 8px; background:var(--pg-surface); color:var(--pg-text); }
 .appearance-playground .transport-strip :is(select,.card-action) { background:var(--pg-panel); border-color:var(--pg-border); color:var(--pg-text); }
 .appearance-playground .card-overview .overview-arm[aria-pressed="true"] { background:#c0392b; color:#fff; border-color:#e74c3c; }
-.sequencer-row-effect { grid-template-columns: 86px minmax(0, 1fr) auto auto; }
-.sequencer-row-effect .sequencer-row-name { grid-column: 1; grid-row: 1; }
-.sequencer-row-effect .step-grid { grid-column: 2; grid-row: 1; }
-.sequencer-row-effect .sequencer-row-mute { grid-column: 3; grid-row: 1; }
-.sequencer-row-effect .sequencer-row-remove { grid-column: 4; grid-row: 1; }
-.sequencer-row-effect .sequencer-effect-controls { grid-column: 1 / -1; grid-row: 2; }
+.sequencer-row .sequencer-row-name { grid-column: 1; grid-row: 1; }
+.sequencer-row .step-grid { grid-column: 2; grid-row: 1; }
+.sequencer-row .sequencer-row-mute { grid-column: 3; grid-row: 1; }
+.sequencer-row .sequencer-row-remove { grid-column: 4; grid-row: 1; }
+.sequencer-row-controls {
+  grid-column: 1 / -1; grid-row: 2;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0;
+}
+.euclid-controls { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.euclid-label { font-size: 11px; font-weight: 600; color: var(--pg-muted, var(--design-muted, #c9b7a6)); }
+.euclid-field {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-size: 11px; color: var(--pg-muted, var(--design-muted, #c9b7a6));
+}
+.euclid-field input {
+  width: 42px; min-height: 22px; padding: 1px 3px;
+  border: 1px solid var(--pg-border, var(--design-border, #51453a)); border-radius: 4px;
+  background: var(--pg-surface, var(--design-surface, #2a231c));
+  color: var(--pg-text, var(--design-text, #eee8df)); font: inherit; font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+/* Compact generator fields: native increment arrows crowd the values
+   (same fix as Chain number fields in Firefox). Typing/arrows still work. */
+.euclid-field input::-webkit-outer-spin-button,
+.euclid-field input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.euclid-field input { -moz-appearance: textfield; appearance: textfield; }
+.euclid-controls .euclid-fill {
+  min-height: 22px; padding: 1px 8px; font-size: 11px;
+  border: 1px solid var(--pg-border, var(--design-border, #51453a)); border-radius: 4px;
+  background: var(--pg-surface, var(--design-surface, #2a231c));
+  color: var(--pg-text, var(--design-text, #eee8df)); cursor: pointer;
+}
+.rack-sequence .euclid-controls { padding: 0 1px; }
 .sequencer-effect-controls { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .sequencer-effect-controls select {
   min-height: 22px; padding: 1px 3px; border: 1px solid var(--pg-border, var(--design-border, #51453a));

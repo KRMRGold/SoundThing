@@ -117,7 +117,7 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-sync",name:"Synced sound",data:{loop:true,instrument:defaultInstrument,tempo:{originalBpm:120,sync:"off",quantize:"none",linkReferenceId:"preview-sample"}}},
   {id:"preview-blank",name:"Blank sound",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[]}},
   {id:"preview-sequencer",name:"Sequencer",data:{color:"amber",sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],sequencer:{length:16,rows:[
-    {cardId:"preview-rack",steps:Array.from({length:16},(_,i)=>i%4===0||i===14)},
+    {cardId:"preview-rack",steps:Array.from({length:16},(_,i)=>[0,4,7,10,13].includes(i)),euclid:{hits:5,rotation:0,probability:100,seed:1}},
     {cardId:"preview-instrument",steps:Array.from({length:16},(_,i)=>i%8===4)},
     {cardId:"preview-delay",steps:Array.from({length:16},(_,i)=>i%4===2),effect:{mode:"gate",parameter:"mix"}}]}}},
   {id:"preview-pattern",name:"Chain 1",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],pattern:{columns:[{cells:[{cardId:"preview-sample",beats:4},{cardId:"preview-rack",beats:2}],lengthBeats:6},{cells:[{cardId:"preview-instrument",beats:3},{cardId:null,beats:1}],lengthBeats:4}]}}}

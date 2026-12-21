@@ -12,7 +12,11 @@ import SamplerWaveform from "./SamplerWaveform";
 import SilenceControls from "./SilenceControls";
 import type { DrawEdit, SilenceEdit } from "../audio/sampleEditing";
 import { BpmInput } from "./TempoControls";
-import { emptyRackSequence, resizeRackSequence, setRackStep, stepLengths, toggleRackStep } from "../audio/sequencer";
+import {
+  emptyRackSequence, fillRackPadEuclidean, resizeRackSequence, setRackStep,
+  stepLengths, toggleRackStep, updateRackEuclid,
+} from "../audio/sequencer";
+import EuclidControls from "./EuclidControls";
 import DjSyncStrip from "./DjSyncStrip";
 import { PadRecordControl } from "./LoopCaptureControl";
 
@@ -546,6 +550,12 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
             {stepLengths.map((length) => <option key={length} value={length}>{length}</option>)}
           </select></label>
         </div>
+        <EuclidControls label={`Pad ${index + 1}`} length={rack.sequence?.length ?? 16}
+          settings={rack.sequence?.euclid?.[index]}
+          onUpdate={(update) => onChange({ ...rack, sequence: updateRackEuclid(rack.sequence, index, update) })}
+          onFill={() => onChange({ ...rack, sequence: fillRackPadEuclidean(
+            rack.sequence?.euclid?.[index] ? rack.sequence
+              : updateRackEuclid(rack.sequence, index, {}), index) })} />
         <DjSyncStrip sync={rack.sequence?.djSync} onNudge={onDjNudge} onBend={onDjBend}
           onChange={(djSync) => onChange({ ...rack, sequence: { ...(rack.sequence ?? emptyRackSequence()), djSync } })} />
         <div className="step-grid" role="group" aria-label={`Sequence steps for pad ${index + 1}`}>

@@ -17,6 +17,7 @@ import { delayDivisions, duckerDivisions, duckerShapes, filterTypes, filterUsesG
 import { resonatorModes } from "./resonator";
 import { shufflerDivisions } from "./shuffler";
 import { normalizeRackSequence, type SequencerSettings } from "./sequencer";
+import { euclideanSteps } from "./euclidean";
 import type { SampleTempo } from "./tempo";
 import type { ExtraPlayhead } from "./playheads";
 import { creationTools, drawingPoints, noiseShapes, toneShapes, type CreationState } from "./creationState";
@@ -175,15 +176,22 @@ export function randomizePattern(settings: PatternSettings, rng: Rng = Math.rand
 export function randomizeSequencer(settings: SequencerSettings, rng: Rng = Math.random): SequencerSettings {
   const length = pick(rng, [8, 16, 16, 16, 32] as const);
   return { ...settings, length, rows: settings.rows.map((row) => {
-    const steps = Array.from({ length }, (_, step) =>
-      rng() < (step % 4 === 0 ? 0.6 : step % 2 === 0 ? 0.4 : 0.25));
+    // Rows roll Euclidean generators: musical densities, seeded
+    // probability thinning, settings kept so the roll can be tweaked.
+    const euclid = {
+      hits: int(rng, Math.max(1, length / 8), Math.max(2, length / 2)),
+      rotation: int(rng, 0, length - 1),
+      probability: pick(rng, [100, 100, 100, 85, 70]),
+      seed: int(rng, 1, 9999),
+    };
+    const steps = euclideanSteps(euclid, length);
     if (!steps.some(Boolean)) steps[int(rng, 0, length - 1)] = true;
     // Effect rows keep their mode/parameter; Lock steps get fresh values.
     const effect = row.effect?.mode === "lock"
       ? { ...row.effect, lockValue: int(rng, 15, 95),
           locks: steps.map((on) => on ? int(rng, 5, 100) : null) }
       : row.effect;
-    return { ...row, muted: undefined, steps, ...(effect && { effect }) };
+    return { ...row, muted: undefined, steps, euclid, ...(effect && { effect }) };
   }) };
 }
 
@@ -257,6 +265,8 @@ export function randomizeRackPads(rack: DrumRackSettings, end: number, rng: Rng 
   const sequence = rack.sequence && normalizeRackSequence({
     length: rack.sequence.length, djSync: rack.sequence.djSync,
     steps: rack.sequence.steps.map((pads) => pads.map((pad) => newSlotOf.get(pad) ?? pad)),
+    euclid: rack.sequence.euclid && Object.fromEntries(Object.entries(rack.sequence.euclid)
+      .map(([pad, settings]) => [newSlotOf.get(Number(pad)) ?? Number(pad), settings])),
   });
   return { ...withRackSlices(rack, nextSlices),
     samples: Object.keys(nextSamples).length ? nextSamples : undefined,

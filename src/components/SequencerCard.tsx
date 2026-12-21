@@ -1,9 +1,10 @@
 import { useReactFlow } from "@xyflow/react";
 import { useContext, useRef, type CSSProperties } from "react";
 import {
-  addSequencerRow, effectRowModes, maxSequencerRows, removeSequencerRow, resizeSequencer,
-  setSequencerStep, stepLengths, toggleSequencerRowMuted, toggleSequencerStep,
-  updateSequencerEffectRow, type EffectRowMode, type SequencerSettings,
+  addSequencerRow, effectRowModes, fillSequencerRowEuclidean, maxSequencerRows,
+  removeSequencerRow, resizeSequencer, setSequencerStep, stepLengths,
+  toggleSequencerRowMuted, toggleSequencerStep, updateSequencerEffectRow,
+  updateSequencerEuclid, type EffectRowMode, type SequencerSettings,
 } from "../audio/sequencer";
 import { defaultEffectParameter, effectRowModeLabels } from "../audio/effectSequencer";
 import { parameterRegistry, type ParameterId } from "../audio/modulation";
@@ -12,6 +13,7 @@ import { cardAudioType, carriesAudio } from "./audioDrop";
 import CardHeading, { CardIdentity } from "./CardHeading";
 import { patternSourcesContext } from "./PatternCard";
 import DjSyncStrip from "./DjSyncStrip";
+import EuclidControls from "./EuclidControls";
 
 /**
  * FL-style channel rack: each row is a drum rack, sound, or effect
@@ -118,6 +120,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
               <span className="sequencer-row-name" title={source ? `${source.kind} · ${label}` : label}>
                 {tint && <span className="pattern-cell-dot" aria-hidden="true" />}{label}
               </span>
+              <span className="sequencer-row-controls">
               {effectRow && (
                 <span className="sequencer-effect-controls">
                   <select aria-label={`${label} effect mode`} value={effectRow.mode}
@@ -145,6 +148,11 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                   </>)}
                 </span>
               )}
+              <EuclidControls label={label} length={settings.length} settings={row.euclid}
+                onUpdate={(update) => onChange(updateSequencerEuclid(settings, rowIndex, update))}
+                onFill={() => onChange(fillSequencerRowEuclidean(
+                  row.euclid ? settings : updateSequencerEuclid(settings, rowIndex, {}), rowIndex))} />
+              </span>
               <div className="step-grid" role="group" aria-label={`Steps for ${label}`}>
                 {row.steps.map((on, step) => {
                   const lock = effectRow?.mode === "lock" ? effectRow.locks?.[step] ?? null : null;
@@ -195,7 +203,9 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
       <p className="pattern-hint nodrag nopan nowheel">
         Rows run on their steps at the master BPM: a rack row restarts its groove,
         a sound row plays its root note, an effect row gates, toggles, or locks
-        its effect (Lock paints the slider value per step). Arm for MIDI — note 36 is row 1.
+        its effect (Lock paints the slider value per step). Euclid Fill spreads
+        hits evenly over the steps; Prob thins them by Seed, repeatably.
+        Arm for MIDI — note 36 is row 1.
       </p>
     </article>
   );

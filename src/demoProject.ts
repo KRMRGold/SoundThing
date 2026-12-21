@@ -202,7 +202,8 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
             2: { start: 1, end: 1.45, volumeDb: -6, choke: 1 },
             3: { start: 1.5, end: 2, volumeDb: -4, choke: 0 },
           },
-          sequence: { length: 16, steps: groove },
+          sequence: { length: 16, steps: groove,
+            euclid: { 2: { hits: 8, rotation: 0, probability: 100, seed: 1 } } },
         },
       },
       {
@@ -210,7 +211,9 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
         position: { x: col(0), y: rowY[1] }, color: "purple", playbackRate: 1, volumeDb: -6, loop: false,
         sampleStart: 0, sampleEnd: 0, loopStart: 0, loopEnd: 0, mode: "sequencer",
         sequencer: { length: 16, rows: [
-          { cardId: "demo-pluck", steps: steps([0, 3, 6, 10, 12]) },
+          // Euclidean row: 5 hits over 16 steps, tweak Hits/Rot/Prob/Seed live.
+          { cardId: "demo-pluck", steps: steps([0, 4, 7, 10, 13]),
+            euclid: { hits: 5, rotation: 0, probability: 100, seed: 1 } },
           { cardId: "demo-drums", steps: steps([0]) },
           // Effect row: Delay Mix locks up on offbeats, echoes ring on.
           { cardId: "demo-delay", steps: steps([2, 6, 10, 14]),
