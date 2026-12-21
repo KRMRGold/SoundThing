@@ -2,8 +2,8 @@ import { useState } from "react";
 import { maxSilenceMs, type AudioRegion, type SilenceEdit } from "../audio/sampleEditing";
 
 // Compact edit controls (design A): Silence / Keep sit in the same row as
-// Trim silence, and Make gap is an always-visible strip under that row —
-// no collapsed "Add a gap" disclosure hiding it at the card bottom.
+// Trim silence, and the Gap button beside Keep toggles the Make gap strip
+// under that row (Alex: revealed on demand, not always taking card height).
 export default function SilenceControls({ start, end, duration = end, parts, readPlayhead, onApply, onKeepSelection, pad = false }: {
   start: number;
   end: number;
@@ -18,6 +18,7 @@ export default function SilenceControls({ start, end, duration = end, parts, rea
   const [position, setPosition] = useState<string>();
   const [length, setLength] = useState("50");
   const [smoothEdges, setSmoothEdges] = useState(true);
+  const [gapOpen, setGapOpen] = useState(false);
   const gapStart = pad ? start : 0;
   const gapEnd = pad ? end : duration;
   const trimmed = !pad && (start > 0 || end < duration);
@@ -50,7 +51,10 @@ export default function SilenceControls({ start, end, duration = end, parts, rea
       aria-label="Keep selection"
       title="Keep only the selected range; Undo restores the original"
       onClick={onKeepSelection}>Keep</button>}
-    <div className="make-gap nodrag nopan nowheel" role="group" aria-label="Make gap">
+    <button type="button" className="card-action nodrag nopan nowheel" aria-label="Gap" aria-expanded={gapOpen}
+      title="Insert silence without deleting audio. Audio after the insertion moves later."
+      onClick={() => setGapOpen((open) => !open)}>Gap {gapOpen ? "▴" : "▾"}</button>
+    {gapOpen && <div className="make-gap nodrag nopan nowheel" role="group" aria-label="Make gap">
       <span className="make-gap-label" title="Insert silence without deleting audio. Audio after the insertion moves later.">Make gap</span>
       {positions.length > 1 && <select aria-label="Position" value={mode} onChange={(event) => setPosition(event.target.value)}>
         {positions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
@@ -77,6 +81,6 @@ export default function SilenceControls({ start, end, duration = end, parts, rea
       {valid && <span className="gap-readout" aria-live="polite"
         title={`At ${seconds(insertAt)} s · ${seconds(lengthMs / 1000)} s of silence`}>
         → {seconds(gapEnd - gapStart + lengthMs / 1000)} s</span>}
-    </div>
+    </div>}
   </>;
 }

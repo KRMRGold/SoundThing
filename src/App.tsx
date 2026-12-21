@@ -499,27 +499,6 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           <span>LENGTH {formatSampleTime(data.sampleEnd - data.sampleStart)}</span>
         </div>
 
-        <div className="card-source-actions source-edits nodrag nopan nowheel">
-          <button type="button" className="card-action" title="Reverse the audio on this card" onClick={() => data.onAudioEdit(id, "reverse")}>Reverse</button>
-          <button type="button" className="card-action" title="Normalize the selected audio to −1 dBFS"
-            onClick={() => data.onAudioEdit(id, "normalize")}>Normalize</button>
-          <button type="button" className="card-action" title="Trim silence from both ends of the selection"
-            onClick={() => data.onAudioEdit(id, "trim-silence")}>Trim silence</button>
-          <SilenceControls start={data.sampleStart} end={data.sampleEnd} duration={data.duration} parts={data.parts}
-            onKeepSelection={() => data.onAudioEdit(id, "keep-selection")}
-            readPlayhead={data.playing || data.paused ? readPlayhead : undefined}
-            onApply={(edit) => data.onAudioEdit(id, edit)} />
-          <span className="heads-tools" role="group" aria-label="Playheads">
-          <span className="playheads-label" title="Head 1 is the region above. Extra heads loop their own slice at their own speed, direction and pan.">
-            Heads {(data.playheads?.length ?? 0) + 1}/4</span>
-          {(data.playheads?.length ?? 0) < maxExtraPlayheads &&
-            <button type="button" className="card-action" aria-label="Add playhead"
-              onClick={() => { setFoldHeads(false); setPlayheads([...(data.playheads ?? []), defaultPlayhead(data.playheads ?? [])]); }}>
-              + Head</button>}
-            {!!data.playheads?.length && <button className="card-action" type="button" aria-expanded={!foldHeads}
-              aria-label="Playhead controls" onClick={() => setFoldHeads(value => !value)}>{foldHeads ? "▸" : "▾"}</button>}
-          </span>
-        </div>
         <div className="transport-strip nodrag nopan nowheel sampler-transport" role="group" aria-label="Transport">
           <button className={data.playing ? "transport-button active" : "transport-button"} onClick={() => data.playing ? data.onPause(id) : data.onPlay(id, data.sourceId, data, data.tempo)}>
             {data.playing ? "Pause" : data.paused ? "Resume" : "Play"}
@@ -546,6 +525,27 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             onBend={(factor) => setLoopBend(id, factor)} />
         </div>
 
+        <div className="card-source-actions source-edits nodrag nopan nowheel">
+          <button type="button" className="card-action" title="Reverse the audio on this card" onClick={() => data.onAudioEdit(id, "reverse")}>Reverse</button>
+          <button type="button" className="card-action" title="Normalize the selected audio to −1 dBFS"
+            onClick={() => data.onAudioEdit(id, "normalize")}>Normalize</button>
+          <button type="button" className="card-action" title="Trim silence from both ends of the selection"
+            onClick={() => data.onAudioEdit(id, "trim-silence")}>Trim silence</button>
+          <SilenceControls start={data.sampleStart} end={data.sampleEnd} duration={data.duration} parts={data.parts}
+            onKeepSelection={() => data.onAudioEdit(id, "keep-selection")}
+            readPlayhead={data.playing || data.paused ? readPlayhead : undefined}
+            onApply={(edit) => data.onAudioEdit(id, edit)} />
+          <span className="heads-tools" role="group" aria-label="Playheads">
+          <span className="playheads-label" title="Head 1 is the region above. Extra heads loop their own slice at their own speed, direction and pan.">
+            Heads {(data.playheads?.length ?? 0) + 1}/4</span>
+          {(data.playheads?.length ?? 0) < maxExtraPlayheads &&
+            <button type="button" className="card-action" aria-label="Add playhead"
+              onClick={() => { setFoldHeads(false); setPlayheads([...(data.playheads ?? []), defaultPlayhead(data.playheads ?? [])]); }}>
+              + Head</button>}
+            {!!data.playheads?.length && <button className="card-action" type="button" aria-expanded={!foldHeads}
+              aria-label="Playhead controls" onClick={() => setFoldHeads(value => !value)}>{foldHeads ? "▸" : "▾"}</button>}
+          </span>
+        </div>
         <div className="sample-trim has-fades" role="group" aria-label="Selection boundaries">
           <CardKnob id={`start-${id}`} label="Start" modulationParameter="sampleStart" resetValue={0} min={0} max={data.duration} step={0.01} fineStep={frame} fineStepPerPixel title="Ctrl + arrow or Ctrl-drag for single frames" value={data.sampleStart} exactValue
             display={formatSampleTime} valueText={`${Number(data.sampleStart.toFixed(6))} seconds`}

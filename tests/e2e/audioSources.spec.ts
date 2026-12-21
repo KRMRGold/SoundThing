@@ -218,6 +218,7 @@ test("draw audio on a blank card and combine selected regions on a single card",
   await copyRegion(page, drawn, sample(page, "two-tones.wav").last());
   await fit(page);
   const destination = page.locator(".sound-thing").filter({ hasText: "2 clips" });
+  await destination.getByRole("button", { name: "Gap", exact: true }).click();
   await destination.getByRole("combobox", { name: "Position" }).selectOption("0");
   await destination.getByRole("spinbutton", { name: "Gap (ms)" }).fill("125");
   await destination.getByRole("button", { name: "Insert gap", exact: true }).click();
@@ -255,11 +256,26 @@ test("silences the selected range in place and restores it on undo", async ({ pa
   await page.mouse.down();
   await page.mouse.move(area.x + area.width * 0.75, y, { steps: 8 });
   await page.mouse.up();
-  // Compact A: Silence/Keep beside Trim silence, Make gap revealed.
+  // Transport (Play) sits above the Reverse edit row; Silence/Keep/Gap
+  // share that row, and Gap toggles the Make gap strip under it.
+  const playBox = await card.getByRole("button", { name: "Play", exact: true }).boundingBox();
+  const reverseBox = await card.getByRole("button", { name: "Reverse", exact: true }).boundingBox();
+  expect(playBox!.y).toBeLessThan(reverseBox!.y);
   const trimBox = await card.getByRole("button", { name: "Trim silence", exact: true }).boundingBox();
   const silenceBox = await card.getByRole("button", { name: "Silence selection", exact: true }).boundingBox();
+  const keepBox = await card.getByRole("button", { name: "Keep selection", exact: true }).boundingBox();
+  const gapButton = card.getByRole("button", { name: "Gap", exact: true });
+  const gapBox = await gapButton.boundingBox();
   expect(Math.abs(trimBox!.y - silenceBox!.y)).toBeLessThan(4);
+  expect(Math.abs(keepBox!.y - gapBox!.y)).toBeLessThan(4);
+  expect(gapBox!.x).toBeGreaterThan(keepBox!.x);
+  await expect(gapButton).toHaveAttribute("aria-expanded", "false");
+  await expect(card.getByRole("group", { name: "Make gap" })).toHaveCount(0);
+  await gapButton.click();
+  await expect(gapButton).toHaveAttribute("aria-expanded", "true");
   await expect(card.getByRole("group", { name: "Make gap" })).toBeVisible();
+  await gapButton.click();
+  await expect(card.getByRole("group", { name: "Make gap" })).toHaveCount(0);
   await expect(card.getByText("Add a gap", { exact: true })).toHaveCount(0);
   await card.getByRole("button", { name: "Silence selection", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().sources.length)).toBe(2);
@@ -288,6 +304,8 @@ test("inserts silence inside a sample and applies gaps to instruments and pads",
 
   async function insertGap(card: Locator, at: string, gap: string) {
     await fit(page);
+    if (!await card.getByRole("group", { name: "Make gap" }).count())
+      await card.getByRole("button", { name: "Gap", exact: true }).click();
     const position = card.getByRole("combobox", { name: "Position" });
     if (await position.count()) await position.selectOption("-1");
     await card.getByRole("spinbutton", { name: "At (s)" }).fill(at);
@@ -363,6 +381,7 @@ test("inserts a gap after the selection and keeps both sides, with cropping as a
   expect(previousEnd).toBeCloseTo(3, 1);
   await card.getByRole("button", { name: "Zoom to selection", exact: true }).click();
   await expect(card.getByRole("button", { name: "Full", exact: true })).toBeEnabled();
+  await card.getByRole("button", { name: "Gap", exact: true }).click();
   await expect(card.getByRole("combobox", { name: "Position" })).toHaveValue("after");
   await card.getByRole("spinbutton", { name: "Gap (ms)" }).fill("250");
   await card.getByRole("button", { name: "Insert gap", exact: true }).press("Enter");
@@ -414,6 +433,7 @@ test("reverses sample audio with its trim and preserves a reversed instrument ac
   await fit(page);
   const instrument = page.getByRole("article", { name: "direction.wav", exact: true }).nth(1);
   const instrumentEnd = instrument.getByRole("slider", { name: "End", exact: true });
+  await instrument.getByRole("button", { name: "Gap", exact: true }).click();
   await expect(instrument.getByRole("combobox", { name: "Position" })).toHaveValue("after");
   await instrument.getByRole("button", { name: "Insert gap", exact: true }).press("Enter");
   await expect(instrumentEnd).toHaveAttribute("max", "4.05");
