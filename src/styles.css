@@ -293,6 +293,10 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .root-chip button:hover:not(:disabled) { background: #3a2f26; }
 .root-chip button:disabled { opacity: .35; cursor: default; }
 .root-chip output { display: grid; place-items: center; min-width: 34px; padding: 4px 2px; color: #eee8df; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.root-note-value { position: relative; display: inline-flex; }
+.root-note-value output { box-sizing: border-box; }
+.sound-thing .root-chip .root-note-picker { position: absolute; inset: 0; width: 100%; height: 100%; max-height: 100%; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; appearance: none; background: #25211e; color: #eee8df; font: inherit; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; text-align-last: center; cursor: pointer; }
+.sound-thing .root-chip .root-note-picker:focus-visible { outline: 1px solid #e0b793; outline-offset: -1px; }
 .instrument-controls details { margin-top: 4px; }
 .instrument-controls summary { padding: 4px 0; color: #d6bda6; font-size: 10px; cursor: pointer; }
 .resonator-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

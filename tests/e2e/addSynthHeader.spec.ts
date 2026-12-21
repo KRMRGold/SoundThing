@@ -14,8 +14,23 @@ test("categorized Add menu, synth root header, selected synth plays keys, octave
   await expect(synth.getByLabel("Root note", { exact: true })).toHaveText("A3");
   await expect(synth.getByRole("button", { name: "Arm", exact: true })).toBeVisible();
 
-  // Double-click root chip to choose a note directly.
+  // Double-click root chip to choose a note directly. The picker overlays
+  // the note readout at exactly the same size, so nothing around it moves.
+  const rootChip = synth.locator(".root-chip").first();
+  const octaveChip = synth.locator(".root-chip").nth(1);
+  const layoutBefore = {
+    chip: await rootChip.boundingBox(),
+    octave: await octaveChip.boundingBox(),
+    card: await synth.boundingBox(),
+  };
   await synth.getByLabel("Root note", { exact: true }).dblclick();
+  await expect(synth.getByLabel("Choose root note")).toBeVisible();
+  expect(await rootChip.boundingBox()).toEqual(layoutBefore.chip);
+  expect(await octaveChip.boundingBox()).toEqual(layoutBefore.octave);
+  expect(await synth.boundingBox()).toEqual(layoutBefore.card);
+  expect(await synth.getByLabel("Choose root note").boundingBox())
+    .toEqual(await synth.getByLabel("Root note", { exact: true }).boundingBox());
+  await synth.screenshot({ path: "../../your_files/soundthing-root-picker-overlay.png" });
   await synth.getByLabel("Choose root note").selectOption("60");
   await expect(synth.getByLabel("Root note", { exact: true })).toHaveText("C4");
 

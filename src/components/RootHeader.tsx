@@ -20,21 +20,22 @@ export default function RootHeader({ rootNote, transpose = 0, invert = false, on
   return <>
     <div className="root-controls">
       <span>Root</span>
-      {choosing
-        ? <select aria-label="Choose root note" autoFocus value={rootNote}
-            onChange={(event) => { onRoot(Number(event.target.value)); setChoosing(false); }}
-            onBlur={() => setChoosing(false)}>
-            {notes.map((name, note) => <option key={note} value={note}>{name}</option>)}
-          </select>
-        : <span className="root-chip" title="Root note. Double-click to choose; scroll to step semitones; Alt-click or right-click a key to set it."
-            onDoubleClick={() => setChoosing(true)}
-            onWheel={(event) => onRoot(Math.max(0, Math.min(127, rootNote + (event.deltaY < 0 ? 1 : -1))))}>
-            <button type="button" aria-label="Root note down semitone" disabled={rootNote <= 0}
-              onClick={() => onRoot(rootNote - 1)}>−</button>
-            <output aria-label="Root note">{notes[rootNote]}</output>
-            <button type="button" aria-label="Root note up semitone" disabled={rootNote >= 127}
-              onClick={() => onRoot(rootNote + 1)}>+</button>
-          </span>}
+      <span className="root-chip" title="Root note. Double-click to choose; scroll to step semitones; Alt-click or right-click a key to set it."
+          onWheel={(event) => onRoot(Math.max(0, Math.min(127, rootNote + (event.deltaY < 0 ? 1 : -1))))}>
+          <button type="button" aria-label="Root note down semitone" disabled={rootNote <= 0}
+            onClick={() => onRoot(rootNote - 1)}>−</button>
+          <span className="root-note-value">
+            <output aria-label="Root note" onDoubleClick={() => setChoosing(true)}>{notes[rootNote]}</output>
+            {choosing && <select className="root-note-picker" aria-label="Choose root note" autoFocus value={rootNote}
+              onChange={(event) => { onRoot(Number(event.target.value)); setChoosing(false); }}
+              onKeyDown={(event) => { if (event.key === "Escape") setChoosing(false); }}
+              onBlur={() => setChoosing(false)}>
+              {notes.map((name, note) => <option key={note} value={note}>{name}</option>)}
+            </select>}
+          </span>
+          <button type="button" aria-label="Root note up semitone" disabled={rootNote >= 127}
+            onClick={() => onRoot(rootNote + 1)}>+</button>
+        </span>
     </div>
     <div className="root-controls">
       <span>Octave</span>
