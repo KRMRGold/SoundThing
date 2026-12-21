@@ -14,7 +14,7 @@ test("demo workspace is valid: pattern refs, routes and modulation resolve", asy
   }));
   expect(demo).not.toBeNull();
   const things = demo!.soundThings.map(normalizeStoredSoundThing);
-  expect(things.map((thing) => thing.id)).toEqual(["demo-bass", "demo-hats", "demo-arp", "demo-pluck", "demo-pattern", "demo-drums", "demo-sequencer", "demo-chain-inner", "demo-crossfader"]);
+  expect(things.map((thing) => thing.id)).toEqual(["demo-bass", "demo-hats", "demo-arp", "demo-pluck", "demo-device", "demo-pattern", "demo-drums", "demo-sequencer", "demo-chain-inner", "demo-crossfader"]);
   const pattern = things.find((thing) => thing.id === "demo-pattern")!;
   const referenced = pattern.pattern!.columns.flatMap((column) => column.cells.map((cell) => cell.cardId));
   // Chain 1 nests Chain 2 with an explicit repeat, hats in a parallel lane.
@@ -38,7 +38,10 @@ test("demo workspace is valid: pattern refs, routes and modulation resolve", asy
   const soundIds = new Set(things.filter((thing) => thing.sourceId).map((thing) => thing.id));
   const cardIds = new Set(things.map((thing) => thing.id));
   const routing = validateRouting(demo!.routing, soundIds, cardIds, true, true, true, true, true, true, true);
-  expect(routing.routes).toHaveLength(4);
+  expect(routing.routes).toHaveLength(7);
+  expect(routing.tapes).toHaveLength(1);
+  expect(routing.shufflers).toHaveLength(1);
+  expect(routing.granulators?.[0].deviceParentId).toBe("demo-device");
   expect(routing.resonators?.[0].settings.mode).toBe("chord");
   expect(routing.recorders?.[0].settings.tracks).toHaveLength(4);
   expect(routing.modulations).toEqual([
@@ -49,9 +52,9 @@ test("demo workspace is valid: pattern refs, routes and modulation resolve", asy
     { cardId: "demo-pluck", steps: expect.arrayContaining([true]),
       euclid: { hits: 5, rotation: 0, probability: 100, seed: 1 } },
     { cardId: "demo-drums", steps: [true, ...Array(15).fill(false)] },
-    { cardId: "demo-delay", steps: expect.arrayContaining([true]),
-      effect: { mode: "lock", parameter: "mix", lockValue: 85,
-        locks: expect.arrayContaining([85]) } },
+    { cardId: "demo-shuffler", steps: expect.arrayContaining([true]),
+      effect: { mode: "lock", parameter: "shuffleChance", lockValue: 90,
+        locks: expect.arrayContaining([90]) } },
   ]);
   const rack = things.find((thing) => thing.id === "demo-drums")!;
   expect(rack.mode).toBe("drumRack");

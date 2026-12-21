@@ -3,14 +3,21 @@ import { defaultDelay, defaultFilter } from "./audio/routing";
 import { defaultLfo } from "./audio/modulation";
 import { defaultResonator } from "./audio/resonator";
 import { defaultRecorder } from "./audio/recorder";
+import { defaultTape } from "./audio/tape";
+import { defaultShuffler } from "./audio/shuffler";
+import { defaultGranulator } from "./audio/granulator";
 import { defaultInstrument } from "./audio/instrumentSettings";
 import type { StoredSoundThing, WorkspaceSnapshot } from "./storage/workspace";
 
 // First-run demo: a small playable setup for the current app — merged
-// sound cards (loops + keys on the same card), nested Chains with
-// parallel lanes and repeats, Scenes that auto-advance Intro → Groove
-// → Full, a Sequencer triggering the pluck's root note and restarting
-// the drum rack groove, a Crossfader, effect wires and an LFO.
+// sound cards (loops + keys on the same card), a Dream Pluck device
+// (pluck + Delay + Granulator behind macro knobs; double-click to open,
+// right-click it to Print to Sound, Make synth on the pluck inside),
+// nested Chains with parallel lanes and repeats, Scenes that
+// auto-advance Intro → Groove → Full, a Euclidean Sequencer row
+// triggering the pluck and restarting the drum rack groove, Tape on
+// the hats, a Shuffler rearranging the arp, a Resonator, Recorder,
+// Crossfader, effect wires and an LFO.
 // Synthesized from scratch, so it needs no binary assets; synthesis
 // is deterministic (seeded noise), so repeat untouched loads dedupe by
 // content hash instead of storing new orphan sources.
@@ -169,10 +176,29 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
       }),
       // The keys card: one-shot note (Mode can flip it to a loop),
       // root A3 so the C3–C5 strip plays true pitches.
-      soundCard("demo-pluck", pluckAudio, "Demo pluck.wav", "purple", { x: col(3), y: rowY[0] }, -8, {
-        loop: false,
+      soundCard("demo-pluck", pluckAudio, "Demo pluck.wav", "purple", { x: col(0), y: rowY[0] }, -8, {
+        loop: false, deviceParentId: "demo-device",
         instrument: { ...defaultInstrument, rootNote: 57, decay: 0.4, sustain: 0.35, release: 0.3 },
       }),
+      {
+        // Dream Synth device: pluck + Delay + Granulator collapsed
+        // behind macros. Double-click opens inside; macros start at
+        // the inside knobs' positions so creating it changed no sound.
+        id: "demo-device", sourceId: "", sourceName: "Dream Pluck", duration: 0, waveform: [],
+        position: { x: col(3), y: rowY[0] }, color: "purple", playbackRate: 1, volumeDb: -6, loop: false,
+        sampleStart: 0, sampleEnd: 0, loopStart: 0, loopEnd: 0, mode: "device",
+        device: {
+          childIds: ["demo-pluck", "demo-delay", "demo-granulator"],
+          macros: [
+            { name: "Echo", value: 35, targets: [{ targetId: "demo-delay", parameter: "mix", min: 0, max: 100 }] },
+            { name: "Space", value: 40, targets: [{ targetId: "demo-granulator", parameter: "mix", min: 0, max: 100 }] },
+            { name: "Pitch", value: 58, targets: [{ targetId: "demo-granulator", parameter: "grainPitch", min: 0, max: 100 }] },
+            { name: "Density", value: 30, targets: [{ targetId: "demo-granulator", parameter: "grainDensity", min: 0, max: 100 }] },
+          ],
+          audioInputs: ["demo-delay", "demo-granulator"], audioOutputs: ["demo-delay", "demo-granulator"],
+          noteInputs: ["demo-pluck"], noteOutputs: ["demo-pluck"], modulationOutputs: [],
+        },
+      },
       {
         id: "demo-pattern", sourceId: "", sourceName: "Chain 1", duration: 0, waveform: [],
         position: { x: col(4), y: rowY[0] }, color: "amber", playbackRate: 1, volumeDb: -6, loop: false,
@@ -215,10 +241,10 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
           { cardId: "demo-pluck", steps: steps([0, 4, 7, 10, 13]),
             euclid: { hits: 5, rotation: 0, probability: 100, seed: 1 } },
           { cardId: "demo-drums", steps: steps([0]) },
-          // Effect row: Delay Mix locks up on offbeats, echoes ring on.
-          { cardId: "demo-delay", steps: steps([2, 6, 10, 14]),
-            effect: { mode: "lock", parameter: "mix", lockValue: 85,
-              locks: Array.from({ length: 16 }, (_, step) => [2, 6, 10, 14].includes(step) ? 85 : null) } },
+          // Effect row: Shuffler Chance locks up on offbeats.
+          { cardId: "demo-shuffler", steps: steps([2, 6, 10, 14]),
+            effect: { mode: "lock", parameter: "shuffleChance", lockValue: 90,
+              locks: Array.from({ length: 16 }, (_, step) => [2, 6, 10, 14].includes(step) ? 90 : null) } },
         ] },
       },
       {
@@ -253,8 +279,18 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
     routing: {
       filters: [{ id: "demo-filter", name: "Filter 1", position: { x: col(1), y: rowY[1] }, color: "blue",
         settings: { ...defaultFilter, cutoff: 900 } }],
-      delays: [{ id: "demo-delay", name: "Delay 1", position: { x: col(2), y: rowY[1] }, color: "pink",
+      delays: [{ id: "demo-delay", name: "Delay 1", position: { x: col(1), y: rowY[0] }, color: "pink",
+        deviceParentId: "demo-device",
         settings: { ...defaultDelay, beats: 0.75, feedback: 40, mix: 35 } }],
+      granulators: [{ id: "demo-granulator", name: "Granulator 1", position: { x: col(2), y: rowY[0] }, color: "purple",
+        deviceParentId: "demo-device",
+        settings: { ...defaultGranulator, pitch: 12, density: 18, mix: 40 } }],
+      // Tape warms/wows the hats; try Stop for a tape-stop glide.
+      tapes: [{ id: "demo-tape", name: "Tape 1", position: { x: col(2), y: rowY[1] }, color: "amber",
+        settings: { ...defaultTape, wow: 30, warmth: 45, mix: 55 } }],
+      // Shuffler rearranges the arp bar, same seed every bar.
+      shufflers: [{ id: "demo-shuffler", name: "Shuffler 1", position: { x: col(4), y: 1440 }, color: "pink",
+        settings: { ...defaultShuffler, division: 8, chance: 55, reverse: 20, seed: 7, mix: 60 } }],
       // Hats excite an A-minor resonator chord under the LFO.
       resonators: [{ id: "demo-resonator", name: "Resonator 1", position: { x: col(3), y: 1440 }, color: "purple",
         settings: { ...defaultResonator } }],
@@ -264,8 +300,11 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
         settings: { ...defaultRecorder, loopEnd: 4 } }],
       routes: [
         { soundId: "demo-bass", filterId: "demo-filter" },
-        { soundId: "demo-arp", filterId: "demo-delay" },
+        { soundId: "demo-pluck", filterId: "demo-delay" },
+        { soundId: "demo-pluck", filterId: "demo-granulator" },
         { soundId: "demo-hats", filterId: "demo-resonator" },
+        { soundId: "demo-hats", filterId: "demo-tape" },
+        { soundId: "demo-arp", filterId: "demo-shuffler" },
         { soundId: "demo-arp", filterId: "demo-recorder" },
       ],
       masterSends: ["demo-arp", "demo-hats"],

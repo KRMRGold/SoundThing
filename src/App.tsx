@@ -6871,7 +6871,7 @@ function Canvas() {
       </div>}
       {!demoDismissed && nodes.some((node) => node.id.startsWith("demo-")) && (
         <div className="demo-banner" role="note">
-          <span>Demo project — press ▶ Play for the full mix or launch Intro in Scenes.</span>
+          <span>Demo project — press ▶ Play or launch Intro in Scenes. Double-click Dream Pluck to open it; right-click a card to Print to Sound.</span>
           <button type="button" className="toolbar-button" onClick={() => {
             editNodes((current) => current.filter((node) => !node.id.startsWith("demo-")));
             setScenes((current) => current.filter((scene) =>

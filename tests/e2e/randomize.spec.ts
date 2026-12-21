@@ -16,7 +16,7 @@ test("Randomize dice on every demo card rolls values in one undo step, no layout
     await page.getByRole("button", { name: "Zoom In" }).click();
     await page.waitForTimeout(250);
   }
-  await expect(dice).toHaveCount(13, { timeout: 15_000 });
+  await expect(dice).toHaveCount(14, { timeout: 15_000 });
 
   const filter = page.getByRole("article", { name: "Filter 1" });
   const before = await filter.innerText();
