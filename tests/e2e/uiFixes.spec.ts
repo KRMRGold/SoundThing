@@ -17,7 +17,8 @@ test("UI fixes: red Arm/Bypass, visible envelope, MIDI label, outside-click pick
   await expect(card.getByRole("slider", { name: "Velocity", exact: true })).toBeVisible();
   await expect(card.getByRole("img", { name: /Envelope graph/ })).toBeVisible();
   await expect(card.locator(".instrument-midi")).toHaveCount(0);
-  await expect(card.getByLabel("Last note")).toHaveText("C4 · Root note");
+  await expect(card.getByLabel("Root note", { exact: true })).toHaveText("C4");
+  await expect(card.getByLabel("Last note")).toHaveText("");
   const hold = await card.getByRole("combobox", { name: "Hold" }).boundingBox();
   const readout = await card.getByLabel("Last note").boundingBox();
   expect(Math.abs((hold?.y ?? 0) - (readout?.y ?? 0))).toBeLessThan(30);

@@ -408,7 +408,7 @@ test("the on-card piano plays its own instrument and releases held notes", async
   await first.getByRole("button", { name: "Create another sound thing" }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
   const second = page.getByRole("article", { name: "tone.wav", exact: true }).nth(2);
-  await second.getByRole("combobox", { name: "Root note" }).selectOption("48");
+  await second.getByRole("button", { name: "Play C3", exact: true }).click({ modifiers: ["Alt"] });
   await second.getByRole("combobox", { name: "Hold" }).selectOption("loop");
   await first.getByRole("button", { name: "Arm" }).click();
 
@@ -439,7 +439,7 @@ test("the on-card piano plays its own instrument and releases held notes", async
 test("the instrument Pitch knob retunes a held note and MIDI bend applies on top", async ({ page }) => {
   await installMidi(page);
   const card = await addInstrument(page);
-  await card.getByRole("combobox", { name: "Root note" }).selectOption("62");
+  await card.getByRole("button", { name: "Play D4", exact: true }).click({ modifiers: ["Alt"] });
   await expect(card.locator('[data-note="62"]')).toHaveAttribute("data-root", "true");
   await card.getByRole("combobox", { name: "Hold" }).selectOption("loop");
   await card.getByRole("slider", { name: "Fade In", exact: true }).press("ArrowRight");
@@ -472,7 +472,7 @@ test("MIDI follows the armed instrument first, then selection, and velocity-zero
   const all = page.getByRole("article", { name: "tone.wav", exact: true });
   const first = all.nth(1);
   const second = all.nth(2);
-  await second.getByRole("combobox", { name: "Root note" }).selectOption("48");
+  await second.getByRole("button", { name: "Play C3", exact: true }).click({ modifiers: ["Alt"] });
   await first.getByRole("button", { name: "Arm" }).click();
   await second.locator(".sound-thing-heading").click();
   expect(await page.evaluate(() => window.midiTest.requested)).toEqual([]);
@@ -544,7 +544,7 @@ test("filters channels, preserves hardware MIDI across blur and hidden tabs, and
 
 test("restores instrument settings across reload and portable reopen", async ({ page }) => {
   const card = await addInstrument(page);
-  await card.getByRole("combobox", { name: "Root note" }).selectOption("50");
+  await card.getByRole("button", { name: "Play D3", exact: true }).click({ modifiers: ["Alt"] });
   await card.getByRole("combobox", { name: "Polyphony" }).selectOption("3");
   await card.getByRole("combobox", { name: "Hold" }).selectOption("loop");
   await card.getByRole("slider", { name: "Pitch", exact: true }).press("ArrowLeft");
@@ -558,7 +558,7 @@ test("restores instrument settings across reload and portable reopen", async ({ 
   await projectAction(page, "Save");
   const path = await (await pendingDownload).path();
   await page.reload();
-  await expect(card.getByRole("combobox", { name: "Root note" })).toHaveValue("50");
+  await expect(card.getByLabel("Root note", { exact: true })).toHaveText("D3");
   await expect(card.getByRole("combobox", { name: "Polyphony" })).toHaveValue("3");
   const picker = page.waitForEvent("filechooser");
   await projectAction(page, "Open project");

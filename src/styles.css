@@ -253,12 +253,18 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .instrument-receiver { color: var(--pg-muted, var(--design-muted, #a99a8c)); font-size: 10px; flex: 0 0 auto; }
 .instrument-receiver.active { color: var(--pg-accent, var(--design-accent, #e0b793)); }
 .instrument-controls { margin-top: 6px; flex: 1 1 100%; min-width: 0; }
-.instrument-options { display: flex; gap: 8px; }
+.instrument-options { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
 .instrument-options label { display: grid; gap: 3px; color: #bcb0a4; font-size: 10px; }
 .instrument-options select, .midi-controls select {
   min-width: 0; padding: 5px 6px; border: 1px solid #51453a; border-radius: 5px;
   background: #25211e; color: #eee8df; font: inherit;
 }
+.root-controls { display: grid; gap: 3px; color: #bcb0a4; font-size: 10px; }
+.root-chip { display: inline-flex; align-items: stretch; border: 1px solid #51453a; border-radius: 5px; overflow: hidden; background: #25211e; }
+.root-chip button { min-width: 22px; padding: 4px 5px; border: 0; background: transparent; color: #e4c4a7; font: inherit; font-size: 12px; cursor: pointer; }
+.root-chip button:hover:not(:disabled) { background: #3a2f26; }
+.root-chip button:disabled { opacity: .35; cursor: default; }
+.root-chip output { display: grid; place-items: center; min-width: 34px; padding: 4px 2px; color: #eee8df; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .instrument-controls details { margin-top: 4px; }
 .instrument-controls summary { padding: 4px 0; color: #d6bda6; font-size: 10px; cursor: pointer; }
 .resonator-top { display: flex; align-items: center; gap: 8px; }
@@ -302,10 +308,12 @@ details.card-output .output-options label { display: flex; align-items: center; 
 }
 .instrument-keys > button span { white-space: nowrap; font-size: 7px; }
 .instrument-keys > button[data-sharp] { background: #302720; color: #e3c7ad; }
-.instrument-keys > button[data-root] { box-shadow: inset 0 -3px #9a5a2d; }
+.instrument-keys > button { position: relative; }
+.instrument-keys > button[data-root] { background: #c97b3d; color: #211710; box-shadow: inset 0 0 0 1px #f0af65; }
+.instrument-keys > button[data-root]::after { content: "ROOT"; position: absolute; top: 1px; left: 50%; transform: translateX(-50%); padding: 0 2px; border-radius: 2px; background: #211710; color: #f0af65; font-size: 5px; font-weight: 700; letter-spacing: .04em; line-height: 1.5; pointer-events: none; }
 .instrument-keys > button:hover { outline: 1px solid #f0af65; outline-offset: -1px; }
 .instrument-keys > button[data-held], .drum-pads button[data-held] kbd { background: #f0af65; color: #241b12; }
-.instrument-options .note-readout { align-self: center; white-space: nowrap; }
+.instrument-options .note-readout { align-self: center; white-space: nowrap; min-width: 64px; }
 .note-readout { color: #d6bda6; font-size: 10px; font-variant-numeric: tabular-nums; }
 .envelope-controls { margin-top: 6px; }
 .envelope-knobs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }

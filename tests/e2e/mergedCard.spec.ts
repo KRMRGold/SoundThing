@@ -54,9 +54,10 @@ test("one merged card loops, plays pitched keys and MIDI, and feeds Sequencer + 
   expect(Math.abs(muteBox!.y - rowBoxes[0]!.y)).toBeLessThan(40);
   expect(soloBox!.y).toBeGreaterThan(muteBox!.y);
   await expect(card.locator(".card-mix")).toHaveCount(0);
-  // No MIDI text beside Hold; the C4 root readout sits there instead.
+  // No MIDI text beside Hold; root lives in its chip, last-note readout is empty until played.
   await expect(card.locator(".instrument-midi")).toHaveCount(0);
-  await expect(card.getByLabel("Last note")).toHaveText("C4 · Root note");
+  await expect(card.getByLabel("Root note", { exact: true })).toHaveText("C4");
+  await expect(card.getByLabel("Last note")).toHaveText("");
   const holdBox = await card.getByRole("combobox", { name: "Hold" }).boundingBox();
   const readoutBox = await card.getByLabel("Last note").boundingBox();
   expect(readoutBox!.x).toBeGreaterThan(holdBox!.x + holdBox!.width);
@@ -122,7 +123,7 @@ test("old project with separate sample and instrument cards loads both merged", 
   await readyCanvas(page);
   await dropAudio(page, { name: "legacy.wav", mimeType: "audio/wav", buffer: Buffer.from(tone) });
   const card = page.getByRole("article", { name: "legacy.wav", exact: true });
-  await card.getByRole("combobox", { name: "Root note" }).selectOption("48");
+  await card.getByRole("button", { name: "Play C3", exact: true }).click({ modifiers: ["Alt"] });
   await card.getByRole("slider", { name: "Attack", exact: true }).press("End");
   const download = page.waitForEvent("download");
   await projectAction(page, "Save");
@@ -160,8 +161,8 @@ test("old project with separate sample and instrument cards loads both merged", 
     await expect(cards.nth(index).getByRole("button", { name: "SYNC", exact: true })).toBeVisible();
     await expect(cards.nth(index).getByRole("slider", { name: "Attack", exact: true })).toBeVisible();
   }
-  await expect(cards.nth(1).getByRole("combobox", { name: "Root note" })).toHaveValue("48");
-  await expect(cards.nth(0).getByRole("combobox", { name: "Root note" })).toHaveValue("60");
+  await expect(cards.nth(1).getByLabel("Root note", { exact: true })).toHaveText("C3");
+  await expect(cards.nth(0).getByLabel("Root note", { exact: true })).toHaveText("C4");
   await context.close();
 });
 
