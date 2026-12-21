@@ -1343,7 +1343,14 @@ function Canvas() {
     const retries = linkRetries.current;
     return () => { for (const timer of retries.values()) window.clearTimeout(timer); retries.clear(); };
   }, []);
-  const [message, setMessage] = useState("");
+  const [message, setMessageText] = useState("");
+  const [messageSeq, setMessageSeq] = useState(0);
+  // Toasts stack (max 3, oldest drops off); each expires on its own.
+  const [toasts, setToasts] = useState<{ id: number; text: string; undoable: boolean }[]>([]);
+  const setMessage = useCallback((text: string) => {
+    setMessageText(text);
+    setMessageSeq((seq) => seq + 1);
+  }, []);
   // Idea 2: first take sets tempo. Offer state + audition click cleanup;
   // eligibility is decided when recording starts (empty transport, free
   // manual take, no count-in) so a running set is never re-clocked.
@@ -3135,11 +3142,17 @@ function Canvas() {
   const activeScene = matches.find(scene => scene.name === lastScene.current) ?? matches[0];
 
   // Status text is a transient toast, not permanent footer text.
+  // Toasts stack up to 3; undoable actions carry an Undo button.
   useEffect(() => {
-    if (!message) return;
-    const timer = window.setTimeout(() => setMessage(""), 4500);
-    return () => window.clearTimeout(timer);
-  }, [message]);
+    if (!message) { setToasts([]); return; }
+    const undoable = history.canUndo
+      && /Ctrl\+Z to undo|^Arranged:|^Lifted |^Extracted |^Picture converted|^Recorded .* movement|^Master tempo set/.test(message);
+    const id = messageSeq;
+    setToasts((current) => [...current.filter((toast) => toast.id !== id),
+      { id, text: message, undoable }].slice(-3));
+    window.setTimeout(() => setToasts((current) => current.filter((toast) => toast.id !== id)), 4500);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [message, messageSeq]);
 
   // Delete/Backspace removes the selected wire (cards keep their own
   // React Flow delete handling; this only fires with a wire selected
@@ -5834,7 +5847,7 @@ function Canvas() {
           <div className="empty-state">
             <div className="empty-icon">↳</div>
             <h1>Make a sound thing.</h1>
-            <p>Drop an audio file here or browse a sample folder.</p>
+            <p>Drop audio here, or use Add above / browse a sample folder.</p>
             <button className="toolbar-button primary" disabled={busy !== null} onClick={() => setFilesOpen(true)}>Browse files</button>
           </div>
         )}
@@ -5969,7 +5982,18 @@ function Canvas() {
             onClick={() => setDemoDismissed(true)}>×</button>
         </div>
       )}
-      {(busy ?? message) && <div className="status-toast" role="status">{busy ?? message}</div>}
+      {busy && <div className="status-toast" role="status">{busy}</div>}
+      {toasts.length > 0 && <div className="status-toasts">
+        {toasts.map((toast) => <div key={toast.id} className="status-toast" role="status">
+          <span>{toast.text}</span>
+          {toast.undoable && (historyControls === "undo" || historyControls === "both") && (
+            <button type="button" className="toast-undo" onClick={() => {
+              applyHistory("undo");
+              setToasts((current) => current.filter((entry) => entry.id !== toast.id));
+            }}>Undo</button>
+          )}
+        </div>)}
+      </div>}
       {tempoOffer && <div className="tempo-offer" role="group" aria-label="First take tempo">
         <span>First take ≈ <strong>{tempoOffer.bpm} BPM</strong> ({tempoOffer.beats} beats). Audition:</span>
         {firstTakeCandidates(tempoOffer.bpm).map((candidate) => (

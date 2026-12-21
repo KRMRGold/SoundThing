@@ -68,7 +68,9 @@ button { cursor: pointer; }
 .empty-state {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
   justify-content: center; pointer-events: none; text-align: center; padding: 24px;
+  animation: empty-state-in .45s ease both;
 }
+@keyframes empty-state-in { from { opacity: 0; } to { opacity: 1; } }
 .empty-state > * { pointer-events: auto; }
 .empty-icon {
   display: grid; place-items: center; width: 56px; height: 56px; border: 1px solid #4a3b30;
@@ -813,6 +815,16 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .blend-groups { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; max-height: 210px; overflow: auto; }
 .blend-groups fieldset { min-width: 0; margin: 0; padding: 6px; border: 1px solid var(--design-border); border-radius: 6px; }
 .blend-groups label { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+.status-toasts {
+  position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 70;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
+}
+.status-toasts .status-toast { position: static; transform: none; }
+.toast-undo {
+  pointer-events: auto; margin-left: 10px; padding: 2px 10px; border-radius: 6px;
+  border: 1px solid #a6e0c7; background: transparent; color: #a6e0c7; font: inherit; cursor: pointer;
+}
+.toast-undo:hover { background: rgba(166, 224, 199, .15); }
 .status-toast {
   position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 70;
   max-width: min(560px, calc(100vw - 32px)); padding: 8px 14px; border-radius: 9px;
@@ -842,7 +854,8 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .react-flow__controls { border: 1px solid #514338; border-radius: 8px; background: #28221d; box-shadow: 0 5px 18px rgba(0,0,0,.28); overflow: hidden; }
 .react-flow__controls-button { background-color: #302820 !important; color: #e9dfd5; fill: #e9dfd5; border-bottom: 1px solid #514338; }
 .react-flow__controls-button:hover { background-color: #49382b !important; }
-.react-flow__minimap { background-color: #28221d !important; border: 1px solid #514338; border-radius: 8px; }
+.react-flow__minimap { background-color: #28221d !important; border: 1px solid #514338; border-radius: 8px; cursor: grab; }
+.react-flow__minimap:active { cursor: grabbing; }
 .react-flow__selection { background: rgba(201, 154, 117, .16); border: 1px solid rgba(217, 173, 137, .9); }
 .react-flow__node { border-radius: 11px; }
 /* Keep measurements and wire anchors stable while switching detail levels. */
