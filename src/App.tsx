@@ -1843,6 +1843,26 @@ function Canvas() {
       ? { ...node, data: { ...node.data, effect: update(node.data.effect) } } : node));
   }, [editNodes]);
 
+  // Multi-card bypass: one editNodes call, so the whole group is a single
+  // undo step. Only bypass-capable cards (effects, modulators) change;
+  // sound/rack/Chain cards in the selection are left untouched.
+  const setCardsBypass = useCallback((ids: ReadonlySet<string>, bypass: boolean) => {
+    if (operationInProgress.current || !ids.size) return;
+    editNodes((current) => current.map((node) => {
+      if (!ids.has(node.id)) return node;
+      if (node.data.effect && node.data.effect.bypass !== bypass) {
+        return { ...node, data: { ...node.data,
+          effect: { ...node.data.effect, bypass } as EffectSettings } };
+      }
+      if (node.data.modulator && node.data.modulator.bypass !== bypass) {
+        return { ...node, data: { ...node.data,
+          modulator: { ...node.data.modulator, bypass } } };
+      }
+      return node;
+    }));
+    setMessage(`${bypass ? "Bypassed" : "Enabled"} ${ids.size} card${ids.size === 1 ? "" : "s"}.`);
+  }, [editNodes]);
+
   const beginOperation = useCallback((status: string) => {
     if (operationInProgress.current) return false;
     operationInProgress.current = true;
@@ -6391,10 +6411,31 @@ function Canvas() {
             {cardContextMenu && (() => {
               const card = nodes.find((candidate) => candidate.id === cardContextMenu.nodeId);
               if (!card) return null;
+              // Bypass targets: selected bypass-capable cards, or just the
+              // right-clicked card when it is eligible but not selected.
+              const bypassOf = (node: SoundThingNode) =>
+                node.data.effect?.bypass ?? node.data.modulator?.bypass;
+              const selectedEligible = nodes.filter((node) => node.selected
+                && (node.data.deviceParentId ?? undefined) === openDeviceId
+                && bypassOf(node) !== undefined);
+              const bypassTargets = selectedEligible.some((node) => node.id === card.id)
+                || bypassOf(card) === undefined ? selectedEligible : [card];
+              const bypassIds = new Set(bypassTargets.map((node) => node.id));
+              const allBypassed = bypassTargets.length > 0
+                && bypassTargets.every((node) => bypassOf(node));
+              const noneBypassed = bypassTargets.every((node) => !bypassOf(node));
               return <div className="card-context-menu" role="menu" aria-label={`Card menu for ${card.data.sourceName}`}
                 style={{ left: Math.max(8, Math.min(cardContextMenu.x + 8, window.innerWidth - 280)),
                   top: Math.max(8, Math.min(cardContextMenu.y + 8, window.innerHeight - 180)) }}>
                 <strong>{card.data.sourceName}</strong>
+                {bypassTargets.length > 0 && <>
+                  <button type="button" disabled={allBypassed}
+                    onClick={() => { setCardContextMenu(null); setCardsBypass(bypassIds, true); }}>
+                    Bypass selected{bypassTargets.length > 1 ? ` (${bypassTargets.length})` : ""}</button>
+                  <button type="button" disabled={noneBypassed}
+                    onClick={() => { setCardContextMenu(null); setCardsBypass(bypassIds, false); }}>
+                    Enable selected{bypassTargets.length > 1 ? ` (${bypassTargets.length})` : ""}</button>
+                </>}
                 <button type="button" onClick={() => { setCardContextMenu(null); createDevice(); }}>Create Device from selection</button>
                 {card.data.device && <>
                   <button type="button" onClick={() => { setCardContextMenu(null); openDeviceCard(card.id); }}>Open inside</button>
