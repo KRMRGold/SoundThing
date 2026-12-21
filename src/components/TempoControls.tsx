@@ -55,7 +55,7 @@ export function PlaybackTempoControl({ originalBpm, rate, minRate = minPlaybackR
     if (next !== undefined && next !== bpm) onRateChange(Math.max(minRate, Math.min(maxRate, next / originalBpm)));
   };
   return <div className="card-playback-tempo">
-    <CardKnob label="BPM" resetValue={originalBpm} min={min} max={max} step={1} value={bpm} dragRange={originalBpm} exactValue commitOnRelease
+    <CardKnob label="BPM" resetValue={originalBpm} min={min} max={max} step={1} value={bpm} dragRange={originalBpm} exactValue
       display={(value) => `${value} BPM`} onChange={changeBpm}
       renderValue={(value) => <BpmInput label="Playback BPM" min={min} max={max} value={value} onChange={changeBpm} />} />
   </div>;
@@ -64,7 +64,7 @@ export function PlaybackTempoControl({ originalBpm, rate, minRate = minPlaybackR
 export function BeatOffsetControl({ value, onChange }: { value: number; onChange: (offset: number) => void }) {
   return <div className="card-beat-offset">
     <CardKnob label="Beat Offset" min={-maxBeatOffset} max={maxBeatOffset} step={0.01} fineStep={0.001} value={value}
-      display={(offset) => `${offset > 0 ? "+" : ""}${Number(offset.toFixed(3))} beat`} exactValue commitOnRelease resetValue={0}
+      display={(offset) => `${offset > 0 ? "+" : ""}${Number(offset.toFixed(3))} beat`} exactValue resetValue={0}
       title="Drag up for later or down for earlier. Ctrl-drag to fine-tune. Double-click or press 0 to reset."
       onChange={(offset) => onChange(Number(offset.toFixed(3)))} />
   </div>;

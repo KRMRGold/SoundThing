@@ -81,7 +81,8 @@ function sameTargetShape(previous: PlayTarget, next: PlayTarget) {
   return canRetuneInstrument(previous, next);
 }
 
-export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message: string) => void) {
+export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message: string) => void,
+  onPlayed?: (cardId: string, played: { note?: number; pad?: number }) => void) {
   // Primary receiver first, then every instrument/rack reachable through
   // note wires. Each keeps its own voice bank and audio routing.
   const targets = useRef<PlayTarget[]>([]);
@@ -146,6 +147,8 @@ export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message:
     const playable = current.filter((entry) => !("rack" in entry)
       || (padIndex >= 0 && padIndex < rackPadCount(entry.rack)));
     if (!playable.length) return;
+    // Retrospective event capture: what the player played, per card.
+    for (const entry of playable) onPlayed?.(entry.id, "rack" in entry ? { pad: padIndex } : { note });
     const running = isAudioEngineRunning();
     if (!running && !keyboard && !navigator.userActivation?.hasBeenActive) return;
     const previousGeneration = generation.current;
@@ -218,7 +221,7 @@ export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message:
     } else {
       start();
     }
-  }, [busy, onError]);
+  }, [busy, onError, onPlayed]);
 
   const onMidiNote = useCallback(({ type, channel, note, velocity }: MidiNote) => {
     const key = `midi:${channel}:${note}`;

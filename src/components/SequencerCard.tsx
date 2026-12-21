@@ -14,6 +14,7 @@ import CardHeading, { CardIdentity } from "./CardHeading";
 import { patternSourcesContext } from "./PatternCard";
 import DjSyncStrip from "./DjSyncStrip";
 import EuclidControls from "./EuclidControls";
+import { midiNoteName } from "../audio/noteInputFeedback";
 
 /**
  * FL-style channel rack: each row is a drum rack, sound, or effect
@@ -106,8 +107,11 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
         {settings.rows.map((row, rowIndex) => {
           const source = names.get(row.cardId);
           const baseLabel = source ? source.name : "Missing card";
-          const occurrence = settings.rows.slice(0, rowIndex).filter((entry) => entry.cardId === row.cardId).length;
-          const label = occurrence ? `${baseLabel} ${occurrence + 1}` : baseLabel;
+          const occurrence = settings.rows.slice(0, rowIndex)
+            .filter((entry) => entry.cardId === row.cardId && entry.note === row.note && entry.pad === row.pad).length;
+          const suffix = row.pad !== undefined ? ` · Pad ${row.pad + 1}`
+            : row.note !== undefined ? ` · ${midiNoteName(row.note)}` : "";
+          const label = `${baseLabel}${suffix}${occurrence ? ` ${occurrence + 1}` : ""}`;
           const tint = source?.color ? cardColorHex[source.color] : undefined;
           const effectRow = row.effect;
           const lockParameters = (source?.parameters ?? []).filter((parameter) => parameter !== "delayTime");

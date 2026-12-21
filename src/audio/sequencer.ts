@@ -45,6 +45,10 @@ export type SequencerRow = {
   cardId: string;
   steps: boolean[];
   muted?: boolean;
+  /** Captured-event rows: trigger this MIDI note (instrument/Synth/
+   * Resonator) or this pad (drum rack) instead of root/groove. */
+  note?: number;
+  pad?: number;
   effect?: SequencerEffectRow;
   /** Euclidean generator settings for this row, kept for re-fill. */
   euclid?: EuclideanSettings;
@@ -187,10 +191,16 @@ export function normalizeSequencerSettings(value: unknown): SequencerSettings {
     const rawSteps = row.steps as unknown[];
     const effect = normalizeSequencerEffectRow(row.effect, length);
     const euclid = normalizeEuclidean(row.euclid, length);
+    const note = typeof row.note === "number" && Number.isInteger(row.note) && row.note >= 0 && row.note <= 127
+      ? row.note : undefined;
+    const pad = typeof row.pad === "number" && Number.isInteger(row.pad) && row.pad >= 0 && row.pad < 512
+      ? row.pad : undefined;
     return [{
       cardId: row.cardId,
       steps: Array.from({ length }, (_, step) => rawSteps[step] === true),
       ...(row.muted === true && { muted: true }),
+      ...(note !== undefined && pad === undefined && { note }),
+      ...(pad !== undefined && { pad }),
       ...(effect && { effect }),
       ...(euclid && { euclid }),
     }];
@@ -209,6 +219,9 @@ export function isSequencerSettings(value: unknown): value is SequencerSettings 
     && Array.isArray(row.steps) && row.steps.length === value.length
     && row.steps.every((step) => typeof step === "boolean")
     && (row.muted === undefined || typeof row.muted === "boolean")
+    && (row.note === undefined || (typeof row.note === "number" && Number.isInteger(row.note) && row.note >= 0 && row.note <= 127))
+    && (row.pad === undefined || (typeof row.pad === "number" && Number.isInteger(row.pad) && row.pad >= 0 && row.pad < 512))
+    && !(row.note !== undefined && row.pad !== undefined)
     && (row.effect === undefined || isSequencerEffectRow(row.effect, value.length as number))
     && (row.euclid === undefined || isEuclidean(row.euclid, value.length as number)));
 }

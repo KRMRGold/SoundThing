@@ -6,8 +6,9 @@ import { openSelectedAudioInputs, type OpenAudioInputs } from "../audio/audioInp
 
 type Input = "master" | "mic" | "share";
 
-export default function RecordingControl({ disabled, onRecorded, onError, onHistory }: {
+export default function RecordingControl({ disabled, onRecorded, onError, onHistory, onEvents }: {
   onHistory?: () => void;
+  onEvents?: () => void;
   disabled: boolean;
   onRecorded: (take: File) => Promise<boolean>;
   onError: (message: string) => void;
@@ -132,6 +133,10 @@ export default function RecordingControl({ disabled, onRecorded, onError, onHist
         event.currentTarget.closest("details")!.open = false;
         onHistory();
       }}>Recent audio</button>}
+      {onEvents && <button className="toolbar-button" type="button" onClick={event => {
+        event.currentTarget.closest("details")!.open = false;
+        onEvents();
+      }}>Recent events</button>}
     </div>
   </details>;
 }

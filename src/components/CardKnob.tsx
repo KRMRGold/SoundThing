@@ -39,7 +39,7 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
   onChange: (value: number) => void;
 }) {
   const reset = () => onChange(Math.max(min, Math.min(max, resetValue)));
-  const drag = useRef<{ clientY: number; startY: number; value: number; travel: number; draft?: number; altClick?: boolean } | null>(null);
+  const drag = useRef<{ clientY: number; startY: number; value: number; travel: number; draft?: number; altClick?: boolean; emitted?: number } | null>(null);
   const [draft, setDraft] = useState<number>();
   const displayedValue = draft ?? value;
   const readout = typeof display === "function" ? display(displayedValue) : display;
@@ -124,7 +124,13 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
     if (commitOnRelease) {
       active.draft = clamped;
       setDraft(clamped);
-    } else onChange(clamped);
+    } else if (clamped !== active.emitted) {
+      // Live knobs (BPM/Beat Offset) apply while dragging; skip
+      // repeats of the same snapped value so a slow drag does not
+      // re-apply (and re-render) on every pointer move.
+      active.emitted = clamped;
+      onChange(clamped);
+    }
   }
 
   function finish(event: PointerEvent<HTMLInputElement>) {

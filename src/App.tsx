@@ -163,6 +163,8 @@ import MasterMeter from "./components/MasterMeter";
 import WireEdge, { wireActions } from "./components/WireEdge";
 import MixHistoryPanel, { captureMix } from "./components/MixHistoryPanel";
 import { mixHistory } from "./audio/mixHistory";
+import EventHistoryPanel from "./components/EventHistoryPanel";
+import { clearPlayedEvents, eventsToSequencer, playedEvents, recordPlayedEvent } from "./audio/eventHistory";
 import RecordingControl from "./components/RecordingControl";
 import AudioInputsPanel from "./components/AudioInputsPanel";
 import SilenceControls from "./components/SilenceControls";
@@ -208,16 +210,17 @@ function changedPlayback(current: PlaybackSettings, next: PlaybackSettings): Par
   return Object.fromEntries(playbackFields.filter((key) => current[key] !== next[key]).map((key) => [key, next[key]]));
 }
 
-export type SynthHeldChange = { note: number; on: boolean; velocity?: number };
+export type SynthHeldChange = { note: number; on: boolean; velocity?: number; capture?: boolean };
 export const instrumentRouting = createContext<{ armedId: string | null; receiverId?: string; midiInput: boolean;
-  resonatorHeld: ReadonlyMap<string, readonly number[]>; setResonatorHeld: (id: string, notes: number[]) => void;
+  resonatorHeld: ReadonlyMap<string, readonly number[]>; setResonatorHeld: (id: string, notes: number[], captureNotes?: number[]) => void;
+  captureEvent: (cardId: string, played: { note?: number; pad?: number }) => void;
   synthHeld: ReadonlyMap<string, readonly number[]>;
   setSynthHeld: (id: string, notes: number[], changed: SynthHeldChange) => void;
   // A sound card's own piano keys also play whatever its note wires
   // reach (Synth/Resonator, through NoteEcho/devices), like keys/MIDI.
   playNoteWire: (sourceId: string, note: number, on: boolean) => void }>({
   armedId: null, midiInput: false, resonatorHeld: new Map(), setResonatorHeld: () => {},
-  synthHeld: new Map(), setSynthHeld: () => {}, playNoteWire: () => {},
+  synthHeld: new Map(), setSynthHeld: () => {}, playNoteWire: () => {}, captureEvent: () => {},
 });
 const tempoPanel = createContext<{ masterBpm: number; references: readonly BeatReference[]; labels: ReadonlyMap<string, string>;
   followerCounts: ReadonlyMap<string, number>; align: (targetId: string, referenceId: string) => void;
@@ -320,7 +323,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
     data.onSettingsChange(id, { playheads: playheads.length ? playheads : undefined });
   const patchHead = (index: number, change: Partial<ExtraPlayhead>) =>
     setPlayheads((data.playheads ?? []).map((head, i) => i === index ? { ...head, ...change } : head));
-  const { armedId, receiverId, midiInput, playNoteWire } = useContext(instrumentRouting);
+  const { armedId, receiverId, midiInput, playNoteWire, captureEvent } = useContext(instrumentRouting);
   const { masterBpm } = useContext(tempoPanel);
   const { effects, hasModulators, setOutputs, noteDestinations, setNoteOutputs } = useContext(routingControls);
   const { status: capture } = useContext(loopCaptureContext);
@@ -636,7 +639,8 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         sampleStart: data.sampleStart, sampleEnd: data.sampleEnd, fadeIn: data.fadeIn, fadeOut: data.fadeOut, fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve,
         tempoRate: cardTempoRate(data, masterBpm) }}
         onError={data.onPianoError} onChange={(changes) => data.onInstrumentChange(id, changes)}
-        onNoteWire={(note, on) => playNoteWire(id, note, on)} />}
+        onNoteWire={(note, on) => playNoteWire(id, note, on)}
+        onPlayed={(note) => captureEvent(id, { note })} />}
       </div>}
       {!empty && (effects.length > 0 || hasNotePorts) && <div className="card-utilities">
         {effects.length > 0 && <OutputPicker selfId={id} destinations={effects} outputIds={data.outputEffectIds}
@@ -767,7 +771,8 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     onChange={(settings) => data.onEffectChange(id, (current) => current.type === settings.type ? settings : current)} />;
   if (data.effect.type === "resonator") return <ResonatorCard {...ports} settings={data.effect}
     armed={armedId === id} heldNotes={resonatorHeld.get(id) ?? []}
-    onArm={() => data.onArm(id)} onHeldNotes={(notes) => setResonatorHeld(id, notes)}
+    onArm={() => data.onArm(id)} onHeldNotes={(notes) => setResonatorHeld(id, notes,
+      notes.filter((note) => !(resonatorHeld.get(id) ?? []).includes(note)))}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "resonator" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "tape") return <TapeCard {...ports} settings={data.effect}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "tape" ? { ...current, ...changes } : current)} />;
@@ -1288,17 +1293,24 @@ function Canvas() {
   const [busy, setBusy] = useState<string | null>("Restoring workspace…");
   const [hasPreviousWorkspace, setHasPreviousWorkspace] = useState(false);
   const [armedId, setArmedId] = useState<string | null>(null);
+  // Retrospective event capture: remember played notes/pads on the
+  // master clock for Record -> Recent events.
+  const captureEvent = useCallback((cardId: string, played: { note?: number; pad?: number }) => {
+    recordPlayedEvent(cardId, played, masterBeatPhase().beat);
+  }, []);
   const [resonatorHeld, setResonatorHeldState] = useState<ReadonlyMap<string, readonly number[]>>(new Map());
-  const setResonatorHeld = useCallback((id: string, notes: number[]) => {
+  const setResonatorHeld = useCallback((id: string, notes: number[], captureNotes?: number[]) => {
+    for (const note of captureNotes ?? []) captureEvent(id, { note });
     setResonatorHeldState((current) => new Map(current).set(id, notes));
     setResonatorNotes(id, notes);
-  }, []);
+  }, [captureEvent]);
   const [synthHeld, setSynthHeldState] = useState<ReadonlyMap<string, readonly number[]>>(new Map());
   const setSynthHeld = useCallback((id: string, notes: number[], changed: SynthHeldChange) => {
+    if (changed.on && changed.capture !== false) captureEvent(id, { note: changed.note });
     setSynthHeldState((current) => new Map(current).set(id, notes));
     if (changed.on) void resumeAudioEngine().then(() => synthNote(id, changed.note, changed.velocity ?? 0.9, true)).catch(() => {});
     else synthNote(id, changed.note, 0, false);
-  }, []);
+  }, [captureEvent]);
   // Piano keys on a sound card play its note-wire targets too, not just
   // the card itself: walk the wires (through NoteEcho repeats and
   // device note inputs) to every Synth/Resonator and sound the same
@@ -1537,7 +1549,7 @@ function Canvas() {
     void fitView({ nodes: selected.map((node) => ({ id: node.id })), padding: 0.15, maxZoom: 1.6, duration: 220 });
   }, [fitView]);
 
-  const { onMidiNote, onMidiPitchBend, releaseAll, setTarget, setTargets, padPage } = useInstrumentPlayer(operationInProgress, setMessage);
+  const { onMidiNote, onMidiPitchBend, releaseAll, setTarget, setTargets, padPage } = useInstrumentPlayer(operationInProgress, setMessage, captureEvent);
   const [learning, setLearning] = useState<{ id: string; action: LoopMidiAction } | null>(null);
   const learningRef = useRef<typeof learning>(null);
   const cancelMidiLearning = useCallback((id?: string) => {
@@ -2187,7 +2199,7 @@ function Canvas() {
       ? { ...node, data: { ...node.data, playing: false, patternCells: undefined } } : node));
   }, [setNodes]);
 
-  const triggerPatternEntry = useCallback((patternId: string, cardId: string, forceRoot = false): (() => void) | undefined => {
+  const triggerPatternEntry = useCallback((patternId: string, cardId: string, forceRoot = false, atNote?: number): (() => void) | undefined => {
     const target = nodesRef.current.find((node) => node.id === cardId);
     if (target?.data.device) {
       const releases = target.data.device.noteInputs
@@ -2236,13 +2248,38 @@ function Canvas() {
           .map((targetId) => ({ sourceId: node.id, targetId })));
         const ids = [cardId, ...noteLinkTargets(links, cardId)];
         const releases: (() => void)[] = [];
+        const note = atNote ?? data.instrument.rootNote;
         for (const id of ids) {
           const node = nodesRef.current.find((entry) => entry.id === id);
           const target = node?.data;
+          if (target?.effect?.type === "synth") {
+            setSynthHeldState((current) => new Map(current).set(id,
+              [...new Set([...(current.get(id) ?? []), note])].slice(-16)));
+            synthNote(id, note, 0.9, true);
+            releases.push(() => {
+              setSynthHeldState((current) => new Map(current).set(id,
+                (current.get(id) ?? []).filter((entry) => entry !== note)));
+              synthNote(id, note, 0, false);
+            });
+            continue;
+          }
+          if (target?.effect?.type === "resonator") {
+            setResonatorHeldState((current) => {
+              const next = [...new Set([...(current.get(id) ?? []), note])].slice(-8);
+              setResonatorNotes(id, next);
+              return new Map(current).set(id, next);
+            });
+            releases.push(() => setResonatorHeldState((current) => {
+              const next = (current.get(id) ?? []).filter((entry) => entry !== note);
+              setResonatorNotes(id, next);
+              return new Map(current).set(id, next);
+            }));
+            continue;
+          }
           if (!target?.sourceId) continue;
           if (target.rack) {
             const release = triggerDrumPad({ id, sourceId: target.sourceId, sampleEnd: target.sampleEnd,
-              volumeDb: target.volumeDb, rack: target.rack }, Math.max(0, data.instrument.rootNote - 36), 1);
+              volumeDb: target.volumeDb, rack: target.rack }, Math.max(0, note - 36), 1);
             if (release) releases.push(release);
             continue;
           }
@@ -2253,7 +2290,7 @@ function Canvas() {
             tempoRate: cardTempoRate(target, masterBpmRef.current) };
           const bank = openInstrumentBank(voiceTarget);
           applyModulatedVoice(bank, voiceTarget);
-          const voice = bank.noteOn(data.instrument.rootNote, 1);
+          const voice = bank.noteOn(note, 1);
           releases.push(() => {
             try { voice.release(); } catch { /* Voice may already be gone. */ }
             try { bank.dispose(); } catch { /* Bank may already be disposed. */ }
@@ -2528,12 +2565,39 @@ function Canvas() {
         .filter((release): release is () => void => Boolean(release));
       return releases.length ? () => { for (const release of releases) release(); } : undefined;
     }
+    if (row?.note !== undefined && (target?.data.effect?.type === "synth" || target?.data.effect?.type === "resonator")) {
+      const note = row.note;
+      if (target.data.effect.type === "synth") {
+        setSynthHeldState((current) => new Map(current).set(cardId,
+          [...new Set([...(current.get(cardId) ?? []), note])].slice(-16)));
+        void resumeAudioEngine().then(() => synthNote(cardId, note, 0.9, true)).catch(() => {});
+        return () => {
+          setSynthHeldState((current) => new Map(current).set(cardId,
+            (current.get(cardId) ?? []).filter((entry) => entry !== note)));
+          synthNote(cardId, note, 0, false);
+        };
+      }
+      setResonatorHeldState((current) => {
+        const next = [...new Set([...(current.get(cardId) ?? []), note])].slice(-8);
+        setResonatorNotes(cardId, next);
+        return new Map(current).set(cardId, next);
+      });
+      return () => setResonatorHeldState((current) => {
+        const next = (current.get(cardId) ?? []).filter((entry) => entry !== note);
+        setResonatorNotes(cardId, next);
+        return new Map(current).set(cardId, next);
+      });
+    }
     if (!target?.data.sourceId) return undefined;
     if (target.data.rack) {
+      if (row?.pad !== undefined) {
+        try { return triggerDrumPad({ ...target.data, id: cardId, rack: target.data.rack }, row.pad, 1); }
+        catch { return undefined; }
+      }
       if (target.data.rack.sequence) void playRackSequence(cardId, sequencerId);
       return undefined;
     }
-    if (target.data.instrument) return triggerPatternEntry(sequencerId, cardId, true);
+    if (target.data.instrument) return triggerPatternEntry(sequencerId, cardId, true, row?.note);
     return undefined;
   }, [playRackSequence, setEffectOverrides, triggerPatternEntry]);
 
@@ -2563,7 +2627,7 @@ function Canvas() {
         if (row.muted) return;
         if (!row.effect) {
           if (!row.steps[step]) return;
-          const release = triggerSequencerTarget(id, row.cardId);
+          const release = triggerSequencerTarget(id, row.cardId, row);
           if (release) run.releases.push(release);
           return;
         }
@@ -3316,6 +3380,7 @@ function Canvas() {
     };
     for (const id of starts) walk(id, 0);
     for (const target of effectTargets) {
+      if (note.type === "on" && target.id === primaryId) captureEvent(target.id, { note: note.note });
       if (target.data.effect?.type === "synth") {
         setSynthHeldState((current) => {
           const held = current.get(target.id) ?? [];
@@ -3354,7 +3419,7 @@ function Canvas() {
       sequencerMidiReleases.current.get(note.note)?.();
       sequencerMidiReleases.current.delete(note.note);
     }
-  }, [armedId, receiverId, onMidiNote, triggerSequencerTarget]);
+  }, [armedId, receiverId, onMidiNote, triggerSequencerTarget, captureEvent]);
   const midi = useMidiInput(onSequencerMidiNote, releaseAll, onLoopMidi, onMidiPitchBend, onMidiControlChange);
   // Computer keys play an armed resonator like an armed instrument
   // (E F T G Y H U J K = D#4..C5); WASD stays canvas pan.
@@ -3384,8 +3449,8 @@ function Canvas() {
       void resumeAudioEngine().catch(() => {});
       const note = 63 + index;
       for (const node of effectNodes) {
-        if (node.data.effect?.type === "synth") setSynthHeld(node.id, [...new Set([...(synthHeld.get(node.id) ?? []), note])].slice(-16), { note, on: true });
-        else setResonatorHeld(node.id, [...new Set([...(resonatorHeld.get(node.id) ?? []), note])].slice(-8));
+        if (node.data.effect?.type === "synth") setSynthHeld(node.id, [...new Set([...(synthHeld.get(node.id) ?? []), note])].slice(-16), { note, on: true, capture: node.id === primaryId });
+        else setResonatorHeld(node.id, [...new Set([...(resonatorHeld.get(node.id) ?? []), note])].slice(-8), node.id === primaryId ? [note] : undefined);
       }
     };
     const up = (event: KeyboardEvent) => {
@@ -3405,8 +3470,8 @@ function Canvas() {
     && (node.data.sequencer || node.data.effect?.type === "resonator" || node.data.effect?.type === "synth"
       || node.data.effect?.type === "noteEcho")) ? armedId : null);
   const instrumentRoutingValue = useMemo(() => ({ armedId: activeArmedId, receiverId, midiInput: midiAvailable,
-    resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld, playNoteWire }),
-    [activeArmedId, receiverId, midiAvailable, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld, playNoteWire]);
+    resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld, playNoteWire, captureEvent }),
+    [activeArmedId, receiverId, midiAvailable, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld, playNoteWire, captureEvent]);
   useEffect(() => {
     if (!midiAvailable || capturing) {
       cancelMidiLearning();
@@ -3552,7 +3617,12 @@ function Canvas() {
     const restored = entry.nodes.map((node) => {
       const old = present.get(node.id);
       const oldData = old?.data;
-      const sameAudio = oldData?.sourceId === node.data.sourceId && sameTempoClock(oldData?.tempo, node.data.tempo);
+      // Seeding/removing a free tempo (first BPM/Beat Offset turn, or
+      // undoing it) is not a clock change: keep the loop playing.
+      const tempoSeeded = (!oldData?.tempo && node.data.tempo?.sync === "off")
+        || (oldData?.tempo?.sync === "off" && !node.data.tempo);
+      const sameAudio = oldData?.sourceId === node.data.sourceId
+        && (sameTempoClock(oldData?.tempo, node.data.tempo) || tempoSeeded);
       if (oldData && oldData.rack && (!sameAudio || oldData.rack !== node.data.rack || oldData.volumeDb !== node.data.volumeDb)) {
         if (sameAudio && node.data.rack && oldData.volumeDb === node.data.volumeDb && sameRackVoiceSettings(oldData.rack, node.data.rack)) {
           updateDrumRackMix({ ...node.data, id: node.id, rack: node.data.rack });
@@ -3565,9 +3635,10 @@ function Canvas() {
       if (sameAudio && oldData) {
         const changed = changedPlayback(oldData, node.data);
         if (Object.keys(changed).length) updateSoundThingSettings(node.id, changed);
-        if (node.data.tempo && changedBeatPlacement(oldData.tempo, node.data.tempo)) {
+        if (changedBeatPlacement(oldData.tempo, node.data.tempo)) {
           cancelOverdub(node.id);
-          updateSoundThingBeatTiming(node.id, node.data, oldData.tempo, node.data.tempo);
+          updateSoundThingBeatTiming(node.id, node.data, oldData.tempo,
+            node.data.tempo ?? { ...oldData.tempo!, offsetBeats: undefined, beatOrigin: undefined });
         }
       } else if (oldData && !swapped && !(sameLoop && oldData.paused)) {
         stopSoundThing(node.id);
@@ -4279,11 +4350,14 @@ function Canvas() {
     try {
       await resumeAudioEngine();
       const current = nodesRef.current.find((entry) => entry.id === id)?.data;
-      if (current?.rack === rack && !operationInProgress.current) return triggerDrumPad({ ...current, id, rack }, index, 1);
+      if (current?.rack === rack && !operationInProgress.current) {
+        captureEvent(id, { pad: index });
+        return triggerDrumPad({ ...current, id, rack }, index, 1);
+      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not play the pad.");
     }
-  }, []);
+  }, [captureEvent]);
 
   const padsToCardRef = useRef<(id: string, position?: { x: number; y: number }) => Promise<void>>(async () => {});
   const makeNode = useCallback((stored: StoredSoundThing): SoundThingNode => {
@@ -4643,9 +4717,13 @@ function Canvas() {
     stop, stopPattern, stopRackSequence, stopSequencer, triggerPatternEntry]);
 
   const [historyView, setHistoryView] = useState<ReturnType<typeof captureMix> | null>(null);
+  const [eventView, setEventView] = useState<{ events: ReturnType<typeof playedEvents>; nowBeat: number } | null>(null);
+  const refreshEventView = useCallback(() => setEventView({ events: playedEvents(), nowBeat: masterBeatPhase().beat }), []);
   const applyWorkspace = useCallback((snapshot: WorkspaceSnapshot, audio: Map<string, PreparedAudioSource>, lazy?: Map<string, LazyAudioSource>) => {
     mixHistory.clear();
+    clearPlayedEvents();
     setHistoryView(null);
+    setEventView(null);
     for (const id of [...patternRuns.current.keys()]) stopPattern(id);
     for (const id of [...sequencerRuns.current.keys()]) stopSequencer(id);
     for (const id of [...rackRuns.current.keys()]) stopRackSequence(id);
@@ -4989,6 +5067,23 @@ function Canvas() {
       waveform: [], ...normalizePlaybackSettings({}, 0), mode: "sequencer", sequencer: { rows: [], length: 16 }, position: placeCard() });
     editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
     revealCard(node.id);
+  }, [makeNode, placeCard, editNodes, revealCard]);
+
+  const captureEventsToSequencer = useCallback((bars: number) => {
+    if (operationInProgress.current) return;
+    const captured = eventsToSequencer(playedEvents(), masterBeatPhase().beat, bars);
+    if (!captured.settings.rows.length) { setMessage("No played notes or pads in that window yet."); return; }
+    const names = new Set(nodesRef.current.map((node) => node.data.sourceName));
+    let index = 1;
+    while (names.has(index === 1 ? "Captured pattern" : `Captured pattern ${index}`)) index += 1;
+    const node = makeNode({ id: crypto.randomUUID(), sourceId: "", duration: 0,
+      sourceName: index === 1 ? "Captured pattern" : `Captured pattern ${index}`,
+      waveform: [], ...normalizePlaybackSettings({}, 0), mode: "sequencer",
+      sequencer: captured.settings, position: placeCard() });
+    editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
+    setEventView(null);
+    revealCard(node.id);
+    setMessage(`Captured ${captured.eventCount} played ${captured.eventCount === 1 ? "event" : "events"} into a Sequencer — press Play on it, paint steps to edit.`);
   }, [makeNode, placeCard, editNodes, revealCard]);
 
   const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Recorder" | "Synth" | "Shuffler" | "Granulator" | "Multitap" | "Bitcrush" | "Noisify" | "NoteEcho") => {
@@ -6777,6 +6872,10 @@ function Canvas() {
           </div>
         </div>
       )}
+      {eventView !== null && <EventHistoryPanel events={eventView.events} nowBeat={eventView.nowBeat}
+        names={new Map(nodes.map((node) => [node.id, node.data.sourceName]))}
+        refresh={refreshEventView} close={() => setEventView(null)} disabled={busy !== null}
+        onCapture={captureEventsToSequencer} />}
       {historyView !== null && <MixHistoryPanel snapshot={historyView} refresh={() => setHistoryView(captureMix())}
         close={() => setHistoryView(null)} disabled={busy !== null} onRecorded={addRecording}
         onDragFile={startFileDrag} onDragEnd={() => { folderDrag.current = null; }} />}
@@ -6831,7 +6930,7 @@ function Canvas() {
             }}>Metronome</button>
           <button type="button" className="toolbar-button click-toggle" aria-label="Recording count-in" aria-pressed={countIn}
             disabled={capturing || busy !== null} title={`${countInBars} ${countInBars === 1 ? "bar" : "bars"} before recording a new loop`} onClick={() => setCountIn(value => !value)}>Count-in</button>
-          <RecordingControl onHistory={() => setHistoryView(captureMix())} disabled={busy !== null} onRecorded={addRecording} onError={setMessage} />
+          <RecordingControl onHistory={() => setHistoryView(captureMix())} onEvents={refreshEventView} disabled={busy !== null} onRecorded={addRecording} onError={setMessage} />
           <button type="button" className="toolbar-button panic-button" title="Stop everything now: patterns, loops, held notes and effect tails"
             onClick={panic}>Panic</button>
         </div>

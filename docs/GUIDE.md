@@ -74,7 +74,7 @@ SoundThing reconnects MIDI automatically when the browser has saved permission f
 
 Repitch changes the loop's speed and pitch together, and instrument notes on the same card follow the same ratio. The card's **BPM** knob (or exact playback BPM field) is always visible; turning it while SYNC is on frees the loop, and it sets speed manually, keeping position while pitch follows speed.
 
-Turn **Beat Offset** up to move a loop later or down to move it earlier by up to half a beat. Hold **Ctrl** while dragging for finer adjustments. Double-click the knob or press **0** while focused to reset it.
+**BPM** and **Beat Offset** apply live while you drag them — the loop speeds up/slows down and shifts phase under your hand, and the whole drag is one undo step. Turn **Beat Offset** up to move a loop later or down to move it earlier by up to half a beat. Hold **Ctrl** while dragging for finer adjustments. Double-click the knob or press **0** while focused to reset it.
 
 Once a loop has tempo (SYNC pressed, or BPM/Beat Offset adjusted), a dashed beat line shows on the waveform (no Beat 1 box/flag to drag); **Beat Offset** shifts phase against the master/linked grid.
 
@@ -150,6 +150,8 @@ Add a **Sequencer** card from the toolbar. Each row is a drum rack, sound card, 
 Choose **Record → Recent audio**. SoundThing keeps up to 60 seconds of its stereo master mix in memory on browsers with AudioWorklet. It never opens the microphone for this. The view ends near the last sound and preserves rests between sounds. Switching projects or reloading clears history.
 
 The waveform stays still while you work. Scroll to zoom, drag to select, then **Preview** or drag the lower edge of the selection onto the canvas. **New Sound** adds the selection as a normal card. The initial selection covers everything available. **Capture last 30 s** appears for longer takes. **Refresh** replaces the view with the latest audio. Only audio you add to a card is saved with the project.
+
+Choose **Record → Recent events** for the notes themselves: SoundThing remembers the notes and pads you played in the last minute (piano keys, pads, computer keys, MIDI, Synth/Resonator keys; Sequencer/Chain/groove playback is not re-recorded). Pick the last **1, 2, or 4 bars**, check the row preview, and **New Sequencer** creates an editable pattern — quantized to 16ths at the master BPM, one row per card+note/pad (rows are labeled like `keys.wav · E4`, `hits.wav · Pad 2`). Paint steps, mute rows, or resize like any Sequencer. Velocity and note length are not kept; steps are on/off. Switching projects or reloading clears the memory.
 
 ## Record a live loop
 

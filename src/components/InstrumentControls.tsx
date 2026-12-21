@@ -13,13 +13,15 @@ const voiceCounts = Array.from({ length: instrumentRanges.polyphony[1] }, (_, in
 const pianoTapTime = 0.12;
 type PianoPress = { note: number; release?: () => void };
 
-export default function InstrumentControls({ target, onError, onChange, onNoteWire, previewOnly = false }: {
+export default function InstrumentControls({ target, onError, onChange, onNoteWire, onPlayed, previewOnly = false }: {
   previewOnly?: boolean;
   target: InstrumentTarget;
   onError: (message: string) => void;
   onChange: (changes: Partial<InstrumentSettings>) => void;
   // Piano presses also play this card's note-wire targets (Synth etc.).
   onNoteWire?: (note: number, on: boolean) => void;
+  // Retrospective event capture: a piano press that actually sounds.
+  onPlayed?: (note: number) => void;
 }) {
   const settings = target.instrument;
   const { last, held } = useNoteInputFeedback(target.id);
@@ -84,6 +86,7 @@ export default function InstrumentControls({ target, onError, onChange, onNoteWi
     }
     setLastPiano({ note, previousInput: last });
     if (previewOnly) { if (key === undefined) setPianoHeld([]); return; }
+    onPlayed?.(note);
     noteWire.current?.(note, true);
     if (key === undefined)
       window.setTimeout(() => noteWire.current?.(note, false), pianoTapTime * 1000);
