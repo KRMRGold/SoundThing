@@ -118,6 +118,10 @@ test("Project left, Add middle, View right; transport in bottom panel", async ({
   await expect(page.locator(".project-status")).toHaveCount(0);
   const pattern = page.getByRole("article", { name: "Chain 1" });
   await footer.getByRole("button", { name: "Play all", exact: true }).click();
+  // The grown demo now fits below the overview threshold (zoom ~0.38),
+  // so cards show as overview tiles; one Zoom In restores full cards
+  // and the Chain's own Stop button.
+  await page.getByRole("button", { name: "Zoom In", exact: true }).click();
   await expect(pattern.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
   await footer.getByRole("button", { name: "Stop all", exact: true }).click();
   await expect(pattern.getByRole("button", { name: "Play", exact: true })).toBeVisible();

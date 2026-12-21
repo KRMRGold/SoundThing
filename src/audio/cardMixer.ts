@@ -118,7 +118,7 @@ class EffectChannel implements MixerOutput {
       this.wetLimiter.attack.value = 0;
       this.wetLimiter.release.value = 0.12;
     } else if (settings.type === "ducker") {
-      this.ducker = createDucker(context, settings, onParametersChanged);
+      this.ducker = createDucker(context, settings, onParametersChanged, bpm);
       this.processor = this.ducker.gain;
     } else if (settings.type === "distortion") {
       this.distortion = createDistortion(context);
@@ -165,7 +165,7 @@ class EffectChannel implements MixerOutput {
 
   update(settings: EffectSettings, bpm: number, readSource?: ReadSource) {
     const previous = this.settings;
-    if (previous === settings && (settings.type !== "delay" || this.bpm === bpm)) return;
+    if (previous === settings && ((settings.type !== "delay" && settings.type !== "ducker") || this.bpm === bpm)) return;
     const previousBpm = this.bpm;
     const wasReady = !("buffer" in this.processor) || this.processor.buffer !== null;
     this.settings = settings;
@@ -194,7 +194,7 @@ class EffectChannel implements MixerOutput {
         apply(this.preDelay.delayTime, settings.preDelayMs / 1000, 0.012);
       }
     } else if (settings.type === "ducker" && this.ducker) {
-      this.ducker.update(settings);
+      this.ducker.update(settings, bpm);
     } else if (settings.type === "distortion" && this.distortion) {
       this.distortion.update(settings, apply);
     } else if (settings.type === "compressor" && this.compressor) {

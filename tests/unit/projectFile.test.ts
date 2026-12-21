@@ -531,6 +531,25 @@ test("format 21 stores a Ducker key independently of audio and rejects incompati
   })).rejects.toThrow("invalid control connection");
 });
 
+test("format 67 stores a rhythm Ducker and rejects it below", async () => {
+  const position = { x: 0, y: 0 };
+  const routing = {
+    filters: [],
+    duckers: [{ id: "ducker", name: "Ducker 1", position,
+      settings: { ...defaultDucker, mode: "rhythm" as const, rhythmBeats: 0.5 as const, rhythmShape: "gate" as const } }],
+    routes: [{ soundId: thing.id, filterId: "ducker" }],
+  };
+  const archive = await createProjectFile([thing], [source], 120, routing);
+  const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
+  expect(manifest.version).toBe(67);
+  expect(await readProjectFile(new File([archive], "rhythm-duck.soundthing"))).toMatchObject({ routing });
+  manifest.version = 66;
+  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
+  await expect(readProjectFile(new File([zipSync(contents)], "old-rhythm-duck.soundthing")))
+    .rejects.toThrow("Rhythm ducker requires project format 67.");
+});
+
 test("format 22 round-trips modulators and validates matching ports and editable pattern data", async () => {
   const position = { x: 0, y: 0 };
   const routing = {

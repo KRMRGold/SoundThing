@@ -51,8 +51,20 @@ export type DelaySettings = {
 export const defaultDelay: DelaySettings = { type: "delay", beats: 0.5, feedback: 35, mix: 30, bypass: false };
 export const minDuckerRelease = parameterRegistry.release.min;
 export const maxDuckerRelease = parameterRegistry.release.max;
-export type DuckerSettings = { type: "ducker"; amount: number; releaseMs: number; outputGainDb?: number; bypass: boolean };
+export const duckerModes = ["sidechain", "rhythm"] as const;
+export const duckerDivisions = [
+  { beats: 0.25, label: "1/16" }, { beats: 0.5, label: "1/8" }, { beats: 1, label: "1/4" },
+  { beats: 2, label: "1/2" }, { beats: 4, label: "1 bar" },
+] as const;
+export const duckerShapes = ["pump", "gate", "swell"] as const;
+export type DuckerSettings = { type: "ducker"; amount: number; releaseMs: number; outputGainDb?: number; bypass: boolean;
+  // Rhythm mode (format 67): internal tempo-synced ducking, no key source.
+  mode?: typeof duckerModes[number]; rhythmBeats?: typeof duckerDivisions[number]["beats"];
+  rhythmShape?: typeof duckerShapes[number] };
 export const defaultDucker: DuckerSettings = { type: "ducker", amount: 70, releaseMs: 180, bypass: false };
+export function duckerUsesRhythm(settings: DuckerSettings) {
+  return settings.mode === "rhythm" || settings.rhythmBeats !== undefined || settings.rhythmShape !== undefined;
+}
 export type EffectSettings = FilterSettings | DelaySettings | ReverbSettings | DuckerSettings | DynamicsSettings | EqSettings | ResonatorSettings | TapeSettings | RecorderSettings;
 
 export function effectParameterTarget({ type }: EffectSettings): ParameterTarget {
@@ -249,9 +261,12 @@ function isDelaySettings(value: unknown): value is DelaySettings {
 
 function isDuckerSettings(value: unknown): value is DuckerSettings {
   if (!value || typeof value !== "object") return false;
-  const { type, amount, releaseMs, outputGainDb, bypass } = value as Partial<DuckerSettings>;
+  const { type, amount, releaseMs, outputGainDb, bypass, mode, rhythmBeats, rhythmShape } = value as Partial<DuckerSettings>;
   return type === "ducker" && typeof amount === "number" && amount >= 0 && amount <= 100
-    && typeof releaseMs === "number" && releaseMs >= minDuckerRelease && releaseMs <= maxDuckerRelease && validEffectGainDb(outputGainDb) && typeof bypass === "boolean";
+    && typeof releaseMs === "number" && releaseMs >= minDuckerRelease && releaseMs <= maxDuckerRelease && validEffectGainDb(outputGainDb) && typeof bypass === "boolean"
+    && (mode === undefined || duckerModes.includes(mode))
+    && (rhythmBeats === undefined || duckerDivisions.some((division) => division.beats === rhythmBeats))
+    && (rhythmShape === undefined || duckerShapes.includes(rhythmShape));
 }
 
 function isStoredEffect<T extends EffectSettings>(value: unknown, validate: (settings: unknown) => settings is T): value is StoredEffect<T> {

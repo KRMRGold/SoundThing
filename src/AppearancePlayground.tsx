@@ -104,7 +104,7 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-compressor",name:"Compressor",data:{effect:defaultCompressor}},
   {id:"preview-limiter",name:"Limiter",data:{effect:defaultLimiter}},
   {id:"preview-eq",name:"EQ",data:{effect:{...defaultEq,bands:[{frequency:100,gainDb:5,q:0.7},{frequency:400,gainDb:-4,q:1.2},{frequency:1600,gainDb:6,q:1},{frequency:6400,gainDb:3,q:0.7}]}}},
-  {id:"preview-ducker",name:"Ducker",data:{effect:defaultDucker,controlSourceId:"preview-rack"}},
+  {id:"preview-ducker",name:"Ducker",data:{effect:{...defaultDucker,mode:"rhythm",rhythmBeats:1,rhythmShape:"pump"},controlSourceId:"preview-rack"}},
   {id:"preview-resonator",name:"Resonator",data:{effect:defaultResonator}},
   {id:"preview-tape",name:"Tape",data:{effect:defaultTape}},
   {id:"preview-recorder",name:"Recorder",data:{effect:{...defaultRecorder,tracks:defaultRecorder.tracks.map((track,i)=>i===0?{...track,peaks:Array.from({length:120},(_,at)=>at<32?0.25+0.55*Math.abs(Math.sin(at/3)):0)}:track)}}},

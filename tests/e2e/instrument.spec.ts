@@ -624,6 +624,11 @@ test("note wire layers two sound cards from one keyboard", async ({ page }) => {
   const second = page.getByRole("article", { name: "tone2.wav", exact: true });
   await expect(first).toBeVisible();
   await expect(second).toBeVisible();
+  // At fit zoom the tall merged card's Notes picker opens under the
+  // MiniMap, which intercepts the checkbox click; zoom to the card
+  // first so the picker is clear of it.
+  await first.locator(".sound-thing-heading strong").click();
+  await page.getByRole("button", { name: "Zoom selection", exact: true }).click();
   // Link first -> second through the Notes picker.
   await first.getByText(/Notes ·/).click();
   await first.getByLabel("tone2.wav", { exact: true }).check();
@@ -631,6 +636,8 @@ test("note wire layers two sound cards from one keyboard", async ({ page }) => {
   await expect(page.locator(".note-wire")).toHaveCount(1);
   await first.getByText("Notes · tone2.wav").click();
   await page.screenshot({ path: "../../your_files/soundthing-note-wires.png" });
+  // Back to fit so the second card is mounted for its Hold control.
+  await page.getByRole("button", { name: /fit view/i }).click();
   await first.getByRole("combobox", { name: "Hold" }).selectOption("loop");
   await second.getByRole("combobox", { name: "Hold" }).selectOption("loop");
   await first.getByRole("button", { name: "Arm", exact: true }).press("Enter");

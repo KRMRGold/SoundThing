@@ -276,7 +276,8 @@ test("scene loop wraps Full to Groove and can hold Full", async ({ page }) => {
   await scenes(page);
   await page.getByLabel("Loop scenes").click();
   const pads = page.locator(".live-pad");
-  const start = page.getByLabel("Loop start", { exact: true });
+  // Button role: the demo Recorder card also has a "Loop start" input.
+  const start = page.getByRole("button", { name: "Loop start", exact: true });
   await start.dragTo(pads.nth(1));
   await expect(pads.nth(1).locator(".scene-edge.start")).toHaveCount(1);
   await pads.nth(2).locator(".pad-launch").click();

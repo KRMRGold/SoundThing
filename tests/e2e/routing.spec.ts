@@ -737,6 +737,34 @@ test("a failed sidechain worklet leaves the program audio audible", async ({ pag
   await expect.poll(() => masterRms(page)).toBeGreaterThan(0.03);
 });
 
+test("a rhythm Ducker ducks at the master tempo with no sidechain source", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  const sound = await importTone(page);
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Ducker");
+  await fit(page);
+  const ducker = page.getByRole("article", { name: "Ducker 1", exact: true });
+  await ducker.getByRole("combobox", { name: "Ducker mode" }).selectOption("rhythm");
+  await ducker.getByRole("combobox", { name: "Rhythm division" }).selectOption("1");
+  await ducker.getByRole("combobox", { name: "Rhythm shape" }).selectOption("pump");
+  await expect(ducker.getByRole("combobox", { name: "Sidechain source" })).toHaveCount(0);
+  await chooseOutput(sound, "Ducker 1");
+  await ducker.getByRole("slider", { name: "Amount", exact: true }).fill("95");
+  await ducker.getByRole("slider", { name: "Release", exact: true }).fill("60");
+  await sound.getByRole("combobox", { name: "Mode", exact: true }).selectOption("loop");
+  await sound.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  // 1/4 at the default 120 BPM ducks every 0.5 s: level must swing
+  // between near-silence on the beat and full level as it recovers.
+  const samples: number[] = [];
+  for (let i = 0; i < 40; i++) {
+    samples.push(await masterRms(page));
+    await page.waitForTimeout(50);
+  }
+  expect(Math.max(...samples)).toBeGreaterThan(0.03);
+  expect(Math.min(...samples)).toBeLessThan(Math.max(...samples) * 0.35);
+  await ducker.screenshot({ path: "../../your_files/soundthing-rhythm-ducker.png" });
+});
+
 test("one live scope follows Master or the selected output while routing changes", async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto("/");

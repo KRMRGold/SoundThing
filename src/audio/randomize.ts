@@ -13,7 +13,7 @@ import type { InstrumentSettings } from "./instrumentSettings";
 import { lfoDivisions, lfoShapes, patternBars, type ModulatorSettings } from "./modulation";
 import type { PatternSettings } from "./patternCard";
 import { reverbPresets } from "./reverb";
-import { delayDivisions, filterTypes, filterUsesGain, type EffectSettings } from "./routing";
+import { delayDivisions, duckerDivisions, duckerShapes, filterTypes, filterUsesGain, type EffectSettings } from "./routing";
 import { resonatorModes } from "./resonator";
 import { normalizeRackSequence, type SequencerSettings } from "./sequencer";
 import type { SampleTempo } from "./tempo";
@@ -45,7 +45,9 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
         decay: int(rng, 40, 100), preDelayMs: int(rng, 0, 120), mix: int(rng, 15, 65),
         ...(settings.dry !== undefined && { dry: int(rng, 70, 100) }) };
     case "ducker":
-      return { ...settings, ...base, amount: int(rng, 30, 90), releaseMs: int(rng, 60, 600) };
+      return { ...settings, ...base, amount: int(rng, 30, 90), releaseMs: int(rng, 60, 600),
+        mode: rng() < 0.5 ? "rhythm" : "sidechain",
+        rhythmBeats: pick(rng, duckerDivisions).beats, rhythmShape: pick(rng, duckerShapes) };
     case "distortion":
       return { ...settings, ...base, drive: int(rng, 2, 28),
         tone: Math.round(logRange(rng, 800, 16_000) / 100) * 100,
