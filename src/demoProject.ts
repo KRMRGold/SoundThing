@@ -286,13 +286,19 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
         deviceParentId: "demo-device",
         settings: { ...defaultGranulator, pitch: 12, density: 18, mix: 40 } }],
       // Tape warms/wows the hats; try Stop for a tape-stop glide.
-      tapes: [{ id: "demo-tape", name: "Tape 1", position: { x: col(2), y: rowY[1] }, color: "amber",
+      // One grid step below the row: the arp card above it is taller
+      // than the row gap (multi-playhead row), so rowY[1] overlapped it.
+      tapes: [{ id: "demo-tape", name: "Tape 1", position: { x: col(2), y: 1080 }, color: "amber",
         settings: { ...defaultTape, wow: 30, warmth: 45, mix: 55 } }],
-      // Shuffler rearranges the arp bar, same seed every bar.
-      shufflers: [{ id: "demo-shuffler", name: "Shuffler 1", position: { x: col(4), y: 1440 }, color: "pink",
+      // Shuffler rearranges the arp bar, same seed every bar. It sits
+      // in the open space under the Dream Pluck device, beside the
+      // arp it processes — under the drum rack (the old spot) it was
+      // buried inside the rack, which is far taller than a row gap.
+      shufflers: [{ id: "demo-shuffler", name: "Shuffler 1", position: { x: col(3), y: 480 }, color: "pink",
         settings: { ...defaultShuffler, division: 8, chance: 55, reverse: 20, seed: 7, mix: 60 } }],
-      // Hats excite an A-minor resonator chord under the LFO.
-      resonators: [{ id: "demo-resonator", name: "Resonator 1", position: { x: col(3), y: 1440 }, color: "purple",
+      // Hats excite an A-minor resonator chord under the LFO (nudged
+      // one grid step down: the LFO card ends just past the row line).
+      resonators: [{ id: "demo-resonator", name: "Resonator 1", position: { x: col(3), y: 1560 }, color: "purple",
         settings: { ...defaultResonator } }],
       // Empty OP-1-style deck: the arp is wired in, ready to record
       // onto track 1, scrub, overdub with feedback, and lift regions.
