@@ -715,11 +715,15 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .clip-indicator[data-clipped="true"] { background: #8e3c2d; border-color: #ec927e; color: #fff1e8; }
 .clip-indicator:disabled { cursor: default; }
 .master-limiter-ceiling { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
-.master-limiter-ceiling output { min-width: 34px; font-variant-numeric: tabular-nums; }
+/* The two limiter dB readouts sit right beside each other: ceiling is
+   right-aligned and reduction left-aligned in boxes exactly as wide as
+   their widest values ("-12 dB" / "-99.9 dB"), so numbers grow into
+   reserved room and nothing in the footer shifts. */
+.master-limiter-ceiling output { width: 6ch; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .master-limiter-toggle { min-width: 58px; flex-shrink: 0; }
 .master-limiter-toggle[aria-pressed="true"] { color: #c3e2cc; border-color: #66826d; background: #25342a; }
 .master-limiter-ceiling .range-slider { width: 54px; }
-.master-limiter-reduction { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.master-limiter-reduction { width: 8ch; text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .master-limiter-reduction[data-active="false"] { visibility: hidden; }
 .master-eq-wrap { position: relative; display: inline-flex; flex-shrink: 0; }
 .master-eq-toggle { min-width: 40px; flex-shrink: 0; }

@@ -178,6 +178,28 @@ test("master limiter toggle does not shift the footer; volume dB readable", asyn
   await expect(footer.locator(".master-volume output")).toHaveText("-3.5 dB");
   const outputBox = await footer.locator(".master-volume output").boundingBox();
   expect(outputBox && outputBox.width).toBeGreaterThan(30);
+  // The ceiling and reduction dB readouts sit right beside each other,
+  // each reserving exactly its widest value, so growing the ceiling
+  // number to -12 dB shifts neither readout nor what follows.
+  const ceilingOutput = footer.locator(".master-limiter-ceiling output");
+  const scope = footer.getByRole("button", { name: "Live scope" });
+  const pairBefore = {
+    ceiling: await ceilingOutput.boundingBox(),
+    reduction: await reduction.boundingBox(),
+    scope: await scope.boundingBox(),
+  };
+  expect(pairBefore.reduction!.x - (pairBefore.ceiling!.x + pairBefore.ceiling!.width)).toBeLessThanOrEqual(4);
+  await footer.getByLabel("Master limiter ceiling").fill("-12");
+  await expect(ceilingOutput).toHaveText("-12 dB");
+  const pairAfter = {
+    ceiling: await ceilingOutput.boundingBox(),
+    reduction: await reduction.boundingBox(),
+    scope: await scope.boundingBox(),
+  };
+  for (const key of ["ceiling", "reduction", "scope"] as const) {
+    expect(Math.abs(pairAfter[key]!.x - pairBefore[key]!.x)).toBeLessThan(1);
+    expect(Math.abs(pairAfter[key]!.width - pairBefore[key]!.width)).toBeLessThan(1);
+  }
 });
 
 test("playground icon is centered in its button", async ({ page }) => {
