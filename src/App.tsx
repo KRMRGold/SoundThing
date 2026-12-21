@@ -5591,7 +5591,7 @@ function Canvas() {
       </div>}
       {!demoDismissed && nodes.some((node) => node.id.startsWith("demo-")) && (
         <div className="demo-banner" role="note">
-          <span>Demo project — press ▶ Play for the full mix, or open Scenes and launch Intro: it auto-advances Intro → Groove → Full every 2 bars (nested Chain, then hats, then Sequencer + drums). Drag the Crossfader, arm Demo pluck and play its keys (or press Make synth on it), try the arp card's second playhead (Heads 2/4), arm the Resonator (hats ring its chord) and hold MIDI notes, or press ● Rec on the Recorder to tape the arp, scrub it, and Lift a region. Edit anything to make it yours.</span>
+          <span>Demo project — press ▶ Play for the full mix or launch Intro in Scenes.</span>
           <button type="button" className="toolbar-button" onClick={() => {
             editNodes((current) => current.filter((node) => !node.id.startsWith("demo-")));
             setScenes((current) => current.filter((scene) =>

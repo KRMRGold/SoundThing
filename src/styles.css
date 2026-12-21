@@ -1534,6 +1534,10 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .shortcuts-list dt { font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .shortcuts-list dd { margin: 0; opacity: 0.85; }
 .app-shell:has(.live-strip) .demo-banner { visibility: hidden; }
+.demo-banner .toolbar-button { flex: none; }
+@media (max-width: 700px) {
+  .app-shell .demo-banner { width: calc(100vw - 24px); bottom: 80px; border-radius: 10px; font-size: 11px; }
+}
 .demo-banner { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); z-index: 55; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); border: 1px solid var(--design-border, #4a4038); border-radius: 999px; background: var(--design-panel, #211c18); color: var(--design-text, #e8ddd2); padding: 7px 8px 7px 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); font-size: 13px; }
 
 /* Drum rack A1 layout: pads left, ADSR + pad controls right, groove bottom. */

@@ -48,6 +48,13 @@ test("mixed performance survives portable save and reopen", async ({ page, brows
   await open(page, (await (await download).path())!);
   await page.getByRole("button", { name: "Play all", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeGreaterThan(.001);
+  const profiler = process.env.PROFILE_MIX ? await page.context().newCDPSession(page) : null;
+  if (profiler) {
+    await profiler.send("Profiler.enable");
+    await profiler.send("Profiler.start");
+    await profiler.send("Performance.enable");
+  }
+  const baseline = await profiler?.send("Performance.getMetrics");
   const metrics = await page.evaluate(async () => {
     const path = "/src/audio/cardMixer.ts";
     const { synthNote, getRecorderEngine } = await import(path);
@@ -70,6 +77,15 @@ test("mixed performance survives portable save and reopen", async ({ page, brows
     return { fps: frames * 1000 / (last - start), worst, silent, frames };
   });
   console.log("Mixed playback", metrics);
+  if (profiler && baseline) {
+    const { metrics: after } = await profiler.send("Performance.getMetrics");
+    const { profile } = await profiler.send("Profiler.stop");
+    console.log("Main thread", after.filter(m => ["TaskDuration","LayoutDuration","RecalcStyleDuration","ScriptDuration"].includes(m.name))
+      .map(m => [m.name, m.value - baseline.metrics.find(b => b.name === m.name)!.value]));
+    console.log("CPU samples", profile.nodes.sort((a,b) => (b.hitCount ?? 0) - (a.hitCount ?? 0)).slice(0,10)
+      .map(n => [n.callFrame.functionName, n.hitCount, n.callFrame.url.split("/").at(-1)?.split("?")[0]]));
+    await profiler.detach();
+  }
   expect(metrics.silent).toBeLessThan(metrics.frames / 2);
   await page.getByRole("button", { name: "Stop all" }).click();
   // Save immediately after Stop. The app must wait for both final blocks.
@@ -103,5 +119,27 @@ test("mixed performance survives portable save and reopen", async ({ page, brows
     await expect.poll(() => fresh.evaluate(() => window.__soundthingTest!.rms())).toBeGreaterThan(.001);
     await expect.poll(() => fresh.evaluate(() => window.__soundthingTest!.inspectEngine().playing
       .find(v => v.id === "demo-arp")?.settings.playheads?.length), { timeout: 12000 }).toBe(3);
+    await fresh.getByRole("button", { name: "Stop all" }).click();
+    const counts = () => fresh.evaluate(async () => {
+      const path = "/src/audio/cardMixer.ts";
+      return (await import(path)).inspectMixerCounts();
+    });
+    const loaded = await counts();
+    expect(loaded.effects).toBeGreaterThanOrEqual(6);
+    await fresh.locator(".react-flow__pane").click({ position: { x: 10, y: 10 } });
+    for (let cycle = 0; cycle < 3; cycle++) {
+      await fresh.keyboard.press("Control+a");
+      await fresh.keyboard.press("Delete");
+      const empty = { effects: 0, channels: 0, controls: 0, taps: 0, destinations: 0 };
+      await expect.poll(counts).toEqual(empty);
+      await fresh.keyboard.press("Control+z");
+      await expect.poll(async () => (await counts()).effects).toBe(loaded.effects);
+      await fresh.keyboard.press("Control+Shift+z");
+      await expect.poll(counts).toEqual(empty);
+      await fresh.keyboard.press("Control+z");
+      await expect.poll(async () => (await counts()).effects).toBe(loaded.effects);
+    }
+    await fresh.getByRole("button", { name: "Play all", exact: true }).click();
+    await expect.poll(() => fresh.evaluate(() => window.__soundthingTest!.rms())).toBeGreaterThan(.001);
   } finally { await fresh.close(); }
 });

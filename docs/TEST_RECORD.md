@@ -2,9 +2,13 @@
 
 ## Candidate 0.207.2
 
+- Follow-up in headless Brave caught an InvalidAccessError when removing Tape and Recorder. After fixing worklet teardown, three delete/undo/redo/undo cycles cleared all tracked mixer counts on deletion, restored the effect count on undo and played audio after recovery. This checks mixer ownership only, not heap retention.
+- Set PROFILE_MIX=1 for Chromium profiling. The development server run averaged 8.3 FPS with a 372 ms worst frame and 0 silent readings in 42 samples. Including stop, script took 4.49 s, style recalculation 0.85 s and layout 0.024 s. Compare production rendering before changing the audio engine.
+- Six more Brave checks passed covering zoom, overview playback, offscreen playheads, card history, overdub history and demo clearing. Headless Firefox 159 with autoplay allowed produced master signal and stopped with zero active voices. The shortened demo banner measured 52 px high without horizontal overflow.
+
 - TypeScript, 214 unit tests and production build passed. Vite warns about chunk size. Eleven focused Brave checks passed, including Multiply, extraction, Recorder playback and erasure, pinning after capture, effect locks, synth, Resonator, playheads, first-take tempo, tape and timing links.
 - The mixed test first exposed missing decoded Recorder tracks after reopening. A stronger archive check exposed missing playheads. After both fixes the mixed test passed with immediate Save after Stop, distinct recorded sources, a fresh browser context, restored deck samples, saved pins, overdub metadata and four active arp heads.
-- Run `npx playwright test mixedPerformance.spec --workers=1` with the configured Chromium executable. The five-second headless Brave measurement used two decks, a six-note synth chord, the demo arrangement and effects. Final run averaged 9.0 FPS with a 340 ms worst frame and no silent master readings in 45 samples. Frame sampling cannot rule out short audio glitches. Profile rendering separately on real hardware. No browser matrix, physical inputs or full E2E run in this pass. Browser warnings included ResizeObserver and React Flow attribution.
+- Run `npx playwright test mixedPerformance.spec --workers=1` with the configured Chromium executable. The five-second headless Brave measurement used two decks, a six-note synth chord, the demo arrangement and effects. Earlier run averaged 9.0 FPS with a 340 ms worst frame and no silent master readings in 45 samples. Frame sampling cannot rule out short audio glitches. Profile rendering separately on real hardware. No browser matrix, physical inputs or full E2E run in this pass. Browser warnings included ResizeObserver and React Flow attribution.
 
 ## Candidate 0.197.0
 

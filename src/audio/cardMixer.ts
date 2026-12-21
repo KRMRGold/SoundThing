@@ -468,7 +468,8 @@ class EffectChannel implements MixerOutput {
   dispose() {
     this.disposeCreative();
     this.input.disconnect();
-    this.processor.disconnect();
+    // Tape and Recorder own their input and detach specific worklet connections on disposal.
+    if (!this.tape && !this.recorder) this.processor.disconnect();
     this.standardFilterWet?.disconnect();
     this.feedback?.disconnect();
     this.preDelay?.disconnect();
@@ -488,6 +489,11 @@ class EffectChannel implements MixerOutput {
 }
 
 class CardMixer {
+  counts() {
+    return { effects: this.effects.size, channels: this.channels.size, taps: this.captures.size,
+      controls: this.controlConnections.size, destinations: this.destinations.size };
+  }
+
   private readonly channels = new Map<string, SoundChannel>();
   private mix: ReadonlyMap<string, LiveMix> = new Map();
   private soloActive = false;
@@ -872,6 +878,10 @@ export function setResonatorNotes(id: string, notes: readonly number[]) {
 
 export function synthNote(id: string, note: number, velocity: number, on: boolean) {
   mixers.get(Tone.getContext().rawContext as BaseAudioContext)?.synthNote(id, note, velocity, on);
+}
+
+export function inspectMixerCounts() {
+  return mixers.get(Tone.getContext().rawContext as BaseAudioContext)?.counts();
 }
 
 export function getRecorderEngine(id: string) {
