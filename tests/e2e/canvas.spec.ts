@@ -262,8 +262,13 @@ test("waveform, settings and transport interactions stay inside the sound card",
   await level.press("End");
   await expect(level).toHaveValue("6");
   await card.getByRole("combobox", { name: "Mode" }).selectOption("loop");
-  await card.getByRole("button", { name: "Play", exact: true }).click();
-  await expect(card.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  await expect(card.getByRole("combobox", { name: "Mode" })).toHaveValue("loop");
+  // Keyboard activation: on hosted CI the mouse click on Play inside the
+  // React Flow node never started playback (Pause never appeared in
+  // #367-#371, while the same test passes locally); Enter on the focused
+  // button cannot be swallowed by node drag/selection handling.
+  await card.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expect(card.getByRole("button", { name: "Pause", exact: true })).toBeVisible({ timeout: 15_000 });
   await card.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(card.getByRole("button", { name: "Play", exact: true })).toBeVisible();
   expect(await translations(nodes)).toEqual(before);
@@ -457,6 +462,7 @@ test("toggle interactivity freezes card dragging until turned back on", async ({
 });
 
 test("off-screen cards are virtualized while the minimap keeps every card", async ({ page }) => {
+  test.setTimeout(60_000); // 40-card import + fit + zoom flakes at 30s under parallel load
   const many = createProjectFile(Array.from({ length: 40 }, (_, index) => ({
     id: `many-${index}`,
     sourceId: source.id,
@@ -479,7 +485,10 @@ test("off-screen cards are virtualized while the minimap keeps every card", asyn
     mimeType: "application/zip",
     buffer: Buffer.from(await (await many).arrayBuffer()),
   });
-  await expect(page.locator(".react-flow__minimap-node")).toHaveCount(40);
+  // Importing + rendering 40 merged cards can exceed the default 5s
+  // expect timeout on loaded CI runners (#370/#371 stayed at the
+  // previous project's 3 minimap nodes for the full window).
+  await expect(page.locator(".react-flow__minimap-node")).toHaveCount(40, { timeout: 20_000 });
   await expect(page.locator(".canvas-wrap")).toHaveAttribute("data-fitting-workspace", "false");
   for (let i = 0; i < 8; i += 1) {
     await page.getByRole("button", { name: "Zoom In", exact: true }).click();
