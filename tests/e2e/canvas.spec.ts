@@ -267,22 +267,47 @@ test("waveform, settings and transport interactions stay inside the sound card",
   // React Flow node never started playback (Pause never appeared in
   // #367-#371, while the same test passes locally); Enter on the focused
   // button cannot be swallowed by node drag/selection handling.
+  // Record activation/toast/engine history around Play: hosted CI fails
+  // here deterministically (no toast/inert/overview at +15s, source
+  // decoded, engine empty, audio running in #384) while local runs pass,
+  // and the toast auto-clears after 4.5s, so a late snapshot misses it.
+  await page.evaluate(() => {
+    const log: Record<string, unknown>[] = [];
+    (window as unknown as { __playDiag: typeof log }).__playDiag = log;
+    const started = performance.now();
+    const stamp = () => Math.round(performance.now() - started);
+    for (const type of ["click", "keydown", "focusin"]) {
+      document.addEventListener(type, (event) => {
+        const target = event.target as HTMLElement;
+        log.push({ t: stamp(), type, key: (event as KeyboardEvent).key,
+          target: `${target.tagName}.${target.className}:${target.textContent?.slice(0, 40)}` });
+      }, true);
+    }
+    let lastToast: string | null = null;
+    let lastState = "";
+    window.setInterval(() => {
+      const toast = document.querySelector(".status-toast")?.textContent ?? null;
+      if (toast !== lastToast) { lastToast = toast; log.push({ t: stamp(), toast }); }
+      const engine = window.__soundthingTest?.inspectEngine();
+      const state = JSON.stringify({
+        playing: engine?.playing.map((entry) => entry.id),
+        paused: engine?.paused, synced: engine?.synced.length,
+        transport: document.querySelector(".react-flow__node .transport-strip button")?.textContent,
+        audio: window.__soundthingTest?.context.state,
+      });
+      if (state !== lastState) { lastState = state; log.push({ t: stamp(), state: JSON.parse(state) }); }
+    }, 50);
+  });
   await card.getByRole("button", { name: "Play", exact: true }).press("Enter");
   try {
     await expect(card.getByRole("button", { name: "Pause", exact: true })).toBeVisible({ timeout: 15_000 });
   } catch {
-    // Hosted CI fails here deterministically while local runs pass; name
-    // the actual state (busy toast, engine, overview, zoom) in the
-    // failure instead of a bare "Pause not found".
     const diagnostic = await page.evaluate(() => ({
-      toast: document.querySelector(".status-toast")?.textContent ?? null,
+      log: (window as unknown as { __playDiag?: unknown }).__playDiag ?? null,
       inert: document.querySelector(".react-flow")?.hasAttribute("inert") ?? null,
       overviewTiles: document.querySelectorAll(".card-overview").length,
       viewport: (document.querySelector(".react-flow__viewport") as HTMLElement | null)?.style.transform ?? null,
-      transport: [...document.querySelectorAll(".react-flow__node .transport-strip button")]
-        .map((button) => button.textContent),
       engine: window.__soundthingTest?.inspectEngine() ?? null,
-      audioState: window.__soundthingTest?.context.state ?? null,
       sampleRate: window.__soundthingTest?.context.sampleRate ?? null,
     }));
     throw new Error(`Play did not start playback: ${JSON.stringify(diagnostic)}`);
