@@ -160,8 +160,10 @@ Once the take starts looping, the same button becomes **Overdub**. Each press ar
 1. Set a sound card to **Loop**. Playback can be stopped or running. In the transport strip **From** menu, choose a named sound card or drum rack to record just that card. **Other cards** captures the rest of the canvas together. **Mic / audio input** records a connected input.
 2. Click **● Rec**. If stopped, playback starts first. The next loop boundary begins a single recording pass. Stop cancels the take. The card shows when it is armed, when it is recording one loop, and when the layer is added. Card inputs capture audio before filter routing. Deleting the selected input card during the take cancels it.
 3. The loop shows how many layers you added. Click **Undo last layer** to remove the latest layer while the loop keeps playing. Repeat to step back through earlier layers. The toolbar undo and redo can also reverse those edits in the current session.
+4. **Layer combine** chooses how the next pass merges: **Add** stacks it on top; **Multiply ×2** doubles the loop, keeping the first copy as-is and putting the layer on the second; **Replace** swaps the loop audio for the pass; **Punch** replaces only where the input is actually playing (envelope-gated punch-in); **Feedback decay** fades the old loop to 70% under each new pass, Frippertronics-style.
+5. **Extract layer** spawns the last recorded layer as its own looping card beside the original, which keeps the layer too — undo on the original still removes it there. Layers recorded before 0.207 extract as current-minus-previous.
 
-Saved projects keep the overdub history in archive format 7 or newer.
+Saved projects keep the overdub history in archive format 7 or newer; layer combine modes and extractable raw layers use format 70.
 
 ## Control a loop with MIDI
 

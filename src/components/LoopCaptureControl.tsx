@@ -3,7 +3,7 @@ import { createRecordingMonitor, type RecordingPreviewSource } from "../audio/re
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { loopCaptureContext } from "./loopCaptureContext";
 import type { CaptureStatus } from "./useLoopCapture";
-import { isOverdubSource, type OverdubSource } from "../audio/overdub";
+import { isOverdubMode, isOverdubSource, overdubModeLabels, overdubModes, type OverdubMode, type OverdubSource } from "../audio/overdub";
 import { defaultBlankLoop, isBlankLoopSettings, loopBarCounts, type BlankLoopSettings } from "../audio/loopRecordingSettings";
 import type { LoopMidiBindings } from "../audio/loopMidi";
 import LoopMidiControl, { loopMidiContext } from "./LoopMidiControl";
@@ -97,9 +97,10 @@ function InputLevel({ id, card, preview }: { id: string; card?: string; preview?
   return <meter ref={ref} min={0} max={1} aria-label="Recording input level" title="Incoming audio level" />;
 }
 
-export function OverdubControl({ id, loop, playing, layerCount, source = "otherCards", onSourceChange, onRecord, onUndo }: {
-  id: string; loop: boolean; playing: boolean; layerCount: number; source?: OverdubSource;
-  onSourceChange: (source: OverdubSource) => void; onRecord: () => void; onUndo: () => void;
+export function OverdubControl({ id, loop, playing, layerCount, source = "otherCards", mode = "add", onSourceChange, onModeChange, onRecord, onUndo, onExtract }: {
+  id: string; loop: boolean; playing: boolean; layerCount: number; source?: OverdubSource; mode?: OverdubMode;
+  onSourceChange: (source: OverdubSource) => void; onModeChange?: (mode: OverdubMode) => void;
+  onRecord: () => void; onUndo: () => void; onExtract?: () => void;
 }) {
   const { status, inputs, notice } = useContext(loopCaptureContext);
   const hintId = useId();
@@ -136,8 +137,18 @@ export function OverdubControl({ id, loop, playing, layerCount, source = "otherC
     <div className="transport-strip-note">
       {loop && (selected || capture?.preview) && <InputLevel id={id} card={selected?.id} preview={capture?.preview} />}
       <small id={hintId} className="overdub-hint" role={notice?.cardId === id ? "status" : undefined}>{hint}</small>
+      <label className="overdub-source">Layer combine
+        <select aria-label="Layer combine" title="How the next pass combines: Add stacks, Multiply ×2 doubles the loop with the layer on the second copy, Replace swaps the loop audio, Punch replaces only where the input plays, Feedback decay fades the old loop to 70% under each pass"
+          disabled={status !== null} value={mode} onChange={(event) => {
+            if (isOverdubMode(event.target.value)) onModeChange?.(event.target.value);
+          }}>
+          {overdubModes.map((entry) => <option key={entry} value={entry}>{overdubModeLabels[entry]}</option>)}
+        </select>
+      </label>
       {layerCount > 0 && <span className="overdub-history">
         <span role="status">{layerCount} {layerCount === 1 ? "layer" : "layers"}</span>
+        {onExtract && <button type="button" className="card-action" disabled={status !== null}
+          title="Spawn the last recorded layer as its own card; this loop keeps it too" onClick={onExtract}>Extract layer</button>}
         <button type="button" className="card-action" disabled={status !== null} onClick={onUndo}>Undo last layer</button>
       </span>}
     </div>

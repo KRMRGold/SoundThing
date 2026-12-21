@@ -13,6 +13,7 @@ export function referencedSourceIds(soundThings: readonly SourceReference[], rou
     for (const part of thing.parts ?? []) if (part?.sourceId) ids.add(part.sourceId);
     for (const version of thing.overdubs ?? []) {
       ids.add(version.sourceId);
+      if (version.layerSourceId) ids.add(version.layerSourceId);
       for (const part of version.parts ?? []) ids.add(part.sourceId);
     }
     for (const sample of Object.values(thing.rack?.samples ?? {})) {
@@ -33,7 +34,10 @@ export function remapSources<T extends SourceReference>(thing: T, ids: ReadonlyM
     ...thing,
     sourceId: ids.get(thing.sourceId) ?? thing.sourceId,
     ...(thing.parts && { parts: thing.parts.map((part) => ({ ...part, sourceId: ids.get(part.sourceId) ?? part.sourceId })) }),
-    ...(thing.overdubs && { overdubs: thing.overdubs.map((version) => remapSources(version, ids)) }),
+    ...(thing.overdubs && { overdubs: thing.overdubs.map((version) => ({
+      ...remapSources(version, ids),
+      ...(version.layerSourceId && { layerSourceId: ids.get(version.layerSourceId) ?? version.layerSourceId }),
+    })) }),
     ...(thing.creation?.staged && { creation: { ...thing.creation, staged: { ...thing.creation.staged,
       sourceId: ids.get(thing.creation.staged.sourceId) ?? thing.creation.staged.sourceId } } }),
     ...(thing.rack?.samples && { rack: { ...thing.rack, samples: Object.fromEntries(

@@ -79,7 +79,7 @@ import { largeAudioSize } from "./audio/importSize";
 import { maxCardRate, maxLoopCrossfadeMs, maxPlaybackRate, minCardRate, minPlaybackRate, normalizeSampleFades, type SampleFades } from "./audio/playback";
 import { prepareLoopBuffer } from "./audio/loopBuffer";
 import { defaultPlayhead, maxExtraPlayheads, playheadColors, type ExtraPlayhead } from "./audio/playheads";
-import { maxOverdubs, renderOverdub, type OverdubSource, type OverdubVersion } from "./audio/overdub";
+import { extractLayerDifference, maxOverdubs, renderOverdub, type OverdubMode, type OverdubSource, type OverdubVersion } from "./audio/overdub";
 import { allLoopMidiActions, loopMidiActions, midiTriggerKey, recordMidiActions, type LoopMidiAction, type LoopMidiBindings, type MidiTrigger } from "./audio/loopMidi";
 import { defaultBlankLoop, type BlankLoopSettings } from "./audio/loopRecordingSettings";
 import { configureCardMixer, setResonatorNotes, synthNote } from "./audio/cardMixer";
@@ -203,6 +203,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   parts?: AudioRegion[];
   overdubs?: OverdubVersion[];
   overdubSource?: OverdubSource;
+  overdubMode?: OverdubMode;
   midiBindings?: LoopMidiBindings;
   loopRecording?: BlankLoopSettings;
   pattern?: PatternSettings;
@@ -226,6 +227,8 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onUndoOverdub: (id: string) => void;
   onOverdub: (id: string) => void;
   onOverdubSource: (id: string, source: OverdubSource) => void;
+  onOverdubMode?: (id: string, mode: OverdubMode) => void;
+  onExtractLayer?: (id: string) => void;
   onLoopRecordingChange: (id: string, settings: BlankLoopSettings) => void;
   onDuplicate: (id: string, keepSettings?: boolean) => void;
   onCreateInstrument: (id: string) => void;
@@ -678,8 +681,10 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             </select>
           </label>
           <OverdubControl id={id} loop={data.loop} playing={data.playing} layerCount={data.overdubs?.length ?? 0}
-            source={data.overdubSource} onSourceChange={(source) => data.onOverdubSource(id, source)}
-            onRecord={() => data.onOverdub(id)} onUndo={() => data.onUndoOverdub(id)} />
+            source={data.overdubSource} mode={data.overdubMode} onSourceChange={(source) => data.onOverdubSource(id, source)}
+            onModeChange={(mode) => data.onOverdubMode?.(id, mode)}
+            onRecord={() => data.onOverdub(id)} onUndo={() => data.onUndoOverdub(id)}
+            onExtract={() => data.onExtractLayer?.(id)} />
           <DjSyncStrip sync={data.tempo?.sync === "repitch" ? { quantize: data.tempo.quantize === "beat" ? "beat" : "bar" } : undefined}
             disabled={!data.loop} title={data.loop ? undefined : "Set Mode to Loop for DJ sync"}
             onChange={(djSync) => data.onTempoChange(id, djSync
@@ -1019,6 +1024,7 @@ function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.parts && !node.data.rack && !node.data.pattern && !node.data.sequencer && { parts: node.data.parts }),
     ...(node.data.overdubs && !node.data.rack && !node.data.pattern && !node.data.sequencer && { overdubs: node.data.overdubs }),
     ...(node.data.overdubSource && { overdubSource: node.data.overdubSource }),
+    ...(node.data.overdubMode && node.data.overdubMode !== "add" && { overdubMode: node.data.overdubMode }),
     ...(node.data.midiBindings && { midiBindings: node.data.midiBindings }),
     ...(node.data.loopRecording && { loopRecording: node.data.loopRecording }),
     ...(!node.data.sourceId && !node.data.pattern && !node.data.sequencer && normalizeCreationState(node.data.creation)
@@ -1891,19 +1897,29 @@ function Canvas() {
           setMessage("The loop changed during the overdub. Start another pass when it is playing.");
           return true;
         }
-        const blob = renderOverdub(base, take.channels, before.sampleStart, before.sampleEnd);
-        if (!blob) return "No audio captured. Play or check the selected input.";
-        const audio = await manageAudio(blob, "Overdub.wav");
+        const mode = before.overdubMode ?? "add";
+        const rendered = renderOverdub(base, take.channels, before.sampleStart, before.sampleEnd, mode);
+        if (!rendered) return "No audio captured. Play or check the selected input.";
+        const audio = await manageAudio(rendered.mix, "Overdub.wav");
         if (!audio) return false;
+        const layerAudio = await manageAudio(rendered.layer, "Overdub layer.wav");
+        if (!layerAudio) return false;
         const current = nodesRef.current.find((node) => node.id === id)?.data;
         await ensureAudioSource(audio.sourceId);
         if (!current || !take.valid() || !swapLoopAudio(id, audio.sourceId, current)) {
           setMessage("The loop changed before the overdub could be added.");
           return true;
         }
-        const overdubs = [...(before.overdubs ?? []), { sourceId: before.sourceId, parts: before.parts }].slice(-maxOverdubs);
+        const overdubs = [...(before.overdubs ?? []), {
+          sourceId: before.sourceId, parts: before.parts, layerSourceId: layerAudio.sourceId,
+          ...(mode !== "add" && { layerMode: mode }),
+          regionStart: before.sampleStart, regionEnd: before.sampleEnd, loopEnd: before.loopEnd,
+        }].slice(-maxOverdubs);
+        const grown = rendered.grownSeconds;
         editNodes((nodes) => nodes.map((node) => node.id === id ? {
-          ...node, data: { ...node.data, sourceId: audio.sourceId, waveform: audio.waveform, parts: undefined, overdubs },
+          ...node, data: { ...node.data, sourceId: audio.sourceId, waveform: audio.waveform, duration: audio.duration,
+            ...(grown > 0 && { sampleEnd: before.sampleEnd + grown, loopEnd: before.loopEnd + grown }),
+            parts: undefined, overdubs },
         } : node));
         return true;
       } catch (error) {
@@ -2032,6 +2048,12 @@ function Canvas() {
     if (operationInProgress.current || captureActive.current) return;
     editNodes((current) => current.map((node) => node.id === id
       ? { ...node, data: { ...node.data, overdubSource: source === "otherCards" ? undefined : source } } : node));
+  }, [captureActive, editNodes]);
+
+  const setOverdubMode = useCallback((id: string, mode: OverdubMode) => {
+    if (operationInProgress.current || captureActive.current) return;
+    editNodes((current) => current.map((node) => node.id === id
+      ? { ...node, data: { ...node.data, overdubMode: mode === "add" ? undefined : mode } } : node));
   }, [captureActive, editNodes]);
 
   const overdubInputs = useMemo(() => {
@@ -2996,8 +3018,12 @@ function Canvas() {
     if (data.playing && data.loop) swapLoopAudio(id, last.sourceId, data);
     else if (data.playing) stop(id);
     const overdubs = data.overdubs?.slice(0, -1);
+    const { layerSourceId: _layer, layerMode: _mode, regionStart: _rs, regionEnd, loopEnd, ...restored } = last;
     editNodes((nodes) => nodes.map((node) => node.id === id ? {
-      ...node, data: { ...node.data, ...last, waveform, overdubs: overdubs?.length ? overdubs : undefined },
+      ...node, data: { ...node.data, ...restored, waveform, duration: original.duration,
+        ...(regionEnd !== undefined && { sampleEnd: regionEnd }),
+        ...(loopEnd !== undefined && { loopEnd }),
+        overdubs: overdubs?.length ? overdubs : undefined },
     } : node));
     setMessage("");
   }, [captureActive, editNodes, stop]);
@@ -4002,6 +4028,7 @@ function Canvas() {
         parts: normalized.parts,
         overdubs: normalized.overdubs,
         overdubSource: normalized.overdubSource,
+        overdubMode: normalized.overdubMode,
         midiBindings: normalized.midiBindings,
         loopRecording: normalized.loopRecording,
         pattern: normalized.pattern,
@@ -4017,6 +4044,8 @@ function Canvas() {
         onUndoOverdub: undoOverdub,
         onOverdub: overdub,
         onOverdubSource: setOverdubSource,
+        onOverdubMode: setOverdubMode,
+        onExtractLayer: (id: string) => void extractLayer(id),
         onLoopRecordingChange: changeLoopRecording,
         onDuplicate: duplicate,
         onCreateInstrument: createInstrument,
@@ -4180,6 +4209,50 @@ function Canvas() {
       setMessage(error instanceof Error ? error.message : "Could not make a synth from that card.");
     }
   }, [editNodes, makeEffect, revealCard]);
+
+  // Extract layer (idea 3): spawn the last recorded layer as its own
+  // looping card; the original loop keeps the layer too. Layers recorded
+  // since 0.207 carry their raw audio; older ones are recovered as
+  // current-minus-previous over the recorded region.
+  const extractLayer = useCallback(async (id: string) => {
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    const last = node?.data.overdubs?.at(-1);
+    if (!node || !last || operationInProgress.current) return;
+    try {
+      let audio: ManagedAudio | null;
+      if (last.layerSourceId) {
+        const buffer = await ensureAudioSource(last.layerSourceId);
+        if (!buffer) { setMessage("That layer audio is still loading — try Extract layer again in a moment."); return; }
+        const described = describeAudio(buffer);
+        audio = { sourceId: last.layerSourceId, sourceName: "layer.wav", duration: described.duration, waveform: described.waveform };
+      } else {
+        const [current, previous] = await Promise.all([
+          ensureAudioSource(node.data.sourceId), ensureAudioSource(last.sourceId)]);
+        if (!current || !previous) { setMessage("That audio is still loading — try Extract layer again in a moment."); return; }
+        const blob = extractLayerDifference(current, previous,
+          last.regionStart ?? node.data.sampleStart, last.regionEnd ?? node.data.sampleEnd);
+        if (!blob) { setMessage("Could not extract that layer."); return; }
+        audio = await manageAudio(blob, "Overdub layer.wav");
+        if (!audio) return;
+      }
+      const base = node.data.sourceName.replace(/\.[^.]+$/, "");
+      const name = `${base} layer ${node.data.overdubs!.length}.wav`;
+      const card = makeNode({
+        id: crypto.randomUUID(), sourceId: audio.sourceId, sourceName: name,
+        ...(node.data.color && { color: node.data.color }),
+        duration: audio.duration, waveform: audio.waveform,
+        position: { x: node.position.x + (node.measured?.width ?? wideCardWidth) + 40, y: node.position.y + 45 },
+        ...normalizePlaybackSettings({ loop: true }, audio.duration),
+        ...(node.data.tempo && { tempo: { originalBpm: node.data.tempo.originalBpm, sync: "off" as const, quantize: "none" as const } }),
+      });
+      editNodes((current) => appendCard(current.map((entry) => entry.selected ? { ...entry, selected: false } : entry),
+        { ...card, selected: true }));
+      revealCard(card.id);
+      setMessage(`Extracted ${name} — the original loop keeps the layer; Undo last layer still removes it there.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not extract that layer.");
+    }
+  }, [editNodes, makeNode, revealCard]);
 
   const [historyView, setHistoryView] = useState<ReturnType<typeof captureMix> | null>(null);
   const applyWorkspace = useCallback((snapshot: WorkspaceSnapshot, audio: Map<string, PreparedAudioSource>, lazy?: Map<string, LazyAudioSource>) => {

@@ -200,3 +200,42 @@ test("a silent overdub adds no layer and stopping the loop cancels a pending tak
   await expect(button(loop, "Add layer")).toBeEnabled();
   await expect(button(loop, "Cancel take")).toHaveCount(0);
 });
+
+test("extract layer spawns its own card and multiply doubles the loop", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  const loop = await importTone(page, "loop.wav", 440, 1);
+  const lead = await importTone(page, "lead.wav", 660, 1);
+  await loop.getByRole("combobox", { name: "Record from" }).selectOption({ label: "lead.wav" });
+  await button(loop, "Play").press("Enter");
+  await button(lead, "Play").press("Enter");
+  await button(loop, "Add layer").press("Enter");
+  await expect(button(loop, "Undo last layer")).toBeVisible({ timeout: 6500 });
+  await button(lead, "Stop").press("Enter");
+
+  await button(loop, "Extract layer").press("Enter");
+  const extracted = page.getByRole("article", { name: "loop layer 1.wav", exact: true });
+  await expect(extracted).toBeVisible();
+  await expect(loop.getByText("1 layer", { exact: true })).toBeVisible();
+  await button(loop, "Stop").press("Enter");
+  await button(extracted, "Play").press("Enter");
+  await expect.poll(async () => {
+    const levels = await bandLevels(page, extracted);
+    return levels.layer > -43 && levels.base < -55;
+  }).toBe(true);
+  await button(extracted, "Stop").press("Enter");
+
+  await loop.getByRole("combobox", { name: "Layer combine" }).selectOption("multiply");
+  await button(loop, "Play").press("Enter");
+  await button(lead, "Play").press("Enter");
+  await button(loop, "Add layer").press("Enter");
+  await expect(loop.getByText("2 layers", { exact: true })).toBeVisible({ timeout: 6500 });
+  await button(lead, "Stop").press("Enter");
+  await expect(loop.getByText("LENGTH 2.00s", { exact: true })).toBeVisible();
+  await expect.poll(async () => {
+    const levels = await bandLevels(page, loop);
+    return levels.base > -35 && levels.layer > -43;
+  }).toBe(true);
+  await button(loop, "Undo last layer").press("Enter");
+  await expect(loop.getByText("LENGTH 1.00s", { exact: true })).toBeVisible();
+});

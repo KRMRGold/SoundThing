@@ -8,7 +8,7 @@ import { isBeatOrigin, isBpm, normalizeSampleTempo, type SampleTempo } from "../
 import { normalizeDrumRack, type DrumRackSettings } from "../audio/drumRack";
 import { isAudioRegion, maxParts, type AudioRegion } from "../audio/sampleEditing";
 import { validateRouting, type RoutingGraph } from "../audio/routing";
-import { isOverdubSource, isOverdubVersion, maxOverdubs, type OverdubSource, type OverdubVersion } from "../audio/overdub";
+import { isOverdubMode, isOverdubSource, isOverdubVersion, maxOverdubs, type OverdubMode, type OverdubSource, type OverdubVersion } from "../audio/overdub";
 import { isLoopMidiBindings, loopMidiActions, recordMidiActions, type LoopMidiBindings } from "../audio/loopMidi";
 import { isBlankLoopSettings, type BlankLoopSettings } from "../audio/loopRecordingSettings";
 import { normalizeSampleFades, validLoopCrossfade, type SampleFades } from "../audio/playback";
@@ -58,6 +58,7 @@ export type StoredSoundThing = SampleFades & CardPresentation & CardMix & {
   parts?: AudioRegion[];
   overdubs?: OverdubVersion[];
   overdubSource?: OverdubSource;
+  overdubMode?: OverdubMode;
   midiBindings?: LoopMidiBindings;
   loopRecording?: BlankLoopSettings;
   pattern?: PatternSettings;
@@ -89,7 +90,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
   const sampleEnd = Math.min(Math.max(Number.isFinite(value.sampleEnd) ? value.sampleEnd : duration, sampleStart + minimumRegion), duration);
   const loopStart = Math.min(Math.max(Number.isFinite(value.loopStart) ? value.loopStart : sampleStart, sampleStart), sampleEnd - minimumRegion);
   const loopEnd = Math.min(Math.max(Number.isFinite(value.loopEnd) ? value.loopEnd : sampleEnd, loopStart + minimumRegion), sampleEnd);
-  const { crossfader, stretch, playheads, rack, parts, overdubs, overdubSource, midiBindings, loopRecording, pattern, sequencer, creation, imageSound, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
+  const { crossfader, stretch, playheads, rack, parts, overdubs, overdubSource, overdubMode, midiBindings, loopRecording, pattern, sequencer, creation, imageSound, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
   const blank = value.mode === "empty";
   const patternCard = value.mode === "pattern";
   const sequencerCard = value.mode === "sequencer";
@@ -117,6 +118,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     && JSON.stringify(mergedInstrument) === JSON.stringify(defaultInstrument);
   const hasSampleOnlyState = Boolean(tempo || (Array.isArray(parts) && parts.length) || versions.length
     || (isOverdubSource(overdubSource) && overdubSource !== "otherCards")
+    || (isOverdubMode(overdubMode) && overdubMode !== "add")
     || (isLoopMidiBindings(midiBindings, loopMidiActions) && Object.keys(midiBindings).length)
     || validLoopCrossfade(value.loopCrossfadeMs));
   const storedMode = !sound ? value.mode
@@ -152,6 +154,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     ...(sound && Array.isArray(parts) && parts.length && { parts: parts.filter(isAudioRegion).slice(0, maxParts) }),
     ...(versions.length > 0 && { overdubs: versions }),
     ...(sample && isOverdubSource(overdubSource) && overdubSource !== "otherCards" && { overdubSource }),
+    ...(sample && isOverdubMode(overdubMode) && overdubMode !== "add" && { overdubMode }),
     ...((sample || blank) && isLoopMidiBindings(midiBindings, midiActions) && Object.keys(midiBindings).length > 0 && { midiBindings }),
     ...(blank && isBlankLoopSettings(loopRecording) && { loopRecording }),
     ...(patternCard && { pattern: normalizePatternSettings(pattern) }),

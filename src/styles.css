@@ -1069,6 +1069,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .transport-strip-note { order: 10; flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 20px; }
 .transport-strip-note .overdub-hint { flex-basis: auto; }
 .transport-strip-note .overdub-history { flex-basis: auto; justify-content: flex-end; }
+.transport-strip-note .overdub-source { flex: 0 1 190px; }
 .transport-strip .loop-capture-row { order: 11; flex-basis: 100%; margin-top: 2px; }
 
 .card-performance { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; padding-bottom: 8px; }
