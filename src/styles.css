@@ -3,6 +3,7 @@
   color: #eee8df;
   background: #11100f;
   font-synthesis: none;
+  color-scheme: dark;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   --panel: #1c1a18;
@@ -15,6 +16,19 @@
 body { margin: 0; min-width: 320px; min-height: 100vh; overflow: hidden; }
 button, input { font: inherit; }
 button { cursor: pointer; }
+/* Cross-browser native-control normalization (Firefox vs Brave/Chromium
+   vs Safari): native number increment arrows render at different widths
+   and crowd compact values in Firefox, so every number field hides them
+   and keeps typing + ArrowUp/ArrowDown stepping. Scrollbars get the same
+   thin muted bar everywhere: standard properties for Firefox, the
+   ::-webkit-scrollbar pseudos for Chromium/Safari. */
+input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button { appearance: none; -webkit-appearance: none; margin: 0; }
+* { scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 4px; }
+*::-webkit-scrollbar-track { background: transparent; }
 .app-shell { height: 100vh; display: flex; flex-direction: column; background: #11100f; }
 .topbar {
   min-height: 54px; flex: 0 0 auto; display: flex; align-items: flex-start;
@@ -1245,7 +1259,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .files-recent-list, .files-canvas-list { max-height: 148px; flex-shrink: 0; }
 .files-entry[aria-current] { background: #3a2e25; }
 .files-sound-dot { font-size: 9px; }
-.files-separator { text-align: center; color: #d6bda6; letter-spacing: 3px; line-height: 1; font-weight: 700; }
+.files-separator { height: 1px; margin: 2px 0; background: var(--line); }
 .files-panel .files-actions { flex-wrap: wrap; }
 .files-panel .files-actions .toolbar-button { white-space: nowrap; padding: 6px 7px; }
 .recent-head { margin-top: 12px; }
@@ -1656,7 +1670,8 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .appearance-playground .files-entry { color:var(--pg-text); min-height:var(--pg-control); font-size:calc(var(--pg-font) + 1px); }
 .appearance-playground .files-entry:is(:hover,:focus-visible),.appearance-playground .files-entry[aria-current] {
   background:color-mix(in srgb,var(--pg-accent) 18%,var(--pg-panel)); }
-.appearance-playground :is(.files-entry-icon,.files-separator,.files-section-head strong) { color:var(--pg-accent); }
+.appearance-playground :is(.files-entry-icon,.files-section-head strong) { color:var(--pg-accent); }
+.appearance-playground .files-separator { background:var(--pg-border); }
 .appearance-playground .files-audition { background:var(--pg-surface); border-color:var(--pg-border); color:var(--pg-accent); }
 .appearance-playground .playground-folder-list { max-height:180px; }
 .appearance-playground .audio-input { border-color:var(--pg-border); background:color-mix(in srgb,var(--pg-surface) 60%,transparent); }

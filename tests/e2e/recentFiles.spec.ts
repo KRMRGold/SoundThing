@@ -4,7 +4,7 @@ import { readyCanvas } from "../fixtures/canvasActions";
 
 const tone = makeToneWav({ segments: [{ freq: 440, seconds: 0.4 }] });
 
-test("Files lists canvas sounds above --- and folder sounds below; Add files imports", async ({ page }) => {
+test("Files lists canvas sounds above the divider and folder sounds below; Add files imports", async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, "showDirectoryPicker", { value: async () =>
       (await navigator.storage.getDirectory()).getDirectoryHandle("Samples") });
@@ -26,7 +26,8 @@ test("Files lists canvas sounds above --- and folder sounds below; Add files imp
   await expect(canvasList.getByRole("button", { name: "Demo bass.wav" })).toBeVisible();
   await expect(canvasList.getByRole("button", { name: "Chain 1" })).toHaveCount(0);
   const separator = files.getByRole("separator", { name: "Folder sounds" });
-  await expect(separator).toHaveText("---");
+  await expect(separator).toHaveText("");
+  await expect(separator).toHaveCSS("height", "1px");
   const choose = files.getByRole("button", { name: "Choose folder…" });
   const [canvasBox, separatorBox, chooseBox] = await Promise.all([
     canvasList.boundingBox(), separator.boundingBox(), choose.boundingBox(),

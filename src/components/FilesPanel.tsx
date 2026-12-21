@@ -299,7 +299,7 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
         </li>)}
       </ul> : <p className="files-empty">No saved devices yet. Select a device and Save device.</p>}
     </section>
-    <div className="files-separator" role="separator" aria-label="Folder sounds">---</div>
+    <div className="files-separator" role="separator" aria-label="Folder sounds" />
     <div className="files-actions">
       <button type="button" className="toolbar-button" disabled={pending} onClick={choose}>Choose folder…</button>
       <button type="button" className="toolbar-button" disabled={pending || disabled}

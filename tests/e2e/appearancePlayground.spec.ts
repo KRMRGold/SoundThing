@@ -474,12 +474,13 @@ test("playground previews recent chrome and Theme/UI controls affect it", async 
   await eq.getByRole("button",{name:"Bypass",exact:true}).click();
   await expect(eq.getByRole("button",{name:"Bypass",exact:true})).toHaveAttribute("aria-pressed","true");
   await page.keyboard.press("Escape");
-  // Files browser rows with --- separator.
+  // Files browser rows with a divider line (no literal --- text).
   await topbar.getByRole("button",{name:"Files",exact:true}).click();
   const files=page.getByRole("complementary",{name:"Files preview"});
   await expect(files.getByText("Recent projects")).toBeVisible();
   await expect(files.getByText("In canvas")).toBeVisible();
-  await expect(files.locator(".files-separator")).toHaveText("---");
+  await expect(files.locator(".files-separator")).toHaveText("");
+  await expect(files.locator(".files-separator")).toHaveCSS("height", "1px");
   await expect(files.getByRole("button",{name:"kick.wav",exact:true})).toBeVisible();
   await files.getByRole("button",{name:"Close Files preview"}).click();
   // Settings audio-input meters, multi-select.

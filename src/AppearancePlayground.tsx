@@ -501,7 +501,7 @@ function Playground() {
             <div className="component-row component-stack"><span>Toast + scrollbar</span>
               <div className="status-toast playground-toast-example" role="status">Panic — all sound stopped</div>
               <div className="playground-scroll-example" aria-label="Scrollbar example" tabIndex={0}>
-                {["Recent projects","In canvas","---","kick.wav","snare.wav","break-loop.wav","sub.wav","pad.wav","arp.wav"].map(row=><div key={row}>{row}</div>)}
+                {["Recent projects","In canvas","kick.wav","snare.wav","break-loop.wav","sub.wav","pad.wav","arp.wav"].map(row=><div key={row}>{row}</div>)}
               </div>
             </div>
             <small>One shared style each: header buttons, knobs, sliders, fields, actions. Fix it here, it fixes everywhere.</small>
@@ -556,7 +556,7 @@ function Playground() {
                     <span className="files-sound-dot" aria-hidden="true" style={{color:n.data.color?cardColorHex[n.data.color]:"var(--pg-muted)"}}>●</span>
                     <span>{n.data.sourceName}</span></button></li>)}
               </ul></div>
-            <div className="files-separator" aria-hidden="true">---</div>
+            <div className="files-separator" aria-hidden="true" />
             <div className="files-actions"><button type="button" className="toolbar-button" onClick={()=>showToast("Choose folder (preview)")}>Choose folder</button>
               <button type="button" className="toolbar-button" onClick={()=>showToast("Add files (preview)")}>Add files…</button></div>
             <ul className="files-list playground-folder-list" aria-label="Folder sounds">
