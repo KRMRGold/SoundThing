@@ -454,15 +454,22 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .loop-record-active { border-color: #c87c6d; }
 .history-controls { display: inline-flex; gap: 3px; }
 .history-controls .toolbar-button { padding: 4px 7px; font-size: 16px; line-height: 1; }
-.silence-controls select { max-width: 160px; }
-.silence-controls { flex-basis: 100%; font-size: 10px; color: #d6bda6; }
-.silence-controls > .source-options { margin-top: 4px; }
-.silence-controls summary { cursor: pointer; text-align: start; }
-.silence-gap { margin-top: 7px; }
-.gap-help { color: #bcb0a4; font-size: 10px; line-height: 1.4; margin: 5px 0 0; font-variant-numeric: tabular-nums; }
-.source-options .smooth-edges { display: inline-flex; align-items: center; gap: 4px; }
-.source-options .smooth-edges input { width: auto; accent-color: #d9a784; }
-.source-options input, .source-options select, .pad-navigation select, .record-options select {
+.edit-divider { width: 1px; align-self: stretch; margin: 2px 1px; background: #51453a; }
+.make-gap { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; padding: 6px 8px; border: 1px solid #453a30; border-radius: 6px; background: rgb(0 0 0 / .16); font-size: 11px; color: #d6bda6; }
+.make-gap-label { font-weight: 600; color: #e8ddd2; }
+.make-gap select { max-width: 150px; }
+.make-gap-at { display: inline-flex; align-items: center; gap: 4px; }
+.make-gap-at input { width: 62px; }
+.gap-stepper { display: inline-flex; align-items: center; gap: 3px; }
+.gap-stepper input { width: 52px; text-align: center; }
+.gap-stepper .card-action { padding-inline: 7px; }
+.gap-readout { color: #bcb0a4; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.make-gap .smooth-edges { display: inline-flex; align-items: center; gap: 4px; }
+.make-gap .smooth-edges input { width: auto; accent-color: #d9a784; }
+.pad-controls .make-gap { margin: 6px 0; }
+.source-edits .make-gap { order: 2; }
+.source-edits .heads-tools { order: 1; }
+.source-options input, .source-options select, .make-gap input, .make-gap select, .pad-navigation select, .record-options select {
   padding: 4px; background: #25211e; border: 1px solid #685341; border-radius: 5px; color: #eee8df; font: inherit;
 }
 .wave-drawing { width: 100%; height: 88px; background: #161310; border: 1px solid #51453a; border-radius: 5px; margin-top: 8px; touch-action: none; cursor: crosshair; }
@@ -1601,7 +1608,6 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .rack-side .rack-details { display: block; }
 .rack-side .pad-controls { margin-top: 0; }
 .rack-side .rack-levels { margin-bottom: 8px; }
-.rack-side .silence-controls { margin-top: 8px; }
 .card-compact .rack-body { min-height: 0; }
 @media (max-width: 600px) {
   .sound-thing.drum-rack { --card-width: 300px; }

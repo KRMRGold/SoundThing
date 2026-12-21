@@ -468,6 +468,8 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
           onClick={() => onAudioEdit(index, "normalize")}>Normalize pad</button>
         <button type="button" className="card-action" title="Trim silence from both ends of this pad"
           onClick={() => onAudioEdit(index, "trim-silence")}>Trim silence</button>
+        <SilenceControls key={index} pad start={pad.start} end={pad.end}
+          onApply={(edit) => onAudioEdit(index, edit)} />
         <label className="pad-gate">Trigger mode <select aria-label="Pad trigger mode" value={pad.gate === undefined ? "inherit" : padTriggerMode(rack, pad)}
           onChange={(event) => {
             const mode = event.currentTarget.value;
@@ -532,8 +534,6 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
       </section>
       </div>
       </div>
-      {pad && <SilenceControls key={index} pad start={pad.start} end={pad.end}
-        onApply={(edit) => onAudioEdit(index, edit)} />}
       </div>
       </div>
       <div className="rack-sequence nodrag nopan nowheel">

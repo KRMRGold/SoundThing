@@ -218,7 +218,6 @@ test("draw audio on a blank card and combine selected regions on a single card",
   await copyRegion(page, drawn, sample(page, "two-tones.wav").last());
   await fit(page);
   const destination = page.locator(".sound-thing").filter({ hasText: "2 clips" });
-  await destination.getByText("Add a gap", { exact: true }).press("Enter");
   await destination.getByRole("combobox", { name: "Position" }).selectOption("0");
   await destination.getByRole("spinbutton", { name: "Gap (ms)" }).fill("125");
   await destination.getByRole("button", { name: "Insert gap", exact: true }).click();
@@ -256,6 +255,12 @@ test("silences the selected range in place and restores it on undo", async ({ pa
   await page.mouse.down();
   await page.mouse.move(area.x + area.width * 0.75, y, { steps: 8 });
   await page.mouse.up();
+  // Compact A: Silence/Keep beside Trim silence, Make gap revealed.
+  const trimBox = await card.getByRole("button", { name: "Trim silence", exact: true }).boundingBox();
+  const silenceBox = await card.getByRole("button", { name: "Silence selection", exact: true }).boundingBox();
+  expect(Math.abs(trimBox!.y - silenceBox!.y)).toBeLessThan(4);
+  await expect(card.getByRole("group", { name: "Make gap" })).toBeVisible();
+  await expect(card.getByText("Add a gap", { exact: true })).toHaveCount(0);
   await card.getByRole("button", { name: "Silence selection", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().sources.length)).toBe(2);
   const result = await page.evaluate(async () => {
@@ -282,7 +287,6 @@ test("inserts silence inside a sample and applies gaps to instruments and pads",
   const original = (await importTone(page, "tone.wav", [440, 880])).first();
 
   async function insertGap(card: Locator, at: string, gap: string) {
-    await card.getByText("Add a gap", { exact: true }).press("Enter");
     await fit(page);
     const position = card.getByRole("combobox", { name: "Position" });
     if (await position.count()) await position.selectOption("-1");
@@ -359,7 +363,6 @@ test("inserts a gap after the selection and keeps both sides, with cropping as a
   expect(previousEnd).toBeCloseTo(3, 1);
   await card.getByRole("button", { name: "Zoom to selection", exact: true }).click();
   await expect(card.getByRole("button", { name: "Full", exact: true })).toBeEnabled();
-  await card.getByText("Add a gap", { exact: true }).press("Enter");
   await expect(card.getByRole("combobox", { name: "Position" })).toHaveValue("after");
   await card.getByRole("spinbutton", { name: "Gap (ms)" }).fill("250");
   await card.getByRole("button", { name: "Insert gap", exact: true }).press("Enter");
@@ -383,7 +386,6 @@ test("inserts a gap after the selection and keeps both sides, with cropping as a
   await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
   expect(Number(await start.inputValue())).toBeCloseTo(previousStart, 2);
   const keep = card.getByRole("button", { name: "Keep selection", exact: true });
-  await card.getByText("Add a gap", { exact: true }).press("Enter");
   await fit(page);
   await keep.click();
   await expect(start).toHaveValue("0");
@@ -412,7 +414,6 @@ test("reverses sample audio with its trim and preserves a reversed instrument ac
   await fit(page);
   const instrument = page.getByRole("article", { name: "direction.wav", exact: true }).nth(1);
   const instrumentEnd = instrument.getByRole("slider", { name: "End", exact: true });
-  await instrument.getByText("Add a gap", { exact: true }).press("Enter");
   await expect(instrument.getByRole("combobox", { name: "Position" })).toHaveValue("after");
   await instrument.getByRole("button", { name: "Insert gap", exact: true }).press("Enter");
   await expect(instrumentEnd).toHaveAttribute("max", "4.05");

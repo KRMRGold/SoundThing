@@ -505,6 +505,10 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             onClick={() => data.onAudioEdit(id, "normalize")}>Normalize</button>
           <button type="button" className="card-action" title="Trim silence from both ends of the selection"
             onClick={() => data.onAudioEdit(id, "trim-silence")}>Trim silence</button>
+          <SilenceControls start={data.sampleStart} end={data.sampleEnd} duration={data.duration} parts={data.parts}
+            onKeepSelection={() => data.onAudioEdit(id, "keep-selection")}
+            readPlayhead={data.playing || data.paused ? readPlayhead : undefined}
+            onApply={(edit) => data.onAudioEdit(id, edit)} />
           <span className="heads-tools" role="group" aria-label="Playheads">
           <span className="playheads-label" title="Head 1 is the region above. Extra heads loop their own slice at their own speed, direction and pan.">
             Heads {(data.playheads?.length ?? 0) + 1}/4</span>
@@ -636,11 +640,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         {hasNotePorts && <NotePicker selfId={id} destinations={noteDestinations} targetIds={data.noteOutputIds}
           onTargets={(ids) => setNoteOutputs(id, ids)} />}
       </div>}
-      {!empty && !rack && <div className="card-details">
-        <SilenceControls start={data.sampleStart} end={data.sampleEnd} duration={data.duration} parts={data.parts}
-          onKeepSelection={() => data.onAudioEdit(id, "keep-selection")}
-          readPlayhead={data.playing || data.paused ? readPlayhead : undefined}
-          onApply={(edit) => data.onAudioEdit(id, edit)} />
+      {!empty && !rack && data.parts && <div className="card-details">
         {data.parts && <details className="combined-parts nodrag nopan nowheel">
           <summary>{data.parts.length} {data.parts.length === 1 ? "clip" : "clips"}</summary>
           <ol>{data.parts.map((part, index, parts) => <li key={index}>
