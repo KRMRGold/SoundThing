@@ -747,6 +747,24 @@ class CardMixer {
     };
   }
 
+  // Print to Sound tap: sum the given cards' sends (post level/pan/gate
+  // for sounds, post-processor for effects) into one capture input.
+  captureOutputs(ids: readonly string[]) {
+    const input = this.context.createGain();
+    const sends: GainNode[] = [];
+    for (const id of ids) {
+      const send = this.output(id);
+      if (send && !sends.includes(send)) { send.connect(input); sends.push(send); }
+    }
+    return {
+      input,
+      dispose: () => {
+        for (const send of sends) send.disconnect(input);
+        input.disconnect();
+      },
+    };
+  }
+
   update(soundIds: Set<string>, effects: readonly StoredEffect[], routes: readonly AudioRoute[], bpm: number, readSource?: ReadSource,
     controls: readonly ControlRoute[] = [], modulation?: ModulationPlan, mix: ReadonlyMap<string, LiveMix> = new Map(), masterSends: readonly string[] = [], faders: ReadonlyMap<string, Crossfader> = new Map()) {
     const previousMix = this.mix;
@@ -870,6 +888,13 @@ export function captureCards(excludedId: string, sourceId?: string) {
   const mixer = mixers.get(context);
   if (!mixer) throw new Error("The card mixer is unavailable.");
   return mixer.captureCards(excludedId, sourceId);
+}
+
+export function captureCardOutputs(ids: readonly string[]) {
+  const context = Tone.getContext().rawContext as BaseAudioContext;
+  const mixer = mixers.get(context);
+  if (!mixer) throw new Error("The card mixer is unavailable.");
+  return mixer.captureOutputs(ids);
 }
 
 export function setResonatorNotes(id: string, notes: readonly number[]) {

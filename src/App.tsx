@@ -108,7 +108,8 @@ import DjSyncStrip from "./components/DjSyncStrip";
 import SequencerCard from "./components/SequencerCard";
 import { normalizeSequencerSettings, stepSeconds, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
 import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer";
-import { addPatternColumn, updatePatternCellBeats, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, patternStructure, type PatternSettings } from "./audio/patternCard";
+import { addPatternColumn, updatePatternCellBeats, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, patternStructure, patternTotalBeats, type PatternSettings } from "./audio/patternCard";
+import { capturePrintedOutput, printChainIds, printTailSeconds, printTerminalIds } from "./audio/printToSound";
 import EmptySound from "./components/EmptySound";
 import { buildDemoWorkspace } from "./demoProject";
 import { defaultCreationState, normalizeCreationState, type CreationState } from "./audio/creationState";
@@ -1433,6 +1434,7 @@ function Canvas() {
   const [selectedWireId, setSelectedWireId] = useState<string | null>(null);
   const [portMenu, setPortMenu] = useState<{ x: number; y: number; nodeId: string; handleId: string } | null>(null);
   const [wireContextMenu, setWireContextMenu] = useState<{ x: number; y: number; edgeId: string } | null>(null);
+  const [cardContextMenu, setCardContextMenu] = useState<{ x: number; y: number; nodeId: string } | null>(null);
   const portPress = useRef<{ x: number; y: number; nodeId: string; handleId: string } | null>(null);
   const viewportMove = useRef(0);
   const [fullscreen, setFullscreen] = useState(Boolean(document.fullscreenElement));
@@ -4273,6 +4275,105 @@ function Canvas() {
     }
   }, [editNodes, makeNode, revealCard]);
 
+  // Print to Sound: right-click a card to capture its processed output
+  // (downstream effects included, parallel Master send kept) into a new
+  // sound card. Loops print one cycle after a warmup cycle so delay /
+  // reverb tails are in steady state, plus the tail past the loop end.
+  const printing = useRef(false);
+  const printToSound = useCallback(async (id: string) => {
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    if (!node || printing.current || operationInProgress.current) return;
+    const { data } = node;
+    const bpm = masterBpmRef.current;
+    let cycle = 0;
+    let loop = true;
+    let tempoBpm = bpm;
+    let start: (() => Promise<void> | void) | undefined;
+    let stopPrinted: (() => void) | undefined;
+    if (data.pattern) {
+      const beats = patternTotalBeats(data.pattern);
+      if (!beats) { setMessage("This Chain is empty — add a card before printing."); return; }
+      tempoBpm = patternBpm(data.pattern, bpm);
+      cycle = patternStepSeconds(beats, tempoBpm);
+      start = () => playPattern(id);
+      stopPrinted = () => stopPattern(id);
+    } else if (data.sequencer) {
+      if (!data.sequencer.rows.length) { setMessage("This Sequencer is empty — add a row before printing."); return; }
+      cycle = data.sequencer.length * stepSeconds(bpm);
+      start = () => playSequencer(id);
+      stopPrinted = () => stopSequencer(id);
+    } else if (data.rack?.sequence) {
+      cycle = data.rack.sequence.length * stepSeconds(bpm);
+      start = () => playRackSequence(id);
+      stopPrinted = () => stopRackSequence(id);
+    } else if (data.rack) {
+      const sequence = rackPadSequence(data.rack, data.sampleEnd, data.sourceId);
+      if (!sequence.length) { setMessage("This rack has no audible pads to print."); return; }
+      cycle = sequence.reduce((sum, entry) => sum + entry.seconds, 0);
+      loop = false;
+      let release: (() => void) | undefined;
+      start = () => { release = triggerPatternEntry(id, id); };
+      stopPrinted = () => release?.();
+    } else if (data.effect) {
+      // An effect prints whatever feeds it: four bars at master tempo.
+      cycle = 16 * 60 / bpm;
+    } else if (data.sourceId) {
+      const rate = cardTempoRate(data, bpm);
+      const region = data.loop ? data.loopEnd - data.loopStart : data.sampleEnd - data.sampleStart;
+      cycle = region / rate;
+      loop = data.loop;
+      tempoBpm = data.tempo ? loopPlaybackBpm(data, data.tempo, bpm) : bpm;
+      start = () => play(id, data.sourceId, data, data.tempo);
+      stopPrinted = () => stop(id);
+    } else return;
+    if (!(cycle > 0) || cycle > 120) { setMessage("That cycle is too long to print (over two minutes)."); return; }
+    const routeNodes = nodesRef.current.map((entry) => ({ id: entry.id,
+      outputEffectIds: entry.data.outputEffectIds, masterOutput: entry.data.masterOutput }));
+    const terminals = printTerminalIds(routeNodes, id);
+    const chainEffects = printChainIds(routeNodes, id).flatMap((chainId) => {
+      const effect = nodesRef.current.find((entry) => entry.id === chainId)?.data.effect;
+      return effect ? [effect] : [];
+    });
+    const tail = printTailSeconds(chainEffects, bpm);
+    const wasPlaying = Boolean(data.playing || data.sequencePlaying);
+    printing.current = true;
+    setBusy(`Printing ${data.sourceName}…`);
+    try {
+      if (!wasPlaying && start) await start();
+      const warmup = loop && !data.effect ? cycle : 0;
+      const { blob, peak } = await capturePrintedOutput(terminals, warmup, cycle + tail);
+      if (peak < 0.0005) {
+        setMessage(data.effect
+          ? "Nothing reached that effect while printing — play something through it, then print again."
+          : "Print captured silence — check mute/solo and the card's output, then print again.");
+        return;
+      }
+      const base = data.sourceName.replace(/\.[^.]+$/, "");
+      const audio = await manageAudio(blob, `${base} print.wav`);
+      if (!audio) return;
+      const card = makeNode({
+        id: crypto.randomUUID(), sourceId: audio.sourceId, sourceName: audio.sourceName,
+        ...(data.color && { color: data.color }),
+        duration: audio.duration, waveform: audio.waveform,
+        position: { x: node.position.x + (node.measured?.width ?? wideCardWidth) + 40, y: node.position.y + 45 },
+        ...normalizePlaybackSettings({ loop, sampleStart: 0, sampleEnd: audio.duration,
+          loopStart: 0, loopEnd: Math.min(cycle, audio.duration) }, audio.duration),
+        ...(loop && { tempo: { originalBpm: tempoBpm, sync: "off" as const, quantize: "none" as const } }),
+      });
+      editNodes((current) => appendCard(current.map((entry) => entry.selected ? { ...entry, selected: false } : entry),
+        { ...card, selected: true }));
+      revealCard(card.id);
+      setMessage(`Printed ${audio.sourceName} — processed output${chainEffects.length ? " including downstream effects" : ""}${tail > 0.05 ? `, ${tail.toFixed(1)}s tail past the loop end` : ""}. Original untouched.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not print that card.");
+    } finally {
+      if (!wasPlaying) stopPrinted?.();
+      printing.current = false;
+      setBusy(null);
+    }
+  }, [editNodes, makeNode, play, playPattern, playRackSequence, playSequencer, revealCard,
+    stop, stopPattern, stopRackSequence, stopSequencer, triggerPatternEntry]);
+
   const [historyView, setHistoryView] = useState<ReturnType<typeof captureMix> | null>(null);
   const applyWorkspace = useCallback((snapshot: WorkspaceSnapshot, audio: Map<string, PreparedAudioSource>, lazy?: Map<string, LazyAudioSource>) => {
     mixHistory.clear();
@@ -5274,6 +5375,7 @@ function Canvas() {
           portPress.current = port ? { ...port, x: event.clientX, y: event.clientY } : null;
           if (!port && !(event.target instanceof Element && event.target.closest(".port-wire-menu"))) setPortMenu(null);
           if (!(event.target instanceof Element && event.target.closest(".wire-context-menu"))) setWireContextMenu(null);
+          if (!(event.target instanceof Element && event.target.closest(".card-context-menu"))) setCardContextMenu(null);
         }}
         onPointerMoveCapture={(event) => { if (wireDrag) trackWireDrag(event.clientX, event.clientY); }}
         onPointerUpCapture={(event) => {
@@ -5308,7 +5410,15 @@ function Canvas() {
                 setWireHover(null);
                 setWireContextMenu({ edgeId: edge.id, x: event.clientX, y: event.clientY });
               }}
-              onPaneClick={() => { setSelectedWireId(null); setPortMenu(null); setWireContextMenu(null); }}
+              onNodeContextMenu={(event, node) => {
+                const { data } = node;
+                if (!data.sourceId && !data.effect && !data.pattern && !data.sequencer) return;
+                event.preventDefault();
+                setPortMenu(null);
+                setWireContextMenu(null);
+                setCardContextMenu({ nodeId: node.id, x: event.clientX, y: event.clientY });
+              }}
+              onPaneClick={() => { setSelectedWireId(null); setPortMenu(null); setWireContextMenu(null); setCardContextMenu(null); }}
               nodes={nodes.map(node => ({ ...node,
                 // Estimates let visible-only rendering cull (and the minimap
                 // place) cards before they have ever been measured on screen.
@@ -5445,6 +5555,20 @@ function Canvas() {
                 <button type="button" className="wire-context-delete" aria-label={`Delete wire ${edge.ariaLabel}`}
                   onClick={() => { removeWire(edge); setWireContextMenu(null); }}>Delete</button>
                 <button type="button" className="port-wire-close" onClick={() => setWireContextMenu(null)}>Close</button>
+              </div>;
+            })()}
+            {cardContextMenu && (() => {
+              const card = nodes.find((candidate) => candidate.id === cardContextMenu.nodeId);
+              if (!card) return null;
+              return <div className="card-context-menu" role="menu" aria-label={`Card menu for ${card.data.sourceName}`}
+                style={{ left: Math.max(8, Math.min(cardContextMenu.x + 8, window.innerWidth - 280)),
+                  top: Math.max(8, Math.min(cardContextMenu.y + 8, window.innerHeight - 180)) }}>
+                <strong>{card.data.sourceName}</strong>
+                <button type="button" className="card-context-print"
+                  title="Capture this card's processed output, downstream effects included, into a new sound card"
+                  onClick={() => { setCardContextMenu(null); void printToSound(card.id); }}>Print to Sound</button>
+                <span>Processed output incl. downstream effects, one cycle plus tail.</span>
+                <button type="button" className="port-wire-close" onClick={() => setCardContextMenu(null)}>Close</button>
               </div>;
             })()}
             {wireHover && hoveredWire && <div className="wire-tooltip" role="tooltip"
