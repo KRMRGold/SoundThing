@@ -117,7 +117,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .limiter-gr-track { position: relative; width: 22px; flex: 1; min-height: 110px; background: #14100d; box-shadow: inset 0 0 0 1px var(--design-border, #3a322b); overflow: hidden; }
 .limiter-gr-fill { position: absolute; left: 0; right: 0; top: 0; height: 0; background: linear-gradient(to bottom, #bc4b51, #e0b458); }
 .effect-knobs {
-  display: grid; grid-template-columns: repeat(var(--design-knobColumns, 6), minmax(0, 1fr)); gap: 2px; margin-top: 16px;
+  display: grid; grid-template-columns: repeat(min(var(--design-knobColumns, 6), var(--knob-cols, 5)), minmax(0, 92px)); justify-content: center; gap: 2px; margin-top: 16px;
   padding: 18px 8px; border: 1px solid #465347; border-radius: 6px; background: #1a211c;
 }
 .delay-time { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
@@ -126,7 +126,6 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .reverb-impulse .effect-option { flex: 1; min-width: 0; margin-top: 0; }
 .reverb-impulse select { flex: 1; text-overflow: ellipsis; }
 .reverb-impulse button { flex: none; }
-.reverb-card .effect-knobs { grid-template-columns: repeat(var(--design-knobColumns, 6), minmax(0, 1fr)); }
 .react-flow__handle.audio-port { --port-color: var(--design-audioWire,#a2c1a5); }
 .audio-wire .react-flow__edge-path { stroke: var(--design-audioWire,#a2c1a5); stroke-width: 2; }
 .react-flow__handle.sync-port { top: 25%; --port-color: var(--design-syncWire,#bdaccf); border-radius: 5px; }
@@ -1406,7 +1405,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .playground-canvas .sound-thing :is(select,input[type=number],input[type=text],.card-action,.icon-button,.transport-button,.stop-button,.waveform-tools button,.pad-overview button) { background:var(--pg-panel); border-color:var(--pg-border); color:var(--pg-text); }
 .playground-canvas .sound-thing :is(.card-action,.transport-button)[aria-pressed=true] { background:var(--pg-accent); color:var(--pg-canvas); }
 .playground-canvas .sound-thing :is(.effect-knobs,.modulation-knobs,.modulation-graph-panel,.automation-steps,.loop-overdub,.waveform-editor) { background:var(--pg-panel); border-color:var(--pg-border); border-radius:min(8px,var(--pg-radius)); }
-.playground-canvas .effect-card .effect-knobs { grid-template-columns:repeat(var(--pg-knobColumns),minmax(0,1fr)); }
+.playground-canvas .effect-card .effect-knobs { grid-template-columns:repeat(min(var(--pg-knobColumns),var(--knob-cols,5)),minmax(0,92px)); }
 .playground-canvas .card-knob-body { width:var(--pg-knob); height:var(--pg-knob); }
 .playground-canvas .card-knob-dial { border-color:var(--pg-border); background:var(--pg-knobDark); }
 .playground-canvas :is(.card-performance,.sample-trim,.card-mix) .card-knob { grid-template-columns:minmax(36px,auto) var(--pg-knob); }

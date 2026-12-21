@@ -177,14 +177,15 @@ test("accepted card appearance is the live and playground default", async ({page
   await expect(filter).toHaveCSS("width","530px");
   await expect(filter.locator(".card-knob-body").first()).toHaveCSS("width","34px");
   await expect(filter.locator(".card-knob").first()).toHaveCSS("font-size","13px");
-  await expect.poll(()=>filter.locator(".effect-knobs:not(.effect-gain)").evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(6);
+  // Smart grid: Filter has 3 knobs, so 3 balanced columns (not the max of 6).
+  await expect.poll(()=>filter.locator(".effect-knobs:not(.effect-gain)").evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(3);
   await expect(filter.getByRole("img",{name:"Filter frequency response"})).toHaveCSS("padding-left","0px");
   await expect(filter.getByRole("img",{name:"Filter frequency response"})).toHaveCSS("margin-top","0px");
 
   await page.goto("/?playground=1");
   await page.getByRole("button",{name:"Reset appearance",exact:true}).click();
   await page.getByRole("tab",{name:"UI",exact:true}).click();
-  for(const [name,value] of [["Card width","530"],["Minimum card height","100"],["Card padding","13"],["Corner radius","0"],["Knob diameter","34"],["Button height","28"],["Waveform height","120"],["Filter graph padding","0"],["Filter graph top spacing","0"],["Label size","13"],["Card spacing","20"],["Arrange columns","5"],["Effect knob columns","6"],["Drum pad height","75"],["Drum pad width","75"],["Drum pad gap","0"],["Shadow strength","35"],["Grid spacing","120"]]){
+  for(const [name,value] of [["Card width","530"],["Minimum card height","100"],["Card padding","13"],["Corner radius","0"],["Knob diameter","34"],["Button height","28"],["Waveform height","120"],["Filter graph padding","0"],["Filter graph top spacing","0"],["Label size","13"],["Card spacing","20"],["Arrange columns","5"],["Max effect knobs per row","6"],["Drum pad height","75"],["Drum pad width","75"],["Drum pad gap","0"],["Shadow strength","35"],["Grid spacing","120"]]){
     await expect(page.getByRole("slider",{name,exact:true})).toHaveValue(value);
   }
   const sample=page.getByRole("article",{name:"Sound",exact:true});
@@ -218,12 +219,16 @@ test("accepted card appearance is the live and playground default", async ({page
   await expect.poll(measuredPadWidth).toBe(75);
   // Left panel a little wider than the old 250px.
   await expect(page.locator(".playground-sidebar")).toHaveCSS("width","290px");
-  // Effect knob columns go up to 10 in the playground.
-  const knobColumns=page.getByRole("slider",{name:"Effect knob columns",exact:true});
+  // Max effect knobs per row goes up to 10 in the playground; it caps the
+  // smart balanced grid (Filter's 3 knobs stay 3 across at max 10, wrap at 2).
+  const knobColumns=page.getByRole("slider",{name:"Max effect knobs per row",exact:true});
   await expect(knobColumns).toHaveAttribute("max","10");
-  await knobColumns.fill("10");
   const playgroundFilter=page.getByRole("article",{name:"Filter",exact:true});
-  await expect.poll(()=>playgroundFilter.locator(".effect-knobs").first().evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(10);
+  const filterColumns=()=>playgroundFilter.locator(".effect-knobs").first().evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length);
+  await knobColumns.fill("10");
+  await expect.poll(filterColumns).toBe(3);
+  await knobColumns.fill("2");
+  await expect.poll(filterColumns).toBe(2);
   await expect(page.locator(".appearance-playground")).toHaveAttribute("data-stacked","true");
 });
 

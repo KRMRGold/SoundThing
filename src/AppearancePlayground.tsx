@@ -48,7 +48,7 @@ const ranges = [
   ["font","Label size",9,16,1,defaultAppearance.font,"px"],
   ["gap","Card spacing",12,100,4,defaultAppearance.gap,"px"],
   ["columns","Arrange columns",1,5,1,defaultAppearance.columns,""],
-  ["knobColumns","Effect knob columns",1,10,1,defaultAppearance.knobColumns,""],
+  ["knobColumns","Max effect knobs per row",1,10,1,defaultAppearance.knobColumns,""],
   ["padHeight","Drum pad height",28,96,1,defaultAppearance.padHeight,"px"],
   ["padWidth","Drum pad width",36,140,1,defaultAppearance.padWidth,"px"],
   ["padGap","Drum pad gap",0,14,1,defaultAppearance.padGap,"px"],

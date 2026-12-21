@@ -1,4 +1,4 @@
-import EffectCard, { EffectGainKnob, type EffectCardPorts } from "./EffectCard";
+import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import CardKnob from "./CardKnob";
 import { defaultShuffler, shufflePattern, shufflerDivisions, type ShufflerSettings } from "../audio/shuffler";
 
@@ -21,7 +21,7 @@ export default function ShufflerCard({ settings, onChange, ...ports }: EffectCar
         {pattern.map((entry) => `${entry.source + 1}${entry.reversed ? "R" : ""}`).join(" ")}
       </output>
     </div>
-    <div className="effect-knobs">
+    <EffectKnobs>
       <CardKnob label="Chance" modulationParameter="shuffleChance" resetValue={defaultShuffler.chance}
         min={0} max={100} step={1} value={settings.chance} display={`${settings.chance}%`}
         title="How many slices get replaced by another slice from the bar"
@@ -39,6 +39,6 @@ export default function ShufflerCard({ settings, onChange, ...ports }: EffectCar
         title="Wet is one bar behind; blend dry to hear both"
         onChange={(mix) => onChange({ mix })} />
       <EffectGainKnob />
-    </div>
+    </EffectKnobs>
   </EffectCard>;
 }

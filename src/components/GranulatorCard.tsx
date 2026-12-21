@@ -1,4 +1,4 @@
-import EffectCard, { EffectGainKnob, type EffectCardPorts } from "./EffectCard";
+import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import CardKnob from "./CardKnob";
 import { defaultGranulator, type GranulatorSettings } from "../audio/granulator";
 
@@ -20,7 +20,7 @@ export default function GranulatorCard({ settings, onChange, ...ports }: EffectC
         {settings.freeze ? "holding one moment" : `${settings.density} grains/s`}
       </output>
     </div>
-    <div className="effect-knobs">
+    <EffectKnobs>
       <CardKnob label="Size" modulationParameter="grainSize" resetValue={defaultGranulator.size}
         min={20} max={500} step={1} value={settings.size} display={`${Math.round(settings.size)}ms`}
         title="Grain length"
@@ -51,6 +51,6 @@ export default function GranulatorCard({ settings, onChange, ...ports }: EffectC
         title="Blend the grain cloud with the dry input"
         onChange={(mix) => onChange({ mix })} />
       <EffectGainKnob />
-    </div>
+    </EffectKnobs>
   </EffectCard>;
 }

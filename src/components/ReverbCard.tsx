@@ -4,7 +4,7 @@ import { getDecodedAudio } from "../audio/engine";
 import { drawWaveform, observeWaveformAppearance } from "../audio/waveform";
 import { carriesAudio } from "./audioDrop";
 import CardKnob from "./CardKnob";
-import EffectCard, { EffectGainKnob, type EffectCardPorts } from "./EffectCard";
+import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 
 function acceptImpulseDrop(event: DragEvent<HTMLElement>) {
   if (!carriesAudio(event.dataTransfer)) return false;
@@ -75,7 +75,7 @@ export default function ReverbCard({ settings, onChange, onLoad, onImpulseDrop, 
       <canvas ref={preview} aria-label="Impulse response waveform" />
       <span>Drop audio here</span>
     </div>
-    <div className="effect-knobs">
+    <EffectKnobs>
       <CardKnob label="Decay" resetValue={defaultReverb.decay} min={minReverbDecay} max={100} step={1} value={decay} commitOnRelease
         display={(value) => `${impulseLength(impulse, value).toFixed(2)} s`}
         valueText={`${impulseLength(impulse, decay).toFixed(2)} seconds, up to ${maxImpulseSeconds} seconds per impulse`}
@@ -87,6 +87,6 @@ export default function ReverbCard({ settings, onChange, onLoad, onImpulseDrop, 
       <CardKnob label="Wet" modulationParameter="mix" resetValue={defaultReverb.mix} min={0} max={100} step={1} value={mix} display={`${mix}%`}
         onChange={(value) => onChange({ mix: value, dry })} />
       <EffectGainKnob />
-    </div>
+    </EffectKnobs>
   </EffectCard>;
 }

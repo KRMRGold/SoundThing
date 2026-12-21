@@ -1,4 +1,4 @@
-import EffectCard, { EffectGainKnob, type EffectCardPorts } from "./EffectCard";
+import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import CardKnob from "./CardKnob";
 import { noteName } from "../audio/resonator";
 import { defaultSynth, type SynthSettings } from "../audio/synth";
@@ -77,7 +77,7 @@ export default function SynthCard({ settings, armed, heldNotes, onArm, onHeldNot
         <span>{note % 12 === 0 ? noteName(note) : ""}</span>
       </button>)}
     </div>
-    <div className="effect-knobs">
+    <EffectKnobs>
       <CardKnob label="Attack" modulationParameter="synthAttack" resetValue={defaultSynth.attack}
         min={0.001} max={2} step={0.001} value={settings.attack}
         display={settings.attack < 0.1 ? `${Math.round(settings.attack * 1000)} ms` : `${settings.attack.toFixed(2)} s`}
@@ -99,6 +99,6 @@ export default function SynthCard({ settings, armed, heldNotes, onArm, onHeldNot
         title="Synth level; below 100% a wired input blends through dry"
         onChange={(mix) => onChange({ mix })} />
       <EffectGainKnob />
-    </div>
+    </EffectKnobs>
   </EffectCard>;
 }

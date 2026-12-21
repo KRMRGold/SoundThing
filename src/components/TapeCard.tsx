@@ -1,4 +1,4 @@
-import EffectCard, { EffectGainKnob, type EffectCardPorts } from "./EffectCard";
+import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import CardKnob from "./CardKnob";
 import { defaultTape, type TapeSettings } from "../audio/tape";
 
@@ -30,7 +30,7 @@ export default function TapeCard({ settings, onChange, ...ports }: EffectCardPor
         {settings.hold ? "Holding grain" : settings.stopped ? "Stopped" : reverse ? "Reverse" : "Forward"}
       </output>
     </div>
-    <div className="effect-knobs">
+    <EffectKnobs>
       <CardKnob label="Speed" modulationParameter="tapeSpeed" resetValue={defaultTape.speed}
         min={-200} max={200} step={1} value={settings.speed}
         display={`${settings.speed}%`}
@@ -53,6 +53,6 @@ export default function TapeCard({ settings, onChange, ...ports }: EffectCardPor
         min={0} max={100} step={1} value={settings.mix} display={`${settings.mix}%`}
         onChange={(mix) => onChange({ mix })} />
       <EffectGainKnob />
-    </div>
+    </EffectKnobs>
   </EffectCard>;
 }

@@ -7,7 +7,7 @@ import {
 import { createLiveScope } from "../audio/liveScope";
 import type { ParameterId } from "../audio/modulation";
 import CardKnob from "./CardKnob";
-import EffectCard, { EffectGainKnob, type EffectCardPorts } from "./EffectCard";
+import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import { observeVisibility } from "./visibility";
 
 const width = 512;
@@ -173,7 +173,7 @@ export function EqEditor({ settings, onChange, spectrumCardId, modulation = fals
         <span className="eq-band-dot" style={{ background: eqBandColors[index] }} />{index + 1} {label}
       </button>)}
     </div>
-    <div className="effect-knobs eq-knobs">
+    <EffectKnobs className="eq-knobs">
       <CardKnob label="Frequency" modulationParameter={modulation ? `eqBand${selected + 1}Frequency` as ParameterId : undefined}
         min={0} max={3} step={0.001} resetValue={Math.log10(defaults.frequency / minEqFrequency)}
         value={Math.log10(band.frequency / minEqFrequency)} display={formatFrequency(band.frequency)}
@@ -190,7 +190,7 @@ export function EqEditor({ settings, onChange, spectrumCardId, modulation = fals
         value={settings.outputGainDb ?? 0} display={value => `${value > 0 ? "+" : ""}${value} dB`}
         onChange={outputGainDb => onChange({ ...settings, outputGainDb })} />}
       <EffectGainKnob />
-    </div>
+    </EffectKnobs>
   </>;
 }
 

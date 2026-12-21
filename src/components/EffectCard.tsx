@@ -1,9 +1,10 @@
 import { Handle, Position, useReactFlow, useUpdateNodeInternals } from "@xyflow/react";
-import { createContext, useContext, useLayoutEffect, type DragEvent, type ReactNode } from "react";
+import { Children, createContext, useContext, useLayoutEffect, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { defaultDelay, delayDivisions, delaySeconds, maxDelayFeedback, type DelaySettings, type StoredEffect } from "../audio/routing";
 import CardKnob from "./CardKnob";
 import CardHeading, { CardIdentity } from "./CardHeading";
 import { maxEffectGainDb } from "../audio/effectGain";
+import { balancedKnobColumns } from "./effectKnobGrid";
 
 // The Gain knob lives in the effect's own knob grid (shorter cards);
 // EffectCard provides it and each card drops <EffectGainKnob /> into its
@@ -16,6 +17,15 @@ export function EffectGainKnob() {
   return <CardKnob label="Gain" modulationParameter="outputGain" min={-maxEffectGainDb} max={maxEffectGainDb} step={0.5} resetValue={0}
     value={gain.gainDb ?? 0} display={value => `${value > 0 ? "+" : ""}${value} dB`}
     onChange={gain.onGainChange} />;
+}
+
+// Smart knob grid: counts its knobs and balances them into rows
+// (6 = 3+3, 8 = 4+4, ...) via --knob-cols; the playground max-per-row
+// setting caps the column count in CSS.
+export function EffectKnobs({ className, children }: { className?: string; children: ReactNode }) {
+  const count = Children.toArray(children).length;
+  return <div className={`effect-knobs${className ? ` ${className}` : ""}`}
+    style={{ "--knob-cols": balancedKnobColumns(count) } as CSSProperties}>{children}</div>;
 }
 
 export type EffectCardPorts = {
@@ -123,12 +133,12 @@ export function DelayCard({ settings, bpm, onChange, ...ports }: EffectCardPorts
       </label>
       <output aria-label="Delay interval">{Math.round(delaySeconds(settings.beats, bpm) * 1000)} ms</output>
     </div>
-    <div className="effect-knobs">
+    <EffectKnobs>
       <CardKnob label="Feedback" modulationParameter="feedback" resetValue={defaultDelay.feedback} min={0} max={maxDelayFeedback} step={1} value={settings.feedback}
         display={`${settings.feedback}%`} onChange={(feedback) => onChange({ feedback })} />
       <CardKnob label="Mix" modulationParameter="mix" resetValue={defaultDelay.mix} min={0} max={100} step={1} value={settings.mix}
         display={`${settings.mix}%`} onChange={(mix) => onChange({ mix })} />
       <EffectGainKnob />
-    </div>
+    </EffectKnobs>
   </EffectCard>;
 }

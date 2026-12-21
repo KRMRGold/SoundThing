@@ -2,6 +2,7 @@ import { Handle, Position, useReactFlow, useUpdateNodeInternals } from "@xyflow/
 import { useContext, useLayoutEffect, type ReactNode } from "react";
 import CardHeading, { CardIdentity } from "./CardHeading";
 import CardKnob from "./CardKnob";
+import { EffectKnobs } from "./EffectCard";
 import { defaultNoteEcho, noteEchoDivisions, type NoteEchoSettings } from "../audio/noteEcho";
 
 // Note processor card: notes in (from an armed/linked instrument),
@@ -55,7 +56,7 @@ export default function NoteEchoCard({ id, name, settings, bpm, armed, onArm, on
         title="Also pass the original note through immediately"
         onClick={() => onChange({ dry: !settings.dry })}>Dry</button>
     </div>
-    <div className="effect-knobs">
+    <EffectKnobs>
       <CardKnob label="Repeats" modulationParameter="echoRepeats" resetValue={defaultNoteEcho.repeats}
         min={1} max={8} step={1} value={settings.repeats} display={`${Math.round(settings.repeats)}`}
         title="How many times each note repeats"
@@ -69,7 +70,7 @@ export default function NoteEchoCard({ id, name, settings, bpm, armed, onArm, on
         display={(value) => value === 0 ? "0 st" : `${value > 0 ? "+" : ""}${Math.round(value)} st`}
         title="Pitch shift added on every repeat (cumulative)"
         onChange={(transpose) => onChange({ transpose: Math.round(transpose) })} />
-    </div>
+    </EffectKnobs>
     {children}
   </article>;
 }

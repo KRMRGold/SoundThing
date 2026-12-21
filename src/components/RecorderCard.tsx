@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import EffectCard, { EffectGainKnob, type EffectCardPorts } from "./EffectCard";
+import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import CardKnob from "./CardKnob";
 import { getRecorderEngine } from "../audio/cardMixer";
 import { resumeAudioEngine } from "../audio/engine";
@@ -201,7 +201,7 @@ export default function RecorderCard({ settings, onChange, onLift, ...ports }: E
           onChange={(event) => patchTrack(settings.selected, { pan: Number(event.currentTarget.value) })} />
       </label>
     </div>
-    <div className="effect-knobs">
+    <EffectKnobs>
       <CardKnob label="Speed" modulationParameter="recorderSpeed" resetValue={defaultRecorder.speed}
         min={-200} max={200} step={1} value={settings.speed} display={`${settings.speed}%`}
         title="Tape speed for playback and recording; negative is reverse. Pitch follows."
@@ -223,6 +223,6 @@ export default function RecorderCard({ settings, onChange, onLift, ...ports }: E
         title="Tape playback level in the output"
         onChange={(mix) => onChange({ mix })} />
       <EffectGainKnob />
-    </div>
+    </EffectKnobs>
   </EffectCard>;
 }

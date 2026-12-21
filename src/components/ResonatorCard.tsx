@@ -1,4 +1,4 @@
-import EffectCard, { EffectGainKnob, type EffectCardPorts } from "./EffectCard";
+import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import CardKnob from "./CardKnob";
 import {
   defaultResonator, maxResonatorNotes, noteName, resonatorModeLabels, resonatorModes,
@@ -55,7 +55,7 @@ export default function ResonatorCard({ settings, armed, heldNotes, onArm, onHel
         <span>{note % 12 === 0 ? noteName(note) : ""}</span>
       </button>)}
     </div>
-    <div className="effect-knobs">
+    <EffectKnobs>
       <CardKnob label="Decay" modulationParameter="resonatorDecay" resetValue={defaultResonator.decay}
         min={0.1} max={8} step={0.1} value={settings.decay} display={`${settings.decay.toFixed(1)} s`}
         onChange={(decay) => onChange({ decay })} />
@@ -69,6 +69,6 @@ export default function ResonatorCard({ settings, armed, heldNotes, onArm, onHel
         min={0} max={100} step={1} value={settings.mix} display={`${settings.mix}%`}
         onChange={(mix) => onChange({ mix })} />
       <EffectGainKnob />
-    </div>
+    </EffectKnobs>
   </EffectCard>;
 }

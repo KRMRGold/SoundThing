@@ -1,4 +1,4 @@
-import EffectCard, { EffectGainKnob, type EffectCardPorts } from "./EffectCard";
+import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import CardKnob from "./CardKnob";
 import {
   defaultBitcrush, defaultMultitap, defaultNoisify,
@@ -17,7 +17,7 @@ export function MultitapCard({ settings, onChange, ...ports }: EffectCardPorts &
         {`${Math.round(settings.taps)} heads · every ${settings.spacing} beats`}
       </output>
     </div>
-    <div className="effect-knobs">
+    <EffectKnobs>
       <CardKnob label="Taps" resetValue={defaultMultitap.taps}
         min={2} max={8} step={1} value={settings.taps} display={`${Math.round(settings.taps)}`}
         title="Number of delay heads"
@@ -43,7 +43,7 @@ export function MultitapCard({ settings, onChange, ...ports }: EffectCardPorts &
         title="Blend the taps with the dry input"
         onChange={(mix) => onChange({ mix })} />
       <EffectGainKnob />
-    </div>
+    </EffectKnobs>
   </EffectCard>;
 }
 
@@ -59,7 +59,7 @@ export function BitcrushCard({ settings, onChange, ...ports }: EffectCardPorts &
         {`${Math.round(settings.rate / 100) / 10} kHz · ${Math.round(settings.bits)}-bit`}
       </output>
     </div>
-    <div className="effect-knobs">
+    <EffectKnobs>
       <CardKnob label="Rate" modulationParameter="crushRate" resetValue={defaultBitcrush.rate}
         min={500} max={48000} step={100} value={settings.rate}
         display={`${Math.round(settings.rate / 100) / 10}kHz`}
@@ -74,7 +74,7 @@ export function BitcrushCard({ settings, onChange, ...ports }: EffectCardPorts &
         title="Blend the crushed signal with the dry input"
         onChange={(mix) => onChange({ mix })} />
       <EffectGainKnob />
-    </div>
+    </EffectKnobs>
   </EffectCard>;
 }
 
@@ -90,7 +90,7 @@ export function NoisifyCard({ settings, onChange, ...ports }: EffectCardPorts & 
         {settings.amount >= 99 ? "fully noise-multiplied" : `${Math.round(settings.amount)}% noise multiply`}
       </output>
     </div>
-    <div className="effect-knobs">
+    <EffectKnobs>
       <CardKnob label="Amount" modulationParameter="noiseAmount" resetValue={defaultNoisify.amount}
         min={0} max={100} step={1} value={settings.amount} display={`${Math.round(settings.amount)}%`}
         title="How fully noise multiplies the signal"
@@ -105,6 +105,6 @@ export function NoisifyCard({ settings, onChange, ...ports }: EffectCardPorts & 
         title="Blend the noisified signal with the dry input"
         onChange={(mix) => onChange({ mix })} />
       <EffectGainKnob />
-    </div>
+    </EffectKnobs>
   </EffectCard>;
 }
