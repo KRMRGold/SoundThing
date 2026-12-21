@@ -103,8 +103,10 @@ export function renderOverdub(base: AudioBuffer, take: Float32Array[], start: nu
     }
   }
 
-  const combine = (channel: number, frame: number) => {
-    const old = baseChannel(channel)[first + frame];
+  // Read each channel once. Repeated getChannelData calls inside the frame
+  // loop are costly and can progressively alter sample values in Brave.
+  const sources = Array.from({ length: base.numberOfChannels }, (_, i) => baseChannel(i));
+  const combine = (channel: number, frame: number, old: number) => {
     const fresh = layer[channel][frame];
     switch (mode) {
       case "replace": return fresh;
@@ -118,12 +120,12 @@ export function renderOverdub(base: AudioBuffer, take: Float32Array[], start: nu
   const mix: Float32Array[] = [];
   let mixPeak = 1;
   for (let channel = 0; channel < channelCount; channel += 1) {
-    const source = baseChannel(channel);
+    const source = sources[Math.min(channel, sources.length - 1)];
     const out = new Float32Array(base.length + grown);
     out.set(source.subarray(0, last), 0);
     for (let frame = 0; frame < frames; frame += 1) {
-      out[first + frame] = mode === "multiply" ? source[first + frame] : combine(channel, frame);
-      if (mode === "multiply") out[last + frame] = combine(channel, frame);
+      out[first + frame] = mode === "multiply" ? source[first + frame] : combine(channel, frame, source[first + frame]);
+      if (mode === "multiply") out[last + frame] = combine(channel, frame, source[first + frame]);
     }
     out.set(source.subarray(last), last + grown);
     for (let index = first; index < last + grown; index += 1) {

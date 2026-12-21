@@ -42,39 +42,32 @@ function TrackWaveform({ peaks, position, loopStart, loopEnd, color, selected }:
   return <canvas ref={canvas} className="recorder-wave" width={260} height={26} aria-hidden="true" />;
 }
 
-export default function RecorderCard({ settings, onChange, onCommitTrack, onLift, ...ports }: EffectCardPorts & {
+export default function RecorderCard({ settings, onChange, onLift, ...ports }: EffectCardPorts & {
   settings: RecorderSettings;
   onChange: (changes: Partial<RecorderSettings>) => void;
-  onCommitTrack?: (track: number, channels: Float32Array[], peaks: number[], sampleRate: number) => void;
   onLift?: (track: number, start: number, end: number,
     channels?: { channels: Float32Array[]; sampleRate: number }) => void;
 }) {
   const [transport, setTransport] = useState<RecorderTransportState>({ playing: false, recording: -1, position: 0 });
   const [livePeaks, setLivePeaks] = useState<(number[] | undefined)[]>([]);
   const engine = () => getRecorderEngine(ports.id);
-  const commitRef = useRef(onCommitTrack);
-  commitRef.current = onCommitTrack;
-
   useEffect(() => {
     const tick = () => {
       const current = getRecorderEngine(ports.id);
-      if (!current) return;
-      setTransport(current.state());
-      if (current.state().recording >= 0) {
-        setLivePeaks(settings.tracks.map((_, index) => current.trackPeaks(index)));
+      if (!current || document.hidden) return;
+      const state = current.state();
+      setTransport(old => old.playing === state.playing && old.recording === state.recording
+        && old.position === state.position ? old : state);
+      if (state.recording >= 0) {
+        const peaks = current.trackPeaks(state.recording);
+        const live: (number[] | undefined)[] = [];
+        live[state.recording] = peaks;
+        setLivePeaks(live);
       }
     };
     tick();
     const timer = window.setInterval(tick, 100);
     return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ports.id]);
-
-  useEffect(() => {
-    getRecorderEngine(ports.id)?.setCommitHandler((track, channels, peaks, sampleRate) => {
-      setLivePeaks((current) => current.map((value, index) => index === track ? peaks : value));
-      commitRef.current?.(track, channels, peaks, sampleRate);
-    });
   }, [ports.id]);
 
   const selected = settings.tracks[settings.selected];
@@ -127,7 +120,8 @@ export default function RecorderCard({ settings, onChange, onCommitTrack, onLift
     </div>
     <div className="recorder-tracks nodrag nopan nowheel">
       {settings.tracks.map((track, index) => {
-        const hasAudio = Boolean(track.sourceId || livePeaks[index]?.some((peak) => peak > 0));
+        const peaks = transport.recording === index || engine()?.trackDirty(index) ? livePeaks[index] ?? track.peaks : track.peaks;
+        const hasAudio = Boolean(track.sourceId || peaks?.some((peak) => peak > 0));
         return <div key={index} className={`recorder-track${index === settings.selected ? " selected" : ""}`}>
           <button type="button" className="card-action recorder-track-select"
             aria-label={`Track ${index + 1}`} aria-pressed={index === settings.selected}
@@ -141,7 +135,7 @@ export default function RecorderCard({ settings, onChange, onCommitTrack, onLift
             onClick={() => patchTrack(index, { muted: !track.muted })}>
             M
           </button>
-          <TrackWaveform peaks={livePeaks[index] ?? track.peaks} position={transport.position}
+          <TrackWaveform peaks={peaks} position={transport.position}
             loopStart={settings.loopStart} loopEnd={settings.loopEnd}
             color={trackColors[index]} selected={index === settings.selected} />
           <button type="button" className="card-action" aria-label={`Lift track ${index + 1}`}

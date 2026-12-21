@@ -1,5 +1,11 @@
 # SoundThing test record
 
+## Candidate 0.207.2
+
+- TypeScript, 214 unit tests and production build passed. Vite warns about chunk size. Eleven focused Brave checks passed, including Multiply, extraction, Recorder playback and erasure, pinning after capture, effect locks, synth, Resonator, playheads, first-take tempo, tape and timing links.
+- The mixed test first exposed missing decoded Recorder tracks after reopening. A stronger archive check exposed missing playheads. After both fixes the mixed test passed with immediate Save after Stop, distinct recorded sources, a fresh browser context, restored deck samples, saved pins, overdub metadata and four active arp heads.
+- Run `npx playwright test mixedPerformance.spec --workers=1` with the configured Chromium executable. The five-second headless Brave measurement used two decks, a six-note synth chord, the demo arrangement and effects. Final run averaged 9.0 FPS with a 340 ms worst frame and no silent master readings in 45 samples. Frame sampling cannot rule out short audio glitches. Profile rendering separately on real hardware. No browser matrix, physical inputs or full E2E run in this pass. Browser warnings included ResizeObserver and React Flow attribution.
+
 ## Candidate 0.197.0
 
 - TypeScript, 173 unit tests and production build passed. Synthetic history tests cover ordering, stereo, rests, expiry and reset. The large bundle warning remains.

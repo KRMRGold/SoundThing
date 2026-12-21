@@ -12,6 +12,12 @@ import { createProjectFile, readProjectFile } from "../../src/storage/projectFil
 import type { StoredSoundThing } from "../../src/storage/workspace";
 import { makeToneWav } from "../fixtures/audio";
 
+test("live meter invalidates both sides of a reverse tape wrap", () => {
+  const dirty = new Uint8Array(4);
+  writeTapeChunk([new Float32Array(12)], 0, [new Float32Array(3)], -1, 0, 1, 0, 12, true, dirty);
+  expect([...dirty]).toEqual([1, 0, 0, 1]);
+});
+
 test("recorder settings validate", () => {
   expect(isRecorderSettings(defaultRecorder)).toBe(true);
   expect(isRecorderSettings({ ...defaultRecorder, speed: -50, feedback: 0 })).toBe(true);

@@ -122,6 +122,7 @@ export function writeTapeChunk(
   loopStartFrame: number,
   loopEndFrame: number,
   loop: boolean,
+  dirtyPeaks?: Uint8Array,
 ): number {
   const frames = track[0].length;
   const inputFrames = input[0]?.length ?? 0;
@@ -136,6 +137,7 @@ export function writeTapeChunk(
       frame = loopStartFrame + ((frame - loopStartFrame) % regionLength + regionLength) % regionLength;
     }
     if (frame >= 0 && frame < frames) {
+      if (dirtyPeaks) dirtyPeaks[Math.ceil((frame + 1) * dirtyPeaks.length / frames) - 1] = 1;
       const at = Math.min(inputFrames - 1, i / Math.abs(speed));
       const index = Math.floor(at);
       const fraction = at - index;
@@ -187,8 +189,15 @@ export function createRecorder(context: BaseAudioContext, initial: RecorderSetti
   let frozenPosition = 0;
   let endTimer: number | undefined;
   let capture: AudioWorkletNode | undefined;
+  let captureGeneration = 0;
+  let finishing = false;
+  let queuedTrack = -1;
+  let finishTimer: number | undefined;
   let writeFrame = 0;
-  let commitHandler: ((track: number, channels: Float32Array[], peaks: number[], sampleRate: number) => void) | undefined;
+  const dirtyPeaks = new Uint8Array(120);
+  let livePeaks: number[] = [];
+  let commits = 0;
+  let commitHandler: ((track: number, channels: Float32Array[], peaks: number[], sampleRate: number) => Promise<void> | undefined) | undefined;
 
   const tracks: TrackState[] = Array.from({ length: recorderTrackCount }, () => {
     const level = context.createGain();
@@ -221,14 +230,20 @@ export function createRecorder(context: BaseAudioContext, initial: RecorderSetti
     const buffer = context.createBuffer(2, tapeFrames, sampleRate);
     buffer.copyToChannel(track.channels[0] as Float32Array<ArrayBuffer>, 0);
     buffer.copyToChannel(track.channels[1] as Float32Array<ArrayBuffer>, 1);
-    const reversed = context.createBuffer(2, tapeFrames, sampleRate);
-    for (let channel = 0; channel < 2; channel += 1) {
-      const from = track.channels[channel];
-      const to = reversed.getChannelData(channel);
-      for (let frame = 0; frame < tapeFrames; frame += 1) to[frame] = from[tapeFrames - 1 - frame];
-    }
     track.buffer = buffer;
+    track.reversed = null;
+  }
+
+  function reverseBuffer(track: TrackState) {
+    if (!track.buffer || track.reversed) return track.reversed;
+    const reversed = context.createBuffer(2, tapeFrames, sampleRate);
+    for (let channel = 0; channel < 2; channel++) {
+      const to = reversed.getChannelData(channel);
+      to.set(track.buffer.getChannelData(channel));
+      to.reverse();
+    }
     track.reversed = reversed;
+    return reversed;
   }
 
   function ensureChannels(track: TrackState): Float32Array[] {
@@ -254,7 +269,7 @@ export function createRecorder(context: BaseAudioContext, initial: RecorderSetti
     const { start, end } = region();
     const reverse = speed() < 0;
     for (const [index, track] of tracks.entries()) {
-      const buffer = reverse ? track.reversed : track.buffer;
+      const buffer = reverse ? reverseBuffer(track) : track.buffer;
       if (!buffer || settings.tracks[index].muted) continue;
       const source = context.createBufferSource();
       source.buffer = buffer;
@@ -290,6 +305,7 @@ export function createRecorder(context: BaseAudioContext, initial: RecorderSetti
   }
 
   function stop() {
+    queuedTrack = -1;
     if (recordingTrack >= 0) stopRecording();
     frozenPosition = position();
     playing = false;
@@ -305,7 +321,7 @@ export function createRecorder(context: BaseAudioContext, initial: RecorderSetti
     else startSources(target, 0.16);
   }
 
-  async function startCapture() {
+  async function startCapture(generation: number) {
     if (!context.audioWorklet) return false;
     try {
       let ready = captureModules.get(context);
@@ -314,19 +330,21 @@ export function createRecorder(context: BaseAudioContext, initial: RecorderSetti
         captureModules.set(context, ready);
       }
       await ready;
-      if (disposed || recordingTrack < 0) return false;
+      if (disposed || recordingTrack < 0 || generation !== captureGeneration) return false;
       const start = Math.floor(context.currentTime * sampleRate) + 256;
       capture = Tone.getContext().createAudioWorkletNode("soundthing-loop-capture", {
         channelCount: 2, channelCountMode: "explicit", outputChannelCount: [1],
         processorOptions: { start, end: start + sampleRate * 600 },
       });
       capture.port.onmessage = ({ data }: MessageEvent<{ type: string; channels?: Float32Array[] }>) => {
+        if (generation !== captureGeneration) return;
+        if (data.type === "finished") { finishRecording(); return; }
         if (data.type !== "samples" || !data.channels || recordingTrack < 0) return;
         const track = tracks[recordingTrack];
         const { start: loopStart, end: loopEnd } = region();
         writeFrame = writeTapeChunk(ensureChannels(track), writeFrame, data.channels,
           speed(), settings.feedback / 100, settings.input / 100,
-          Math.floor(loopStart * sampleRate), Math.floor(loopEnd * sampleRate), settings.loop);
+          Math.floor(loopStart * sampleRate), Math.floor(loopEnd * sampleRate), settings.loop, dirtyPeaks);
         track.dirty = true;
         if (!settings.loop && (writeFrame < 0 || writeFrame >= tapeFrames)) stopRecording();
       };
@@ -340,35 +358,61 @@ export function createRecorder(context: BaseAudioContext, initial: RecorderSetti
 
   function record(trackIndex: number) {
     if (disposed) return;
-    if (recordingTrack === trackIndex) { stopRecording(); return; }
-    if (recordingTrack >= 0) stopRecording();
-    ensureChannels(tracks[trackIndex]);
+    if (recordingTrack >= 0) {
+      queuedTrack = recordingTrack === trackIndex ? -1 : trackIndex;
+      stopRecording();
+      return;
+    }
+    livePeaks = recorderPeaks(ensureChannels(tracks[trackIndex]));
+    dirtyPeaks.fill(0);
     if (!playing) play();
     recordingTrack = trackIndex;
     writeFrame = position() * sampleRate;
-    void startCapture();
+    const generation = ++captureGeneration;
+    void startCapture(generation).then(started => {
+      if (!started && generation === captureGeneration) finishRecording(false);
+    });
   }
 
   function stopRecording() {
+    if (recordingTrack < 0 || finishing) return;
+    if (!capture) { finishRecording(false); return; }
+    // The worklet sends its final partial block BEFORE the finished message.
+    finishing = true;
+    capture.port.postMessage("stop");
+    finishTimer = window.setTimeout(() => finishRecording(), 2000);
+  }
+
+  function finishRecording(commit = true) {
     if (recordingTrack < 0) return;
+    window.clearTimeout(finishTimer);
+    captureGeneration++;
+    finishing = false;
     const index = recordingTrack;
     recordingTrack = -1;
     if (capture) {
-      capture.port.postMessage("stop");
       input.disconnect(capture);
       capture.disconnect();
       capture.port.close();
       capture = undefined;
     }
+    const next = queuedTrack;
+    queuedTrack = -1;
+    if (!commit) return;
     const track = tracks[index];
     buildBuffers(track);
     if (playing) { reanchor(position()); startSources(anchorPosition); }
     if (track.channels) {
-      commitHandler?.(index,
+      const saving = commitHandler?.(index,
         track.channels.map((channel) => channel.slice()),
         recorderPeaks(track.channels), sampleRate);
+      if (saving) {
+        commits++;
+        void saving.finally(() => { commits--; });
+      }
     }
     onParametersChanged?.();
+    if (!disposed && next >= 0) record(next);
   }
 
   function update(next: RecorderSettings, readSource?: (sourceId: string) => AudioBuffer | undefined) {
@@ -426,10 +470,29 @@ export function createRecorder(context: BaseAudioContext, initial: RecorderSetti
 
   return {
     input, output, update,
+    loadPending(readSource?: (id: string) => AudioBuffer | undefined) {
+      if (settings.tracks.some((t, i) => t.sourceId && !tracks[i].channels && readSource?.(t.sourceId))) {
+        update(settings, readSource);
+      }
+    },
     play, stop, record, scrub,
+    finalizing: () => finishing || commits > 0,
     state: (): RecorderTransportState => ({ playing, recording: recordingTrack, position: position() }),
     setCommitHandler: (handler: typeof commitHandler) => { commitHandler = handler; },
-    trackPeaks: (index: number) => tracks[index].channels ? recorderPeaks(tracks[index].channels!) : undefined,
+    trackPeaks(index: number) {
+      const channels = tracks[index].channels;
+      if (!channels) return;
+      if (index !== recordingTrack) return recorderPeaks(channels);
+      // Re-scan only buckets written since the last paint, including erasures.
+      for (let i = 0; i < dirtyPeaks.length; i++) {
+        if (!dirtyPeaks[i]) continue;
+        const start = Math.floor(i * tapeFrames / dirtyPeaks.length);
+        const end = Math.floor((i + 1) * tapeFrames / dirtyPeaks.length);
+        livePeaks[i] = recorderPeaks(channels.map(c => c.subarray(start, end)), 1)[0];
+        dirtyPeaks[i] = 0;
+      }
+      return livePeaks.slice();
+    },
     trackDirty: (index: number) => tracks[index].dirty,
     hasAudio: (index: number) => Boolean(tracks[index].channels),
     liftData: (index: number, start: number, end: number) => {
@@ -441,7 +504,7 @@ export function createRecorder(context: BaseAudioContext, initial: RecorderSetti
       return { channels: channels.map((channel) => channel.slice(from, to)), sampleRate };
     },
     clearTrack: (index: number) => {
-      if (recordingTrack === index) stopRecording();
+      if (recordingTrack === index) finishRecording(false);
       const track = tracks[index];
       track.channels = null;
       track.sourceId = undefined;
@@ -452,7 +515,8 @@ export function createRecorder(context: BaseAudioContext, initial: RecorderSetti
     flush: () => { if (playing || recordingTrack >= 0) stop(); },
     dispose: () => {
       disposed = true;
-      if (recordingTrack >= 0) stopRecording();
+      queuedTrack = -1;
+      if (recordingTrack >= 0) finishRecording();
       playing = false;
       stopSources();
       for (const track of tracks) { track.level.disconnect(); track.pan.disconnect(); }

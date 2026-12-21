@@ -82,7 +82,7 @@ import { defaultPlayhead, maxExtraPlayheads, playheadColors, type ExtraPlayhead 
 import { extractLayerDifference, maxOverdubs, renderOverdub, type OverdubMode, type OverdubSource, type OverdubVersion } from "./audio/overdub";
 import { allLoopMidiActions, loopMidiActions, midiTriggerKey, recordMidiActions, type LoopMidiAction, type LoopMidiBindings, type MidiTrigger } from "./audio/loopMidi";
 import { defaultBlankLoop, type BlankLoopSettings } from "./audio/loopRecordingSettings";
-import { configureCardMixer, setResonatorNotes, synthNote } from "./audio/cardMixer";
+import { getRecorderEngine, configureCardMixer, setResonatorNotes, synthNote } from "./audio/cardMixer";
 import { cardColorHex, cardColors, defaultStereoWidth, maxSamplePitch, maxStereoWidth, normalizeColorGroups, type CardColor, type CardMix, type ColorGroups, type KnobBookmarks } from "./audio/cardPresentation";
 import CardHeading, { CardIdentity } from "./components/CardHeading";
 import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, effectParameterTarget, filterUsesGain, filterUsesResonance, noteLinkTargets, routingEffects, signalOutputs,
@@ -262,7 +262,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onDjNudge?: (id: string, direction: -1 | 1) => void;
   onDjBend?: (id: string, factor: number) => void;
   onLoadImpulse: (id: string, file: File) => void;
-  onRecorderCommit?: (id: string, track: number, channels: Float32Array[], peaks: number[], sampleRate: number) => void;
+  onRecorderCommit?: (id: string, track: number, channels: Float32Array[], peaks: number[], sampleRate: number) => Promise<void>;
   onRecorderLift?: (id: string, track: number, start: number, end: number,
     channels?: { channels: Float32Array[]; sampleRate: number }) => void;
   onImageModeChange: (id: string, mode: ImageSoundMode) => void;
@@ -476,6 +476,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const updateNodeInternals = useUpdateNodeInternals();
   const readPlayhead = useCallback(() => getSoundThingPlayhead(id), [id]);
   const readPlayheads = useCallback(() => getSoundThingPlayheads(id), [id]);
+  const [foldHeads, setFoldHeads] = useState(false);
   const setPlayheads = (playheads: ExtraPlayhead[]) =>
     data.onSettingsChange(id, { playheads: playheads.length ? playheads : undefined });
   const patchHead = (index: number, change: Partial<ExtraPlayhead>) =>
@@ -668,6 +669,16 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             onClick={() => data.onAudioEdit(id, "normalize")}>Normalize</button>
           <button type="button" className="card-action" title="Trim silence from both ends of the selection"
             onClick={() => data.onAudioEdit(id, "trim-silence")}>Trim silence</button>
+          <span className="heads-tools" role="group" aria-label="Playheads">
+          <span className="playheads-label" title="Head 1 is the region above. Extra heads loop their own slice at their own speed, direction and pan.">
+            Heads {(data.playheads?.length ?? 0) + 1}/4</span>
+          {(data.playheads?.length ?? 0) < maxExtraPlayheads &&
+            <button type="button" className="card-action" aria-label="Add playhead"
+              onClick={() => { setFoldHeads(false); setPlayheads([...(data.playheads ?? []), defaultPlayhead(data.playheads ?? [])]); }}>
+              + Head</button>}
+            {!!data.playheads?.length && <button className="card-action" type="button" aria-expanded={!foldHeads}
+              aria-label="Playhead controls" onClick={() => setFoldHeads(value => !value)}>{foldHeads ? "▸" : "▾"}</button>}
+          </span>
         </div>
         <div className="transport-strip nodrag nopan nowheel sampler-transport" role="group" aria-label="Transport">
           <button className={data.playing ? "transport-button active" : "transport-button"} onClick={() => data.playing ? data.onPause(id) : data.onPlay(id, data.sourceId, data, data.tempo)}>
@@ -708,13 +719,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             })} />
           <FadeControls fades={data} length={data.sampleEnd - data.sampleStart} onChange={(fades) => data.onSettingsChange(id, fades)} />
         </div>
-        <div className="playheads nodrag nopan nowheel" role="group" aria-label="Playheads">
-          <span className="playheads-label" title="Head 1 is the region above. Extra heads loop their own slice at their own speed, direction and pan.">
-            Heads {(data.playheads?.length ?? 0) + 1}/4</span>
-          {(data.playheads?.length ?? 0) < maxExtraPlayheads &&
-            <button type="button" className="card-action" aria-label="Add playhead"
-              onClick={() => setPlayheads([...(data.playheads ?? []), defaultPlayhead(data.playheads ?? [])])}>
-              + Head</button>}
+        <div className="playheads nodrag nopan nowheel" hidden={foldHeads || !data.playheads?.length}>
           {(data.playheads ?? []).map((head, index) => (
             <div key={index} className="playhead-row" role="group" aria-label={`Playhead ${index + 2}`}>
               <span className="playhead-dot" style={{ background: playheadColors[index] }} aria-hidden="true" />
@@ -905,7 +910,6 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   if (data.effect.type === "tape") return <TapeCard {...ports} settings={data.effect}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "tape" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "recorder") return <RecorderCard {...ports} settings={data.effect}
-    onCommitTrack={(track, channels, peaks, sampleRate) => data.onRecorderCommit?.(id, track, channels, peaks, sampleRate)}
     onLift={(track, start, end, channels) => data.onRecorderLift?.(id, track, start, end, channels)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "recorder" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "synth") return <SynthCard {...ports} settings={data.effect}
@@ -998,6 +1002,7 @@ function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.width !== undefined && { width: node.data.width }),
     ...(node.data.crossfader && { crossfader: node.data.crossfader }),
     ...(node.data.stretch && { stretch: true }),
+    ...(node.data.playheads?.length && { playheads: node.data.playheads }),
     ...(node.data.samplePitch && !node.data.rack && !node.data.pattern && !node.data.sequencer && { samplePitch: node.data.samplePitch }),
     ...(node.data.muted && { muted: true }),
     ...(node.data.solo && { solo: true }),
@@ -1682,6 +1687,11 @@ function Canvas() {
           ? masterBpm / data.tempo.originalBpm : data.playbackRate) : 0,
         pan: data.pan, width: data.width, muted: data.muted, solo: data.solo, samplePitch: data.rack ? undefined : data.samplePitch,
       }])), routing?.masterSends, faders);
+    // Keep commits working in overview, even when no Recorder editor is mounted.
+    for (const { id, data } of cardContents) {
+      if (data.effect?.type === "recorder") getRecorderEngine(id)?.setCommitHandler(
+        (track, channels, peaks, sampleRate) => data.onRecorderCommit?.(id, track, channels, peaks, sampleRate));
+    }
   }, [cardContents, mixerEffects, routing, masterBpm, decodedVersion]);
 
   const validOutput = useCallback((sourceId: string, effectId: string) => {
@@ -1906,7 +1916,10 @@ function Canvas() {
         if (!layerAudio) return false;
         const current = nodesRef.current.find((node) => node.id === id)?.data;
         await ensureAudioSource(audio.sourceId);
-        if (!current || !take.valid() || !swapLoopAudio(id, audio.sourceId, current)) {
+        // Hand the engine the same boundaries that the editor will display.
+        const grown = rendered.grownSeconds;
+        const bounds = grown > 0 ? { sampleEnd: before.sampleEnd + grown, loopEnd: before.loopEnd + grown } : {};
+        if (!current || !take.valid() || !swapLoopAudio(id, audio.sourceId, { ...current, ...bounds })) {
           setMessage("The loop changed before the overdub could be added.");
           return true;
         }
@@ -1915,10 +1928,9 @@ function Canvas() {
           ...(mode !== "add" && { layerMode: mode }),
           regionStart: before.sampleStart, regionEnd: before.sampleEnd, loopEnd: before.loopEnd,
         }].slice(-maxOverdubs);
-        const grown = rendered.grownSeconds;
         editNodes((nodes) => nodes.map((node) => node.id === id ? {
           ...node, data: { ...node.data, sourceId: audio.sourceId, waveform: audio.waveform, duration: audio.duration,
-            ...(grown > 0 && { sampleEnd: before.sampleEnd + grown, loopEnd: before.loopEnd + grown }),
+            ...bounds,
             parts: undefined, overdubs },
         } : node));
         return true;
@@ -2952,8 +2964,11 @@ function Canvas() {
   };
 
   const playingIds = new Set(scenes.length ? sceneMembers() : []);
-  const matches = playingIds.size ? scenes.filter(scene =>
-    scene.cards.length === playingIds.size && scene.cards.every(id => playingIds.has(id))) : [];
+  const pinnedIds = new Set(nodesRef.current.filter(node => node.data.scenePinned).map(node => node.id));
+  const matches = playingIds.size ? scenes.filter(scene => {
+    const members = scene.cards.filter(id => !pinnedIds.has(id));
+    return members.length === playingIds.size && members.every(id => playingIds.has(id));
+  }) : [];
   const activeScene = matches.find(scene => scene.name === lastScene.current) ?? matches[0];
 
   // Status text is a transient toast, not permanent footer text.
@@ -3015,14 +3030,18 @@ function Canvas() {
     const original = last && await ensureAudioSource(last.sourceId);
     if (!data || !last || !original) return;
     const waveform = describeAudio(original).waveform;
-    if (data.playing && data.loop) swapLoopAudio(id, last.sourceId, data);
+    const bounds = {
+      ...(last.regionStart !== undefined && { sampleStart: last.regionStart }),
+      ...(last.regionEnd !== undefined && { sampleEnd: last.regionEnd }),
+      ...(last.loopEnd !== undefined && { loopEnd: last.loopEnd }),
+    };
+    if (data.playing && data.loop) swapLoopAudio(id, last.sourceId, { ...data, ...bounds });
     else if (data.playing) stop(id);
     const overdubs = data.overdubs?.slice(0, -1);
-    const { layerSourceId: _layer, layerMode: _mode, regionStart: _rs, regionEnd, loopEnd, ...restored } = last;
+    const { layerSourceId: _layer, layerMode: _mode, regionStart: _rs, regionEnd: _re, loopEnd: _le, ...restored } = last;
     editNodes((nodes) => nodes.map((node) => node.id === id ? {
       ...node, data: { ...node.data, ...restored, waveform, duration: original.duration,
-        ...(regionEnd !== undefined && { sampleEnd: regionEnd }),
-        ...(loopEnd !== undefined && { loopEnd }),
+        ...bounds,
         overdubs: overdubs?.length ? overdubs : undefined },
     } : node));
     setMessage("");
@@ -4069,7 +4088,7 @@ function Canvas() {
         onSettingsChange: updateSettings,
         onEffectChange: updateEffect,
         onLoadImpulse: loadImpulse,
-        onRecorderCommit: (id, track, channels, peaks, sampleRate) => void commitRecorderTrack(id, track, channels, peaks, sampleRate),
+        onRecorderCommit: (id, track, channels, peaks, sampleRate) => commitRecorderTrack(id, track, channels, peaks, sampleRate),
         onRecorderLift: (id, track, start, end, channels) => void liftRecorderTrack(id, track, start, end, channels),
         onPatternChange: updatePattern,
         stepProgress: (id: string, lane: number) => {
@@ -4593,15 +4612,14 @@ function Canvas() {
   const saveProject = useCallback(async (saveAs = false, downloadFilename?: string) => {
     if (!beginOperation("Saving project…")) return;
     try {
-      const snapshot = readWorkspace();
-      const { soundThings, masterBpm, masterLimiter: limiterSettings, masterEq: eqSettings, routing } = snapshot;
-      let handle = saveAs ? undefined : snapshot.projectHandle;
-      const suggestion = suggestedProjectName(snapshot.projectHandle?.name ?? snapshot.downloadName, saveAs);
+      const locationBeforeSave = currentProject.current;
+      let handle = saveAs ? undefined : locationBeforeSave.projectHandle;
+      const suggestion = suggestedProjectName(locationBeforeSave.projectHandle?.name ?? locationBeforeSave.downloadName, saveAs);
       const filename = downloadFilename ?? `${suggestion}.soundthing`;
 
       // Ask for access during the click, before preparing the archive.
       if (handle) await requestProjectWriteAccess(handle);
-      else if (!downloadFilename && (saveAs || !snapshot.downloadName)) {
+      else if (!downloadFilename && (saveAs || !locationBeforeSave.downloadName)) {
         // Save overwrites the current project: with a known handle or
         // download name there is no picker/prompt. Only Save As (or a
         // first-ever save) asks where the new file goes.
@@ -4612,6 +4630,19 @@ function Canvas() {
         }
       }
 
+      // A stop may still be draining the worklet or persisting its last take.
+      // Request the file handle first so we keep the browser's user activation.
+      const decks = nodesRef.current.flatMap(({ id, data }) => {
+        const deck = data.effect?.type === "recorder" && getRecorderEngine(id);
+        return deck ? [deck] : [];
+      });
+      const deadline = performance.now() + 15000;
+      while (decks.some(deck => deck.finalizing())) {
+        if (performance.now() > deadline) throw new Error("Tape audio is still saving. Try Save again shortly.");
+        await new Promise(resolve => window.setTimeout(resolve, 40));
+      }
+      const snapshot = readWorkspace();
+      const { soundThings, masterBpm, masterLimiter: limiterSettings, masterEq: eqSettings, routing } = snapshot;
       const sources = await loadAudioSources([...referencedSourceIds(soundThings, routing)]);
       const project = await createProjectFile(soundThings, sources, masterBpm ?? defaultBpm, routing, limiterSettings, snapshot.colorGroups, eqSettings ?? defaultMasterEq, snapshot.scenes);
       const location = handle ? { projectHandle: handle } : { downloadName: filename };

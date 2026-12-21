@@ -171,6 +171,11 @@ class EffectChannel implements MixerOutput {
 
   update(settings: EffectSettings, bpm: number, readSource?: ReadSource) {
     const previous = this.settings;
+    // A lazy tape decode can finish without a settings change.
+    if (previous === settings && settings.type === "recorder") {
+      this.recorder?.loadPending(readSource);
+      return;
+    }
     if (previous === settings && ((settings.type !== "delay" && settings.type !== "ducker") || this.bpm === bpm)) return;
     const previousBpm = this.bpm;
     const wasReady = !("buffer" in this.processor) || this.processor.buffer !== null;

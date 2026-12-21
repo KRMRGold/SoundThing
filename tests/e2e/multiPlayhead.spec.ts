@@ -17,6 +17,11 @@ test("extra playhead loops its own region panned right, reverse toggles", async 
 
   await card.getByRole("button", { name: "Add playhead" }).click();
   await expect(card.getByText("Heads 2/4")).toBeVisible();
+  const fold = card.getByRole("button", { name: "Playhead controls" });
+  await fold.click();
+  await expect(card.getByRole("slider", { name: "H2 start" })).toBeHidden();
+  await expect(card.locator("[data-playhead-band='2']")).toBeVisible();
+  await fold.click();
   const head2 = card.getByRole("group", { name: "Playhead 2" });
   await expect(head2.getByRole("slider", { name: "H2 start" })).toHaveValue("50");
   await expect(head2.getByRole("slider", { name: "H2 end" })).toHaveValue("100");

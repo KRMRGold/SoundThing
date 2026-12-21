@@ -338,6 +338,14 @@ test("pinned card survives scene launch, Stop all still stops it, variation keep
   await page.getByText("Scene 1 · 1").click();
   await expect(hats.getByText("Stop")).toBeVisible();
   await expect(bass.getByText("Stop")).toBeVisible();
+  // Capture both players, then pin bass AFTER capture. The saved pair
+  // should still match after a launch with bass protected.
+  await bass.getByLabel("Pin for scenes").click();
+  await page.getByText("+ Capture playing").click();
+  await expect(page.getByText("Scene 2 · 2")).toBeVisible();
+  await bass.getByLabel("Pin for scenes").click();
+  await page.getByText("Scene 2 · 2").click();
+  await expect(page.locator(".live-pad[data-live]")).toContainText("Scene 2", { timeout: 10000 });
   // Stop all overrides the pin.
   await page.getByRole("button", { name: "Stop all" }).click();
   await expect(bass.getByText("Play", { exact: true })).toBeVisible();

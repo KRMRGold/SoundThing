@@ -136,15 +136,15 @@ export function OverdubControl({ id, loop, playing, layerCount, source = "otherC
     </label>
     <div className="transport-strip-note">
       {loop && (selected || capture?.preview) && <InputLevel id={id} card={selected?.id} preview={capture?.preview} />}
-      <small id={hintId} className="overdub-hint" role={notice?.cardId === id ? "status" : undefined}>{hint}</small>
-      <label className="overdub-source">Layer combine
+      <small id={hintId} title={hint} className="overdub-hint" role={notice?.cardId === id ? "status" : undefined}>{hint}</small>
+      {loop && <label className="overdub-source">Layer
         <select aria-label="Layer combine" title="How the next pass combines: Add stacks, Multiply ×2 doubles the loop with the layer on the second copy, Replace swaps the loop audio, Punch replaces only where the input plays, Feedback decay fades the old loop to 70% under each pass"
           disabled={status !== null} value={mode} onChange={(event) => {
             if (isOverdubMode(event.target.value)) onModeChange?.(event.target.value);
           }}>
           {overdubModes.map((entry) => <option key={entry} value={entry}>{overdubModeLabels[entry]}</option>)}
         </select>
-      </label>
+      </label>}
       {layerCount > 0 && <span className="overdub-history">
         <span role="status">{layerCount} {layerCount === 1 ? "layer" : "layers"}</span>
         {onExtract && <button type="button" className="card-action" disabled={status !== null}

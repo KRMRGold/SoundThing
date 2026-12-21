@@ -1068,7 +1068,10 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .transport-strip .dj-sync select { padding: 3px 2px; }
 .transport-strip-note { order: 10; flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 20px; }
 .transport-strip-note .overdub-hint { flex-basis: auto; }
-.transport-strip-note .overdub-history { flex-basis: auto; justify-content: flex-end; }
+.transport-strip-note { flex-wrap: wrap; }
+.transport-strip-note .overdub-hint { flex: 1 1 120px; }
+.transport-strip-note .overdub-history { flex: 1 0 100%; justify-content: flex-end; }
+.transport-strip-note .overdub-history span { margin-right: auto; }
 .transport-strip-note .overdub-source { flex: 0 1 190px; }
 .transport-strip .loop-capture-row { order: 11; flex-basis: 100%; margin-top: 2px; }
 
@@ -1663,6 +1666,9 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 
 /* Multi-playhead: compact always-visible head rows + waveform bands. */
 .playheads { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; }
+.heads-tools { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; }
+.playheads[hidden], .card-compact .playheads, [data-performance-mode] .playheads { display: none; }
+.playheads .playhead-row { width: 100%; justify-content: space-evenly; border-top: 1px solid var(--line); padding-top: 4px; }
 .playheads-label { font-size: 11px; opacity: .75; }
 .playhead-row { display: flex; align-items: center; gap: 2px; }
 .playhead-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }

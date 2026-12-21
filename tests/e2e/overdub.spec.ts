@@ -232,6 +232,7 @@ test("extract layer spawns its own card and multiply doubles the loop", async ({
   await expect(loop.getByText("2 layers", { exact: true })).toBeVisible({ timeout: 6500 });
   await button(lead, "Stop").press("Enter");
   await expect(loop.getByText("LENGTH 2.00s", { exact: true })).toBeVisible();
+  expect((await bandLevels(page, loop)).region?.sampleEnd).toBe(2);
   await expect.poll(async () => {
     const levels = await bandLevels(page, loop);
     return levels.base > -35 && levels.layer > -43;

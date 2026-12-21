@@ -56,6 +56,7 @@ test("Recorder tapes input, plays it back alone, scrubs, lifts and feedback-eras
   await expect(lift).toBeVisible();
   await card.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(card.getByLabel("Recorder state")).toHaveText("Stopped");
+  await page.getByRole("button", { name: "Fit View" }).click();
   await lift.scrollIntoViewIfNeeded();
   await lift.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(rms, { timeout: 15_000 }).toBeGreaterThan(0.02);
