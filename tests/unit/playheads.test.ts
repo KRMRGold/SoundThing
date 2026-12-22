@@ -4,6 +4,7 @@ import {
   defaultPlayhead, normalizePlayheads, playheadPositionAt, validPlayheads,
 } from "../../src/audio/playheads";
 import { randomizedCard } from "../../src/audio/randomize";
+import { noteHeadSpecs } from "../../src/audio/noteVoices";
 import { createProjectFile, readProjectFile } from "../../src/storage/projectFile";
 import type { StoredSoundThing } from "../../src/storage/workspace";
 import { makeToneWav } from "../fixtures/audio";
@@ -72,4 +73,11 @@ test("multi-playhead round-trips at format 65 and is rejected below it", async (
   const downgraded = new Blob([zipSync(files)], { type: "application/zip" });
   await expect(readProjectFile(new File([downgraded], "old.soundthing")))
     .rejects.toThrow(/format 65/);
+});
+
+test("note head specs map fractions to source seconds for note triggering", () => {
+  expect(noteHeadSpecs(undefined, 4)).toEqual([]);
+  expect(noteHeadSpecs([{ start: 0.5, end: 1, speed: 0.5, direction: -1, pan: 70, phase: 0.25 }], 4))
+    .toEqual([{ start: 2, end: 4, speed: 0.5, pan: 70, phase: 0.25, direction: -1 }]);
+  expect(noteHeadSpecs([defaultPlayhead()], 0)).toEqual([]);
 });

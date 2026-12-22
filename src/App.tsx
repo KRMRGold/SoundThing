@@ -587,7 +587,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             readPlayhead={data.playing || data.paused ? readPlayhead : undefined}
             onApply={(edit) => data.onAudioEdit(id, edit)} />
           <span className="heads-tools" role="group" aria-label="Playheads">
-          <span className="playheads-label" title="Head 1 is the region above. Extra heads loop their own slice at their own speed, direction and pan.">
+          <span className="playheads-label" title="Head 1 is the region above. Extra heads loop their own slice at their own speed, direction and pan — and sound with every note: piano keys, computer keyboard, MIDI and note wires retrigger all heads.">
             Heads {(data.playheads?.length ?? 0) + 1}/4</span>
           {(data.playheads?.length ?? 0) < maxExtraPlayheads &&
             <button type="button" className="card-action" aria-label="Add playhead"
@@ -694,7 +694,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           commitOnRelease onChange={value => data.onSettingsChange(id, { loopCrossfadeMs: value < 0 ? undefined : value })} />}
       </div>}
       {!rack && instrument && <InstrumentControls previewOnly={data.previewOnly} target={{ id, sourceId: data.sourceId, instrument, volumeDb: data.volumeDb,
-        sampleStart: data.sampleStart, sampleEnd: data.sampleEnd, fadeIn: data.fadeIn, fadeOut: data.fadeOut, fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, sectionAutomation: data.sectionAutomation,
+        sampleStart: data.sampleStart, sampleEnd: data.sampleEnd, fadeIn: data.fadeIn, fadeOut: data.fadeOut, fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, sectionAutomation: data.sectionAutomation, playheads: data.playheads,
         tempoRate: cardTempoRate(data, masterBpm) }}
         onError={data.onPianoError} onChange={(changes) => data.onInstrumentChange(id, changes)}
         onNoteWire={(note, on) => playNoteWire(id, note, on)}
@@ -1552,7 +1552,7 @@ function Canvas() {
     if (!target.instrument) return undefined;
     const voiceTarget = { id, sourceId: target.sourceId, instrument: target.instrument,
       volumeDb: target.volumeDb, sampleStart: target.sampleStart, sampleEnd: target.sampleEnd,
-      fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve, sectionAutomation: target.sectionAutomation,
+      fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve, sectionAutomation: target.sectionAutomation, playheads: target.playheads,
       tempoRate: cardTempoRate(target, masterBpmRef.current) };
     const bank = openInstrumentBank(voiceTarget);
     applyModulatedVoice(bank, voiceTarget);
@@ -1924,7 +1924,7 @@ function Canvas() {
       if (data.rack) return [{ id, sourceId: data.sourceId, sampleEnd: data.sampleEnd, volumeDb: data.volumeDb, rack: data.rack, echo, fx }];
       if (data.instrument) return [{ id, sourceId: data.sourceId, sampleStart: data.sampleStart, sampleEnd: data.sampleEnd,
         volumeDb: data.volumeDb, instrument: data.instrument, fadeIn: data.fadeIn, fadeOut: data.fadeOut,
-        fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, sectionAutomation: data.sectionAutomation, tempoRate: cardTempoRate(data, masterBpm), echo, fx }];
+        fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, sectionAutomation: data.sectionAutomation, playheads: data.playheads, tempoRate: cardTempoRate(data, masterBpm), echo, fx }];
       return [];
     });
   }, [receiver, cardContents, masterBpm]);
@@ -2659,7 +2659,7 @@ function Canvas() {
             if (!target.instrument) return undefined;
             const voiceTarget = { id, sourceId: target.sourceId, instrument: target.instrument,
               volumeDb: target.volumeDb, sampleStart: target.sampleStart, sampleEnd: target.sampleEnd,
-              fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve, sectionAutomation: target.sectionAutomation,
+              fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve, sectionAutomation: target.sectionAutomation, playheads: target.playheads,
               tempoRate: cardTempoRate(target, masterBpmRef.current) };
             const bank = openInstrumentBank(voiceTarget);
             applyModulatedVoice(bank, voiceTarget);

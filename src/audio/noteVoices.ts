@@ -1,4 +1,5 @@
 import { prepareLoopBuffer } from "./loopBuffer";
+import { normalizePlayheads, type ExtraPlayhead } from "./playheads";
 import { normalizeSampleFades, type SampleFades } from "./playback";
 import type { SectionAutomation } from "./sectionAutomation";
 
@@ -20,9 +21,31 @@ export type NoteVoiceOptions = SampleFades & {
   // Gate length % of the region; <100 auto-releases into the release stage.
   gateLength?: number;
   sectionAutomation?: SectionAutomation;
+  // Extra playheads: a note triggers every head too, each retriggered
+  // from its phase at note pitch x head speed, own pan/direction.
+  playheads?: ExtraPlayhead[];
 };
 
+/** One extra head as a note voice: region in source seconds. */
+export type NoteHeadSpec = {
+  start: number; end: number; speed: number; pan: number;
+  phase: number; direction: 1 | -1;
+};
+
+export function noteHeadSpecs(playheads: readonly ExtraPlayhead[] | undefined,
+  duration: number): NoteHeadSpec[] {
+  if (!(duration > 0)) return [];
+  return (normalizePlayheads(playheads) ?? []).map((head) => ({
+    start: head.start * duration, end: head.end * duration,
+    speed: head.speed, pan: head.pan, phase: head.phase ?? 0,
+    direction: head.direction,
+  }));
+}
+
 type Voice = {
+  group: number;
+  isHead?: boolean;
+  panner?: StereoPannerNode;
   source: AudioBufferSourceNode;
   baseRate: number;
   envelope: GainNode;
@@ -64,6 +87,8 @@ export class NoteVoiceBank {
   private tempoRate: number;
   private gateLength: number;
   private bend = 0;
+  private nextGroup = 1;
+  private readonly heads: { spec: NoteHeadSpec; buffer: AudioBuffer; start: number; end: number }[];
   private readonly allocated = new Set<Voice>();
   private readonly connected = new Set<Voice>();
   private disposed = false;
@@ -107,6 +132,20 @@ export class NoteVoiceBank {
     this.tune = tune;
     this.tempoRate = tempoRate;
     this.gateLength = gateLength;
+    // Heads play the raw source (like loop playback heads), reversed
+    // heads from a pre-reversed copy of their region.
+    this.heads = noteHeadSpecs(options.playheads, audio.duration).map((spec) => {
+      if (spec.direction === 1) return { spec, buffer: audio, start: spec.start, end: spec.end };
+      const frames = Math.max(1, Math.round((spec.end - spec.start) * audio.sampleRate));
+      const reversed = context.createBuffer(audio.numberOfChannels, frames, audio.sampleRate);
+      const from = Math.round(spec.start * audio.sampleRate);
+      for (let channel = 0; channel < audio.numberOfChannels; channel += 1) {
+        const source = audio.getChannelData(channel);
+        const target = reversed.getChannelData(channel);
+        for (let i = 0; i < frames; i += 1) target[i] = source[from + frames - 1 - i] ?? 0;
+      }
+      return { spec, buffer: reversed, start: 0, end: reversed.duration };
+    });
     this.output = context.createGain();
     this.output.gain.value = 10 ** (volumeDb / 20);
   }
@@ -121,6 +160,7 @@ export class NoteVoiceBank {
     let latest: { position: number; startedAt: number } | null = null;
     const length = this.end - this.start;
     for (const voice of this.connected) {
+      if (voice.isHead) continue;
       if (now < voice.startedAt || now >= Math.min(voice.stolenAt, this.releaseEnd(voice))) continue;
       const elapsed = (now - voice.startedAt) * voice.source.playbackRate.value;
       if (!this.loop && elapsed >= length) continue;
@@ -196,49 +236,93 @@ export class NoteVoiceBank {
       throw new RangeError("Use a MIDI note between 0 and 127 and a velocity above 0 and up to 1.");
     }
     const startedAt = this.audioTime(when);
-    const source = this.context.createBufferSource();
-    const envelope = this.context.createGain();
-    source.buffer = this.playable;
-    const baseRate = 2 ** ((note - this.rootNote) / 12);
-    source.playbackRate.value = baseRate * this.pitchRatio();
-    source.loop = this.loop;
-    source.loopStart = this.start;
-    source.loopEnd = this.end;
-    const gain = envelope.gain;
-    const attackEnd = startedAt + this.attack;
-    gain.setValueAtTime(this.attack > 0 ? 0 : velocity, startedAt);
-    if (this.attack > 0) gain.linearRampToValueAtTime(velocity, attackEnd);
-    if (this.decay > 0) gain.linearRampToValueAtTime(velocity * this.sustain, attackEnd + this.decay);
-    else if (this.sustain !== 1) gain.setValueAtTime(velocity * this.sustain, attackEnd);
-    source.connect(envelope);
-    envelope.connect(this.output);
-
-    const voice = { source, baseRate, envelope, attack: this.attack, decay: this.decay, sustain: this.sustain,
-      startedAt, velocity, releaseAt: Infinity, releaseDuration: this.release, stolenAt: Infinity };
-    source.onended = () => this.disconnect(voice);
+    const noteRate = 2 ** ((note - this.rootNote) / 12);
+    const group = this.nextGroup++;
+    // Head 1 plus every extra head, retriggered together from each
+    // head's phase. Heads sit -3 dB under head 1, like loop playback.
+    const parts = [
+      { buffer: this.playable, start: this.start, end: this.end, offset: this.start,
+        baseRate: noteRate, level: velocity, pan: undefined as number | undefined, isHead: false },
+      ...this.heads.map(({ spec, buffer, start, end }) => ({
+        buffer, start, end, offset: start + spec.phase * (end - start),
+        baseRate: noteRate * spec.speed, level: velocity * 10 ** (-3 / 20),
+        pan: spec.pan / 100, isHead: true,
+      })),
+    ];
+    const voices: Voice[] = [];
     try {
-      source.start(startedAt, this.start, this.loop ? undefined : this.end - this.start);
+      for (const part of parts) {
+        const source = this.context.createBufferSource();
+        const envelope = this.context.createGain();
+        source.buffer = part.buffer;
+        source.playbackRate.value = part.baseRate * this.pitchRatio();
+        source.loop = this.loop;
+        source.loopStart = part.start;
+        source.loopEnd = part.end;
+        const gain = envelope.gain;
+        const attackEnd = startedAt + this.attack;
+        gain.setValueAtTime(this.attack > 0 ? 0 : part.level, startedAt);
+        if (this.attack > 0) gain.linearRampToValueAtTime(part.level, attackEnd);
+        if (this.decay > 0) gain.linearRampToValueAtTime(part.level * this.sustain, attackEnd + this.decay);
+        else if (this.sustain !== 1) gain.setValueAtTime(part.level * this.sustain, attackEnd);
+        source.connect(envelope);
+        const panner = part.pan !== undefined && this.context.createStereoPanner
+          ? this.context.createStereoPanner() : undefined;
+        if (panner) {
+          panner.pan.value = part.pan!;
+          envelope.connect(panner);
+          panner.connect(this.output);
+        } else envelope.connect(this.output);
+        const voice: Voice = { group, isHead: part.isHead || undefined, panner, source,
+          baseRate: part.baseRate, envelope, attack: this.attack, decay: this.decay,
+          sustain: this.sustain, startedAt, velocity: part.level, releaseAt: Infinity,
+          releaseDuration: this.release, stolenAt: Infinity };
+        source.onended = () => this.disconnect(voice);
+        // Non-looping heads play their region out once from the phase
+        // offset (duration is output seconds, so divide by the rate);
+        // head 1 keeps its existing region-duration behavior.
+        source.start(startedAt, part.offset, this.loop ? undefined
+          : part.isHead ? (part.end - part.offset) / source.playbackRate.value
+          : part.end - part.start);
+        voices.push(voice);
+      }
     } catch (error) {
-      this.disconnect(voice);
+      for (const voice of voices) this.disconnect(voice);
       throw error;
     }
-    if (this.allocated.size === this.polyphony) {
+    // Polyphony counts notes, not head voices: steal the oldest note
+    // (all its heads) when full.
+    const groups = new Set([...this.allocated].map((voice) => voice.group));
+    while (groups.size >= this.polyphony) {
       const oldest = this.allocated.values().next().value!;
-      this.allocated.delete(oldest);
-      // Leave any earlier release stop in place. Otherwise hand the slot over at the new note's start.
-      oldest.stolenAt = startedAt;
-      oldest.source.stop(Math.min(oldest.stolenAt, this.releaseEnd(oldest)));
+      groups.delete(oldest.group);
+      for (const voice of [...this.allocated].filter((entry) => entry.group === oldest.group)) {
+        this.allocated.delete(voice);
+        // Leave any earlier release stop in place. Otherwise hand the slot over at the new note's start.
+        voice.stolenAt = startedAt;
+        voice.source.stop(Math.min(voice.stolenAt, this.releaseEnd(voice)));
+      }
     }
-    this.allocated.add(voice);
-    this.connected.add(voice);
+    const wasIdle = this.connected.size === 0;
+    for (const voice of voices) {
+      this.allocated.add(voice);
+      this.connected.add(voice);
+    }
     if (this.gateLength < 100) {
-      // Gate caps the held note: release stage starts after gate% of the
-      // region at this voice's playback rate. An earlier manual release
-      // (key up / choke / steal) still wins via releaseVoice's guard.
-      this.releaseVoice(voice, gateReleaseTime(startedAt, this.end - this.start, source.playbackRate.value, this.gateLength));
+      // Gate caps the held note: release stage starts after gate% of
+      // each voice's region at its playback rate. An earlier manual
+      // release (key up / choke / steal) still wins via the guard.
+      voices.forEach((voice, index) => {
+        const part = parts[index];
+        this.releaseVoice(voice, gateReleaseTime(startedAt, part.end - part.start,
+          voice.source.playbackRate.value, this.gateLength));
+      });
     }
-    if (this.connected.size === 1) this.onActivityChange?.();
-    return { startedAt, release: (at = this.context.currentTime) => this.releaseVoice(voice, this.audioTime(at)) };
+    if (wasIdle) this.onActivityChange?.();
+    return { startedAt, release: (at = this.context.currentTime) => {
+      const time = this.audioTime(at);
+      for (const voice of voices) this.releaseVoice(voice, time);
+    } };
   }
 
   private releaseEnd(voice: Voice) {
@@ -290,6 +374,7 @@ export class NoteVoiceBank {
     voice.source.onended = null;
     voice.source.disconnect();
     voice.envelope.disconnect();
+    voice.panner?.disconnect();
     this.allocated.delete(voice);
     if (this.connected.delete(voice) && this.connected.size === 0) this.onActivityChange?.();
   }

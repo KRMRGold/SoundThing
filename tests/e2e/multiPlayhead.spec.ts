@@ -58,3 +58,37 @@ test("extra playhead loops its own region panned right, reverse toggles", async 
     return Math.abs(right - left);
   }, { timeout: 15_000 }).toBeLessThan(0.01);
 });
+
+test("piano and computer keys trigger every head", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/");
+  await readyCanvas(page);
+  // Main region starts 440Hz centered; head 2 (second half, half
+  // speed, pan 70R) sounds 440Hz on the right from the first moment
+  // only if the note retriggers it.
+  await dropAudio(page, { name: "headkeys.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [
+      { freq: 440, seconds: 2 }, { freq: 880, seconds: 2 }] })) });
+  const card = page.getByRole("article", { name: "headkeys.wav", exact: true });
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: "Add playhead" }).click();
+  await expect(card.getByText("Heads 2/4")).toBeVisible();
+  const channels = () => page.evaluate(() => window.__soundthingTest!.channelRms());
+  const rightHotter = async () => {
+    const [left, right] = await channels();
+    return right - left;
+  };
+
+  // On-card piano key.
+  await card.getByRole("button", { name: "Play C4", exact: true }).click();
+  await expect.poll(rightHotter, { timeout: 15_000 }).toBeGreaterThan(0.01);
+  await card.screenshot({ path: "../../your_files/soundthing-heads-keys.png" });
+  await page.getByRole("button", { name: "Panic", exact: true }).click();
+  await expect.poll(async () => Math.max(...await channels()), { timeout: 10_000 }).toBeLessThan(0.01);
+
+  // Computer keyboard (card selected = receiver).
+  await card.locator(".sound-thing-heading").click();
+  await page.keyboard.down("k");
+  await expect.poll(rightHotter, { timeout: 15_000 }).toBeGreaterThan(0.01);
+  await page.keyboard.up("k");
+});
