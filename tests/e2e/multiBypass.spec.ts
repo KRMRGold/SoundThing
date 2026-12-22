@@ -96,14 +96,14 @@ test("bypass/enable selected bypass-capable cards as one undo step", async ({ pa
   await expect(bypassButton(lfo)).toHaveAttribute("aria-pressed", "false");
 
   // Unselected cards are unaffected: select only the LFO and bypass it.
-  await page.mouse.click(720, 180);
-  // On slower CI the canvas click can leave the group selected, so the
-  // menu label stays "Bypass selected (3)"; confirm single selection
-  // (retrying the header click) before opening the menu.
-  await expect.poll(async () => {
-    await lfo.locator(".sound-thing-top").click();
-    return page.locator(".react-flow__node.selected").count();
-  }, { timeout: 15_000 }).toBe(1);
+  // Clicking a card in a multi-selection keeps the group (drag
+  // behavior), so deselect on empty canvas first, then select only
+  // the LFO; otherwise the menu label stays "Bypass selected (3)".
+  const pane = (await page.locator(".react-flow__pane").boundingBox())!;
+  await page.mouse.click(pane.x + pane.width - 30, pane.y + 30);
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(0);
+  await lfo.locator(".sound-thing-top").click({ position: { x: 80, y: 12 }, force: true });
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(1);
   await openCardMenu(lfo);
   await menu.getByRole("button", { name: "Bypass selected", exact: true }).click();
   await expect(bypassButton(lfo)).toHaveAttribute("aria-pressed", "true");
