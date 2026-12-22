@@ -611,7 +611,7 @@ These are target contracts, not current implementation facts:
 | Risk | Current mitigation / required response |
 |---|---|
 | 0.4.1 and 0.5.0 may contain regressions | Verify before feature expansion; do not infer acceptance from user saying an interaction is pretty good |
-| Project format changes could break saved work | Loader reads formats 1–94, writers emit the earliest sufficient format, newer formats reject with a clear message; golden-fixture coverage is partial (0.3.0 fixture + portable save/reopen tests) |
+| Project format changes could break saved work | Loader reads formats 1–95, writers emit the earliest sufficient format, newer formats reject with a clear message; golden-fixture coverage is partial (0.3.0 fixture + portable save/reopen tests) |
 | Unreferenced audio can accumulate | Content-hash reuse limits duplicates. Settings storage cleanup collects unreferenced browser audio on request. |
 | Browser storage can be evicted; decoded audio can consume substantial memory | Browser storage protection and a decoded-size warning are implemented. Keep portable project files for recovery. |
 | Opening a project replaces the current workspace | Recoverable previous-workspace slot and unsaved-change prompt shipped; Restore previous workspace swaps slots |

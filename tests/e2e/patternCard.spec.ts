@@ -486,3 +486,32 @@ test("dragging a cell reorders it and moves it to another column", async ({ page
   await expect.poll(() => names(0)).toEqual(["high.wav"]);
   await expect.poll(() => names(1)).toEqual(["high.wav", "low.wav"]);
 });
+
+test("Chain knobs: chance 0 silences steps, launch from step, reverse/loop toggles", async ({ page }) => {
+  await dropAudio(page, { name: "tone.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })) });
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
+  const pattern = page.locator(".pattern-card");
+  await pattern.getByLabel("Add column").selectOption({ label: "Sound · tone.wav" });
+  await expect(pattern.getByLabel("Selected step controls")).toBeVisible();
+  await expect(pattern.locator(".pattern-knobs").first().getByText("Speed")).toBeVisible();
+  // Step Chance knob to 0 via keyboard: focus slider and press Home/0 reset is 100, use arrows down x20.
+  const chance = pattern.getByLabel("Selected step controls").getByRole("slider", { name: /Chance/ });
+  await chance.focus();
+  for (let i = 0; i < 20; i++) await page.keyboard.press("ArrowDown");
+  await expect(pattern.locator(".pattern-cell-badges")).toContainText("0%");
+  await pattern.getByRole("button", { name: "Play", exact: true }).click();
+  await page.waitForTimeout(700);
+  const rms = await page.evaluate(() => window.__soundthingTest!.rms());
+  expect(rms).toBeLessThan(0.005);
+  await pattern.getByRole("button", { name: "Stop", exact: true }).click();
+  // Restore chance, launch from the step: tone sounds.
+  await chance.focus();
+  await page.keyboard.press("0");
+  await pattern.getByRole("button", { name: /Launch Chain from tone/ }).click();
+  await expectTone(page, 440);
+  await pattern.getByRole("button", { name: "Reverse" }).click();
+  await expect(pattern.getByRole("button", { name: "Reverse" })).toHaveAttribute("aria-pressed", "true");
+  await pattern.screenshot({ path: "../../your_files/soundthing-chain-knobs.png" });
+  await pattern.getByRole("button", { name: "Stop", exact: true }).click();
+});

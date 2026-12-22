@@ -6,7 +6,7 @@ import {
   patternBpm, patternCellAtBeat, patternEntryCount, patternSettingsForProject,
   patternStepSeconds, patternTotalBeats, removePatternCell, removePatternColumn,
   softMaxPatternColumns, togglePatternCellMuted, togglePatternColumnStopped,
-  updatePatternCellBeats, updatePatternColumnLength, type PatternSettings,
+  updatePatternCellBeats, updatePatternCellControl, updatePatternColumnLength, patternUsesControls, type PatternSettings,
 } from "../../src/audio/patternCard";
 import { createProjectFile, readProjectFile } from "../../src/storage/projectFile";
 import { normalizeStoredSoundThing, type AudioSourceRecord, type StoredSoundThing } from "../../src/storage/workspace";
@@ -316,4 +316,21 @@ test("drag move reorders within and across columns, keeping beats and mute", () 
   expect(ids(emptied)).toEqual([["c", "a", "b"]]);
   expect(movePatternCellTo(settings, 0, 0, 9, 0)).toBe(settings);
   expect(movePatternCellTo(settings, 0, 0, 1, 99)).toBe(settings);
+});
+
+test("chain controls: reverse order, chance/every/gate segments, format 95 gate", () => {
+  const column = { cells: [
+    { cardId: "a", beats: 1, chance: 50, every: 2, gate: 40 },
+    { cardId: "b", beats: 2 },
+  ], lengthBeats: 3 };
+  expect(expandPatternColumn(column, false, true).map((seg) => seg.cellIndex)).toEqual([1, 0]);
+  expect(expandPatternColumn(column, false)[0]).toMatchObject({ chance: 50, every: 2, gate: 40 });
+  const controlled: PatternSettings = { columns: [column], speed: 150, swing: 25, reverse: true, loop: false };
+  expect(patternUsesControls(controlled)).toBe(true);
+  expect(normalizePatternSettings(controlled)).toEqual(controlled);
+  expect(isPatternSettings(controlled)).toBe(true);
+  expect(patternUsesControls(settings)).toBe(false);
+  const edited = updatePatternCellControl(controlled, 0, 0, "chance", 100);
+  expect(edited.columns[0].cells[0].chance).toBeUndefined();
+  expect(updatePatternCellControl(controlled, 0, 1, "every", 4).columns[0].cells[1].every).toBe(4);
 });

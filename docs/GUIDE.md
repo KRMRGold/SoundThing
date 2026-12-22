@@ -110,7 +110,9 @@ Choose **Chain** in the toolbar, then **+ First step**. Pick a sound, rack, Sequ
 - A nested Chain starts with the length of its longest lane. Adjust the parent step to let it run longer or shorter. Each child keeps its own clock. Shared children keep running until the last parent releases them. A child you started independently stays under your control. A Chain cannot include itself, even through other Chains.
 - A rack with a programmed groove plays that groove. Other racks play their slices in order. The Sequencer still triggers individual steps. Scenes capture just the top-level players, so launching a scene does not start their children twice.
 
-Existing Pattern cards open as Chains with the same names, lengths and parallel parts. Nested Chains, Sequencer steps inside Chains and explicit repeat counts use project format 60.
+Chain knobs: **Speed** (0.25–2×), **Chance** (each step's probability), **Swing** (odd steps late) and **Gate** (how much of each step sounds before release), plus **Reverse** (steps play backwards) and **Loop** (off = play once and stop). Click a step to select it: the **Step** editor has **Beats/Repeats/Chance/Every/Gate** knobs — Every 1:2 sounds only on alternate passes, badges on the step show its Chance/Every/Gate, and the bar under its name previews its duration. **▶** on a step launches the Chain from that step. Knob edits apply live while playing.
+
+Existing Pattern cards open as Chains with the same names, lengths and parallel parts. Nested Chains, Sequencer steps inside Chains and explicit repeat counts use project format 60; Chain controls and step conditionals use format 95.
 
 ## Sequencer card (channel rack)
 

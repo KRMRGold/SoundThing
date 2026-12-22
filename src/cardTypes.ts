@@ -96,7 +96,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onSettingsChange: (id: string, settings: Partial<PlaybackSettings>) => void;
   onEffectChange: (id: string, update: (settings: EffectSettings) => EffectSettings) => void;
   onPatternChange: (id: string, settings: PatternSettings) => void;
-  onPatternPlay: (id: string) => void;
+  onPatternPlay: (id: string, startCell?: number) => void;
   onPatternStop: (id: string) => void;
   onSequencerChange: (id: string, settings: SequencerSettings) => void;
   onSequencerPlay: (id: string) => void;

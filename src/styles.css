@@ -599,6 +599,16 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .transport-button.active { background: #a66e4c; border-color: #c28b66; }
 
 .pattern-card { border-color: var(--pg-accent, var(--design-accent, #c9a86a)); }
+.pattern-knobs { display: flex; align-items: flex-start; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
+.pattern-toggles { display: flex; flex-direction: column; gap: 4px; margin-left: auto; }
+.pattern-toggles .card-action[aria-pressed="true"] { background: var(--pg-accent, var(--design-accent, #c9a86a)); color: #171310; font-weight: 700; }
+.pattern-step-editor { margin-top: 8px; padding: 6px; border: 1px solid var(--pg-border, var(--design-border, #51453a)); border-radius: 6px; }
+.pattern-step-title { font-size: 11px; font-weight: 700; }
+.pattern-cell-selected { outline: 2px solid var(--pg-accent, var(--design-accent, #e8c87e)); outline-offset: -2px; }
+.pattern-cell-preview { display: block; height: 4px; margin: 3px 0; background: color-mix(in srgb, currentColor 15%, transparent); border-radius: 2px; overflow: hidden; }
+.pattern-cell-preview > span { display: block; height: 100%; background: var(--cell-tint, var(--pg-accent, var(--design-accent, #c9a86a))); }
+.pattern-cell-badges { display: flex; gap: 3px; flex-wrap: wrap; font-size: 9px; }
+.pattern-cell-badges span { padding: 0 4px; border: 1px solid var(--pg-border, var(--design-border, #51453a)); border-radius: 999px; }
 .pattern-transport { margin-top: 10px; margin-bottom: 0; }
 .pattern-bpm { display: flex; align-items: center; gap: 5px; color: var(--pg-muted, var(--design-muted, #c9b7a6)); font-size: 11px; }
 .pattern-bpm input {
