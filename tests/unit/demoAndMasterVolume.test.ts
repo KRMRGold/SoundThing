@@ -14,7 +14,7 @@ test("demo workspace is valid: pattern refs, routes and modulation resolve", asy
   }));
   expect(demo).not.toBeNull();
   const things = demo!.soundThings.map(normalizeStoredSoundThing);
-  expect(things.map((thing) => thing.id)).toEqual(["demo-bass", "demo-hats", "demo-arp", "demo-pluck", "demo-device", "demo-pattern", "demo-drums", "demo-sequencer", "demo-chain-inner", "demo-crossfader"]);
+  expect(things.map((thing) => thing.id)).toEqual(["demo-bass", "demo-hats", "demo-arp", "demo-pluck", "demo-device", "demo-pattern", "demo-drums", "demo-sequencer", "demo-chain-inner", "demo-morph"]);
   const pattern = things.find((thing) => thing.id === "demo-pattern")!;
   const referenced = pattern.pattern!.columns.flatMap((column) => column.cells.map((cell) => cell.cardId));
   // Chain 1 nests Chain 2 with an explicit repeat, hats in a parallel lane.
@@ -31,18 +31,31 @@ test("demo workspace is valid: pattern refs, routes and modulation resolve", asy
     { name: "Groove", cards: ["demo-pattern"], color: "amber", bars: 2 },
     { name: "Full", cards: ["demo-pattern", "demo-sequencer"], color: "pink" },
   ]);
-  const crossfader = things.find((thing) => thing.id === "demo-crossfader")!;
-  expect(crossfader.crossfader).toEqual({
-    a: ["demo-bass", "demo-hats"], b: ["demo-arp", "demo-drums"], position: 50,
-  });
+  const morph = things.find((thing) => thing.id === "demo-morph")!;
+  expect(morph.morph?.autoMutate).toBe(true);
+  expect(morph.morph?.states[0]).toBeTruthy();
+  // Recent-feature showcase: SYNC + section bass, Reverse hats,
+  // arp Playhead + pitched head, Chain swing/seed/region.
+  const bass = things.find((thing) => thing.id === "demo-bass")!;
+  expect(bass.tempo).toMatchObject({ originalBpm: 120, sync: "repitch" });
+  expect(bass.sectionAutomation?.start).toBe(1);
+  expect(things.find((thing) => thing.id === "demo-hats")!.reversePlayback).toBe(true);
+  const arp = things.find((thing) => thing.id === "demo-arp")!;
+  expect(arp.playheadStart).toBe(0.5);
+  expect(arp.playheads?.[0]).toMatchObject({ pitch: 12 });
+  expect(pattern.pattern).toMatchObject({ swing: 15, seed: 7 });
+  expect(inner.pattern!.columns[1].cells[0]).toMatchObject({ regionStart: 50, regionEnd: 100 });
   const soundIds = new Set(things.filter((thing) => thing.sourceId).map((thing) => thing.id));
   const cardIds = new Set(things.map((thing) => thing.id));
   const routing = validateRouting(demo!.routing, soundIds, cardIds, true, true, true, true, true, true, true);
-  expect(routing.routes).toHaveLength(6);
+  expect(routing.routes).toHaveLength(5);
   expect(routing.tapes).toHaveLength(1);
   expect(routing.shufflers).toHaveLength(1);
   expect(routing.granulators?.[0].deviceParentId).toBe("demo-device");
-  expect(routing.resonators?.[0].settings.mode).toBe("chord");
+  expect(routing.noteFxs?.[0].settings.note).toBe(57);
+  expect(routing.granulators?.[0].settings.looper).toBe(true);
+  expect(routing.noteLinks).toEqual([{ sourceId: "demo-note-player", targetId: "demo-pluck" }]);
+  expect(routing.eventLinks?.[0]).toMatchObject({ trigger: "loop", action: "randomize", every: 4 });
   expect(routing.recorders).toBeUndefined();
   expect(routing.modulations).toEqual([
     { sourceId: "demo-lfo", targetId: "demo-filter", parameter: "cutoff", strength: 60 },
@@ -55,7 +68,10 @@ test("demo workspace is valid: pattern refs, routes and modulation resolve", asy
     { cardId: "demo-shuffler", steps: expect.arrayContaining([true]),
       effect: { mode: "lock", parameter: "shuffleChance", lockValue: 90,
         locks: expect.arrayContaining([90]) } },
+    { cardId: "demo-delay", steps: expect.arrayContaining([true]),
+      effect: { mode: "send", sendSourceId: "demo-pluck" } },
   ]);
+  expect(sequencer.sequencer!.timing).toEqual({ tightness: 80, swing: 20 });
   const rack = things.find((thing) => thing.id === "demo-drums")!;
   expect(rack.mode).toBe("drumRack");
   expect(Object.keys(rack.rack!.slices!)).toEqual(["0", "1", "2", "3"]);

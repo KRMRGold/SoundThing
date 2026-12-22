@@ -101,10 +101,10 @@ const rack = () => normalizeDrumRack({...normalizeDrumRack(undefined,0,4),mode:"
   sequence:{length:16,steps:Array.from({length:16},(_,step)=>step%4===0?[0]:step%4===2?[1]:step===14?[2]:[])},
   pads:Array.from({length:8},(_,i)=>makePad(i*0.5))},0,4);
 const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
-  {id:"preview-sample",name:"Sound",data:{color:"green",loop:true,playheads:[{start:0.5,end:1,speed:0.5,direction:-1,pan:70},{start:0,end:0.25,speed:2,direction:1,pan:-70}],instrument:defaultInstrument,fadeIn:0.12,fadeOut:0.3,outputEffectIds:["preview-filter"],tempo:{originalBpm:120,sync:"off",quantize:"none"}}},
+  {id:"preview-sample",name:"Sound",data:{color:"green",loop:true,playheads:[{start:0.5,end:1,speed:0.5,direction:-1,pan:70},{start:0,end:0.25,speed:2,direction:1,pan:-70}],instrument:defaultInstrument,fadeIn:0.12,fadeOut:0.3,outputEffectIds:["preview-filter"],tempo:{originalBpm:120,sync:"repitch",quantize:"bar"},playheadStart:1,sectionAutomation:{start:1,end:2,level:[{x:0,value:0},{x:0.5,value:-9},{x:1,value:0}],pitch:[{x:0,value:0},{x:1,value:0}]}}},
   {id:"preview-filter",name:"Filter",data:{effect:defaultFilter,outputEffectIds:["preview-delay"]}},
   {id:"preview-delay",name:"Delay",data:{effect:defaultDelay}},
-  {id:"preview-instrument",name:"Sound 2",data:{color:"purple",loop:true,instrument:defaultInstrument,tempo:{originalBpm:120,sync:"off",quantize:"none"}}},
+  {id:"preview-instrument",name:"Sound 2 (Reverse)",data:{color:"purple",loop:true,reversePlayback:true,instrument:defaultInstrument,tempo:{originalBpm:120,sync:"off",quantize:"none"}}},
   {id:"preview-rack",name:"Drum rack",data:{color:"blue",rack:rack()}},
   {id:"preview-lfo",name:"LFO",data:{modulator:{...defaultLfo,bypass:true},modulationTargets:[{targetId:"preview-filter",parameter:"cutoff"}]}},
   {id:"preview-automation",name:"Automation",data:{modulator:{...defaultPattern,bypass:true}}},
@@ -121,27 +121,27 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-tape",name:"Tape",data:{effect:defaultTape}},
   {id:"preview-synth",name:"Synth",data:{effect:defaultSynth}},
   {id:"preview-shuffler",name:"Slicer",data:{effect:defaultShuffler}},
-  {id:"preview-granulator",name:"Granulator",data:{effect:defaultGranulator}},
+  {id:"preview-granulator",name:"Granulator (Looper)",data:{effect:{...defaultGranulator,looper:true,feedback:70}}},
   {id:"preview-multitap",name:"Delay (multi-tap)",data:{effect:defaultMultitap}},
   {id:"preview-bitcrush",name:"Bitcrush",data:{effect:defaultBitcrush}},
   {id:"preview-noisify",name:"Noisify",data:{effect:defaultNoisify}},
   {id:"preview-noteEcho",name:"Note Echo",data:{effect:defaultNoteEcho,noteOutputIds:["preview-instrument"]}},
-  {id:"preview-noteFx",name:"Note Player",data:{effect:defaultNoteFx,noteOutputIds:["preview-instrument"]}},
+  {id:"preview-noteFx",name:"Note Player",data:{effect:{...defaultNoteFx,note:57},noteOutputIds:["preview-instrument"]}},
   {id:"preview-vocoder",name:"Vocoder",data:{effect:defaultVocoder}},
   {id:"preview-spectral",name:"Spectral delay",data:{effect:defaultSpectral}},
   {id:"preview-wavefolder",name:"Drive (Fold)",data:{effect:defaultWavefolder}},
   {id:"preview-repeater",name:"Slicer (Stutter)",data:{effect:defaultRepeater}},
   {id:"preview-freqShift",name:"Frequency shifter",data:{effect:defaultFreqShift}},
   {id:"preview-granularDelay",name:"Granular delay",data:{effect:defaultGranularDelay}},
-  {id:"preview-sync",name:"Synced sound",data:{loop:true,instrument:defaultInstrument,tempo:{originalBpm:120,sync:"off",quantize:"none",linkReferenceId:"preview-sample"}}},
+  {id:"preview-sync",name:"Synced sound",data:{loop:true,instrument:defaultInstrument,tempo:{originalBpm:97,sync:"off",quantize:"bar",linkReferenceId:"preview-sample"}}},
   {id:"preview-blank",name:"Blank sound",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[]}},
-  {id:"preview-sequencer",name:"Sequencer",data:{color:"amber",sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],sequencer:{length:16,rows:[
+  {id:"preview-sequencer",name:"Sequencer",data:{color:"amber",sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],sequencer:{length:16,timing:{tightness:80,swing:20},rows:[
     {cardId:"preview-rack",steps:Array.from({length:16},(_,i)=>[0,4,7,10,13].includes(i)),euclid:{hits:5,rotation:0,probability:100,seed:1}},
     {cardId:"preview-instrument",steps:Array.from({length:16},(_,i)=>i%8===4)},
-    {cardId:"preview-delay",steps:Array.from({length:16},(_,i)=>i%4===2),effect:{mode:"gate",parameter:"mix"}}]}}},
+    {cardId:"preview-delay",steps:Array.from({length:16},(_,i)=>i%4===2),effect:{mode:"send",sendSourceId:"preview-instrument"}}]}}},
   {id:"preview-crossfader",name:"Crossfader",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],crossfader:{a:["preview-sample"],b:["preview-rack"],position:35}}},
-  {id:"preview-morph",name:"Morph",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],morph:{...defaultMorph,x:35,y:60,states:[{"preview-filter":{params:{cutoff:20}}},{"preview-filter":{params:{cutoff:85}}},null,null],original:{"preview-filter":{params:{cutoff:20}}}}}},
-  {id:"preview-pattern",name:"Chain 1",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],pattern:{columns:[{cells:[{cardId:"preview-sample",beats:4},{cardId:"preview-rack",beats:2}],lengthBeats:6},{cells:[{cardId:"preview-instrument",beats:3},{cardId:null,beats:1}],lengthBeats:4}]}}}
+  {id:"preview-morph",name:"Morph",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],morph:{...defaultMorph,x:35,y:60,autoMutate:true,autoMutateBars:4,states:[{"preview-filter":{params:{cutoff:20}}},{"preview-filter":{params:{cutoff:85}}},null,null],original:{"preview-filter":{params:{cutoff:20}}}}}},
+  {id:"preview-pattern",name:"Chain 1",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],pattern:{swing:15,gate:90,seed:7,columns:[{cells:[{cardId:"preview-sample",beats:4,regionStart:50,regionEnd:100,chance:90,every:2},{cardId:"preview-rack",beats:2}],lengthBeats:6},{cells:[{cardId:"preview-instrument",beats:3},{cardId:null,beats:1}],lengthBeats:4}]}}}
 ];
 const noop = () => {};
 // Card sizes in the playground follow the appearance sliders, and not every
@@ -159,8 +159,8 @@ function estimatedSize(data:Partial<SoundThingData>, appearance:Appearance): {wi
   if (data.rack) {
     width = appearance.width + 270 + 4*(appearance.padWidth-86) + 3*appearance.padGap + 2*(appearance.padding-9);
     height = 470 + 8*appearance.padHeight + appearance.waveform/2;
-  } else if (data.pattern) height = 540;
-  else if (data.sequencer) height = 400;
+  } else if (data.pattern) height = 680;
+  else if (data.sequencer) height = 480;
   else if (data.morph) { width = 340; height = 560; }
   else if (data.modulator) height = 580;
   else if (data.effect) height = "cutoff" in data.effect
@@ -516,7 +516,7 @@ function Playground() {
             </div>
             <div className="component-row component-stack"><span>Demo banner</span>
               <div className="demo-banner" style={{position:"static",transform:"none"}} role="status">
-                <span>Demo project — press ▶ Play below for loops, Chain and Sequencer together. Arm Demo pluck and play its keys, tap the drum rack pads over its groove. Edit anything to make it yours.</span>
+                <span>Demo project — press ▶ Play or launch Intro in Scenes. SYNC bass, Chain swing/seed, Morph XY, Note Player Play. Edit anything to make it yours.</span>
                 <button type="button" className="toolbar-button" onClick={()=>showToast("Demo dismissed (preview)")}>Clear demo</button>
               </div>
             </div>

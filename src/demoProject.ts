@@ -1,22 +1,27 @@
 import { encodeWave } from "./audio/sampleEditing";
 import { defaultDelay, defaultFilter } from "./audio/routing";
 import { defaultLfo } from "./audio/modulation";
-import { defaultResonator } from "./audio/resonator";
+import { defaultNoteFx } from "./audio/noteFx";
+import { defaultMorph } from "./audio/morph";
 import { defaultTape } from "./audio/tape";
 import { defaultShuffler } from "./audio/shuffler";
 import { defaultGranulator } from "./audio/granulator";
 import { defaultInstrument } from "./audio/instrumentSettings";
 import type { StoredSoundThing, WorkspaceSnapshot } from "./storage/workspace";
+import type { PatternCell } from "./audio/patternCard";
 
 // First-run demo: a small playable setup for the current app — merged
 // sound cards (loops + keys on the same card), a Dream Pluck device
 // (pluck + Delay + Granulator behind macro knobs; double-click to open,
 // right-click it to Print to Sound, Make synth on the pluck inside),
-// nested Chains with parallel lanes and repeats, Scenes that
-// auto-advance Intro → Groove → Full, a Euclidean Sequencer row
-// triggering the pluck and restarting the drum rack groove, Tape on
-// the hats, a Shuffler rearranging the arp, a Resonator,
-// Crossfader, effect wires and an LFO.
+// nested Chains (swing/seeded Chance/step region) with parallel
+// lanes and repeats, Scenes that auto-advance Intro → Groove → Full,
+// a Euclidean Sequencer row triggering the pluck, restarting the
+// drum rack groove and sending only offbeats into the Delay (tails
+// ring), Tape on reversed hats, a Slicer rearranging the arp, a
+// Note Player arpeggiating the pluck, Morph XY over filter/slicer,
+// SYNC'd bass with section automation, arp Playhead + pitched head,
+// Looper granulator, effect/event wires and an LFO.
 // Synthesized from scratch, so it needs no binary assets; synthesis
 // is deterministic (seeded noise), so repeat untouched loads dedupe by
 // content hash instead of storing new orphan sources.
@@ -150,7 +155,7 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
   ]);
   if (!bass || !hats || !arp || !pluckAudio || !drums) return null;
   const column = (lengthBeats: number,
-    cells: { cardId: string | null; beats: number; repeats?: number }[]) =>
+    cells: PatternCell[]) =>
     ({ cells, lengthBeats });
   const steps = (on: number[]) => Array.from({ length: 16 }, (_, step) => on.includes(step));
   // Rack groove: pad 0 kick, 1 snare, 2 hat, 3 clap (16th steps).
@@ -166,12 +171,23 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
     colorGroups: { blue: "Bass", gray: "Drums", pink: "Melody", purple: "Keys", amber: "Chains" },
     soundThings: [
       // Merged sound cards: loop transport + keys/ADSR on every card.
-      soundCard("demo-bass", bass, "Demo bass.wav", "blue", { x: col(0), y: rowY[0] }, -9),
-      soundCard("demo-hats", hats, "Demo hats.wav", "gray", { x: col(1), y: rowY[0] }, -12),
+      soundCard("demo-bass", bass, "Demo bass.wav", "blue", { x: col(0), y: rowY[0] }, -9, {
+        // Real SYNC: 4 beats · 120 BPM → master, beat ticks on the
+        // waveform, live toggle. Section automation dips beat 3.
+        tempo: { originalBpm: 120, sync: "repitch", quantize: "bar" },
+        sectionAutomation: { start: 1, end: 1.5,
+          level: [{ x: 0, value: 0 }, { x: 0.5, value: -9 }, { x: 1, value: 0 }],
+          pitch: [{ x: 0, value: 0 }, { x: 1, value: 0 }] },
+      }),
+      soundCard("demo-hats", hats, "Demo hats.wav", "gray", { x: col(1), y: rowY[0] }, -12, {
+        // Non-destructive Reverse toggle on: selection plays End → Start.
+        reversePlayback: true,
+      }),
       soundCard("demo-arp", arp, "Demo arp.wav", "pink", { x: col(2), y: rowY[0] }, -9, {
         // Multi-playhead: head 2 loops the arp's second half backwards
         // at half speed, panned right, under the main head.
-        playheads: [{ start: 0.5, end: 1, speed: 0.5, direction: -1, pan: 70 }],
+        playheads: [{ start: 0.5, end: 1, speed: 0.5, direction: -1, pan: 70, pitch: 12, speedEnd: 1 }],
+        playheadStart: 0.5,
       }),
       // The keys card: one-shot note (Mode can flip it to a loop),
       // root A3 so the C3–C5 strip plays true pitches.
@@ -202,7 +218,7 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
         id: "demo-pattern", sourceId: "", sourceName: "Chain 1", duration: 0, waveform: [],
         position: { x: col(4), y: rowY[0] }, color: "amber", playbackRate: 1, volumeDb: -6, loop: false,
         sampleStart: 0, sampleEnd: 0, loopStart: 0, loopEnd: 0, mode: "pattern",
-        pattern: { columns: [
+        pattern: { swing: 15, gate: 90, seed: 7, columns: [
           // Nested Chain 2, explicitly repeated: 4 beats ×2. Each pass
           // restarts the inner bass/arp polymeter on the bar.
           column(8, [{ cardId: "demo-chain-inner", beats: 4, repeats: 2 }]),
@@ -235,7 +251,7 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
         id: "demo-sequencer", sourceId: "", sourceName: "Sequencer 1", duration: 0, waveform: [],
         position: { x: col(0), y: rowY[1] }, color: "purple", playbackRate: 1, volumeDb: -6, loop: false,
         sampleStart: 0, sampleEnd: 0, loopStart: 0, loopEnd: 0, mode: "sequencer",
-        sequencer: { length: 16, rows: [
+        sequencer: { length: 16, timing: { tightness: 80, swing: 20 }, rows: [
           // Euclidean row: 5 hits over 16 steps, tweak Hits/Rot/Prob/Seed live.
           { cardId: "demo-pluck", steps: steps([0, 4, 7, 10, 13]),
             euclid: { hits: 5, rotation: 0, probability: 100, seed: 1 } },
@@ -244,6 +260,10 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
           { cardId: "demo-shuffler", steps: steps([2, 6, 10, 14]),
             effect: { mode: "lock", parameter: "shuffleChance", lockValue: 90,
               locks: Array.from({ length: 16 }, (_, step) => [2, 6, 10, 14].includes(step) ? 90 : null) } },
+          // Send row: only the pluck feeds the Delay on step 15;
+          // closing the send lets the echo tail ring over the bar.
+          { cardId: "demo-delay", steps: steps([14]),
+            effect: { mode: "send", sendSourceId: "demo-pluck" } },
         ] },
       },
       {
@@ -255,16 +275,21 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
         sampleStart: 0, sampleEnd: 0, loopStart: 0, loopEnd: 0, mode: "pattern",
         pattern: { columns: [
           column(8, [{ cardId: "demo-bass", beats: 4 }, { cardId: "demo-bass", beats: 4 }]),
-          column(6, [{ cardId: "demo-arp", beats: 4 }, { cardId: null, beats: 2 }]),
+          column(6, [{ cardId: "demo-arp", beats: 4, regionStart: 50, regionEnd: 100, chance: 90 }, { cardId: null, beats: 2 }]),
         ] },
       },
       {
-        // Crossfader: A = bass + hats, B = arp + drums, centered so
-        // the full demo sounds until Alex drags it.
-        id: "demo-crossfader", sourceId: "", sourceName: "Crossfader 1", duration: 0, waveform: [],
+        // Morph XY: A = dark filter + gentle slicer, B = open filter
+        // + wild slicer; drag the pad (or Auto-mutate) to blend.
+        id: "demo-morph", sourceId: "", sourceName: "Morph 1", duration: 0, waveform: [],
         position: { x: col(2), y: 1440 }, color: "gray", playbackRate: 1, volumeDb: -6, loop: false,
         sampleStart: 0, sampleEnd: 0, loopStart: 0, loopEnd: 0, mode: "empty",
-        crossfader: { a: ["demo-bass", "demo-hats"], b: ["demo-arp", "demo-drums"], position: 50 },
+        morph: { ...defaultMorph, x: 25, y: 25, autoMutate: true, autoMutateBars: 8,
+          states: [
+            { "demo-filter": { params: { cutoff: 15 } }, "demo-shuffler": { params: { shuffleChance: 20 } } },
+            { "demo-filter": { params: { cutoff: 85 } }, "demo-shuffler": { params: { shuffleChance: 90 } } },
+            null, null],
+          original: { "demo-filter": { params: { cutoff: 15 } }, "demo-shuffler": { params: { shuffleChance: 20 } } } },
       },
     ],
     // Scene pads: launch Intro and it auto-advances every 2 bars —
@@ -283,7 +308,7 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
         settings: { ...defaultDelay, beats: 0.75, feedback: 40, mix: 35 } }],
       granulators: [{ id: "demo-granulator", name: "Granulator 1", position: { x: col(2), y: rowY[0] }, color: "purple",
         deviceParentId: "demo-device",
-        settings: { ...defaultGranulator, pitch: 12, density: 18, mix: 40 } }],
+        settings: { ...defaultGranulator, pitch: 12, density: 18, mix: 40, looper: true, feedback: 70 } }],
       // Tape warms/wows the hats; try Stop for a tape-stop glide.
       // One grid step below the row: the arp card above it is taller
       // than the row gap (multi-playhead row), so rowY[1] overlapped it.
@@ -295,15 +320,15 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
       // buried inside the rack, which is far taller than a row gap.
       shufflers: [{ id: "demo-shuffler", name: "Slicer 1", position: { x: col(3), y: 480 }, color: "pink",
         settings: { ...defaultShuffler, division: 8, chance: 55, reverse: 20, seed: 7, mix: 60 } }],
-      // Hats excite an A-minor resonator chord under the LFO (nudged
-      // one grid step down: the LFO card ends just past the row line).
-      resonators: [{ id: "demo-resonator", name: "Resonator 1", position: { x: col(3), y: 1560 }, color: "purple",
-        settings: { ...defaultResonator } }],
+      // Note Player: press Play and it arpeggiates the Dream Pluck
+      // from its root (nudged one grid step down: the LFO card ends
+      // just past the row line).
+      noteFxs: [{ id: "demo-note-player", name: "Note Player 1", position: { x: col(3), y: 1560 }, color: "purple",
+        settings: { ...defaultNoteFx, note: 57 } }],
       routes: [
         { soundId: "demo-bass", filterId: "demo-filter" },
         { soundId: "demo-pluck", filterId: "demo-delay" },
         { soundId: "demo-pluck", filterId: "demo-granulator" },
-        { soundId: "demo-hats", filterId: "demo-resonator" },
         { soundId: "demo-hats", filterId: "demo-tape" },
         { soundId: "demo-arp", filterId: "demo-shuffler" },
       ],
@@ -311,6 +336,9 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
       modulators: [{ id: "demo-lfo", name: "LFO 1", position: { x: col(3), y: rowY[1] }, color: "purple",
         settings: { ...defaultLfo, depth: 45 } }],
       modulations: [{ sourceId: "demo-lfo", targetId: "demo-filter", parameter: "cutoff", strength: 60 }],
+      noteLinks: [{ sourceId: "demo-note-player", targetId: "demo-pluck" }],
+      // Event wire: every 4th bass loop, the Slicer randomizes.
+      eventLinks: [{ sourceId: "demo-bass", targetId: "demo-shuffler", trigger: "loop", action: "randomize", every: 4 }],
     },
   };
 }
