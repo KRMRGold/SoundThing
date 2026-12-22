@@ -116,6 +116,9 @@ export function normalizePlaybackSettings(
     ...(validLoopCrossfade(settings.loopCrossfadeMs) && { loopCrossfadeMs: settings.loopCrossfadeMs }),
     ...(normalizePlayheads(settings.playheads) && { playheads: normalizePlayheads(settings.playheads) }),
     ...(normalizeSectionAutomation(settings.sectionAutomation, duration) && { sectionAutomation: normalizeSectionAutomation(settings.sectionAutomation, duration) }),
+    ...(typeof settings.playheadStart === "number" && Number.isFinite(settings.playheadStart)
+      && settings.playheadStart > sampleStart && settings.playheadStart < sampleEnd
+      && { playheadStart: settings.playheadStart }),
     ...normalizeSampleFades(settings),
   };
 }
@@ -823,7 +826,7 @@ export async function playSoundThing(
   const buffer = buffers.get(sourceId);
   if (!buffer) throw new Error("This sound thing's audio source is not loaded.");
   const config = normalizePlaybackSettings(start.settings, buffer.duration);
-  const offset = pausedOffsets.get(soundThingId) ?? startOffsets.get(soundThingId);
+  const offset = pausedOffsets.get(soundThingId) ?? startOffsets.get(soundThingId) ?? config.playheadStart;
   const activeTempo = start.tempo;
   stopSoundThing(soundThingId);
 

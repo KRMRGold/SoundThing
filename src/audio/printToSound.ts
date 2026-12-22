@@ -79,7 +79,7 @@ const modules = new WeakMap<AudioContext, Promise<void>>();
 /** Capture the summed terminal sends for `seconds`, starting after
  * `warmupSeconds` (so effect tails reach steady state first). */
 export async function capturePrintedOutput(terminalIds: readonly string[],
-  warmupSeconds: number, seconds: number): Promise<{ blob: Blob; peak: number }> {
+  warmupSeconds: number, seconds: number, peakCap?: number): Promise<{ blob: Blob; peak: number }> {
   const tone = Tone.getContext();
   const context = tone.rawContext as AudioContext;
   if (!context.audioWorklet) throw new Error("Print to Sound needs a browser with AudioWorklet support.");
@@ -121,6 +121,13 @@ export async function capturePrintedOutput(terminalIds: readonly string[],
             for (const sample of channel) peak = Math.max(peak, Math.abs(sample));
           }
           offset += channels[0].length;
+        }
+        // Recursive rewriting feeds the capture back into itself, so cap
+        // the peak to keep generations from growing without bound.
+        if (peakCap && peak > peakCap) {
+          const scale = peakCap / peak;
+          for (const channel of audio) for (let i = 0; i < channel.length; i++) channel[i] *= scale;
+          peak = peakCap;
         }
         resolve({ blob: encodeWave(audio, context.sampleRate, true), peak });
       };

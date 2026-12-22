@@ -226,7 +226,7 @@ import { referencedSourceIds, remapRoutingSources, remapSources } from "./storag
 type CanvasEdit = { nodes: SoundThingNode[]; bpm: number };
 
 const playbackFields = ["playbackRate", "volumeDb", "loop", "sampleStart", "sampleEnd", "loopStart", "loopEnd",
-  "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "loopCrossfadeMs", "playheads", "sectionAutomation"] as const;
+  "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "loopCrossfadeMs", "playheads", "sectionAutomation", "playheadStart"] as const;
 
 function changedPlayback(current: PlaybackSettings, next: PlaybackSettings): Partial<PlaybackSettings> {
   return Object.fromEntries(playbackFields.filter((key) => current[key] !== next[key]).map((key) => [key, next[key]]));
@@ -350,7 +350,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   // without moving the selection boundaries.
   const [seekPosition, setSeekPosition] = useState<number>();
   const effectivePlayhead = Math.max(data.sampleStart,
-    Math.min(Math.max(data.sampleStart, data.sampleEnd - 0.01), seekPosition ?? data.sampleStart));
+    Math.min(Math.max(data.sampleStart, data.sampleEnd - 0.01), seekPosition ?? data.playheadStart ?? data.sampleStart));
   const setPlayheads = (playheads: ExtraPlayhead[]) =>
     data.onSettingsChange(id, { playheads: playheads.length ? playheads : undefined });
   const patchHead = (index: number, change: Partial<ExtraPlayhead>) =>
@@ -614,7 +614,8 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             value={effectivePlayhead}
             display={formatSampleTime}
             valueText={`${Number(effectivePlayhead.toFixed(6))} seconds`}
-            onChange={(position) => { setSeekPosition(position); seekSoundThing(id, position); }} />
+            onChange={(position) => { setSeekPosition(position); seekSoundThing(id, position);
+              data.onSettingsChange(id, { playheadStart: position > data.sampleStart ? position : undefined }); }} />
           <FadeControls fades={data} length={data.sampleEnd - data.sampleStart} onChange={(fades) => data.onSettingsChange(id, fades)} />
         </div>
         <div className="playheads nodrag nopan nowheel" hidden={foldHeads || !data.playheads?.length}>
@@ -5084,6 +5085,70 @@ function Canvas() {
   }, [editNodes, makeNode, play, playPattern, playRackSequence, playSequencer, revealCard,
     stop, stopPattern, stopRackSequence, stopSequencer, triggerPatternEntry]);
 
+  // LooperRewriter: a looping sound card prints its processed output
+  // (downstream effects included) back into itself every cycle, so the
+  // loop gradually mutates through its own effect chain. Each capture
+  // is peak-capped so recursive feedback cannot grow without bound.
+  // Right-click the card again to stop; Panic/silence also ends it.
+  const rewriting = useRef(new Set<string>());
+  const [rewriteGenerations, setRewriteGenerations] = useState<Record<string, number>>({});
+  const toggleRewriteLoop = useCallback((id: string) => {
+    if (rewriting.current.has(id)) {
+      rewriting.current.delete(id);
+      setMessage("Loop rewriting stopped — the current generation keeps playing.");
+      return;
+    }
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    if (!node?.data.sourceId || !node.data.loop || node.data.rack || node.data.pattern || node.data.sequencer) {
+      setMessage("Loop rewriting needs a looping sound card (Mode: Loop).");
+      return;
+    }
+    rewriting.current.add(id);
+    setRewriteGenerations((current) => ({ ...current, [id]: 0 }));
+    setMessage(`Rewriting ${node.data.sourceName} each cycle through its effects — right-click it to stop.`);
+    void (async () => {
+      let generation = 0;
+      try {
+        if (!node.data.playing) await play(id, node.data.sourceId, node.data, node.data.tempo);
+        while (rewriting.current.has(id)) {
+          const current = nodesRef.current.find((entry) => entry.id === id);
+          if (!current?.data.sourceId || !current.data.loop) break;
+          const bpm = masterBpmRef.current;
+          const cycle = (current.data.loopEnd - current.data.loopStart) / cardTempoRate(current.data, bpm);
+          if (!(cycle > 0.05) || cycle > 120) break;
+          const routeNodes = nodesRef.current.map((entry) => ({ id: entry.id,
+            outputEffectIds: entry.data.outputEffectIds, masterOutput: entry.data.masterOutput }));
+          const terminals = printTerminalIds(routeNodes, id);
+          const { blob, peak } = await capturePrintedOutput(terminals, 0, cycle, 0.95);
+          if (!rewriting.current.has(id)) break;
+          if (peak < 0.0005) {
+            setMessage("Loop rewriting stopped — the loop went silent.");
+            break;
+          }
+          generation += 1;
+          const base = current.data.sourceName.replace(/\.[^.]+$/, "");
+          const audio = await manageAudio(blob, `${base} rewrite ${generation}.wav`);
+          if (!audio || !rewriting.current.has(id)) break;
+          const settings = normalizePlaybackSettings({ ...current.data, loop: true,
+            sampleStart: 0, sampleEnd: Math.min(cycle, audio.duration),
+            loopStart: 0, loopEnd: Math.min(cycle, audio.duration),
+            playheadStart: undefined, sectionAutomation: undefined }, audio.duration);
+          editNodes((nodes) => nodes.map((entry) => entry.id === id ? { ...entry, data: {
+            ...entry.data, ...settings, sourceId: audio.sourceId,
+            duration: audio.duration, waveform: audio.waveform,
+            parts: undefined, overdubs: undefined, playing: true, paused: false,
+          } } : entry));
+          setRewriteGenerations((value) => ({ ...value, [id]: generation }));
+          await play(id, audio.sourceId, settings, current.data.tempo);
+        }
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : "Loop rewriting stopped.");
+      } finally {
+        rewriting.current.delete(id);
+      }
+    })();
+  }, [editNodes, play]);
+
   const [historyView, setHistoryView] = useState<ReturnType<typeof captureMix> | null>(null);
   const [eventView, setEventView] = useState<{ events: ReturnType<typeof playedEvents>; nowBeat: number } | null>(null);
   const [performanceView, setPerformanceView] = useState<ReturnType<typeof performanceEvents>>([]);
@@ -7216,6 +7281,13 @@ function Canvas() {
                 {(card.data.sourceId || card.data.effect || card.data.pattern || card.data.sequencer || !!card.data.device?.audioOutputs.length) && <button type="button" className="card-context-print"
                   title={card.data.device ? "Capture four bars of live device output including downstream effects. Start playback first." : "Capture this card's processed output, downstream effects included, into a new sound card"}
                   onClick={() => { setCardContextMenu(null); void printToSound(card.id); }}>Print to Sound</button>}
+                {card.data.sourceId && card.data.loop && !card.data.rack && !card.data.pattern && !card.data.sequencer &&
+                  <button type="button" className="card-context-rewrite"
+                    title="Each cycle, capture this loop's processed output (downstream effects included) back into the card, so it gradually mutates"
+                    onClick={() => { setCardContextMenu(null); toggleRewriteLoop(card.id); }}>
+                    {rewriteGenerations[card.id] !== undefined && rewriting.current.has(card.id)
+                      ? `Stop rewriting loop (generation ${rewriteGenerations[card.id]})`
+                      : "Rewrite loop each cycle"}</button>}
                 {(card.data.sourceId || card.data.effect || card.data.pattern || card.data.sequencer) &&
                   <span>Processed output incl. downstream effects, one cycle plus tail.</span>}
                 <button type="button" className="port-wire-close" onClick={() => setCardContextMenu(null)}>Close</button>

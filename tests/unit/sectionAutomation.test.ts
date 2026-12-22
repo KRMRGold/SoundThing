@@ -122,3 +122,27 @@ test("section automation projects save at format 88 and reject below it", async 
   const downgraded = new File([zipSync(archive)], "old.soundthing");
   await expect(readProjectFile(downgraded)).rejects.toThrow(/format 88/);
 });
+
+test("saved playhead start projects save at format 89 and reject below it", async () => {
+  const card: StoredSoundThing = {
+    id: "sound-1", sourceId: "source-1", sourceName: "tone.wav", duration: 4, waveform: [0.5],
+    position: { x: 0, y: 0 }, playbackRate: 1, volumeDb: -6, loop: true,
+    sampleStart: 0, sampleEnd: 4, loopStart: 0, loopEnd: 4, playheadStart: 3,
+  };
+  const blob = encodeWave([new Float32Array(192000)], 48000);
+  const source = {
+    id: "source-1", name: "tone.wav", mimeType: "audio/wav", size: blob.size,
+    blob, duration: 4, waveform: [0.5],
+  };
+  const file = await createProjectFile([card], [source], 120);
+  const restored = await readProjectFile(new File([file], "playhead.soundthing"));
+  expect(restored.soundThings[0].playheadStart).toBe(3);
+  const { unzipSync, zipSync, strFromU8, strToU8 } = await import("fflate");
+  const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
+  expect(manifest.version).toBe(89);
+  manifest.version = 88;
+  archive["manifest.json"] = strToU8(JSON.stringify(manifest));
+  const downgraded = new File([zipSync(archive)], "old.soundthing");
+  await expect(readProjectFile(downgraded)).rejects.toThrow(/format 89/);
+});

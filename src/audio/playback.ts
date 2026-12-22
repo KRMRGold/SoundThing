@@ -55,6 +55,8 @@ export type PlaybackSettings = SampleFades & {
   loopCrossfadeMs?: number;
   /** Level/pitch automation over one movable section of the source. */
   sectionAutomation?: SectionAutomation;
+  /** Where the sample starts, inside the Start..End selection (seconds). */
+  playheadStart?: number;
 };
 
 export function normalizeSampleFades({ fadeIn, fadeOut, fadeInCurve, fadeOutCurve }: SampleFades): SampleFades {
