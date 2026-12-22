@@ -132,4 +132,38 @@ test("freq shift + granular delay validate, modulate, lock, randomize, round-tri
   files["manifest.json"] = strToU8(JSON.stringify(manifest));
   await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
     .rejects.toThrow(/format 93/);
+  // Hold saves at format 97 only, rejected below.
+  expect(isFreqShiftSettings({ ...defaultFreqShift, hold: true })).toBe(true);
+  expect(isFreqShiftSettings({ ...defaultFreqShift, hold: false })).toBe(false);
+  const heldRouting: RoutingGraph = { ...routing,
+    freqShifters: [{ id: "fs1", name: "Frequency shifter 1", position: { x: 300, y: 0 },
+      settings: { ...defaultFreqShift, hold: true } }] };
+  const heldArchive = await createProjectFile([sound], [source], 120, heldRouting);
+  const heldFiles = unzipSync(new Uint8Array(await heldArchive.arrayBuffer()));
+  const heldManifest = JSON.parse(strFromU8(heldFiles["manifest.json"]));
+  expect(heldManifest.version).toBe(97);
+  expect((await readProjectFile(heldArchive)).routing?.freqShifters?.[0].settings.hold).toBe(true);
+  heldManifest.version = 96;
+  heldFiles["manifest.json"] = strToU8(JSON.stringify(heldManifest));
+  await expect(readProjectFile(new Blob([zipSync(heldFiles)], { type: "application/zip" })))
+    .rejects.toThrow(/format 97/);
+});
+
+test("bypassed wires save at format 98 only and new sound parameters accept modulation", async () => {
+  const { acceptsModulation } = await import("../../src/audio/modulation");
+  for (const parameter of ["playheadStart", "cardBpm", "beatOffset", "gateLength",
+    "head2Start", "head3Speed", "head5SpeedEnd"] as const) {
+    expect(acceptsModulation("sound", parameter)).toBe(true);
+  }
+  expect(acceptsModulation("delay", "cardBpm")).toBe(false);
+  const routing: RoutingGraph = { filters: [], routes: [], bypassedWires: ["audio:sound->fx1", "note:sound->synth1"] };
+  const archive = await createProjectFile([sound], [source], 120, routing);
+  const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(files["manifest.json"]));
+  expect(manifest.version).toBe(98);
+  expect((await readProjectFile(archive)).routing?.bypassedWires).toEqual(routing.bypassedWires);
+  manifest.version = 97;
+  files["manifest.json"] = strToU8(JSON.stringify(manifest));
+  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
+    .rejects.toThrow(/format 98/);
 });

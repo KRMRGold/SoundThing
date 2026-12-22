@@ -795,6 +795,8 @@ class CardMixer {
   private soundIds = new Set<string>();
   private readonly destinations = new Map<string, Map<string, boolean>>();
   private masterSends = new Set<string>();
+  // Cards whose routes are all bypassed: routed but silent, no master fallback.
+  private silentRouted = new Set<string>();
   private readonly modulation: ModulationEngine;
   private modulationPlan?: ModulationPlan;
 
@@ -865,7 +867,7 @@ class CardMixer {
 
   private desiredDestinations(id: string): Map<string, boolean> {
     const desired = this.destinations.get(id) ?? new Map<string, boolean>();
-    if (!desired.size || this.masterSends.has(id)) desired.set("master", false);
+    if ((!desired.size && !this.silentRouted.has(id)) || this.masterSends.has(id)) desired.set("master", false);
     return desired;
   }
 
@@ -1047,7 +1049,7 @@ class CardMixer {
 
   update(soundIds: Set<string>, effects: readonly StoredEffect[], routes: readonly AudioRoute[], bpm: number, readSource?: ReadSource,
     controls: readonly ControlRoute[] = [], modulation?: ModulationPlan, mix: ReadonlyMap<string, LiveMix> = new Map(), masterSends: readonly string[] = [], faders: ReadonlyMap<string, Crossfader> = new Map(),
-    envelopeCards: readonly { id: string; settings: EnvelopeSettings }[] = []) {
+    envelopeCards: readonly { id: string; settings: EnvelopeSettings }[] = [], silentRouted: readonly string[] = []) {
     const previousMix = this.mix;
     this.soundIds = soundIds;
     this.faders = faders;
@@ -1070,6 +1072,7 @@ class CardMixer {
       channel.gate.gain.setTargetAtTime(this.gateLevel(id), this.context.currentTime, 0.01);
     }
     this.masterSends = new Set(masterSends);
+    this.silentRouted = new Set(silentRouted);
     const activeEffects = new Set(effects.map(({ id }) => id));
     // Compute cycle membership once per graph update, including for voices
     // first played after this update.
@@ -1168,14 +1171,14 @@ const mixers = new WeakMap<BaseAudioContext, CardMixer>();
 
 export function configureCardMixer(soundIds: Set<string>, effects: readonly StoredEffect[], routes: readonly AudioRoute[], bpm: number,
   readSource?: ReadSource, controls?: readonly ControlRoute[], modulation?: ModulationPlan, mix?: ReadonlyMap<string, LiveMix>, masterSends?: readonly string[], faders?: ReadonlyMap<string, Crossfader>,
-  envelopeCards?: readonly { id: string; settings: EnvelopeSettings }[]) {
+  envelopeCards?: readonly { id: string; settings: EnvelopeSettings }[], silentRouted?: readonly string[]) {
   const context = Tone.getContext().rawContext as BaseAudioContext;
   let mixer = mixers.get(context);
   if (!mixer) {
     mixer = new CardMixer(context);
     mixers.set(context, mixer);
   }
-  mixer.update(soundIds, effects, routes, bpm, readSource, controls, modulation, mix, masterSends, faders, envelopeCards);
+  mixer.update(soundIds, effects, routes, bpm, readSource, controls, modulation, mix, masterSends, faders, envelopeCards, silentRouted);
 }
 
 export function previewCrossfade(id: string, position?: number) {

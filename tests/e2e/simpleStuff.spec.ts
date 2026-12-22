@@ -159,3 +159,24 @@ test("Project left, Add middle, View right; transport in bottom panel", async ({
   await bar.getByRole("button", { name: "LFO", exact: true }).click();
   await expect(page.getByRole("article", { name: "LFO 2" })).toBeVisible();
 });
+
+test("background watermark stays fixed when Scenes and Record panels open", async ({ page }) => {
+  await page.goto("/?demo=1");
+  await readyCanvas(page);
+  const watermark = page.locator(".canvas-watermark strong");
+  const before = (await watermark.boundingBox())!;
+  await page.getByRole("button", { name: "Scenes", exact: true }).click();
+  await expect(page.locator("#scene-strip-host .live-strip")).toBeVisible();
+  const afterScenes = (await watermark.boundingBox())!;
+  expect(Math.abs(afterScenes.y - before.y)).toBeLessThan(1);
+  expect(Math.abs(afterScenes.x - before.x)).toBeLessThan(1);
+  await page.locator("summary.record-button").click();
+  await page.getByRole("button", { name: "Recent actions", exact: true }).click();
+  const afterRecord = (await watermark.boundingBox())!;
+  expect(Math.abs(afterRecord.y - before.y)).toBeLessThan(1);
+  // Metronome is an icon button now (label kept for a11y/tests).
+  const metronome = page.getByRole("button", { name: "Metronome", exact: true });
+  await expect(metronome.locator("svg.metronome-icon")).toBeVisible();
+  await expect(metronome).toHaveText("");
+  await page.screenshot({ path: "../../your_files/soundthing-export-metronome-watermark.png" });
+});

@@ -5,7 +5,7 @@ export const defaultAppearance = {
   accent:"#c99a75",grid:"#6b5847",tileDark:"#121112",tileLight:"#b1b3b8",effect:"#aac9ac",modulation:"#a6ccd8",
   waveformColor:"#dfa982",waveformBackground:"#171513",knobLight:"#51483d",knobDark:"#27221e",faderColor:"#a6e0c7",sliderFill:"#9fc8d3",sliderTrack:"#3c5156",sliderHandle:"#d1ecf3",
   audioWire:"#aac9ac",modulationWire:"#a6ccd8",syncWire:"#bdaccf",sidechainWire:"#d2a572",selectedCard:"#c99a75",
-  width:530,height:100,padding:13,radius:0,knob:34,control:28,waveform:120,
+  width:560,height:100,padding:13,radius:0,knob:34,control:28,waveform:120,
   filterGraphWidth:100,filterGraphHeight:112,filterGraphPadding:0,filterGraphOffset:0,
   font:13,gap:20,columns:5,knobColumns:6,padHeight:75,padWidth:75,padGap:0,shadow:35,
   gradient:true,knobGradient:true,stacked:true,background:"dots",tiledCanvas:false,gridPitch:120,wires:true

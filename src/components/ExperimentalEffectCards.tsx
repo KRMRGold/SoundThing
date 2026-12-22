@@ -1,5 +1,6 @@
 import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import CardKnob from "./CardKnob";
+import { DelayModeSelect } from "./BespokeEffectCards";
 import {
   defaultFreqShift, defaultGranularDelay, defaultRepeater, defaultSpectral, defaultWavefolder,
   repeaterDivisions, spectralBandCounts,
@@ -7,14 +8,16 @@ import {
   type SpectralSettings, type WavefolderSettings,
 } from "../audio/experimentalEffects";
 
-export function SpectralCard({ settings, onChange, ...ports }: EffectCardPorts & {
+export function SpectralCard({ settings, onChange, onMode, ...ports }: EffectCardPorts & {
   settings: SpectralSettings;
   onChange: (changes: Partial<SpectralSettings>) => void;
+  onMode?: (mode: "echo" | "spectral" | "granular") => void;
 }) {
   return <EffectCard {...ports} kind="spectral" bypass={settings.bypass} gainDb={settings.outputGainDb}
     onGainChange={outputGainDb => onChange({ outputGainDb })}
     onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="delay-time nodrag nopan nowheel">
+      <DelayModeSelect mode="spectral" onMode={onMode} />
       <label className="effect-option">Bands
         <select aria-label="Spectral delay bands" value={settings.bands} onChange={(event) => {
           const bands = spectralBandCounts.find((count) => count === Number(event.currentTarget.value));
@@ -23,7 +26,7 @@ export function SpectralCard({ settings, onChange, ...ports }: EffectCardPorts &
           {spectralBandCounts.map((count) => <option value={count} key={count}>{count}</option>)}
         </select>
       </label>
-      <output aria-label="Spectral delay state">
+      <output aria-label="Delay state">
         {settings.bypass ? "bypassed"
           : `${settings.bands} bands · ${settings.spread >= 0 ? "highs later" : "lows later"}`}
       </output>
@@ -152,8 +155,12 @@ export function FreqShiftCard({ settings, onChange, ...ports }: EffectCardPorts 
     onGainChange={outputGainDb => onChange({ outputGainDb })}
     onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="delay-time nodrag nopan nowheel">
+      <button type="button" className="toolbar-button click-toggle" aria-pressed={Boolean(settings.hold)}
+        title="Hold the current note: freeze the input and keep shifting it, sustaining after the source stops. Shift still moves the held note."
+        onClick={() => onChange({ hold: settings.hold ? undefined : true })}>Hold</button>
       <output aria-label="Frequency shifter state">
         {settings.bypass ? "bypassed"
+          : settings.hold ? `holding · ${settings.shiftHz > 0 ? "+" : ""}${Math.round(settings.shiftHz)} Hz`
           : settings.shiftHz === 0 ? "no shift"
           : `${settings.shiftHz > 0 ? "+" : ""}${Math.round(settings.shiftHz)} Hz · every partial moves the same amount`}
       </output>
@@ -177,15 +184,17 @@ export function FreqShiftCard({ settings, onChange, ...ports }: EffectCardPorts 
   </EffectCard>;
 }
 
-export function GranularDelayCard({ settings, onChange, ...ports }: EffectCardPorts & {
+export function GranularDelayCard({ settings, onChange, onMode, ...ports }: EffectCardPorts & {
   settings: GranularDelaySettings;
   onChange: (changes: Partial<GranularDelaySettings>) => void;
+  onMode?: (mode: "echo" | "spectral" | "granular") => void;
 }) {
   return <EffectCard {...ports} kind="granularDelay" bypass={settings.bypass} gainDb={settings.outputGainDb}
     onGainChange={outputGainDb => onChange({ outputGainDb })}
     onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="delay-time nodrag nopan nowheel">
-      <output aria-label="Granular delay state">
+      <DelayModeSelect mode="granular" onMode={onMode} />
+      <output aria-label="Delay state">
         {settings.bypass ? "bypassed"
           : `${Math.round(settings.time)}ms · grains ${settings.pitch > 0 ? "+" : ""}${Math.round(settings.pitch)} st`}
       </output>

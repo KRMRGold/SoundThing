@@ -63,6 +63,9 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   masterOutput?: boolean;
   controlSourceId?: string;
   eventOutputs?: Omit<EventLink, "sourceId">[];
+  /** Bypassed outgoing wires, "kind:targetId" — wire stays drawn
+   * (dashed) but carries nothing until re-enabled. */
+  bypassedWires?: string[];
   padPage?: number;
   onPlay: (id: string, sourceId: string, settings: PlaybackSettings, tempo?: SampleTempo) => void;
   onPause: (id: string) => void;

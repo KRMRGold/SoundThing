@@ -11,7 +11,9 @@ type BaseValue = { base: number; min?: number; max?: number };
 export function mixerInputs(cards: readonly SoundThingNode[], routing: RoutingGraph | undefined,
   masterBpm: number, readClock: () => ModulationClock,
   readPlayhead: (id: string) => number | null = () => null) {
-  const links = routing?.modulations ?? [];
+  const bypassed = new Set(routing?.bypassedWires ?? []);
+  const links = (routing?.modulations ?? []).filter((link) =>
+    !bypassed.has(`modulation:${link.sourceId}->${link.targetId}`));
   const sources: { id: string; settings: ModulationSourceSettings }[] = [...(routing?.modulators ?? [])];
   const phases = new Map<string, () => number>();
   // Sound cards named as modulation sources emit their loop phase.
@@ -59,7 +61,20 @@ export function mixerInputs(cards: readonly SoundThingNode[], routing: RoutingGr
     const params = new Map<ParameterId, BaseValue>([
       ["sampleStart", { base: data.sampleStart, min: 0, max: data.duration }],
       ["sampleEnd", { base: data.sampleEnd, min: 0, max: data.duration }],
+      ["playheadStart", { base: data.playheadStart ?? data.sampleStart, min: data.sampleStart, max: data.sampleEnd }],
+      ["cardBpm", { base: (data.tempo?.originalBpm ?? masterBpm) * rate }],
+      ["beatOffset", { base: data.tempo?.offsetBeats ?? 0 }],
     ]);
+    (data.playheads ?? []).forEach((head, index) => {
+      const h = index + 2;
+      params.set(`head${h}Start` as ParameterId, { base: head.start * 100 });
+      params.set(`head${h}End` as ParameterId, { base: head.end * 100 });
+      params.set(`head${h}Phase` as ParameterId, { base: (head.phase ?? 0) * 100 });
+      params.set(`head${h}Speed` as ParameterId, { base: head.speed * 100 });
+      params.set(`head${h}Pan` as ParameterId, { base: head.pan });
+      params.set(`head${h}Pitch` as ParameterId, { base: head.pitch ?? 0 });
+      params.set(`head${h}SpeedEnd` as ParameterId, { base: (head.speedEnd ?? head.speed) * 100 });
+    });
     const instrument = data.instrument;
     if (instrument) {
       params.set("attack", { base: instrument.attack * 1000 });

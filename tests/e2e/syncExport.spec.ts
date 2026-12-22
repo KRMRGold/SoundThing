@@ -42,7 +42,9 @@ test("SYNC derives original BPM, toggles live without stopping, exports mix and 
   await expect(card.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await expect.poll(() => bandDb(page, 544), { timeout: 20_000 }).toBeGreaterThan(-45);
 
-  // Export 1 bar FLAC mix while it plays; verify magic + decode.
+  // Export lives in Files (where Save selection was); text stays
+  // "Export", clicking asks the format. 1 bar FLAC mix while it plays.
+  await page.getByRole("button", { name: "Files", exact: true }).click();
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await page.getByLabel("Export format").selectOption("flac");
   await page.getByLabel("Export bars").selectOption("1");

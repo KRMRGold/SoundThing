@@ -31,8 +31,17 @@ export function useCanvasMixer(cardContents: SoundThingNode[], routing: RoutingG
 
   useLayoutEffect(() => {
     const { active, modulation, mix, faders, envelopes } = mixerInputs(cardContents, routing, masterBpm, getModulationClock, getSoundThingPlayhead);
-    configureCardMixer(active, mixerEffects, routing?.routes ?? [], masterBpm, getDecodedAudio,
-      routing?.controls, modulation, mix, routing?.masterSends, faders, envelopes);
+    const bypassed = new Set(routing?.bypassedWires ?? []);
+    const liveRoutes = (routing?.routes ?? []).filter((route) => !bypassed.has(`audio:${route.soundId}->${route.filterId}`));
+    const liveSources = new Set(liveRoutes.map((route) => route.soundId));
+    // A card whose every route is bypassed stays silent instead of
+    // falling back to the default master send.
+    const silentRouted = [...new Set((routing?.routes ?? []).map((route) => route.soundId))]
+      .filter((id) => !liveSources.has(id) && !(routing?.masterSends ?? []).includes(id));
+    configureCardMixer(active, mixerEffects, liveRoutes,
+      masterBpm, getDecodedAudio,
+      routing?.controls?.filter((link) => !bypassed.has(`control:${link.sourceId}->${link.targetId}`)),
+      modulation, mix, routing?.masterSends, faders, envelopes, silentRouted);
   }, [cardContents, mixerEffects, routing, masterBpm, decodedVersion]);
 
   return setEffectOverrides;

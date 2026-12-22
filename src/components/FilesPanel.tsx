@@ -8,6 +8,7 @@ import { allowFolderWrites, canChooseSampleFolder, canWriteFolder, chooseSampleF
   writeFolderExport, type FolderEntry, type SampleFolder } from "../storage/sampleFolders";
 import type { RecentProject } from "../storage/recentProjects";
 import { analyzeSound, soundCharacter, soundSimilarity, type SoundFeatures } from "../audio/similarSounds";
+import { exportFormats, type ExportFormat } from "../audio/exportAudio";
 
 export type CanvasSound = { id: string; name: string; color?: string; selected?: boolean };
 
@@ -21,7 +22,8 @@ export const folderAudioType = "application/x-soundthing-folder-file";
 export default function FilesPanel({ open, disabled, onClose, onImport, onDragFile, onDragEnd, selected,
   exportSelection, exportCard, canvasSounds, onSelectCanvasSound, recentProjects, onOpenRecent, onClearRecent, onImportFiles,
   devices, canSaveDevice, onSaveDevice, onInsertDevice, onDeleteDevice, onAnalyzeCanvasSounds,
-  snapshots, activeSnapshotId, currentNames, onTakeSnapshot, onRestoreSnapshot, onBranchSnapshot, onDeleteSnapshot }: {
+  snapshots, activeSnapshotId, currentNames, onTakeSnapshot, onRestoreSnapshot, onBranchSnapshot, onDeleteSnapshot,
+  audioExport }: {
   open: boolean;
   disabled: boolean;
   onClose: () => void;
@@ -50,6 +52,15 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
   onRestoreSnapshot: (entry: ProjectSnapshot) => void;
   onBranchSnapshot: (entry: ProjectSnapshot) => void;
   onDeleteSnapshot: (entry: ProjectSnapshot) => void;
+  /** Mix/stems export: lives here where Save selection was; the
+   * button text stays "Export" and clicking asks the format. */
+  audioExport: {
+    open: boolean; onToggle: () => void;
+    format: ExportFormat; onFormat: (format: ExportFormat) => void;
+    bars: number; onBars: (bars: number) => void;
+    stems: boolean; onStems: (stems: boolean) => void;
+    onExport: () => void;
+  };
 }) {
   const [view, setView] = useState<DirectoryView>({ trail: [], entries: [] });
   const [filter, setFilter] = useState("");
@@ -439,6 +450,32 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
         title="Refresh folder" disabled={pending}
         onClick={() => void run(() => show(view.trail, false), "Couldn't refresh this folder.")}>↻</button>}
     </div>
+    {!queued && <div className="files-actions">
+      <button type="button" className="toolbar-button" aria-expanded={audioExport.open} disabled={disabled}
+        title="Export the mix (and optionally stems) — choose WAV, MP3 or FLAC"
+        onClick={audioExport.onToggle}>Export</button>
+    </div>}
+    {audioExport.open && !queued && <div className="files-export" role="group" aria-label="Export audio">
+      <label>Format
+        <select aria-label="Export format" value={audioExport.format}
+          onChange={(event) => audioExport.onFormat(event.currentTarget.value as ExportFormat)}>
+          {exportFormats.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
+      <label>Bars
+        <select aria-label="Export bars" value={audioExport.bars}
+          onChange={(event) => audioExport.onBars(Number(event.currentTarget.value))}>
+          {[1, 2, 4, 8, 16].map((bars) => <option key={bars} value={bars}>{bars}</option>)}
+        </select>
+      </label>
+      <label className="export-stems">
+        <input type="checkbox" checked={audioExport.stems}
+          onChange={(event) => audioExport.onStems(event.currentTarget.checked)} /> Stems
+      </label>
+      <button type="button" className="toolbar-button primary" disabled={disabled}
+        aria-label={audioExport.stems ? "Export mix + stems" : "Export mix"}
+        onClick={audioExport.onExport}>Export</button>
+    </div>}
     {selected && !queued && <div className="files-actions">
       {selected.canExportSelection && <button type="button" className="toolbar-button" disabled={pending || disabled}
         onClick={() => queueFile(exportSelection(selected.id))}>Save selection…</button>}

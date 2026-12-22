@@ -36,7 +36,9 @@ input[type="number"]::-webkit-outer-spin-button { appearance: none; -webkit-appe
   background: rgba(22, 20, 18, .96); z-index: 5;
 }
 .brand { display: flex; flex: 0 0 auto; align-items: center; min-height: 36px; }
-.canvas-watermark { position: absolute; inset: 0; display: flex; flex-direction: column;
+/* Fixed to the viewport: opening Scenes/Record strips shrinks the
+   canvas, and the background logo must not move with it. */
+.canvas-watermark { position: fixed; inset: 0; display: flex; flex-direction: column;
   align-items: center; justify-content: center; pointer-events: none; z-index: 0;
   color: var(--design-text, #e9e1d8); opacity: .07; user-select: none; }
 .canvas-watermark strong { font-size: clamp(48px, 9vw, 120px); letter-spacing: .02em; line-height: 1; }
@@ -102,7 +104,7 @@ input[type="number"]::-webkit-outer-spin-button { appearance: none; -webkit-appe
 .empty-state h1 { margin: 0; font-family: Georgia, serif; font-size: clamp(24px, 3vw, 36px); font-weight: 500; }
 .empty-state p { color: #a39a90; font-size: 13px; margin: 10px 0 19px; }
 .sound-thing {
-  --card-width: var(--design-width, 530px);
+  --card-width: var(--design-width, 560px);
   --card-control-height: var(--design-control, 28px);
   width: var(--card-width); min-height: var(--design-height, 100px);
   padding: var(--design-padding, 13px); border: 1px solid var(--design-border, #51453a); border-radius: var(--design-radius, 0px);
@@ -476,7 +478,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .wave-drawing path, .wave-drawing polyline { fill: none; stroke: #dfa982; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .wave-drawing .drawing-center { stroke: #544333; }
 /* New Sound creation card (A2a/F4): wider than a sample card, everything shown. */
-.blank-card { --card-width: calc(var(--design-width, 530px) * 1.2); }
+.blank-card { --card-width: calc(var(--design-width, 560px) * 1.2); }
 .creation-card { display: grid; gap: 10px; margin-top: 8px; }
 .creation-canvas { height: 104px; margin-top: 0; cursor: default; }
 .creation-canvas.drawable { cursor: crosshair; }
@@ -1462,7 +1464,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .sample-performance > :is(.card-performance, .card-mix) { margin-top: 0; }
 .sample-performance > .card-performance { flex: 1 1 100%; min-width: 0; }
 @media (min-width: 760px) {
-  .canvas-wrap .sample-card:not([data-narrow]) { --card-width: calc(var(--design-width, 530px) + var(--design-gridPitch, 120px)); }
+  .canvas-wrap .sample-card:not([data-narrow]) { --card-width: calc(var(--design-width, 560px) + var(--design-gridPitch, 120px)); }
   .canvas-wrap .sample-card .card-performance { justify-content: space-between; gap: 4px; padding-bottom: 0; }
   .canvas-wrap .sample-card .instrument-envelope {
     display: grid; grid-template-columns: 38% 1fr; column-gap: 12px; margin-top: 6px;
@@ -1756,7 +1758,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .demo-banner { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 55; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); border: 1px solid var(--design-border, #4a4038); border-radius: 999px; background: var(--design-panel, #211c18); color: var(--design-text, #e8ddd2); padding: 7px 8px 7px 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); font-size: 13px; }
 
 /* Drum rack A1 layout: pads left, ADSR + pad controls right, groove bottom. */
-.sound-thing.drum-rack { --card-width: calc(var(--design-width, 530px) + 270px + 4 * (var(--design-padWidth, 86px) - 86px) + 3 * var(--design-padGap, 0px) + 2 * (var(--design-padding, 9px) - 9px)); }
+.sound-thing.drum-rack { --card-width: calc(var(--design-width, 560px) + 270px + 4 * (var(--design-padWidth, 86px) - 86px) + 3 * var(--design-padGap, 0px) + 2 * (var(--design-padding, 9px) - 9px)); }
 .rack-body { display: grid; grid-template-columns: minmax(0, 1fr) 422px; gap: 12px; align-items: stretch; margin-top: 6px; min-height: 404px; }
 /* Pad rows are exactly the pad-height setting (not 1fr stretched to the
    side panel, which made the playground slider a no-op below ~75px). */
@@ -2137,3 +2139,8 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
   box-shadow: 0 8px 24px rgb(0 0 0 / 45%); }
 .export-panel label { display: grid; gap: 4px; font-size: 12px; }
 .export-panel .export-stems { display: flex; align-items: center; gap: 5px; padding-bottom: 5px; }
+.metronome-icon { display: block; }
+.toolbar-button[aria-label="Metronome"] { display: inline-flex; align-items: center; justify-content: center; padding: 4px 7px; }
+.files-export { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; padding: 8px 0 2px; }
+.files-export label { display: grid; gap: 4px; font-size: 12px; }
+.files-export .export-stems { display: flex; align-items: center; gap: 5px; padding-bottom: 5px; }

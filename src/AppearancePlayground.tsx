@@ -123,16 +123,16 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-shuffler",name:"Slicer",data:{effect:defaultShuffler}},
   {id:"preview-granulator",name:"Granulator (Looper)",data:{effect:{...defaultGranulator,looper:true,feedback:70}}},
   {id:"preview-multitap",name:"Delay (multi-tap)",data:{effect:defaultMultitap}},
-  {id:"preview-bitcrush",name:"Bitcrush",data:{effect:defaultBitcrush}},
-  {id:"preview-noisify",name:"Noisify",data:{effect:defaultNoisify}},
+  {id:"preview-bitcrush",name:"Degrade",data:{effect:defaultBitcrush}},
+  {id:"preview-noisify",name:"Degrade (Noise)",data:{effect:defaultNoisify}},
   {id:"preview-noteEcho",name:"Note Echo",data:{effect:defaultNoteEcho,noteOutputIds:["preview-instrument"]}},
   {id:"preview-noteFx",name:"Note Player",data:{effect:{...defaultNoteFx,note:57},noteOutputIds:["preview-instrument"]}},
   {id:"preview-vocoder",name:"Vocoder",data:{effect:defaultVocoder}},
-  {id:"preview-spectral",name:"Spectral delay",data:{effect:defaultSpectral}},
+  {id:"preview-spectral",name:"Delay (Spectral)",data:{effect:defaultSpectral}},
   {id:"preview-wavefolder",name:"Drive (Fold)",data:{effect:defaultWavefolder}},
   {id:"preview-repeater",name:"Slicer (Stutter)",data:{effect:defaultRepeater}},
-  {id:"preview-freqShift",name:"Frequency shifter",data:{effect:defaultFreqShift}},
-  {id:"preview-granularDelay",name:"Granular delay",data:{effect:defaultGranularDelay}},
+  {id:"preview-freqShift",name:"Frequency shifter",data:{effect:{...defaultFreqShift,hold:true}}},
+  {id:"preview-granularDelay",name:"Delay (Granular)",data:{effect:defaultGranularDelay}},
   {id:"preview-sync",name:"Synced sound",data:{loop:true,instrument:defaultInstrument,tempo:{originalBpm:97,sync:"off",quantize:"bar",linkReferenceId:"preview-sample"}}},
   {id:"preview-blank",name:"Blank sound",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[]}},
   {id:"preview-sequencer",name:"Sequencer",data:{color:"amber",sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],sequencer:{length:16,timing:{tightness:80,swing:20},rows:[
@@ -381,10 +381,10 @@ function Playground() {
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-blank")}>Sound</button>
           <select className="toolbar-button" aria-label="Add effects or modulation" value=""
             onChange={event=>{const type=event.currentTarget.value;
-              const id={Filter:"preview-filter",EQ:"preview-eq",Delay:"preview-delay",Reverb:"preview-reverb",Ducker:"preview-ducker",Drive:"preview-distortion",Compressor:"preview-compressor",Limiter:"preview-limiter",Resonator:"preview-resonator",Tape:"preview-tape",Synth:"preview-synth",Slicer:"preview-shuffler",Granulator:"preview-granulator",Bitcrush:"preview-bitcrush",Noisify:"preview-noisify","Note Echo":"preview-noteEcho","Note Player":"preview-noteFx",Vocoder:"preview-vocoder","Spectral delay":"preview-spectral","Frequency shifter":"preview-freqShift","Granular delay":"preview-granularDelay",Crossfader:"preview-crossfader",Morph:"preview-morph"}[type];
+              const id={Filter:"preview-filter",EQ:"preview-eq",Delay:"preview-delay",Reverb:"preview-reverb",Ducker:"preview-ducker",Drive:"preview-distortion",Compressor:"preview-compressor",Limiter:"preview-limiter",Resonator:"preview-resonator",Tape:"preview-tape",Synth:"preview-synth",Slicer:"preview-shuffler",Granulator:"preview-granulator",Degrade:"preview-bitcrush","Note Echo":"preview-noteEcho","Note Player":"preview-noteFx",Vocoder:"preview-vocoder","Frequency shifter":"preview-freqShift",Crossfader:"preview-crossfader",Morph:"preview-morph"}[type];
               if(id)addExample(id);}}>
             <option value="" disabled hidden>Effect</option>
-            {["Filter","EQ","Delay","Reverb","Ducker","Drive","Compressor","Limiter","Resonator","Tape","Synth","Slicer","Granulator","Bitcrush","Noisify","Note Echo","Note Player","Vocoder","Spectral delay","Frequency shifter","Granular delay","Crossfader","Morph"].map(type=><option key={type} value={type}>{type}</option>)}
+            {["Filter","EQ","Delay","Reverb","Ducker","Drive","Compressor","Limiter","Resonator","Tape","Synth","Slicer","Granulator","Degrade","Note Echo","Note Player","Vocoder","Frequency shifter","Crossfader","Morph"].map(type=><option key={type} value={type}>{type}</option>)}
           </select>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-pattern")}>Chain</button>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-sequencer")}>Sequencer</button>

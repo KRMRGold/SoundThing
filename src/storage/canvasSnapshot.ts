@@ -116,12 +116,18 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     && (data.outputEffectIds?.some((filterId) => audioEffectIds.has(filterId))) ? [id] : []);
   const sourceIds = new Set(nodes.flatMap(({ id, data }) => data.sourceId || data.effect ? [id] : []));
   const controls = controlLinks.filter(({ sourceId }) => sourceIds.has(sourceId));
+  const bypassedWires = nodes.flatMap(({ id, data }) =>
+    (data.bypassedWires ?? []).map((entry) => {
+      const split = entry.indexOf(":");
+      return split > 0 ? `${entry.slice(0, split)}:${id}->${entry.slice(split + 1)}` : entry;
+    }));
   return { filters, ...(delays.length && { delays }), ...(reverbs.length && { reverbs }), ...(duckers.length && { duckers }),
     ...(dynamics.length && { dynamics }), ...(eqs.length && { eqs }), ...(resonators.length && { resonators }), ...(tapes.length && { tapes }), ...(synths.length && { synths }), ...(shufflers.length && { shufflers }), ...(granulators.length && { granulators }), ...(multitaps.length && { multitaps }), ...(bitcrushes.length && { bitcrushes }), ...(noisifies.length && { noisifies }), ...(noteEchoes.length && { noteEchoes }), ...(noteFxs.length && { noteFxs }), ...(vocoders.length && { vocoders }), ...(spectrals.length && { spectrals }), ...(wavefolders.length && { wavefolders }), ...(repeaters.length && { repeaters }), ...(freqShifters.length && { freqShifters }), ...(granularDelays.length && { granularDelays }), ...(midiCcBindings.length && { midiCcBindings }),
     routes, ...(masterSends.length && { masterSends }), ...(controls.length && { controls }),
     ...(noteLinks.length && { noteLinks }), ...(eventLinks.length && { eventLinks }),
     ...(modulators.length && { modulators }),
-    ...(modulationLinks.length && { modulations: modulationLinks }) };
+    ...(modulationLinks.length && { modulations: modulationLinks }),
+    ...(bypassedWires.length && { bypassedWires }) };
 }
 
 export function snapshotKey({ soundThings, masterBpm: bpm, masterLimiter, masterEq, routing, colorGroups, scenes }: Omit<WorkspaceSnapshot, "hasUnsavedChanges">) {

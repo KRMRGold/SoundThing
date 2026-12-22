@@ -35,13 +35,14 @@ async function knobNames(card: Locator) {
 test("spectral delay bands keep ringing after the source stops", async ({ page }) => {
   test.setTimeout(90_000);
   const card = await toneCard(page);
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Spectral");
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Delay")
+  await page.locator(".delay-card").getByLabel("Delay mode").selectOption("spectral");
   const spectral = page.locator(".spectral-card");
   await expect(spectral).toBeVisible();
-  await expect(spectral.getByLabel("Spectral delay state")).toHaveText("12 bands · highs later");
+  await expect(spectral.getByLabel("Delay state")).toHaveText("12 bands · highs later");
   expect(await knobNames(spectral)).toEqual(["Time", "Spread", "Feedback", "Mix", "Gain"]);
   await spectral.screenshot({ path: "../../your_files/soundthing-spectral-card.png" });
-  await routeTo(card, "Spectral delay 1");
+  await routeTo(card, "Delay 1");
   await card.getByLabel("Mode", { exact: true }).selectOption("loop");
   await card.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => rms(page), { timeout: 20_000 }).toBeGreaterThan(0.01);

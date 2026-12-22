@@ -69,17 +69,33 @@ test("frequency shifter moves a 440 tone to 560 Hz", async ({ page }) => {
   // +120 Hz single-sideband: energy lands at 560, not at 440 or 320.
   await expect.poll(() => bandDb(page, 560), { timeout: 20_000 }).toBeGreaterThan(-50);
   expect(await bandDb(page, 560)).toBeGreaterThan(await bandDb(page, 320) + 6);
+  // Hold freezes the note: source stops, shifted tone sustains.
+  const hold = shifter.getByRole("button", { name: "Hold", exact: true });
+  await hold.click();
+  await expect(hold).toHaveAttribute("aria-pressed", "true");
+  await expect(shifter.getByLabel("Frequency shifter state")).toContainText("holding");
+  await shifter.screenshot({ path: "../../your_files/soundthing-freqshift-hold.png" });
+  await card.getByRole("button", { name: "Stop", exact: true }).click();
+  await page.waitForTimeout(1200);
+  await expect.poll(() => rms(page), { timeout: 5_000 }).toBeGreaterThan(0.005);
+  await expect.poll(() => bandDb(page, 560), { timeout: 5_000 }).toBeGreaterThan(-50);
+  // Release + Panic: silence.
+  await hold.click();
+  await page.getByRole("button", { name: "Panic", exact: true }).click();
+  await page.waitForTimeout(800);
+  await expect.poll(() => rms(page), { timeout: 5_000 }).toBeLessThan(0.003);
 });
 
 test("granular delay echoes keep granulating after the source ends", async ({ page }) => {
   test.setTimeout(90_000);
   const card = await dropCard(page, [{ freq: 440, seconds: 1 }]);
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("GranularDelay");
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Delay")
+  await page.locator(".delay-card").getByLabel("Delay mode").selectOption("granular");
   const delay = page.locator(".granularDelay-card");
   await expect(delay).toBeVisible();
-  await expect(delay.getByLabel("Granular delay state")).toContainText("375ms");
+  await expect(delay.getByLabel("Delay state")).toContainText("250ms");
   await delay.getByRole("slider", { name: "Feedback", exact: true }).press("End");
-  await routeTo(card, "Granular delay 1");
+  await routeTo(card, "Delay 1");
   // One-shot 1s tone; grains + feedback ring well past its end.
   await card.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => rms(page), { timeout: 20_000 }).toBeGreaterThan(0.01);

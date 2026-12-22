@@ -126,15 +126,21 @@ export default function EffectCard({ id, name, outputIds, masterOutput, destinat
   </article>;
 }
 
-export function DelayCard({ settings, bpm, onChange, onTaps, ...ports }: EffectCardPorts & {
+export function DelayCard({ settings, bpm, onChange, onTaps, onMode, ...ports }: EffectCardPorts & {
   settings: DelaySettings;
   bpm: number;
   onChange: (changes: Partial<DelaySettings>) => void;
   /** Raise Taps past 1 to become a multi-tap delay. */
   onTaps?: (taps: number) => void;
+  onMode?: (mode: "echo" | "spectral" | "granular") => void;
 }) {
   return <EffectCard {...ports} kind="delay" bypass={settings.bypass} gainDb={settings.outputGainDb} onGainChange={outputGainDb => onChange({ outputGainDb })} onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="delay-time">
+      {onMode && <label className="effect-option nodrag nopan nowheel">Mode
+        <select aria-label="Delay mode" value="echo" onChange={(event) => onMode(event.currentTarget.value as "echo" | "spectral" | "granular")}>
+          <option value="echo">Echo</option><option value="spectral">Spectral</option><option value="granular">Granular</option>
+        </select>
+      </label>}
       <label className="effect-option nodrag nopan nowheel">Time
         <select aria-label="Delay time" value={settings.beats} onChange={(event) => {
           const division = delayDivisions.find(({ beats }) => beats === Number(event.currentTarget.value));

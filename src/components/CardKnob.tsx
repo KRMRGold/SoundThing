@@ -3,7 +3,7 @@ import { useNodeId } from "@xyflow/react";
 import { CardIdentity } from "./CardHeading";
 
 import { modulationTargetKey, parameterRegistry, type ParameterId } from "../audio/modulation";
-import type { MacroParameter } from "../audio/device";
+
 import { readModulationFeedback, subscribeModulationFeedback } from "../audio/modulationEngine";
 import { OverviewContext } from "./CardOverview";
 
@@ -29,7 +29,7 @@ export default function CardKnob({ id, label, min, max, step, value, display, va
   fineStepPerPixel?: boolean;
   pageStep?: number;
   resetValue: number;
-  modulationParameter?: MacroParameter;
+  modulationParameter?: ParameterId | `head${number}${string}`;
   // Live modulation values arrive in registry units; multiply by this to
   // get knob units (e.g. ADSR registry ms -> knob seconds: 0.001).
   modulationScale?: number;

@@ -214,8 +214,13 @@ export type RoutingGraph = {
   eventLinks?: EventLink[];
   modulators?: StoredModulator[];
   modulations?: ModulationRoute[];
+  /** Bypassed wires, "kind:sourceId->targetId" (format 98). Routes
+   * stay in the graph; active consumers filter these out. */
+  bypassedWires?: string[];
 };
 
+export const wireBypassKey = (kind: string, sourceId: string, targetId: string) =>
+  `${kind}:${sourceId}->${targetId}`;
 export function routingEffects(routing: RoutingGraph | undefined): StoredEffect[] {
   return routing ? [...routing.filters, ...(routing.delays ?? []), ...(routing.reverbs ?? []), ...(routing.duckers ?? []), ...(routing.dynamics ?? []), ...(routing.eqs ?? []), ...(routing.resonators ?? []), ...(routing.tapes ?? []), ...(routing.synths ?? []), ...(routing.shufflers ?? []), ...(routing.granulators ?? []), ...(routing.multitaps ?? []), ...(routing.bitcrushes ?? []), ...(routing.noisifies ?? []), ...(routing.noteEchoes ?? []), ...(routing.noteFxs ?? []), ...(routing.vocoders ?? []), ...(routing.spectrals ?? []), ...(routing.wavefolders ?? []), ...(routing.repeaters ?? []), ...(routing.freqShifters ?? []), ...(routing.granularDelays ?? [])] : [];
 }
@@ -371,7 +376,7 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
   allowNoteLinks = true, playableIds: ReadonlySet<string> = soundIds, allowEq = true, allowResonators = true, allowTapes = true, allowRecorders = true, allowSynths = true, allowShufflers = true, allowGranulators = true, allowBespoke = true, allowPerformance = true, allowNoteFxVocoder = true, allowPlayheadModulation = true, allowEventEnvelope = true, allowExperimental = true,
   extraParameterTargets?: ReadonlyMap<string, ParameterTarget>): RoutingGraph {
   if (!value || typeof value !== "object") throw new Error("This project has no valid audio routing.");
-  const { filters, delays, reverbs, duckers, dynamics, eqs, resonators, tapes, recorders, synths, shufflers, granulators, multitaps, bitcrushes, noisifies, noteEchoes, noteFxs, vocoders, spectrals, wavefolders, repeaters, freqShifters, granularDelays, midiCcBindings, routes, masterSends, controls, noteLinks, eventLinks, modulators, modulations } = value as Partial<RoutingGraph>;
+  const { filters, delays, reverbs, duckers, dynamics, eqs, resonators, tapes, recorders, synths, shufflers, granulators, multitaps, bitcrushes, noisifies, noteEchoes, noteFxs, vocoders, spectrals, wavefolders, repeaters, freqShifters, granularDelays, midiCcBindings, routes, masterSends, controls, noteLinks, eventLinks, modulators, modulations, bypassedWires } = value as Partial<RoutingGraph>;
   if (!Array.isArray(filters) || !filters.every((filter) => isStoredEffect(filter, isFilterSettings)) || !Array.isArray(routes)
     || (delays !== undefined && (!allowDelays || !Array.isArray(delays) || !delays.every((delay) => isStoredEffect(delay, isDelaySettings))))
     || (reverbs !== undefined && (!allowReverbs || !Array.isArray(reverbs) || !reverbs.every((reverb) => isStoredEffect(reverb, isReverbSettings))))
@@ -402,6 +407,8 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
     || (modulators !== undefined && (!allowModulation || !Array.isArray(modulators) || !modulators.every(isStoredModulator)))
     || (masterSends !== undefined && (!allowMultiRouting || !Array.isArray(masterSends)
       || !masterSends.every((id) => typeof id === "string" && id.length > 0)))
+    || (bypassedWires !== undefined && (!Array.isArray(bypassedWires)
+      || !bypassedWires.every((key) => typeof key === "string" && /^(audio|control|note|event|modulation):.+->.+$/.test(key))))
     || (modulations !== undefined && (!allowModulation || !Array.isArray(modulations)))) {
     throw new Error("This project has invalid effect settings or audio routing.");
   }
@@ -410,7 +417,8 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
   const routing = { filters, ...(delays?.length && { delays }), ...(reverbs?.length && { reverbs }), ...(duckers?.length && { duckers }),
     ...(dynamics?.length && { dynamics }), ...(eqs?.length && { eqs }), ...(resonators?.length && { resonators }), ...(tapes?.length && { tapes }), ...(recorders?.length && { recorders }), ...(synths?.length && { synths }), ...(shufflers?.length && { shufflers }), ...(granulators?.length && { granulators }), ...(multitaps?.length && { multitaps }), ...(bitcrushes?.length && { bitcrushes }), ...(noisifies?.length && { noisifies }), ...(noteEchoes?.length && { noteEchoes }), ...(noteFxs?.length && { noteFxs }), ...(vocoders?.length && { vocoders }), ...(spectrals?.length && { spectrals }), ...(wavefolders?.length && { wavefolders }), ...(repeaters?.length && { repeaters }), ...(freqShifters?.length && { freqShifters }), ...(granularDelays?.length && { granularDelays }), ...(midiCcBindings?.length && { midiCcBindings }),
     routes, ...(masterSends?.length && { masterSends }), ...(controls?.length && { controls }), ...(noteLinks?.length && { noteLinks }), ...(eventLinks?.length && { eventLinks }),
-    ...(modulators?.length && { modulators }), ...(modulations?.length && { modulations }) };
+    ...(modulators?.length && { modulators }), ...(modulations?.length && { modulations }),
+    ...(bypassedWires?.length && { bypassedWires: [...new Set(bypassedWires)] }) };
   const parameterTargets = new Map<string, ParameterTarget>([...soundIds].map((id) => [id, "sound"]));
   // Morph XY and Device macros are modulation/CC targets too (format 92).
   for (const [id, target] of extraParameterTargets ?? []) parameterTargets.set(id, target);

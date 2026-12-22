@@ -1,4 +1,5 @@
-import { defaultMultitap, type MultitapSettings } from "./bespokeEffects";
+import { defaultBitcrush, defaultMultitap, defaultNoisify, type BitcrushSettings, type MultitapSettings, type NoisifySettings } from "./bespokeEffects";
+import { defaultGranularDelay, defaultSpectral, type GranularDelaySettings, type SpectralSettings } from "./experimentalEffects";
 import { defaultDistortion, type DistortionSettings } from "./dynamics";
 import { defaultRepeater, defaultWavefolder, type RepeaterSettings, type WavefolderSettings } from "./experimentalEffects";
 import { delayDivisions, defaultDelay, type DelaySettings, type EffectSettings, type RoutingGraph } from "./routing";
@@ -13,6 +14,9 @@ import { defaultShuffler, type ShufflerSettings } from "./shuffler";
  *  - Delay + Multitap → Delay with a Taps knob (1 = classic delay,
  *    2–8 = multi-tap heads).
  *  - Distortion + Wavefolder → Drive (Clip / Fold modes).
+ *  - Delay + Spectral delay + Granular delay → one Delay card
+ *    (Echo / Spectral / Granular modes; Echo keeps the Taps knob).
+ *  - Bitcrush + Noisify → Degrade (Crush / Noise modes).
  * The underlying settings types and audio engines are unchanged, so
  * old projects load as-is; switching mode converts the settings,
  * preserving the shared fields (chance/reverse, feedback/mix,
@@ -57,11 +61,49 @@ export function driveToClip(settings: WavefolderSettings): DistortionSettings {
     outputGainDb: settings.outputGainDb, bypass: settings.bypass };
 }
 
+/** Delay family: Echo (delay/multitap) / Spectral / Granular modes.
+ * Conversions keep feedback/mix/gain/bypass and approximate the echo
+ * time (beats at a 120 BPM reference = 500 ms per beat). */
+export type DelayMode = "echo" | "spectral" | "granular";
+export type DelayFamilySettings = DelaySettings | MultitapSettings | SpectralSettings | GranularDelaySettings;
+export function delayModeOf(settings: DelayFamilySettings): DelayMode {
+  return settings.type === "spectral" ? "spectral" : settings.type === "granularDelay" ? "granular" : "echo";
+}
+function delayTimeMs(settings: DelayFamilySettings): number {
+  return settings.type === "delay" ? settings.beats * 500
+    : settings.type === "multitap" ? settings.spacing * 500 : settings.time;
+}
+export function convertDelayMode(settings: DelayFamilySettings, mode: DelayMode): DelayFamilySettings {
+  if (delayModeOf(settings) === mode) return settings;
+  const shared = { feedback: Math.min(85, settings.feedback), mix: settings.mix,
+    outputGainDb: settings.outputGainDb, bypass: settings.bypass };
+  const ms = delayTimeMs(settings);
+  if (mode === "spectral") return { ...defaultSpectral, ...shared, time: Math.min(1500, Math.max(10, Math.round(ms))) };
+  if (mode === "granular") return { ...defaultGranularDelay, ...shared, feedback: settings.feedback,
+    time: Math.min(4000, Math.max(20, Math.round(ms))) };
+  const beats = delayDivisions.reduce((best, division) =>
+    Math.abs(division.beats * 500 - ms) < Math.abs(best * 500 - ms) ? division.beats : best,
+    delayDivisions[0].beats as DelaySettings["beats"]);
+  return { ...defaultDelay, ...shared, beats };
+}
+
+/** Degrade: Crush (bitcrush) / Noise (noisify) modes. Mix/gain/bypass
+ * carry; the character knob maps rate↔color brightness. */
+export function degradeToNoise(settings: BitcrushSettings): NoisifySettings {
+  return { ...defaultNoisify, color: Math.min(16000, Math.max(200, settings.rate)),
+    mix: settings.mix, outputGainDb: settings.outputGainDb, bypass: settings.bypass };
+}
+export function degradeToCrush(settings: NoisifySettings): BitcrushSettings {
+  return { ...defaultBitcrush, rate: Math.min(48000, Math.max(500, settings.color)),
+    mix: settings.mix, outputGainDb: settings.outputGainDb, bypass: settings.bypass };
+}
+
 const renamedDefaults: Record<string, string> = {
   Shuffler: "Slicer", Repeater: "Slicer", "Buffer repeater": "Slicer",
   Multitap: "Delay", Distortion: "Drive", Wavefolder: "Drive",
   Arpeggiator: "Note Player", NoteEcho: "Note Echo",
-  Spectral: "Spectral delay", Envelope: "Envelope follower",
+  Spectral: "Delay", "Spectral delay": "Delay", "Granular delay": "Delay",
+  Bitcrush: "Degrade", Noisify: "Degrade", Envelope: "Envelope follower",
 };
 
 /** Migrate untouched default names ("Shuffler 1" → "Slicer 1"),

@@ -5,14 +5,28 @@ import {
   type BitcrushSettings, type MultitapSettings, type NoisifySettings,
 } from "../audio/bespokeEffects";
 
-export function MultitapCard({ settings, onChange, ...ports }: EffectCardPorts & {
+export function DelayModeSelect({ mode, onMode }: {
+  mode: "echo" | "spectral" | "granular";
+  onMode?: (mode: "echo" | "spectral" | "granular") => void;
+}) {
+  if (!onMode) return null;
+  return <label className="effect-option">Mode
+    <select aria-label="Delay mode" value={mode} onChange={(event) => onMode(event.currentTarget.value as typeof mode)}>
+      <option value="echo">Echo</option><option value="spectral">Spectral</option><option value="granular">Granular</option>
+    </select>
+  </label>;
+}
+
+export function MultitapCard({ settings, onChange, onMode, ...ports }: EffectCardPorts & {
   settings: MultitapSettings;
   onChange: (changes: Partial<MultitapSettings>) => void;
+  onMode?: (mode: "echo" | "spectral" | "granular") => void;
 }) {
   return <EffectCard {...ports} kind="multitap" bypass={settings.bypass} gainDb={settings.outputGainDb}
     onGainChange={outputGainDb => onChange({ outputGainDb })}
     onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="resonator-top nodrag nopan nowheel">
+      <DelayModeSelect mode="echo" onMode={onMode} />
       <output aria-label="Delay state">
         {`${Math.round(settings.taps)} heads · every ${settings.spacing} beats`}
       </output>
@@ -47,15 +61,26 @@ export function MultitapCard({ settings, onChange, ...ports }: EffectCardPorts &
   </EffectCard>;
 }
 
-export function BitcrushCard({ settings, onChange, ...ports }: EffectCardPorts & {
+function DegradeModeSelect({ mode, onMode }: { mode: "crush" | "noise"; onMode?: () => void }) {
+  if (!onMode) return null;
+  return <label className="effect-option">Mode
+    <select aria-label="Degrade mode" value={mode} onChange={() => onMode()}>
+      <option value="crush">Crush</option><option value="noise">Noise</option>
+    </select>
+  </label>;
+}
+
+export function BitcrushCard({ settings, onChange, onMode, ...ports }: EffectCardPorts & {
   settings: BitcrushSettings;
   onChange: (changes: Partial<BitcrushSettings>) => void;
+  onMode?: () => void;
 }) {
   return <EffectCard {...ports} kind="bitcrush" bypass={settings.bypass} gainDb={settings.outputGainDb}
     onGainChange={outputGainDb => onChange({ outputGainDb })}
     onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="resonator-top nodrag nopan nowheel">
-      <output aria-label="Bitcrush state">
+      <DegradeModeSelect mode="crush" onMode={onMode} />
+      <output aria-label="Degrade state">
         {`${Math.round(settings.rate / 100) / 10} kHz · ${Math.round(settings.bits)}-bit`}
       </output>
     </div>
@@ -78,15 +103,17 @@ export function BitcrushCard({ settings, onChange, ...ports }: EffectCardPorts &
   </EffectCard>;
 }
 
-export function NoisifyCard({ settings, onChange, ...ports }: EffectCardPorts & {
+export function NoisifyCard({ settings, onChange, onMode, ...ports }: EffectCardPorts & {
   settings: NoisifySettings;
   onChange: (changes: Partial<NoisifySettings>) => void;
+  onMode?: () => void;
 }) {
   return <EffectCard {...ports} kind="noisify" bypass={settings.bypass} gainDb={settings.outputGainDb}
     onGainChange={outputGainDb => onChange({ outputGainDb })}
     onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="resonator-top nodrag nopan nowheel">
-      <output aria-label="Noisify state">
+      <DegradeModeSelect mode="noise" onMode={onMode} />
+      <output aria-label="Degrade state">
         {settings.amount >= 99 ? "fully noise-multiplied" : `${Math.round(settings.amount)}% noise multiply`}
       </output>
     </div>

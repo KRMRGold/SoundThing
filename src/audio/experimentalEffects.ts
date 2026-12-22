@@ -260,6 +260,8 @@ export type FreqShiftSettings = {
   /** Feedback around the shifter, percent: cascading shifts. */
   feedback: number;
   mix: number;
+  /** Hold: freeze the input note and keep shifting it (format 97). */
+  hold?: boolean;
   outputGainDb?: number;
   bypass: boolean;
 };
@@ -271,6 +273,7 @@ export function isFreqShiftSettings(value: unknown): value is FreqShiftSettings 
   const s = value as Partial<FreqShiftSettings>;
   return s.type === "freqShift" && bounded(s.shiftHz, -2000, 2000)
     && bounded(s.feedback, 0, 85) && bounded(s.mix, 0, 100)
+    && (s.hold === undefined || s.hold === true)
     && validEffectGainDb(s.outputGainDb) && typeof s.bypass === "boolean";
 }
 const freqShiftWorkletUrl = new URL("./freqShift.worklet.js?no-inline", import.meta.url);
@@ -286,7 +289,8 @@ export function createFreqShift(context: BaseAudioContext, initial: FreqShiftSet
   function update(next: FreqShiftSettings, immediate = false) {
     settings = next;
     if (!processor) return;
-    const values: Record<string, number> = { shiftHz: settings.shiftHz, feedback: settings.feedback };
+    const values: Record<string, number> = { shiftHz: settings.shiftHz, feedback: settings.feedback,
+      hold: settings.hold ? 1 : 0 };
     for (const [name, value] of Object.entries(values)) {
       const param = processor.parameters.get(name)!;
       if (immediate) param.value = value; else param.setTargetAtTime(value, context.currentTime, 0.01);

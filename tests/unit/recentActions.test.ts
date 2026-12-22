@@ -2,13 +2,13 @@ import { expect, test } from "vitest";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { actionsToSequencer, clearRecentActions, deleteRecentAction, recentActions,
   recentActionsWindow, recordRecentAction, shiftRecentAction, type RecentAction } from "../../src/audio/recentActions";
-import { delayToMultitap, driveToClip, driveToFold, migrateConsolidatedNames,
-  multitapToDelay, slicerToShuffle, slicerToStutter } from "../../src/audio/effectConsolidation";
+import { convertDelayMode, degradeToCrush, degradeToNoise, delayToMultitap, driveToClip, driveToFold,
+  migrateConsolidatedNames, multitapToDelay, slicerToShuffle, slicerToStutter } from "../../src/audio/effectConsolidation";
 import { defaultDelay } from "../../src/audio/routing";
-import { defaultMultitap } from "../../src/audio/bespokeEffects";
+import { defaultBitcrush, defaultMultitap, defaultNoisify } from "../../src/audio/bespokeEffects";
 import { defaultDistortion } from "../../src/audio/dynamics";
 import { defaultShuffler } from "../../src/audio/shuffler";
-import { defaultRepeater, defaultWavefolder } from "../../src/audio/experimentalEffects";
+import { defaultGranularDelay, defaultRepeater, defaultSpectral, defaultWavefolder } from "../../src/audio/experimentalEffects";
 import { isSequencerSettings, normalizeSequencerSettings } from "../../src/audio/sequencer";
 import { createProjectFile, readProjectFile } from "../../src/storage/projectFile";
 import type { AudioSourceRecord, StoredSoundThing } from "../../src/storage/workspace";
@@ -79,11 +79,27 @@ test("consolidated cards convert modes preserving shared fields; names migrate",
   expect(multitapToDelay({ ...defaultMultitap, spacing: 0.8, feedback: 44 })).toMatchObject({ type: "delay", beats: 0.75, feedback: 44 });
   expect(driveToFold({ ...defaultDistortion, drive: 18, tone: 5000 })).toMatchObject({ type: "wavefolder", drive: 50, tone: 5000 });
   expect(driveToClip({ ...defaultWavefolder, drive: 50 })).toMatchObject({ type: "distortion", drive: 18 });
+  // Delay family modes + Degrade modes preserve shared fields/time.
+  expect(convertDelayMode({ ...defaultDelay, beats: 0.75, feedback: 50, mix: 40 }, "spectral"))
+    .toMatchObject({ type: "spectral", time: 375, feedback: 50, mix: 40 });
+  expect(convertDelayMode({ ...defaultSpectral, time: 375, feedback: 44 }, "granular"))
+    .toMatchObject({ type: "granularDelay", time: 375, feedback: 44 });
+  expect(convertDelayMode({ ...defaultGranularDelay, time: 375 }, "echo"))
+    .toMatchObject({ type: "delay", beats: 0.75 });
+  expect(convertDelayMode(defaultDelay, "echo")).toBe(defaultDelay);
+  expect(degradeToNoise({ ...defaultBitcrush, rate: 4000, mix: 70 }))
+    .toMatchObject({ type: "noisify", color: 4000, mix: 70 });
+  expect(degradeToCrush({ ...defaultNoisify, color: 4000, mix: 70 }))
+    .toMatchObject({ type: "bitcrush", rate: 4000, mix: 70 });
   const routing = migrateConsolidatedNames({
     filters: [], routes: [],
     shufflers: [{ id: "a", name: "Shuffler 1", position: { x: 0, y: 0 }, settings: defaultShuffler }],
     repeaters: [{ id: "b", name: "Repeater 1", position: { x: 0, y: 0 }, settings: defaultRepeater }],
     multitaps: [{ id: "c", name: "Multitap 1", position: { x: 0, y: 0 }, settings: defaultMultitap }],
+    spectrals: [{ id: "f", name: "Spectral delay 1", position: { x: 0, y: 0 }, settings: defaultSpectral }],
+    granularDelays: [{ id: "g", name: "Granular delay 1", position: { x: 0, y: 0 }, settings: defaultGranularDelay }],
+    bitcrushes: [{ id: "h", name: "Bitcrush 1", position: { x: 0, y: 0 }, settings: defaultBitcrush }],
+    noisifies: [{ id: "i", name: "Noisify 1", position: { x: 0, y: 0 }, settings: defaultNoisify }],
     noteFxs: [{ id: "d", name: "Arpeggiator 1", position: { x: 0, y: 0 },
       settings: { type: "noteFx", mode: "arp", beats: 0.25, pattern: "up", chord: "minor", scale: "minor", root: 9, octaves: 2, gate: 80, bypass: false } }],
     dynamics: [{ id: "e", name: "my crunch", position: { x: 0, y: 0 }, settings: defaultDistortion }],
@@ -91,6 +107,10 @@ test("consolidated cards convert modes preserving shared fields; names migrate",
   expect(routing?.shufflers?.[0].name).toBe("Slicer 1");
   expect(routing?.repeaters?.[0].name).toBe("Slicer 2"); // renumbered, no collision
   expect(routing?.multitaps?.[0].name).toBe("Delay 1");
+  expect(routing?.spectrals?.[0].name).toBe("Delay 2");
+  expect(routing?.granularDelays?.[0].name).toBe("Delay 3");
+  expect(routing?.bitcrushes?.[0].name).toBe("Degrade 1");
+  expect(routing?.noisifies?.[0].name).toBe("Degrade 2");
   expect(routing?.noteFxs?.[0].name).toBe("Note Player 1");
   expect(routing?.dynamics?.[0].name).toBe("my crunch");
 });

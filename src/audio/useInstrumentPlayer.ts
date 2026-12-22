@@ -63,7 +63,23 @@ export function applyModulatedVoice(bank: Bank, target: InstrumentTarget) {
   const attack = live("attack"), decay = live("decay"), sustain = live("sustain");
   const release = live("envRelease"), start = live("sampleStart"), end = live("sampleEnd");
   const gateLength = live("gateLength");
-  if ([attack, decay, sustain, release, start, end, gateLength].every((value) => value === undefined)) return;
+  const playheads = target.playheads?.map((head, index) => {
+    const h = index + 2;
+    const get = (name: string) => readModulationFeedback(modulationTargetKey({ targetId: target.id, parameter: `head${h}${name}` as never }));
+    const startPct = get("Start"), endPct = get("End"), phase = get("Phase"), speed = get("Speed"),
+      pan = get("Pan"), pitch = get("Pitch"), speedEnd = get("SpeedEnd");
+    if ([startPct, endPct, phase, speed, pan, pitch, speedEnd].every((value) => value === undefined)) return head;
+    return { ...head,
+      start: startPct === undefined ? head.start : Math.max(0, Math.min(0.99, startPct / 100)),
+      end: endPct === undefined ? head.end : Math.max(0.01, Math.min(1, endPct / 100)),
+      phase: phase === undefined ? head.phase : Math.max(0, Math.min(0.99, phase / 100)) || undefined,
+      speed: speed === undefined ? head.speed : Math.max(0.25, Math.min(2, speed / 100)),
+      pan: pan === undefined ? head.pan : Math.max(-100, Math.min(100, pan)),
+      pitch: pitch === undefined ? head.pitch : Math.round(Math.max(-24, Math.min(24, pitch))) || undefined,
+      speedEnd: speedEnd === undefined ? head.speedEnd : Math.max(0.25, Math.min(2, speedEnd / 100)) };
+  });
+  const headsChanged = playheads?.some((head, index) => head !== target.playheads?.[index]);
+  if ([attack, decay, sustain, release, start, end, gateLength].every((value) => value === undefined) && !headsChanged) return;
   bank.updateVoice({
     attack: attack === undefined ? target.instrument.attack : attack / 1000,
     decay: decay === undefined ? target.instrument.decay : decay / 1000,
@@ -72,6 +88,7 @@ export function applyModulatedVoice(bank: Bank, target: InstrumentTarget) {
     sampleStart: start ?? target.sampleStart,
     sampleEnd: end ?? target.sampleEnd,
     gateLength: gateLength ?? target.instrument.gateLength ?? 100,
+    ...(headsChanged ? { playheads } : {}),
   });
 }
 

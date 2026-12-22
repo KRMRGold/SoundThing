@@ -127,7 +127,7 @@ import { analyzeSound, type SoundFeatures } from "./audio/similarSounds";
 import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer";
 import { addPatternColumn, updatePatternCellBeats, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, patternStructure, patternTotalBeats, chainRange, seededChanceRoll, type PatternSettings } from "./audio/patternCard";
 import { capturePrintedOutput, printChainIds, printTailSeconds, printTerminalIds } from "./audio/printToSound";
-import { encodeExport, exportFileName, exportFormats, type ExportFormat } from "./audio/exportAudio";
+import { encodeExport, exportFileName, type ExportFormat } from "./audio/exportAudio";
 import { zipSync } from "fflate";
 import EmptySound from "./components/EmptySound";
 import { buildDemoWorkspace } from "./demoProject";
@@ -164,13 +164,13 @@ import { defaultPlayerNote, noteFxPresets, noteFxSpec, playTransformedNote, type
 import VocoderCard from "./components/VocoderCard";
 import { defaultVocoder } from "./audio/vocoder";
 import { FreqShiftCard, GranularDelayCard, RepeaterCard, SpectralCard, WavefolderCard } from "./components/ExperimentalEffectCards";
-import { defaultFreqShift, defaultGranularDelay, defaultSpectral } from "./audio/experimentalEffects";
+import { defaultFreqShift } from "./audio/experimentalEffects";
 
 // Note-graph processors (no audio ports): NoteEcho repeats, Note FX
 // arp/chord/scale transforms.
 const isNoteProcessor = (type: string | undefined) => type === "noteEcho" || type === "noteFx";
 import { gestureBars, gestureSteps, gestureToSteps, parameterPosition, softTakeover, type MidiCcBinding, type SoftTakeoverState } from "./audio/performanceControls";
-import { defaultBitcrush, defaultNoisify } from "./audio/bespokeEffects";
+import { defaultBitcrush } from "./audio/bespokeEffects";
 import SynthCard from "./components/SynthCard";
 import { analyzeSampleToSynth, defaultSynth } from "./audio/synth";
 import { noteName } from "./audio/resonator";
@@ -186,8 +186,8 @@ import { mixHistory } from "./audio/mixHistory";
 import EventHistoryPanel from "./components/EventHistoryPanel";
 import { actionsToSequencer, clearRecentActions, deleteRecentAction, finishRecentAction, recentActions,
   recentActionsWindow, recordRecentAction, shiftRecentAction } from "./audio/recentActions";
-import { delayToMultitap, driveToClip, driveToFold, migrateConsolidatedNames,
-  multitapToDelay, slicerToShuffle, slicerToStutter } from "./audio/effectConsolidation";
+import { convertDelayMode, degradeToCrush, degradeToNoise, delayToMultitap, driveToClip, driveToFold,
+  migrateConsolidatedNames, multitapToDelay, slicerToShuffle, slicerToStutter } from "./audio/effectConsolidation";
 import RecordingControl from "./components/RecordingControl";
 import AudioInputsPanel from "./components/AudioInputsPanel";
 import SilenceControls from "./components/SilenceControls";
@@ -656,7 +656,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             onChange={(end) => updateRegion({
               sampleStart: data.sampleStart, sampleEnd: Math.min(data.duration, Math.max(frameTime(end), frameTime(data.sampleStart + frame))),
             })} />
-          <CardKnob id={`playhead-${id}`} label="Playhead" resetValue={data.sampleStart}
+          <CardKnob id={`playhead-${id}`} label="Playhead" modulationParameter="playheadStart" resetValue={data.sampleStart}
             min={data.sampleStart} max={Math.max(data.sampleStart, data.sampleEnd - frame)} step={0.01}
             fineStep={frame} fineStepPerPixel exactValue commitOnRelease
             title="Where the sample starts, inside the Start–End selection. Dragging jumps playback there; Stop returns here and the next Play starts here. Double-click returns to the selection Start."
@@ -672,31 +672,31 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             <div key={index} className="playhead-row" role="group" aria-label={`Playhead ${index + 2}`}>
               <span className="playhead-dot" style={{ background: playheadColors[index] }} aria-hidden="true" />
               <span className="playhead-name">H{index + 2}</span>
-              <CardKnob label={`H${index + 2} start`} min={0} max={99} step={1} resetValue={50}
+              <CardKnob label={`H${index + 2} start`} modulationParameter={`head${index + 2}Start`} min={0} max={99} step={1} resetValue={50}
                 value={Math.round(head.start * 100)} display={value => `${Math.round(value)}%`}
                 title="Head region start (% of source)"
                 onChange={(value) => patchHead(index, { start: Math.min(value / 100, head.end - 0.01) })} />
-              <CardKnob label={`H${index + 2} end`} min={1} max={100} step={1} resetValue={100}
+              <CardKnob label={`H${index + 2} end`} modulationParameter={`head${index + 2}End`} min={1} max={100} step={1} resetValue={100}
                 value={Math.round(head.end * 100)} display={value => `${Math.round(value)}%`}
                 title="Head region end (% of source)"
                 onChange={(value) => patchHead(index, { end: Math.max(value / 100, head.start + 0.01) })} />
-              <CardKnob label={`H${index + 2} playhead`} min={0} max={99} step={1} resetValue={0}
+              <CardKnob label={`H${index + 2} playhead`} modulationParameter={`head${index + 2}Phase`} min={0} max={99} step={1} resetValue={0}
                 value={Math.round((head.phase ?? 0) * 100)} display={value => `${Math.round(value)}%`}
                 title="Head playhead position (% through its region)"
                 onChange={(value) => patchHead(index, { phase: value > 0 ? value / 100 : undefined })} />
-              <CardKnob label={`H${index + 2} speed`} min={0.25} max={2} step={0.01} resetValue={0.5}
+              <CardKnob label={`H${index + 2} speed`} modulationParameter={`head${index + 2}Speed`} min={0.25} max={2} step={0.01} resetValue={0.5}
                 value={head.speed} display={value => `${value.toFixed(2)}×`}
                 title="Head speed on top of the card tempo"
                 onChange={(speed) => patchHead(index, { speed })} />
-              <CardKnob label={`H${index + 2} pan`} min={-100} max={100} step={1} resetValue={0}
+              <CardKnob label={`H${index + 2} pan`} modulationParameter={`head${index + 2}Pan`} min={-100} max={100} step={1} resetValue={0}
                 value={head.pan} display={value => value === 0 ? "C" : `${Math.abs(Math.round(value))}${value < 0 ? "L" : "R"}`}
                 title="Head stereo pan"
                 onChange={(pan) => patchHead(index, { pan })} />
-              <CardKnob label={`H${index + 2} pitch`} min={-24} max={24} step={1} resetValue={0}
+              <CardKnob label={`H${index + 2} pitch`} modulationParameter={`head${index + 2}Pitch`} min={-24} max={24} step={1} resetValue={0}
                 value={head.pitch ?? 0} display={value => `${value > 0 ? "+" : ""}${Math.round(value)} st`}
                 title="Head pitch shift in semitones, independent of speed"
                 onChange={(pitch) => patchHead(index, { pitch: Math.round(pitch) || undefined })} />
-              <CardKnob label={`H${index + 2} speed end`} min={0.25} max={2} step={0.01} resetValue={head.speed}
+              <CardKnob label={`H${index + 2} speed end`} modulationParameter={`head${index + 2}SpeedEnd`} min={0.25} max={2} step={0.01} resetValue={head.speed}
                 value={head.speedEnd ?? head.speed} display={value => `${value.toFixed(2)}×`}
                 title="Speed envelope: head speed ramps to this over each cycle"
                 onChange={(speedEnd) => patchHead(index, { speedEnd: Math.abs(speedEnd - head.speed) < 0.005 ? undefined : speedEnd })} />
@@ -741,7 +741,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           value={data.samplePitch ?? 0} display={value => `${value > 0 ? "+" : ""}${value} st`}
           title="Shift pitch in semitones without changing Rate or BPM"
           onChange={samplePitch => data.onCardChange(id, { samplePitch: samplePitch || undefined })} />
-        {instrument && <CardKnob label="Gate" resetValue={100} min={5} max={100} step={1} value={instrument.gateLength ?? 100}
+        {instrument && <CardKnob label="Gate" modulationParameter="gateLength" resetValue={100} min={5} max={100} step={1} value={instrument.gateLength ?? 100}
           display={(value) => `${Math.round(value)}%`} valueText={`${instrument.gateLength ?? 100}% gate length`}
           onChange={(gateLength) => data.onInstrumentChange(id, { gateLength })} />}
         {panWidth}
@@ -885,6 +885,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     destinations: effects.filter((effect) => !isNoteProcessor(effect.settings.type)),
     onOutputs: (effectIds: string[], master: boolean | undefined) => setOutputs(id, effectIds, master) };
   if (data.effect.type === "delay") return <DelayCard {...ports} settings={data.effect} bpm={bpm}
+    onMode={(mode) => data.onEffectChange(id, (current) => current.type === "delay" ? convertDelayMode(current, mode) : current)}
     onTaps={(taps) => data.onEffectChange(id, (current) => current.type === "delay" && taps > 1
       ? delayToMultitap(current, taps) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "delay" ? { ...current, ...changes } : current)} />;
@@ -919,16 +920,20 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   if (data.effect.type === "granulator") return <GranulatorCard {...ports} settings={data.effect}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "granulator" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "multitap") return <MultitapCard {...ports} settings={data.effect}
+    onMode={(mode) => data.onEffectChange(id, (current) => current.type === "multitap" ? convertDelayMode(current, mode) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type !== "multitap" ? current
       : changes.taps !== undefined && changes.taps <= 1 ? multitapToDelay(current)
       : { ...current, ...changes })} />;
   if (data.effect.type === "bitcrush") return <BitcrushCard {...ports} settings={data.effect}
+    onMode={() => data.onEffectChange(id, (current) => current.type === "bitcrush" ? degradeToNoise(current) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "bitcrush" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "noisify") return <NoisifyCard {...ports} settings={data.effect}
+    onMode={() => data.onEffectChange(id, (current) => current.type === "noisify" ? degradeToCrush(current) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "noisify" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "vocoder") return <VocoderCard {...ports} settings={data.effect}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "vocoder" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "spectral") return <SpectralCard {...ports} settings={data.effect}
+    onMode={(mode) => data.onEffectChange(id, (current) => current.type === "spectral" ? convertDelayMode(current, mode) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "spectral" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "wavefolder") return <WavefolderCard {...ports} settings={data.effect}
     onMode={() => data.onEffectChange(id, (current) => current.type === "wavefolder" ? driveToClip(current) : current)}
@@ -939,6 +944,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   if (data.effect.type === "freqShift") return <FreqShiftCard {...ports} settings={data.effect}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "freqShift" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "granularDelay") return <GranularDelayCard {...ports} settings={data.effect}
+    onMode={(mode) => data.onEffectChange(id, (current) => current.type === "granularDelay" ? convertDelayMode(current, mode) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "granularDelay" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "eq") return <EqCard {...ports} settings={data.effect}
     onChange={(settings) => data.onEffectChange(id, (current) => current.type === "eq" ? settings : current)} />;
@@ -1563,18 +1569,18 @@ function Canvas() {
       if (data.effect?.type === "noteEcho") {
         const spec = noteEchoSpec(data.effect, masterBpmRef.current);
         const combined = echo ? combineNoteEcho(echo, spec) : spec;
-        for (const targetId of data.noteOutputIds ?? []) walk(targetId, combined, fx, depth + 1);
+        for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, combined, fx, depth + 1);
         return;
       }
       if (data.effect?.type === "noteFx") {
         const spec = noteFxSpec(data.effect, masterBpmRef.current);
         const nextFx = spec ? [...fx, spec] : fx;
-        for (const targetId of data.noteOutputIds ?? []) walk(targetId, echo, nextFx, depth + 1);
+        for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, echo, nextFx, depth + 1);
         return;
       }
       if (data.effect?.type === "synth" || data.effect?.type === "resonator")
         targets.push({ id, kind: data.effect.type, echo, fx: fx.length ? fx : undefined });
-      for (const targetId of data.noteOutputIds ?? []) walk(targetId, echo, fx, depth + 1);
+      for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, echo, fx, depth + 1);
     };
     for (const id of sourceIds) walk(id, undefined, [], 0);
     return targets;
@@ -1598,19 +1604,19 @@ function Canvas() {
       if (data.effect?.type === "noteEcho") {
         const spec = noteEchoSpec(data.effect, masterBpmRef.current);
         const combined = echo ? combineNoteEcho(echo, spec) : spec;
-        for (const targetId of data.noteOutputIds ?? []) walk(targetId, combined, fx, depth + 1);
+        for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, combined, fx, depth + 1);
         return;
       }
       if (data.effect?.type === "noteFx") {
         const spec = noteFxSpec(data.effect, masterBpmRef.current);
         const nextFx = spec ? [...fx, spec] : fx;
-        for (const targetId of data.noteOutputIds ?? []) walk(targetId, echo, nextFx, depth + 1);
+        for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, echo, nextFx, depth + 1);
         return;
       }
       if (data.effect?.type === "synth" || data.effect?.type === "resonator"
         || (data.sourceId && (data.instrument || data.rack)))
         targets.push({ id, echo, fx: fx.length ? fx : undefined });
-      for (const targetId of data.noteOutputIds ?? []) walk(targetId, echo, fx, depth + 1);
+      for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, echo, fx, depth + 1);
     };
     for (const id of sourceIds) walk(id, undefined, [], 0);
     return targets;
@@ -1650,7 +1656,7 @@ function Canvas() {
       return;
     }
     const source = nodesRef.current.find((node) => node.id === sourceId)?.data;
-    const targets = playableNoteTargets(source?.noteOutputIds ?? []);
+    const targets = playableNoteTargets((source?.noteOutputIds ?? []).filter((targetId) => !source?.bypassedWires?.includes(`note:${targetId}`)));
     if (!targets.length) return;
     void resumeAudioEngine().catch(() => {});
     const cleanups = targets.flatMap((target) =>
@@ -1996,18 +2002,18 @@ function Canvas() {
       if (data.effect?.type === "noteEcho") {
         const spec = noteEchoSpec(data.effect, masterBpm);
         const combined = echo ? combineNoteEcho(echo, spec) : spec;
-        for (const targetId of data.noteOutputIds ?? []) walk(targetId, combined, fx, depth + 1);
+        for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, combined, fx, depth + 1);
         return;
       }
       if (data.effect?.type === "noteFx") {
         const spec = noteFxSpec(data.effect, masterBpm);
         const nextFx = spec ? [...fx, spec] : fx;
-        for (const targetId of data.noteOutputIds ?? []) walk(targetId, echo, nextFx, depth + 1);
+        for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, echo, nextFx, depth + 1);
         return;
       }
       if (data.sourceId && (data.instrument || data.rack))
         found.push({ id, echo, fx: fx.length ? fx : undefined });
-      for (const targetId of data.noteOutputIds ?? []) walk(targetId, echo, fx, depth + 1);
+      for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, echo, fx, depth + 1);
     };
     walk(receiver.id, undefined, [], 0);
     return found.flatMap(({ id, echo, fx }): PlayTarget[] => {
@@ -2360,13 +2366,15 @@ function Canvas() {
         }
         return;
       }
-      const caption = `${signalLabels[kind]} · ${names.get(source) ?? "Card"} → ${names.get(target) ?? "Card"}`;
+      const bypassed = routing?.bypassedWires?.includes(`${kind}:${rawSource}->${rawTarget}`) ?? false;
+      const caption = `${signalLabels[kind]} · ${names.get(source) ?? "Card"} → ${names.get(target) ?? "Card"}${bypassed ? " · bypassed" : ""}`;
       const color = colors.get(source);
       const wire: Edge = { id: key, type: "hanging", source, target, sourceHandle: `${kind}-out`, targetHandle: `${kind}-in`,
-        className: `${kind}-wire`,
-        data: { caption, underlying: [{ source: rawSource, target: rawTarget }], parameters },
+        className: `${kind}-wire${bypassed ? " wire-bypassed" : ""}`,
+        data: { caption, bypassed, underlying: [{ source: rawSource, target: rawTarget }], parameters },
         ariaLabel: parameters ? `${caption} · ${[...parameters].join(", ")}` : caption,
-        ...(color && { style: { stroke: cardColorHex[color] } }),
+        style: { ...(color && { stroke: cardColorHex[color] }),
+          ...(bypassed && { strokeDasharray: "6 6", opacity: 0.45 }) },
         selectable: true, deletable: false, reconnectable: "target" };
       byKey.set(key, wire);
       wires.push(wire);
@@ -3585,7 +3593,7 @@ function Canvas() {
           previousLevel = eventLevels.current.get(node.id) ?? 0;
           eventLevels.current.set(node.id, level);
         }
-        for (const entry of outputs) {
+        for (const entry of outputs.filter((entry) => !node.data.bypassedWires?.includes(`event:${entry.targetId}`))) {
           const every = entry.every ?? 1;
           // every-N: loop/marker/halfway fire on the Nth loop's pass;
           // level fires whenever, gated to Nth-loop windows.
@@ -3800,6 +3808,24 @@ function Canvas() {
     const wire = edges.find((edge) => edge.id === id);
     if (wire) removeWire(wire);
   }, [edges, removeWire]);
+  // Right-click a wire → Bypass: the cable stays drawn (dashed) but
+  // carries nothing; right-click again to enable. Stored on the
+  // source card, saved in routing.bypassedWires (format 98).
+  const toggleWireBypass = useCallback((wire: Edge) => {
+    const kind = wire.sourceHandle?.replace(/-out$/, "") ?? "audio";
+    const underlying = (wire.data as { underlying?: { source: string; target: string }[] } | undefined)?.underlying
+      ?? [{ source: wire.source, target: wire.target }];
+    const bypassed = Boolean((wire.data as { bypassed?: boolean } | undefined)?.bypassed);
+    editNodes((current) => current.map((node) => {
+      const targets = underlying.filter((pair) => pair.source === node.id).map((pair) => `${kind}:${pair.target}`);
+      if (!targets.length) return node;
+      const next = bypassed
+        ? (node.data.bypassedWires ?? []).filter((entry) => !targets.includes(entry))
+        : [...new Set([...(node.data.bypassedWires ?? []), ...targets])];
+      return { ...node, data: { ...node.data, bypassedWires: next.length ? next : undefined } };
+    }));
+    setMessage(bypassed ? "Wire enabled." : "Wire bypassed — right-click it to enable.");
+  }, [editNodes]);
 
   // Panic silences everything: Pattern runs stop, held notes clear,
   // players/loops stop (not pause), voices choke, effect tails flush,
@@ -5779,6 +5805,14 @@ function Canvas() {
         node.data.modulationTargets = modulationTargets.get(node.id);
       }
     }
+    // Bypassed wires live on their source card.
+    for (const key of snapshot.routing?.bypassedWires ?? []) {
+      const match = /^(audio|control|note|event|modulation):(.+)->(.+)$/.exec(key);
+      if (!match) continue;
+      const source = nextNodes.find((node) => node.id === match[2]);
+      if (source) source.data.bypassedWires = [...new Set([...(source.data.bypassedWires ?? []),
+        `${match[1]}:${match[3]}`])];
+    }
     cancelMapping();
     setTarget(null);
     setArmedId(null);
@@ -6235,18 +6269,17 @@ function Canvas() {
     }
   }, [beginOperation, editNodes, finishOperation, makeNode, placeCard, revealCard, updateSequencer]);
 
-  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Drive" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Synth" | "Slicer" | "Granulator" | "Bitcrush" | "Noisify" | "NoteEcho" | "NotePlayer" | "Vocoder" | "Spectral" | "FreqShift" | "GranularDelay") => {
+  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Drive" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Synth" | "Slicer" | "Granulator" | "Degrade" | "NoteEcho" | "NotePlayer" | "Vocoder" | "FreqShift") => {
     if (operationInProgress.current) return;
     const names = new Set(nodesRef.current.filter((node) => node.data.effect).map((node) => node.data.sourceName));
     const displayKind = kind === "NotePlayer" ? "Note Player" : kind === "NoteEcho" ? "Note Echo"
-      : kind === "Spectral" ? "Spectral delay" : kind === "FreqShift" ? "Frequency shifter"
-      : kind === "GranularDelay" ? "Granular delay" : kind;
+      : kind === "FreqShift" ? "Frequency shifter" : kind;
     let index = 1;
     while (names.has(`${displayKind} ${index}`)) index += 1;
     const settings = { Filter: defaultFilter, EQ: defaultEq, Delay: defaultDelay, Reverb: defaultReverb, Ducker: defaultDucker,
-      Drive: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter, Resonator: defaultResonator, Tape: defaultTape, Synth: defaultSynth, Slicer: defaultShuffler, Granulator: defaultGranulator, Bitcrush: defaultBitcrush, Noisify: defaultNoisify, NoteEcho: defaultNoteEcho,
-      NotePlayer: noteFxPresets.NotePlayer, Vocoder: defaultVocoder, Spectral: defaultSpectral,
-      FreqShift: defaultFreqShift, GranularDelay: defaultGranularDelay };
+      Drive: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter, Resonator: defaultResonator, Tape: defaultTape, Synth: defaultSynth, Slicer: defaultShuffler, Granulator: defaultGranulator, Degrade: defaultBitcrush, NoteEcho: defaultNoteEcho,
+      NotePlayer: noteFxPresets.NotePlayer, Vocoder: defaultVocoder,
+      FreqShift: defaultFreqShift };
     const card = makeEffect({ id: crypto.randomUUID(), name: `${displayKind} ${index}`, position: placeCard(), settings: settings[kind] });
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), { ...card, selected: true }));
     revealCard(card.id);
@@ -7289,21 +7322,18 @@ function Canvas() {
                 if (type === "Crossfader") return addCrossfader();
                 if (type === "Morph") return addMorph();
                 if (type === "Filter" || type === "EQ" || type === "Delay" || type === "Reverb" || type === "Ducker"
-                  || type === "Drive" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Slicer" || type === "Granulator" || type === "Bitcrush" || type === "Noisify" || type === "NoteEcho" || type === "NotePlayer" || type === "Vocoder" || type === "Spectral" || type === "FreqShift" || type === "GranularDelay") addEffect(type);
+                  || type === "Drive" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Slicer" || type === "Granulator" || type === "Degrade" || type === "NoteEcho" || type === "NotePlayer" || type === "Vocoder" || type === "FreqShift") addEffect(type);
               }}>
               <option value="" disabled hidden>Effect</option>
               <optgroup label="Tone">
                 <option value="Filter">Filter</option><option value="EQ">EQ</option>
-                <option value="Drive">Drive</option><option value="Bitcrush">Bitcrush</option>
-                <option value="Noisify">Noisify</option>
+                <option value="Drive">Drive</option><option value="Degrade">Degrade</option>
                 <option value="FreqShift">Frequency shifter</option>
               </optgroup>
               <optgroup label="Time">
                 <option value="Delay">Delay</option><option value="Reverb">Reverb</option>
                 <option value="Tape">Tape</option>
                 <option value="Slicer">Slicer</option><option value="Granulator">Granulator</option>
-                <option value="Spectral">Spectral delay</option>
-                <option value="GranularDelay">Granular delay</option>
               </optgroup>
               <optgroup label="Instruments &amp; texture">
                 <option value="Synth">Synth</option><option value="Resonator">Resonator</option>
@@ -7374,6 +7404,9 @@ function Canvas() {
         selected={filesCard && { id: filesCard.id, canExportSelection: Boolean(filesCard.data.sourceId && !filesCard.data.rack) }}
         exportSelection={(id, transfer) => selectionExport(nodesRef.current.find((node) => node.id === id)?.data, transfer)}
         exportCard={cardExport}
+        audioExport={{ open: exportOpen, onToggle: () => setExportOpen((open) => !open),
+          format: exportFormat, onFormat: setExportFormat, bars: exportBars, onBars: setExportBars,
+          stems: exportStems, onStems: setExportStems, onExport: () => void exportAudio() }}
         onClose={() => { setFilesOpen(false); filesButton.current?.focus(); }}
         devices={savedDevices.map((entry) => ({ id: entry.id, name: entry.name }))}
         canSaveDevice={Boolean(filesCard?.data.device)}
@@ -7738,6 +7771,10 @@ function Canvas() {
                 style={{ left: Math.max(8, Math.min(wireContextMenu.x + 8, window.innerWidth - 280)),
                   top: Math.max(8, Math.min(wireContextMenu.y + 8, window.innerHeight - 160)) }}>
                 <strong>{edge.ariaLabel}</strong>
+                {edge.sourceHandle !== "sync-out" && <button type="button" className="wire-context-bypass"
+                  aria-label={`${(edge.data as { bypassed?: boolean } | undefined)?.bypassed ? "Enable" : "Bypass"} wire ${edge.ariaLabel}`}
+                  onClick={() => { toggleWireBypass(edge); setWireContextMenu(null); }}>
+                  {(edge.data as { bypassed?: boolean } | undefined)?.bypassed ? "Enable" : "Bypass"}</button>}
                 <button type="button" className="wire-context-delete" aria-label={`Delete wire ${edge.ariaLabel}`}
                   onClick={() => { removeWire(edge); setWireContextMenu(null); }}>Delete</button>
                 <button type="button" className="port-wire-close" onClick={() => setWireContextMenu(null)}>Close</button>
@@ -8185,37 +8222,17 @@ function Canvas() {
             title="Audible master BPM click (monitor only)" onClick={() => {
               if (metronome) { stopMetronome(); setMetronome(false); }
               else void startMetronome().then(() => setMetronome(true), () => setMessage("Could not start metronome."));
-            }}>Metronome</button>
+            }}><svg className="metronome-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
+              <path d="M9 3h6l3 18H6L9 3Z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+              <path d="M12 18 17 7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              <circle cx="15.4" cy="10.2" r="1.7" fill="currentColor" />
+              <path d="M8.5 21h7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg></button>
           <button type="button" className="toolbar-button click-toggle" aria-label="Recording count-in" aria-pressed={countIn}
             disabled={capturing || busy !== null} title={`${countInBars} ${countInBars === 1 ? "bar" : "bars"} before recording a new loop`} onClick={() => setCountIn(value => !value)}>Count-in</button>
           <RecordingControl onHistory={() => setHistoryView(captureMix())} onEvents={refreshEventView} disabled={busy !== null} onRecorded={addRecording} onError={setMessage} />
           <button type="button" className="toolbar-button panic-button" title="Stop everything now: patterns, loops, held notes and effect tails"
             onClick={panic}>Panic</button>
-          <span className="export-wrap">
-            <button type="button" className="toolbar-button" aria-expanded={exportOpen} disabled={busy !== null}
-              title="Export the mix (and optionally stems) as WAV, MP3 or FLAC"
-              onClick={() => setExportOpen((open) => !open)}>Export</button>
-            {exportOpen && <span className="export-panel" role="group" aria-label="Export audio">
-              <label>Format
-                <select aria-label="Export format" value={exportFormat}
-                  onChange={(event) => setExportFormat(event.currentTarget.value as ExportFormat)}>
-                  {exportFormats.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-                </select>
-              </label>
-              <label>Bars
-                <select aria-label="Export bars" value={exportBars}
-                  onChange={(event) => setExportBars(Number(event.currentTarget.value))}>
-                  {[1, 2, 4, 8, 16].map((bars) => <option key={bars} value={bars}>{bars}</option>)}
-                </select>
-              </label>
-              <label className="export-stems">
-                <input type="checkbox" checked={exportStems}
-                  onChange={(event) => setExportStems(event.currentTarget.checked)} /> Stems
-              </label>
-              <button type="button" className="toolbar-button primary" disabled={busy !== null}
-                onClick={() => void exportAudio()}>Export {exportStems ? "mix + stems" : "mix"}</button>
-            </span>}
-          </span>
         </div>
         <span className="master-tempo"><label>BPM <BpmInput label="Master BPM" value={masterBpm} disabled={busy !== null || Boolean(loopCapture.status?.fixed || loopCapture.status?.countIn)} onChange={(bpm) => applyMasterBpm(bpm)} /></label>
           <button type="button" className="tap-tempo" aria-label="Tap tempo" data-taps={tapCount}
