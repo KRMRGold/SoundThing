@@ -91,6 +91,7 @@ export const parameterRegistry = {
   echoDecay: { label: "Decay", min: 10, max: 95, scale: "linear", unit: "%", targets: ["noteEcho"] },
   echoTranspose: { label: "Transpose", min: -12, max: 12, scale: "linear", unit: "st", targets: ["noteEcho"] },
   grainSwell: { label: "Swell", min: 0, max: 100, scale: "linear", unit: "%", targets: ["granulator"] },
+  grainFeedback: { label: "Feedback", min: 0, max: 95, scale: "linear", unit: "%", targets: ["granulator"] },
   vocoderPitch: { label: "Pitch", min: 24, max: 84, scale: "linear", unit: "", targets: ["vocoder"] },
   vocoderFormant: { label: "Formant", min: -12, max: 12, scale: "linear", unit: "st", targets: ["vocoder"] },
   noteFxOctaves: { label: "Octaves", min: 1, max: 3, scale: "linear", unit: "", targets: ["noteFx"] },
@@ -121,7 +122,7 @@ export const expandedParameters = new Set<ParameterId>([
   "shuffleChance", "shuffleReverse",
   "grainSize", "grainDensity", "grainPosition", "grainPitch",
   "tapSpacing", "tapDecay", "crushRate", "crushBits", "noiseAmount", "noiseColor", "echoRepeats", "echoDecay", "echoTranspose",
-  "grainSwell", "vocoderPitch", "vocoderFormant", "noteFxOctaves", "noteFxGate",
+  "grainSwell", "grainFeedback", "vocoderPitch", "vocoderFormant", "noteFxOctaves", "noteFxGate",
   "spectralTime", "spectralSpread", "foldDrive", "foldSymmetry", "repeatChance", "repeatCount",
 ]);
 

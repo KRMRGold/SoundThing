@@ -14,7 +14,7 @@ test("granulator settings validate, modulate, lock and randomize", () => {
   expect(isGranulatorSettings({ ...defaultGranulator, size: 10 })).toBe(false);
   expect(isGranulatorSettings({ ...defaultGranulator, pitch: 13 })).toBe(false);
   expect(isGranulatorSettings({ ...defaultGranulator, freeze: "yes" })).toBe(false);
-  for (const parameter of ["grainSize", "grainDensity", "grainPosition", "grainPitch", "mix", "outputGain"] as const) {
+  for (const parameter of ["grainSize", "grainDensity", "grainPosition", "grainPitch", "grainFeedback", "mix", "outputGain"] as const) {
     expect(acceptsModulation("granulator", parameter)).toBe(true);
   }
   expect(defaultEffectParameter(defaultGranulator)).toBe("mix");
@@ -64,4 +64,23 @@ test("granulator routing validates and round-trips at format 72, rejected below"
   const downgraded = zipSync(entries);
   await expect(readProjectFile(new File([downgraded], "x.soundthing")))
     .rejects.toThrow(/invalid effect settings|Granulator requires/);
+});
+
+test("looper granulator round-trips at format 90, rejected below", async () => {
+  const looper = { ...defaultGranulator, looper: true, feedback: 85 };
+  expect(isGranulatorSettings(looper)).toBe(true);
+  expect(isGranulatorSettings({ ...looper, feedback: 99 })).toBe(false);
+  const locked = applyEffectLock(looper, "grainFeedback", 100);
+  expect(locked.type === "granulator" && locked.feedback).toBe(95);
+  const file = await createProjectFile([sound], [source], 120,
+    { ...routing, granulators: [{ ...routing.granulators![0], settings: looper }] });
+  const read = await readProjectFile(new File([file], "x.soundthing"));
+  expect(read.routing?.granulators?.[0].settings).toEqual(looper);
+  const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(entries["manifest.json"]));
+  expect(manifest.version).toBe(90);
+  manifest.version = 89;
+  entries["manifest.json"] = strToU8(JSON.stringify(manifest));
+  await expect(readProjectFile(new File([zipSync(entries)], "x.soundthing")))
+    .rejects.toThrow(/LooperGranulator requires project format 90/);
 });

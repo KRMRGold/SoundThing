@@ -105,7 +105,7 @@ export function currentParameterPosition(data: SoundThingData, parameter: MacroP
       grainSize: "size", grainDensity: "density", grainPosition: "position", grainPitch: "pitch",
       tapSpacing: "spacing", tapDecay: "decay", crushRate: "rate", crushBits: "bits",
       noiseAmount: "amount", noiseColor: "color", echoRepeats: "repeats", echoDecay: "decay",
-      echoTranspose: "transpose", grainSwell: "swell",
+      echoTranspose: "transpose", grainSwell: "swell", grainFeedback: "feedback",
       vocoderPitch: "pitch", vocoderFormant: "formant", noteFxOctaves: "octaves", noteFxGate: "gate",
       spectralTime: "time", spectralSpread: "spread", foldDrive: "drive", foldSymmetry: "symmetry",
       repeatChance: "chance", repeatCount: "repeats",

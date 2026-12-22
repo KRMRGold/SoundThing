@@ -529,10 +529,11 @@ class EffectChannel implements MixerOutput {
         } };
     }
     if (settings.type === "granulator" && this.granulator
-      && (id === "grainSize" || id === "grainDensity" || id === "grainPosition" || id === "grainPitch" || id === "grainSwell")) {
+      && (id === "grainSize" || id === "grainDensity" || id === "grainPosition" || id === "grainPitch" || id === "grainSwell" || id === "grainFeedback")) {
       const key = id === "grainSize" ? "size" : id === "grainDensity" ? "density"
-        : id === "grainPosition" ? "position" : id === "grainSwell" ? "swell" : "pitch";
-      return { base: settings[key] ?? 60, outputs: [], enabled: !settings.bypass,
+        : id === "grainPosition" ? "position" : id === "grainSwell" ? "swell"
+        : id === "grainFeedback" ? "feedback" : "pitch";
+      return { base: settings[key] ?? (key === "feedback" ? 70 : 60), outputs: [], enabled: !settings.bypass,
         apply: (value) => {
           this.granulatorLive = { ...(this.granulatorLive ?? settings), [key]: Math.round(value) };
           this.granulator?.update({ ...settings, ...this.granulatorLive });

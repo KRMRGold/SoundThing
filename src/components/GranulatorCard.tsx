@@ -20,14 +20,18 @@ export default function GranulatorCard({ settings, onChange, ...ports }: EffectC
         <button type="button" aria-pressed={!settings.sea}
           className={!settings.sea ? "toolbar-button is-active" : "toolbar-button"}
           title="Steady grain cloud"
-          onClick={() => onChange({ sea: undefined })}>Cloud</button>
+          onClick={() => onChange({ sea: undefined, looper: undefined })}>Cloud</button>
         <button type="button" aria-pressed={Boolean(settings.sea)}
           className={settings.sea ? "toolbar-button is-active" : "toolbar-button"}
           title="SeaOfGrains: slow swells breathe density, position and grain size like waves"
-          onClick={() => onChange({ sea: true, swell: settings.swell ?? 60 })}>Sea</button>
+          onClick={() => onChange({ sea: true, looper: undefined, swell: settings.swell ?? 60 })}>Sea</button>
+        <button type="button" aria-pressed={Boolean(settings.looper)}
+          className={settings.looper ? "toolbar-button is-active" : "toolbar-button"}
+          title="LooperGranulator: grains feed back into the buffer, so the loop granulates itself and keeps evolving after the input stops"
+          onClick={() => onChange({ looper: true, sea: undefined, feedback: settings.feedback ?? 70 })}>Looper</button>
       </span>
       <output aria-label="Granulator state">
-        {settings.freeze ? "holding one moment" : settings.sea ? "sea of grains" : `${settings.density} grains/s`}
+        {settings.freeze ? "holding one moment" : settings.looper ? "granulating itself" : settings.sea ? "sea of grains" : `${settings.density} grains/s`}
       </output>
     </div>
     <EffectKnobs>
@@ -60,6 +64,10 @@ export default function GranulatorCard({ settings, onChange, ...ports }: EffectC
         min={0} max={100} step={1} value={settings.swell ?? 60} display={`${Math.round(settings.swell ?? 60)}%`}
         title="Sea swell depth: how far density, position and size breathe"
         onChange={(swell) => onChange({ swell: Math.round(swell) })} />}
+      {settings.looper && <CardKnob label="Feedback" modulationParameter="grainFeedback" resetValue={70}
+        min={0} max={95} step={1} value={settings.feedback ?? 70} display={`${Math.round(settings.feedback ?? 70)}%`}
+        title="How much grain output is written back into the loop — higher evolves longer after the input stops"
+        onChange={(feedback) => onChange({ feedback: Math.round(feedback) })} />}
       <CardKnob label="Mix" modulationParameter="mix" resetValue={defaultGranulator.mix}
         min={0} max={100} step={1} value={settings.mix} display={`${settings.mix}%`}
         title="Blend the grain cloud with the dry input"

@@ -125,7 +125,9 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
       return { ...settings, ...base, size: int(rng, 40, 350), density: int(rng, 6, 40),
         position: int(rng, 100, 1500), pitch: pick(rng, [-12, -7, -5, 0, 0, 0, 5, 7, 12]),
         variation: int(rng, 0, 70), spread: int(rng, 20, 100), freeze: false,
-        ...(rng() < 0.35 ? { sea: true, swell: int(rng, 30, 95) } : { sea: undefined }), mix: int(rng, 60, 100) };
+        ...(rng() < 0.3 ? { sea: true, looper: undefined, swell: int(rng, 30, 95) }
+          : rng() < 0.35 ? { looper: true, sea: undefined, feedback: int(rng, 40, 90) }
+          : { sea: undefined, looper: undefined }), mix: int(rng, 60, 100) };
     case "synth": {
       // Roll a new additive spectrum + envelope; root note is identity.
       const rolloff = range(rng, 0.6, 1.8);

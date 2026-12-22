@@ -14,6 +14,8 @@ class Granulator extends AudioWorkletProcessor {
       { name: "freeze", defaultValue: 0, minValue: 0, maxValue: 1, automationRate: "k-rate" },
       { name: "sea", defaultValue: 0, minValue: 0, maxValue: 1, automationRate: "k-rate" },
       { name: "swell", defaultValue: 60, minValue: 0, maxValue: 100, automationRate: "k-rate" },
+      { name: "looper", defaultValue: 0, minValue: 0, maxValue: 1, automationRate: "k-rate" },
+      { name: "feedback", defaultValue: 70, minValue: 0, maxValue: 95, automationRate: "k-rate" },
     ];
   }
   constructor() {
@@ -72,13 +74,13 @@ class Granulator extends AudioWorkletProcessor {
     const interval = sampleRate / density;
     const overlap = parameters.size[0] * (1 + depth * 0.9) / 1000 * parameters.density[0];
     const gain = 1.4 / Math.sqrt(Math.max(1, overlap));
+    // LooperGranulator: grain output is written back into the ring
+    // (soft-clipped, feedback-capped) so the loop granulates itself —
+    // each generation of grains becomes the next generation's source
+    // and the cloud keeps evolving after the input stops.
+    const looper = parameters.looper[0] > 0.5;
+    const feedback = looper ? parameters.feedback[0] / 100 : 0;
     for (let frame = 0; frame < frames; frame++) {
-      if (!frozen) {
-        const left = input[0]?.[frame] ?? 0;
-        this.buffer[0][this.write] = left;
-        this.buffer[1][this.write] = input[1]?.[frame] ?? left;
-        this.write = (this.write + 1) % this.length;
-      }
       this.countdown -= 1;
       if (this.countdown <= 0) { this.spawn(parameters); this.countdown += interval; }
       let left = 0, right = 0;
@@ -92,8 +94,17 @@ class Granulator extends AudioWorkletProcessor {
         right += this.read(1, position) * window * grain.right;
         grain.age += 1;
       }
-      output[0][frame] = left * gain;
-      if (output[1]) output[1][frame] = right * gain;
+      const outLeft = left * gain;
+      const outRight = right * gain;
+      output[0][frame] = outLeft;
+      if (output[1]) output[1][frame] = outRight;
+      if (!frozen) {
+        const inLeft = input[0]?.[frame] ?? 0;
+        const inRight = input[1]?.[frame] ?? inLeft;
+        this.buffer[0][this.write] = Math.tanh(inLeft * (1 - feedback * 0.7) + outLeft * feedback * 2.6);
+        this.buffer[1][this.write] = Math.tanh(inRight * (1 - feedback * 0.7) + outRight * feedback * 2.6);
+        this.write = (this.write + 1) % this.length;
+      }
     }
     return true;
   }

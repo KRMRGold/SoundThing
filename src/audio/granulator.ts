@@ -21,6 +21,11 @@ export type GranulatorSettings = {
   sea?: boolean;
   /** Swell depth, percent (Sea mode). */
   swell?: number;
+  /** LooperGranulator mode: grains feed back into the buffer, so the
+   * loop granulates itself and keeps evolving after the input stops. */
+  looper?: boolean;
+  /** How much grain output is written back, percent (Looper mode). */
+  feedback?: number;
   mix: number;
   outputGainDb?: number;
   bypass: boolean;
@@ -38,7 +43,9 @@ export function isGranulatorSettings(value: unknown): value is GranulatorSetting
     && bounded(s.position, 50, 3000) && bounded(s.pitch, -12, 12)
     && bounded(s.variation, 0, 100) && bounded(s.spread, 0, 100)
     && typeof s.freeze === "boolean" && (s.sea === undefined || typeof s.sea === "boolean")
-    && (s.swell === undefined || bounded(s.swell, 0, 100)) && bounded(s.mix, 0, 100)
+    && (s.swell === undefined || bounded(s.swell, 0, 100))
+    && (s.looper === undefined || typeof s.looper === "boolean")
+    && (s.feedback === undefined || bounded(s.feedback, 0, 95)) && bounded(s.mix, 0, 100)
     && validEffectGainDb(s.outputGainDb) && typeof s.bypass === "boolean";
 }
 /** Expected overlapping grains; drives loudness compensation. */
@@ -68,6 +75,7 @@ export function createGranulator(context: BaseAudioContext, initial: GranulatorS
       size: next.size, density: next.density, position: next.position,
       pitch: next.pitch, variation: next.variation, spread: next.spread,
       freeze: next.freeze ? 1 : 0, sea: next.sea ? 1 : 0, swell: next.swell ?? 60,
+      looper: next.looper ? 1 : 0, feedback: next.feedback ?? 70,
     };
     for (const [name, value] of Object.entries(values)) {
       const param = processor.parameters.get(name)!;

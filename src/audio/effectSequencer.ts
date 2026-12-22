@@ -167,6 +167,7 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
       return base;
     case "granulator":
       if (parameter === "grainSwell") return { ...base, swell: Math.round(value) };
+      if (parameter === "grainFeedback") return { ...base, feedback: Math.round(value) };
       if (parameter === "grainSize") return { ...base, size: Math.round(value) };
       if (parameter === "grainDensity") return { ...base, density: Math.round(value) };
       if (parameter === "grainPosition") return { ...base, position: Math.round(value) };
