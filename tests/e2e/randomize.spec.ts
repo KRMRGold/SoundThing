@@ -61,13 +61,16 @@ test("Drum rack Randomize knobs and Randomize pads, each one undo step", async (
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("4");
   await rack.getByRole("button", { name: "Slice", exact: true }).click();
 
-  const padLevel = rack.getByRole("slider", { name: "Pad level", exact: true });
-  const levelBefore = await padLevel.inputValue();
+  // Any one knob can randomly land back on its old value (Pad level
+  // stayed 0 on CI), so compare the whole slider set.
+  const knobValues = () => rack.locator('input[type="range"]').evaluateAll(
+    (els) => els.map((el) => (el as HTMLInputElement).value).join(","));
+  const knobsBefore = await knobValues();
   await rack.getByRole("button", { name: "Randomize knobs", exact: true }).click();
   await expect(page.getByText(/Randomized knobs on four-hits\.wav/)).toBeVisible();
-  await expect.poll(() => padLevel.inputValue()).not.toBe(levelBefore);
+  await expect.poll(knobValues).not.toBe(knobsBefore);
   await page.keyboard.press("Control+z");
-  await expect.poll(() => padLevel.inputValue()).toBe(levelBefore);
+  await expect.poll(knobValues).toBe(knobsBefore);
 
   const padStarts = async () => {
     const starts: string[] = [];
