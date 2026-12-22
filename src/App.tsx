@@ -123,7 +123,7 @@ import { normalizeSequencerSettings, stepSeconds, timingStepDelayMs, type Sequen
 import { extractGroove } from "./audio/groove";
 import { analyzeSound, type SoundFeatures } from "./audio/similarSounds";
 import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer";
-import { addPatternColumn, updatePatternCellBeats, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, patternStructure, patternTotalBeats, type PatternSettings } from "./audio/patternCard";
+import { addPatternColumn, updatePatternCellBeats, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, patternStructure, patternTotalBeats, chainRange, seededChanceRoll, type PatternSettings } from "./audio/patternCard";
 import { capturePrintedOutput, printChainIds, printTailSeconds, printTerminalIds } from "./audio/printToSound";
 import EmptySound from "./components/EmptySound";
 import { buildDemoWorkspace } from "./demoProject";
@@ -794,7 +794,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     change={crossfader => data.onCardChange(id, { crossfader })} />;
   if (data.pattern) {
     return <PatternCard id={id} name={data.sourceName} settings={data.pattern} playing={data.playing}
-      currentCells={data.patternCells} progress={data.stepProgress} bpm={bpm}
+      currentCells={data.patternCells} currentCycles={data.patternCycles} progress={data.stepProgress} bpm={bpm}
       onChange={(settings) => data.onPatternChange(id, settings)}
       onPlay={(startCell) => data.onPatternPlay(id, startCell)} onStop={() => data.onPatternStop(id)}
       onDuplicate={() => data.onDuplicate(id)} onDjNudge={(dir) => data.onDjNudge?.(id, dir)} onDjBend={(factor) => data.onDjBend?.(id, factor)} />;
@@ -2672,6 +2672,7 @@ function Canvas() {
     cycle: number;
     gateTimer?: number;
     done?: boolean;
+    regionKey?: string;
     startCell?: number;
     startedAt?: number;
     nextAt: number;
@@ -2694,10 +2695,10 @@ function Canvas() {
       column.release?.();
     }
     setNodes((current) => current.map((node) => node.id === id && (node.data.playing || node.data.patternCells !== undefined)
-      ? { ...node, data: { ...node.data, playing: false, patternCells: undefined } } : node));
+      ? { ...node, data: { ...node.data, playing: false, patternCells: undefined, patternCycles: undefined } } : node));
   }, [setNodes]);
 
-  const triggerPatternEntry = useCallback((patternId: string, cardId: string, forceRoot = false, atNote?: number, velocity = 1): (() => void) | undefined => {
+  const triggerPatternEntry = useCallback((patternId: string, cardId: string, forceRoot = false, atNote?: number, velocity = 1, region?: { start: number; end: number }): (() => void) | undefined => {
     const target = nodesRef.current.find((node) => node.id === cardId);
     if (target?.data.device) {
       const releases = target.data.device.noteInputs
@@ -2801,16 +2802,26 @@ function Canvas() {
         return undefined;
       }
     }
+    // Per-step region: play just that slice of the card's selection.
+    const regionSettings = region ? (() => {
+      const span = data.sampleEnd - data.sampleStart;
+      const sampleStart = data.sampleStart + span * region.start / 100;
+      const sampleEnd = data.sampleStart + span * region.end / 100;
+      return { ...data, sampleStart, sampleEnd, loopStart: sampleStart, loopEnd: sampleEnd, playheadStart: undefined };
+    })() : data;
     let owned = patternOwned.current.get(cardId);
-    if (data.playing && !owned) return undefined;
-    if (owned) {
+    if (data.playing && !owned && !region) return undefined;
+    if (owned && !region) {
       // Another column (or a seamless continuation) already holds this
       // card: count the hold, do not restart it.
       owned.count += 1;
+    } else if (owned && region) {
+      owned.count += 1; owned.startedAt = performance.now();
+      void play(cardId, data.sourceId, regionSettings, data.tempo);
     } else {
       owned = { count: 1, startedAt: performance.now() };
       patternOwned.current.set(cardId, owned);
-      void play(cardId, data.sourceId, data, data.tempo);
+      void play(cardId, data.sourceId, regionSettings, data.tempo);
     }
     let released = false;
     return () => {
@@ -2826,14 +2837,15 @@ function Canvas() {
     };
   }, [play, stop, fireEffectNote, scheduleNoteChain]);
 
-  const playPattern = useCallback(async (id: string, sceneLaunch = false, startCell = 0) => {
+  const playPattern = useCallback(async (id: string, sceneLaunch = false, startCell?: number) => {
     if (operationInProgress.current || patternRuns.current.has(id)) return;
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!node?.data.pattern?.columns.length) return;
     const run: PatternRun = {
       columns: node.data.pattern.columns.map((column) => ({
         cardId: null, cellIndex: -1, segmentIndex: 0, cycle: 1,
-        startCell: Math.min(startCell, Math.max(0, column.cells.length - 1)),
+        startCell: Math.min(Math.max(startCell ?? node.data.pattern!.playheadStep ?? node.data.pattern!.rangeStart ?? 0,
+          node.data.pattern!.rangeStart ?? 0), Math.max(0, column.cells.length - 1)),
         nextAt: performance.now(),
       })),
     };
@@ -2859,7 +2871,7 @@ function Canvas() {
         const column = current?.data.pattern?.columns[columnIndex];
         if (!column) { stopPattern(id); return; }
         const chainSettings = current!.data.pattern!;
-        const segments = expandPatternColumn(column, false, chainSettings.reverse);
+        const segments = expandPatternColumn(column, false, chainSettings.reverse, chainRange(chainSettings, column));
         if (!segments.length) { stopPattern(id); return; }
         if (columnRun.startCell !== undefined) {
           const at = segments.findIndex((entry) => entry.cellIndex === columnRun.startCell);
@@ -2869,7 +2881,10 @@ function Canvas() {
         const rawSegment = segments[columnRun.segmentIndex % segments.length];
         const chancePct = (chainSettings.chance ?? 100) * (rawSegment.chance ?? 100) / 100;
         const conditional = rawSegment.every === undefined || (columnRun.cycle - 1) % rawSegment.every === 0;
-        const segment = rawSegment.cardId && (!conditional || Math.random() * 100 >= chancePct)
+        const roll = chainSettings.seed !== undefined
+          ? seededChanceRoll(chainSettings.seed, columnIndex, rawSegment.cellIndex, columnRun.cycle)
+          : Math.random() * 100;
+        const segment = rawSegment.cardId && (!conditional || roll >= chancePct)
           ? { ...rawSegment, cardId: null } : rawSegment;
         window.clearTimeout(columnRun.gateTimer);
         const previousRelease = columnRun.release;
@@ -2879,7 +2894,11 @@ function Canvas() {
         // so its release is what silences the column.
         // A one-shot can finish while its column still owns the card.
         // Renew it on the next step, preserving sustained loops and shared holds.
-        const same = segment.cardId && segment.cardId === previousCardId && previousRelease;
+        const region = segment.regionStart !== undefined
+          ? { start: segment.regionStart, end: segment.regionEnd ?? 100 } : undefined;
+        const regionKey = region ? `${region.start}-${region.end}` : "";
+        const same = segment.cardId && segment.cardId === previousCardId && previousRelease
+          && columnRun.regionKey === regionKey;
         const held = same && segment.cardId ? patternOwned.current.get(segment.cardId) : undefined;
         const sound = held ? nodesRef.current.find(node => node.id === segment.cardId)?.data : undefined;
         if (held && sound && segment.cardId) {
@@ -2887,21 +2906,28 @@ function Canvas() {
           if ((segment.retrigger && held.count === 1) ||
               (!sound.loop && (!sound.playing || columnRun.nextAt - held.startedAt >= duration * 1000 - 5))) {
             held.startedAt = columnRun.nextAt;
-            void play(segment.cardId, sound.sourceId, sound, sound.tempo);
+            const span = sound.sampleEnd - sound.sampleStart;
+            void play(segment.cardId, sound.sourceId, region ? { ...sound,
+              sampleStart: sound.sampleStart + span * region.start / 100,
+              sampleEnd: sound.sampleStart + span * region.end / 100,
+              loopStart: sound.sampleStart + span * region.start / 100,
+              loopEnd: sound.sampleStart + span * region.end / 100, playheadStart: undefined } : sound, sound.tempo);
           }
           columnRun.release = previousRelease;
         } else if (segment.retrigger && segment.cardId === previousCardId && segment.cardId) {
           previousRelease?.();
-          columnRun.release = triggerPatternEntry(id, segment.cardId);
-        } else if (segment.cardId !== null && segment.cardId === previousCardId && previousRelease) {
+          columnRun.release = triggerPatternEntry(id, segment.cardId, false, undefined, 1, region);
+        } else if (segment.cardId !== null && segment.cardId === previousCardId && previousRelease
+          && columnRun.regionKey === regionKey) {
           // Same card across the boundary (e.g. loop wrap): keep the
           // sounding voice, no stop and no retrigger.
           columnRun.release = previousRelease;
         } else {
-          columnRun.release = segment.cardId ? triggerPatternEntry(id, segment.cardId) : undefined;
+          columnRun.release = segment.cardId ? triggerPatternEntry(id, segment.cardId, false, undefined, 1, region) : undefined;
           previousRelease?.();
         }
         columnRun.cardId = segment.cardId;
+        columnRun.regionKey = regionKey;
         columnRun.cellIndex = segment.cellIndex;
         setNodes((nodes) => {
           const entry = nodes.find((candidate) => candidate.id === id);
@@ -2910,10 +2936,14 @@ function Canvas() {
             ?? entry.data.pattern!.columns.map(() => undefined);
           // Same active cell: return the identical array so a pattern
           // step does not re-render the whole canvas.
-          if (entry.data.playing && cells[columnIndex] === segment.cellIndex) return nodes;
+          const cycles = entry.data.patternCycles?.slice()
+            ?? entry.data.pattern!.columns.map(() => 1);
+          if (entry.data.playing && cells[columnIndex] === segment.cellIndex
+            && cycles[columnIndex] === columnRun.cycle) return nodes;
           cells[columnIndex] = segment.cellIndex;
+          cycles[columnIndex] = columnRun.cycle;
           return nodes.map((candidate) => candidate.id === id
-            ? { ...candidate, data: { ...candidate.data, playing: true, patternCells: cells } }
+            ? { ...candidate, data: { ...candidate.data, playing: true, patternCells: cells, patternCycles: cycles } }
             : candidate);
         });
         columnRun.startedAt = columnRun.nextAt;
@@ -5137,7 +5167,7 @@ function Canvas() {
           if (step?.startedAt === undefined) return 0;
           return Math.max(0, Math.min(1, (performance.now() - step.startedAt) / (step.nextAt - step.startedAt)));
         },
-        onPatternPlay: (patternId: string, startCell = 0) => {
+        onPatternPlay: (patternId: string, startCell?: number) => {
           if (patternRuns.current.has(patternId)) stopPattern(patternId);
           void playPattern(patternId, false, startCell);
         },

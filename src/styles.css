@@ -599,8 +599,14 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .transport-button.active { background: #a66e4c; border-color: #c28b66; }
 
 .pattern-card { border-color: var(--pg-accent, var(--design-accent, #c9a86a)); }
-.pattern-knobs { display: flex; align-items: flex-start; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
-.pattern-toggles { display: flex; flex-direction: column; gap: 4px; margin-left: auto; }
+.pattern-selection-knobs { display: contents; }
+.pattern-knobs { display: flex; align-items: flex-start; gap: 2px; flex-wrap: wrap; margin-top: 8px; }
+.pattern-knobs .card-knob { min-width: 47px; font-size: 11px; }
+.pattern-knobs .card-knob output { font-size: 11px; }
+.pattern-toggles { display: flex; flex-direction: row; flex-wrap: wrap; gap: 4px; margin-left: auto; max-width: 88px; justify-content: flex-end; }
+.pattern-toggles .card-action { flex: 1 1 40px; padding: 2px 4px; }
+.pattern-region-presets { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
+.pattern-region-presets .card-action[aria-pressed="true"] { background: var(--pg-accent, var(--design-accent, #c9a86a)); color: #171310; font-weight: 700; }
 .pattern-toggles .card-action[aria-pressed="true"] { background: var(--pg-accent, var(--design-accent, #c9a86a)); color: #171310; font-weight: 700; }
 .pattern-step-editor { margin-top: 8px; padding: 6px; border: 1px solid var(--pg-border, var(--design-border, #51453a)); border-radius: 6px; }
 .pattern-step-title { font-size: 11px; font-weight: 700; }

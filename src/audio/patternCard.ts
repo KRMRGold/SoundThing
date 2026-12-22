@@ -32,6 +32,9 @@ export type PatternCell = {
   every?: number;
   /** Gate % of the step that sounds before release (omit = Chain gate). */
   gate?: number;
+  /** Slice of the target card's selection this step plays, % (omit = whole). */
+  regionStart?: number;
+  regionEnd?: number;
 };
 
 export type PatternColumn = {
@@ -59,6 +62,13 @@ export type PatternSettings = {
   reverse?: boolean;
   /** false = play once through and stop (omit = loop). */
   loop?: boolean;
+  /** Step selection (0-based, inclusive) each lane loops (omit = all steps). */
+  rangeStart?: number;
+  rangeEnd?: number;
+  /** Step Play starts on, inside the selection (omit = selection start). */
+  playheadStep?: number;
+  /** Seed making Chance repeatable every Play (omit = live random). */
+  seed?: number;
 };
 
 export const maxPatternEntries = 128;
@@ -114,6 +124,15 @@ export function normalizePatternRepeats(value: unknown): number {
   return Math.min(maxPatternRepeats, Math.max(1, repeats));
 }
 
+/** Region % pair, or undefined for the whole selection. Min slice 5%. */
+export function normalizeRegion(start: unknown, end: unknown): { start: number; end: number } | undefined {
+  if (typeof start !== "number" || typeof end !== "number"
+    || !Number.isFinite(start) || !Number.isFinite(end)) return undefined;
+  const lo = Math.min(95, Math.max(0, Math.round(start / 5) * 5));
+  const hi = Math.min(100, Math.max(lo + 5, Math.round(end / 5) * 5));
+  return lo <= 0 && hi >= 100 ? undefined : { start: lo, end: hi };
+}
+
 function normalizeCell(value: unknown): PatternCell | undefined {
   if (!isRecord(value)) return undefined;
   if (value.cardId !== null && (typeof value.cardId !== "string" || !value.cardId)) return undefined;
@@ -121,6 +140,7 @@ function normalizeCell(value: unknown): PatternCell | undefined {
   const beats = value.cardId && typeof value.beats === "number" && validBeats(value.beats / repeats)
     ? value.beats : normalizePatternBeats(value.beats, defaultPatternCellBeats);
   const chance = clampPct(value.chance); const gate = clampPct(value.gate, 5);
+  const region = normalizeRegion(value.regionStart, value.regionEnd);
   const every = typeof value.every === "number" && Number.isFinite(value.every)
     ? Math.min(8, Math.max(1, Math.round(value.every))) : 1;
   return { cardId: value.cardId, beats,
@@ -128,7 +148,8 @@ function normalizeCell(value: unknown): PatternCell | undefined {
     ...(value.muted === true && { muted: true }),
     ...(value.cardId && chance !== undefined && chance < 100 && { chance }),
     ...(value.cardId && every > 1 && { every }),
-    ...(value.cardId && gate !== undefined && gate < 100 && { gate }) };
+    ...(value.cardId && gate !== undefined && gate < 100 && { gate }),
+    ...(value.cardId && region && { regionStart: region.start, regionEnd: region.end }) };
 }
 
 function normalizeColumn(value: unknown): PatternColumn | undefined {
@@ -204,6 +225,19 @@ export function normalizePatternSettings(value: unknown): PatternSettings {
   const speed = typeof value.speed === "number" && Number.isFinite(value.speed)
     ? Math.min(200, Math.max(25, Math.round(value.speed / 5) * 5)) : undefined;
   const chance = clampPct(value.chance); const swing = clampPct(value.swing);
+  const stepIndex = (v: unknown) => typeof v === "number" && Number.isFinite(v)
+    ? Math.min(maxPatternColumnCells - 1, Math.max(0, Math.round(v))) : undefined;
+  let rangeStart = stepIndex(value.rangeStart); let rangeEnd = stepIndex(value.rangeEnd);
+  if (rangeStart !== undefined && rangeEnd !== undefined && rangeEnd < rangeStart) rangeEnd = rangeStart;
+  const maxCells = Math.max(0, ...kept.map((c) => c.cells.length));
+  if (rangeStart === 0 && (rangeEnd === undefined || rangeEnd >= maxCells - 1)) { rangeStart = undefined; rangeEnd = undefined; }
+  let playheadStep = stepIndex(value.playheadStep);
+  if (playheadStep !== undefined) {
+    playheadStep = Math.min(Math.max(playheadStep, rangeStart ?? 0), rangeEnd ?? Math.max(0, maxCells - 1));
+    if (playheadStep === (rangeStart ?? 0)) playheadStep = undefined;
+  }
+  const seed = typeof value.seed === "number" && Number.isFinite(value.seed) && value.seed >= 1
+    ? Math.min(9999, Math.round(value.seed)) : undefined;
   const gate = clampPct(value.gate, 5);
   return { columns: kept, ...(bpm !== undefined && { bpm }), ...(sync !== undefined && { sync }),
     ...(djSync && { djSync }),
@@ -212,7 +246,11 @@ export function normalizePatternSettings(value: unknown): PatternSettings {
     ...(swing !== undefined && swing > 0 && { swing: Math.min(50, swing) }),
     ...(gate !== undefined && gate < 100 && { gate }),
     ...(value.reverse === true && { reverse: true }),
-    ...(value.loop === false && { loop: false }) };
+    ...(value.loop === false && { loop: false }),
+    ...(rangeStart !== undefined && { rangeStart }),
+    ...(rangeEnd !== undefined && { rangeEnd }),
+    ...(playheadStep !== undefined && { playheadStep }),
+    ...(seed !== undefined && { seed }) };
 }
 
 function validBeats(value: unknown): boolean {
@@ -230,7 +268,11 @@ function validCell(cell: unknown): boolean {
     && (cell.muted === undefined || typeof cell.muted === "boolean")
     && (cell.chance === undefined || (typeof cell.chance === "number" && cell.chance >= 0 && cell.chance < 100))
     && (cell.every === undefined || (typeof cell.every === "number" && Number.isInteger(cell.every) && cell.every >= 2 && cell.every <= 8))
-    && (cell.gate === undefined || (typeof cell.gate === "number" && cell.gate >= 5 && cell.gate < 100));
+    && (cell.gate === undefined || (typeof cell.gate === "number" && cell.gate >= 5 && cell.gate < 100))
+    && ((cell.regionStart === undefined && cell.regionEnd === undefined)
+      || (typeof cell.regionStart === "number" && typeof cell.regionEnd === "number"
+        && normalizeRegion(cell.regionStart, cell.regionEnd)?.start === cell.regionStart
+        && normalizeRegion(cell.regionStart, cell.regionEnd)?.end === cell.regionEnd));
 }
 
 function validLegacyTiming(value: Record<string, unknown>): boolean {
@@ -251,6 +293,12 @@ export function isPatternSettings(value: unknown): value is PatternSettings {
   if (value.gate !== undefined && (typeof value.gate !== "number" || value.gate < 5 || value.gate >= 100)) return false;
   if (value.reverse !== undefined && value.reverse !== true) return false;
   if (value.loop !== undefined && value.loop !== false) return false;
+  for (const key of ["rangeStart", "rangeEnd", "playheadStep"] as const) {
+    const v = value[key];
+    if (v !== undefined && (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v >= maxPatternColumnCells)) return false;
+  }
+  if (typeof value.rangeStart === "number" && typeof value.rangeEnd === "number" && value.rangeEnd < value.rangeStart) return false;
+  if (value.seed !== undefined && (typeof value.seed !== "number" || !Number.isInteger(value.seed) || value.seed < 1 || value.seed > 9999)) return false;
   if (Array.isArray(value.columns)) {
     if (value.columns.length > maxPatternColumns) return false;
     let total = 0;
@@ -293,6 +341,8 @@ export type PatternSegment = {
   chance?: number;
   every?: number;
   gate?: number;
+  regionStart?: number;
+  regionEnd?: number;
 };
 
 /**
@@ -301,17 +351,30 @@ export type PatternSegment = {
  * segments for the same card merge, so playback flows across the
  * boundary without stopping or retriggering (seamless advance).
  */
-export function expandPatternColumn(column: PatternColumn, merge = true, reverse = false): PatternSegment[] {
+/** Inclusive step selection for one lane, clamped to its cells. */
+export function chainRange(settings: PatternSettings, column: PatternColumn): { start: number; end: number } {
+  const last = Math.max(0, column.cells.length - 1);
+  const start = Math.min(settings.rangeStart ?? 0, last);
+  return { start, end: Math.min(Math.max(settings.rangeEnd ?? last, start), last) };
+}
+
+export function expandPatternColumn(column: PatternColumn, merge = true, reverse = false,
+  range?: { start: number; end: number }): PatternSegment[] {
+  const sliced = range && (range.start > 0 || range.end < column.cells.length - 1);
+  const lengthBeats = sliced
+    ? column.cells.slice(range.start, range.end + 1).reduce((sum, cell) => sum + cell.beats, 0)
+    : column.lengthBeats;
   if (column.stopped) {
-    return [{ cellIndex: -1, cardId: null, beats: column.lengthBeats, startBeats: 0 }];
+    return [{ cellIndex: -1, cardId: null, beats: lengthBeats, startBeats: 0 }];
   }
   const segments: PatternSegment[] = [];
   let start = 0;
-  const ordered = column.cells.map((cell, cellIndex) => ({ cell, cellIndex }));
+  const ordered = column.cells.map((cell, cellIndex) => ({ cell, cellIndex }))
+    .filter(({ cellIndex }) => !range || (cellIndex >= range.start && cellIndex <= range.end));
   if (reverse) ordered.reverse();
   ordered.forEach(({ cell, cellIndex }) => {
-    if (start >= column.lengthBeats) return;
-    const beats = Math.min(cell.beats, column.lengthBeats - start);
+    if (start >= lengthBeats) return;
+    const beats = Math.min(cell.beats, lengthBeats - start);
     const cardId = cell.muted ? null : cell.cardId;
     const previous = segments[segments.length - 1];
     if (cell.repeats && cell.repeats > 1 && cardId) {
@@ -321,21 +384,24 @@ export function expandPatternColumn(column: PatternColumn, merge = true, reverse
           startBeats: start + pass * interval, retrigger: true,
           ...(cell.chance !== undefined && { chance: cell.chance }),
           ...(cell.every !== undefined && { every: cell.every }),
-          ...(cell.gate !== undefined && { gate: cell.gate }) });
+          ...(cell.gate !== undefined && { gate: cell.gate }),
+          ...(cell.regionStart !== undefined && { regionStart: cell.regionStart, regionEnd: cell.regionEnd }) });
       }
     } else if (merge && previous && previous.cardId === cardId && cardId !== null && !previous.retrigger
-      && previous.chance === cell.chance && previous.every === cell.every && previous.gate === cell.gate) {
+      && previous.chance === cell.chance && previous.every === cell.every && previous.gate === cell.gate
+      && previous.regionStart === cell.regionStart && previous.regionEnd === cell.regionEnd) {
       previous.beats += beats;
     } else {
       segments.push({ cellIndex, cardId, beats, startBeats: start,
         ...(cell.chance !== undefined && { chance: cell.chance }),
         ...(cell.every !== undefined && { every: cell.every }),
-        ...(cell.gate !== undefined && { gate: cell.gate }) });
+        ...(cell.gate !== undefined && { gate: cell.gate }),
+        ...(cell.regionStart !== undefined && { regionStart: cell.regionStart, regionEnd: cell.regionEnd }) });
     }
     start += cell.beats;
   });
-  if (start < column.lengthBeats) {
-    segments.push({ cellIndex: -1, cardId: null, beats: column.lengthBeats - start, startBeats: start });
+  if (start < lengthBeats) {
+    segments.push({ cellIndex: -1, cardId: null, beats: lengthBeats - start, startBeats: start });
   }
   return segments;
 }
@@ -453,10 +519,12 @@ export function togglePatternColumnStopped(
 
 /** Settings with mute/stop flags removed, for structural comparison. */
 export function patternStructure(settings: PatternSettings): unknown {
-  return settings.columns.map((column) => ({
-    lengthBeats: column.lengthBeats,
-    cells: column.cells.map((cell) => ({ cardId: cell.cardId, beats: cell.beats, repeats: cell.repeats })),
-  }));
+  return { rangeStart: settings.rangeStart, rangeEnd: settings.rangeEnd,
+    columns: settings.columns.map((column) => ({
+      lengthBeats: column.lengthBeats,
+      cells: column.cells.map((cell) => ({ cardId: cell.cardId, beats: cell.beats, repeats: cell.repeats,
+        regionStart: cell.regionStart, regionEnd: cell.regionEnd })),
+    })) };
 }
 
 /** True when Chain controls/step conditionals need format 95. */
@@ -467,15 +535,36 @@ export function patternUsesControls(settings: PatternSettings): boolean {
       cell.chance !== undefined || cell.every !== undefined || cell.gate !== undefined));
 }
 
+/** True when region/range/playhead/seed need format 96. */
+export function patternUsesChainV2(settings: PatternSettings): boolean {
+  return settings.rangeStart !== undefined || settings.rangeEnd !== undefined
+    || settings.playheadStep !== undefined || settings.seed !== undefined
+    || (settings.columns ?? []).some((column) => column.cells.some((cell) => cell.regionStart !== undefined));
+}
+
+/** Deterministic Chance roll 0-100 for a seed: same Play, same pattern. */
+export function seededChanceRoll(seed: number, column: number, cell: number, cycle: number): number {
+  let hash = (seed * 2654435761 + column * 40503 + cell * 65599 + cycle * 12207031) >>> 0;
+  hash ^= hash << 13; hash ^= hash >>> 17; hash ^= hash << 5;
+  return (hash >>> 0) % 10000 / 100;
+}
+
 /** Set one step's Chance/Every/Gate knob (defaults clear the field). */
 export function updatePatternCellControl(settings: PatternSettings, columnIndex: number, cellIndex: number,
-  control: "chance" | "every" | "gate", value: number): PatternSettings {
+  control: "chance" | "every" | "gate" | "regionStart" | "regionEnd", value: number): PatternSettings {
   if (!settings.columns[columnIndex]?.cells[cellIndex]) return settings;
   return { ...settings, columns: settings.columns.map((column, index) => index === columnIndex
     ? { ...column, cells: column.cells.map((cell, at) => {
         if (at !== cellIndex) return cell;
         const next = { ...cell };
-        if (control === "every") { const v = Math.min(8, Math.max(1, Math.round(value))); if (v > 1) next.every = v; else delete next.every; }
+        if (control === "regionStart" || control === "regionEnd") {
+          const region = normalizeRegion(
+            control === "regionStart" ? value : cell.regionStart ?? 0,
+            control === "regionEnd" ? value : cell.regionEnd ?? 100);
+          if (region) { next.regionStart = region.start; next.regionEnd = region.end; }
+          else { delete next.regionStart; delete next.regionEnd; }
+        }
+        else if (control === "every") { const v = Math.min(8, Math.max(1, Math.round(value))); if (v > 1) next.every = v; else delete next.every; }
         else { const v = Math.min(100, Math.max(control === "gate" ? 5 : 0, Math.round(value)));
           if (v < 100) next[control] = v; else delete next[control]; }
         return next;

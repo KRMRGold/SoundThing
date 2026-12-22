@@ -50,6 +50,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   pattern?: PatternSettings;
   stepProgress?: (id: string, lane: number) => number;
   patternCells?: (number | undefined)[];
+  patternCycles?: number[];
   sequencer?: SequencerSettings;
   /** Rack groove or Sequencer card currently stepping, and its step. */
   sequencePlaying?: boolean;

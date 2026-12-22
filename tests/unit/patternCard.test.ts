@@ -6,7 +6,7 @@ import {
   patternBpm, patternCellAtBeat, patternEntryCount, patternSettingsForProject,
   patternStepSeconds, patternTotalBeats, removePatternCell, removePatternColumn,
   softMaxPatternColumns, togglePatternCellMuted, togglePatternColumnStopped,
-  updatePatternCellBeats, updatePatternCellControl, updatePatternColumnLength, patternUsesControls, type PatternSettings,
+  updatePatternCellBeats, updatePatternCellControl, updatePatternColumnLength, patternUsesControls, patternUsesChainV2, seededChanceRoll, chainRange, type PatternSettings,
 } from "../../src/audio/patternCard";
 import { createProjectFile, readProjectFile } from "../../src/storage/projectFile";
 import { normalizeStoredSoundThing, type AudioSourceRecord, type StoredSoundThing } from "../../src/storage/workspace";
@@ -333,4 +333,38 @@ test("chain controls: reverse order, chance/every/gate segments, format 95 gate"
   const edited = updatePatternCellControl(controlled, 0, 0, "chance", 100);
   expect(edited.columns[0].cells[0].chance).toBeUndefined();
   expect(updatePatternCellControl(controlled, 0, 1, "every", 4).columns[0].cells[1].every).toBe(4);
+});
+
+test("chain region/range/playhead/seed: segments, seeded rolls, format 96", async () => {
+  const v2: PatternSettings = { rangeStart: 1, rangeEnd: 2, playheadStep: 2, seed: 42, columns: [
+    { cells: [{ cardId: "a", beats: 1 }, { cardId: "b", beats: 2, regionStart: 50, regionEnd: 100 },
+      { cardId: "a", beats: 1, regionStart: 0, regionEnd: 25 }], lengthBeats: 4 }] };
+  expect(normalizePatternSettings(v2)).toEqual(v2);
+  expect(isPatternSettings(v2)).toBe(true);
+  expect(patternUsesChainV2(v2)).toBe(true);
+  expect(patternUsesChainV2(settings)).toBe(false);
+  const segments = expandPatternColumn(v2.columns[0], false, false, chainRange(v2, v2.columns[0]));
+  expect(segments.map((seg) => [seg.cellIndex, seg.regionStart, seg.regionEnd]))
+    .toEqual([[1, 50, 100], [2, 0, 25]]);
+  expect(segments.reduce((sum, seg) => sum + seg.beats, 0)).toBe(3);
+  // Whole region clears; partial keeps both ends.
+  const whole = updatePatternCellControl(v2, 0, 1, "regionStart", 0);
+  expect(whole.columns[0].cells[1].regionStart).toBeUndefined();
+  expect(updatePatternCellControl(v2, 0, 0, "regionEnd", 50).columns[0].cells[0])
+    .toMatchObject({ regionStart: 0, regionEnd: 50 });
+  // Seeded rolls repeat exactly and vary by cycle.
+  expect(seededChanceRoll(42, 0, 1, 3)).toBe(seededChanceRoll(42, 0, 1, 3));
+  expect(new Set([1, 2, 3, 4, 5].map((cycle) => seededChanceRoll(42, 0, 1, cycle))).size).toBeGreaterThan(1);
+  const archive = await createProjectFile([sound, { ...pattern, pattern: { ...v2, columns: [
+    { cells: [{ cardId: "sound", beats: 1 }, { cardId: "sound", beats: 1, regionStart: 50, regionEnd: 100 },
+      { cardId: null, beats: 1 }], lengthBeats: 3 }] } }], [source], 120);
+  const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(files["manifest.json"]));
+  expect(manifest.version).toBe(96);
+  const imported = await readProjectFile(new File([archive], "chain.soundthing"));
+  expect(imported.soundThings[1].pattern).toMatchObject({ rangeStart: 1, playheadStep: 2, seed: 42 });
+  manifest.version = 95;
+  const { zipSync, strToU8 } = await import("fflate");
+  const rebuilt = zipSync({ ...files, "manifest.json": strToU8(JSON.stringify(manifest)) });
+  await expect(readProjectFile(new File([rebuilt], "old.soundthing"))).rejects.toThrow("format 96");
 });

@@ -515,3 +515,31 @@ test("Chain knobs: chance 0 silences steps, launch from step, reverse/loop toggl
   await pattern.screenshot({ path: "../../your_files/soundthing-chain-knobs.png" });
   await pattern.getByRole("button", { name: "Stop", exact: true }).click();
 });
+
+test("Chain step region plays its slice, Playhead starts mid-selection, seed sets", async ({ page }) => {
+  await dropAudio(page, { name: "two.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 220, seconds: 2 }, { freq: 880, seconds: 2 }] })) });
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
+  const pattern = page.locator(".pattern-card");
+  await pattern.getByLabel("Add column").selectOption({ label: "Sound · two.wav" });
+  // Step 1 plays only the second half (880 Hz).
+  await pattern.getByRole("button", { name: "½ B" }).click();
+  await expect(pattern.locator(".pattern-cell-badges")).toContainText("50–100%");
+  await pattern.getByRole("button", { name: "Play", exact: true }).click();
+  await expectTone(page, 880);
+  await pattern.getByRole("button", { name: "Stop", exact: true }).click();
+  // Step 2 plays the first half; Playhead knob to step 2 starts there.
+  await pattern.getByLabel("Add cell to column 1").selectOption({ label: "Sound · two.wav" });
+  await pattern.locator(".pattern-cell-name").nth(1).click();
+  await pattern.getByRole("button", { name: "½ A" }).click();
+  const playhead = pattern.getByLabel("Chain selection controls").getByRole("slider", { name: /Playhead/ });
+  await playhead.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(pattern.locator(".pattern-cell-badges").nth(1)).toContainText("▶ start");
+  await pattern.getByRole("button", { name: "New seed" }).click();
+  await expect(pattern.getByLabel("Chain selection controls")).toContainText("#");
+  await pattern.screenshot({ path: "../../your_files/soundthing-chain-region.png" });
+  await pattern.getByRole("button", { name: "Play", exact: true }).click();
+  await expectTone(page, 220);
+  await pattern.getByRole("button", { name: "Stop", exact: true }).click();
+});
