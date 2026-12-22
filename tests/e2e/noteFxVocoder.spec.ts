@@ -21,7 +21,7 @@ test("arp steps through note wires and Note Player Play plays the wired card", a
     { name: "tone.wav", mimeType: "audio/wav", buffer: Buffer.from(tone) },
     { name: "tone2.wav", mimeType: "audio/wav", buffer: Buffer.from(tone) },
   ]);
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Arpeggiator");
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("NotePlayer");
   const fx = page.locator(".noteFx-card");
   await expect(fx).toBeVisible();
   await expect(fx.getByLabel("Note FX state")).toHaveText(/Minor arp/);
@@ -35,7 +35,7 @@ test("arp steps through note wires and Note Player Play plays the wired card", a
   const source = page.getByRole("article", { name: "tone.wav", exact: true });
   const target = page.getByRole("article", { name: "tone2.wav", exact: true });
   await page.getByRole("button", { name: /fit view/i }).click();
-  await linkNotes(page, source, "Arpeggiator 1");
+  await linkNotes(page, source, "Note Player 1");
   await linkNotes(page, fx, "tone2.wav");
   await expect(page.locator(".note-wire")).toHaveCount(2);
 
@@ -61,12 +61,12 @@ test("arp steps through note wires and Note Player Play plays the wired card", a
   await expect(page.getByRole("combobox", { name: "Add effects or modulation" })
     .locator("option", { hasText: "Chord" })).toHaveCount(0);
   await fx.getByLabel("Player root note").selectOption("57");
-  await fx.getByRole("button", { name: "Play Arpeggiator 1", exact: true }).click();
+  await fx.getByRole("button", { name: "Play Note Player 1", exact: true }).click();
   await expect.poll(rms, { timeout: 10_000 }).toBeGreaterThan(0.01);
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().noteVoices),
     { timeout: 10_000 }).toBeGreaterThan(0);
   await fx.screenshot({ path: "../../your_files/soundthing-note-player.png" });
-  await fx.getByRole("button", { name: "Stop Arpeggiator 1", exact: true }).click();
+  await fx.getByRole("button", { name: "Stop Note Player 1", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().noteVoices),
     { timeout: 10_000 }).toBe(0);
   // Playhead line is visible on the stopped target waveform.

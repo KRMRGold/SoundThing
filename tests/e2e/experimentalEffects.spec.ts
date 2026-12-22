@@ -38,10 +38,10 @@ test("spectral delay bands keep ringing after the source stops", async ({ page }
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Spectral");
   const spectral = page.locator(".spectral-card");
   await expect(spectral).toBeVisible();
-  await expect(spectral.getByLabel("Spectral state")).toHaveText("12 bands · highs later");
+  await expect(spectral.getByLabel("Spectral delay state")).toHaveText("12 bands · highs later");
   expect(await knobNames(spectral)).toEqual(["Time", "Spread", "Feedback", "Mix", "Gain"]);
   await spectral.screenshot({ path: "../../your_files/soundthing-spectral-card.png" });
-  await routeTo(card, "Spectral 1");
+  await routeTo(card, "Spectral delay 1");
   await card.getByLabel("Mode", { exact: true }).selectOption("loop");
   await card.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => rms(page), { timeout: 20_000 }).toBeGreaterThan(0.01);
@@ -59,14 +59,15 @@ test("spectral delay bands keep ringing after the source stops", async ({ page }
 test("wavefolder folds a clean tone into harmonics", async ({ page }) => {
   test.setTimeout(90_000);
   const card = await toneCard(page);
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Wavefolder");
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Drive");
+  await page.locator(".distortion-card").getByLabel("Drive mode").selectOption("fold");
   const folder = page.locator(".wavefolder-card");
   await expect(folder).toBeVisible();
   expect(await knobNames(folder)).toEqual(["Drive", "Symmetry", "Tone", "Mix", "Gain"]);
   await folder.getByRole("slider", { name: "Drive", exact: true }).press("End");
-  await expect(folder.getByLabel("Wavefolder state")).toHaveText("100% fold");
+  await expect(folder.getByLabel("Drive state")).toHaveText("100% fold");
   await folder.screenshot({ path: "../../your_files/soundthing-wavefolder-card.png" });
-  await routeTo(card, "Wavefolder 1");
+  await routeTo(card, "Drive 1");
   await card.getByLabel("Mode", { exact: true }).selectOption("loop");
   await card.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => rms(page), { timeout: 20_000 }).toBeGreaterThan(0.01);
@@ -77,16 +78,17 @@ test("wavefolder folds a clean tone into harmonics", async ({ page }) => {
 test("buffer repeater stutters a grabbed slice after the source ends", async ({ page }) => {
   test.setTimeout(90_000);
   const card = await toneCard(page, 1);
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Repeater");
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Slicer");
+  await page.locator(".shuffler-card").getByLabel("Slicer mode").selectOption("stutter");
   const repeater = page.locator(".repeater-card");
   await expect(repeater).toBeVisible();
   expect(await knobNames(repeater)).toEqual(["Chance", "Repeats", "Reverse", "Mix", "Gain"]);
   await repeater.getByRole("slider", { name: "Chance", exact: true }).press("End");
   await repeater.getByRole("slider", { name: "Repeats", exact: true }).press("End");
   await repeater.getByRole("slider", { name: "Reverse", exact: true }).press("Home");
-  await expect(repeater.getByLabel("Repeater state")).toHaveText("1/8 stutter · 100% chance");
+  await expect(repeater.getByLabel("Slicer state")).toHaveText("1/8 stutter · 100% chance");
   await repeater.screenshot({ path: "../../your_files/soundthing-repeater-card.png" });
-  await routeTo(card, "Repeater 1");
+  await routeTo(card, "Slicer 1");
   // One-shot 1s tone: slices grab and repeat 16x, so sound continues
   // well past the end of the source itself.
   await card.getByRole("button", { name: "Play", exact: true }).click();

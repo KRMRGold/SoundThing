@@ -22,7 +22,7 @@ test("section automation lanes move the section and change level + pitch audibly
   const readout = card.locator(".sampler-readout");
   const regionBefore = await readout.textContent();
 
-  const toggle = card.getByRole("button", { name: "Automation", exact: true });
+  const toggle = card.getByRole("button", { name: "Section automation", exact: true });
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(card.getByLabel("Level automation lane")).toBeVisible();

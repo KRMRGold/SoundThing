@@ -50,7 +50,7 @@ export default function NoteEchoCard({ id, name, settings, bpm, armed, onArm, on
           {noteEchoDivisions.map(({ beats, label }) => <option value={beats} key={beats}>{label}</option>)}
         </select>
       </label>
-      <output aria-label="NoteEcho state">
+      <output aria-label="Note Echo state">
         {settings.bypass ? "bypassed" : `${Math.round(settings.repeats)} repeats · ${intervalMs} ms`}
       </output>
       <button type="button" className="card-action" aria-pressed={settings.dry}

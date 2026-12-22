@@ -35,14 +35,16 @@ async function playLoop(card: Locator) {
 test("multitap heads keep echoing after the source stops", async ({ page }) => {
   test.setTimeout(90_000);
   const card = await toneCard(page);
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Multitap");
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Delay");
+  // Consolidated Delay: raising Taps past 1 becomes multi-tap.
+  await page.locator(".delay-card").getByRole("slider", { name: "Taps", exact: true }).fill("4");
   const multitap = page.locator(".multitap-card");
   await expect(multitap).toBeVisible();
   const knobNames = await multitap.locator(".effect-knobs input[type=range]")
     .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
   expect(knobNames).toEqual(["Taps", "Spacing", "Decay", "Feedback", "Spread", "Mix", "Gain"]);
   await multitap.screenshot({ path: "../../your_files/soundthing-multitap-card.png" });
-  await routeTo(page, card, "Multitap 1");
+  await routeTo(page, card, "Delay 1");
   await playLoop(card);
   await expect.poll(() => rms(page), { timeout: 20_000 }).toBeGreaterThan(0.01);
   await page.waitForTimeout(1500); // let every head fill

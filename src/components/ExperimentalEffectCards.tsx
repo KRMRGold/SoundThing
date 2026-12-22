@@ -14,14 +14,14 @@ export function SpectralCard({ settings, onChange, ...ports }: EffectCardPorts &
     onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="delay-time nodrag nopan nowheel">
       <label className="effect-option">Bands
-        <select aria-label="Spectral bands" value={settings.bands} onChange={(event) => {
+        <select aria-label="Spectral delay bands" value={settings.bands} onChange={(event) => {
           const bands = spectralBandCounts.find((count) => count === Number(event.currentTarget.value));
           if (bands) onChange({ bands });
         }}>
           {spectralBandCounts.map((count) => <option value={count} key={count}>{count}</option>)}
         </select>
       </label>
-      <output aria-label="Spectral state">
+      <output aria-label="Spectral delay state">
         {settings.bypass ? "bypassed"
           : `${settings.bands} bands · ${settings.spread >= 0 ? "highs later" : "lows later"}`}
       </output>
@@ -49,15 +49,22 @@ export function SpectralCard({ settings, onChange, ...ports }: EffectCardPorts &
   </EffectCard>;
 }
 
-export function WavefolderCard({ settings, onChange, ...ports }: EffectCardPorts & {
+export function WavefolderCard({ settings, onChange, onMode, ...ports }: EffectCardPorts & {
   settings: WavefolderSettings;
   onChange: (changes: Partial<WavefolderSettings>) => void;
+  /** Switch Drive to Clip mode. */
+  onMode?: () => void;
 }) {
   return <EffectCard {...ports} kind="wavefolder" bypass={settings.bypass} gainDb={settings.outputGainDb}
     onGainChange={outputGainDb => onChange({ outputGainDb })}
     onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="resonator-top nodrag nopan nowheel">
-      <output aria-label="Wavefolder state">
+      {onMode && <label className="effect-option">Mode
+        <select aria-label="Drive mode" value="fold" onChange={() => onMode()}>
+          <option value="clip">Clip</option><option value="fold">Fold</option>
+        </select>
+      </label>}
+      <output aria-label="Drive state">
         {settings.bypass ? "bypassed" : `${Math.round(settings.drive)}% fold`}
       </output>
     </div>
@@ -85,24 +92,31 @@ export function WavefolderCard({ settings, onChange, ...ports }: EffectCardPorts
   </EffectCard>;
 }
 
-export function RepeaterCard({ settings, onChange, ...ports }: EffectCardPorts & {
+export function RepeaterCard({ settings, onChange, onMode, ...ports }: EffectCardPorts & {
   settings: RepeaterSettings;
   onChange: (changes: Partial<RepeaterSettings>) => void;
+  /** Switch Slicer to Shuffle mode. */
+  onMode?: () => void;
 }) {
   const division = repeaterDivisions.find(({ beats }) => beats === settings.beats);
   return <EffectCard {...ports} kind="repeater" bypass={settings.bypass} gainDb={settings.outputGainDb}
     onGainChange={outputGainDb => onChange({ outputGainDb })}
     onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="delay-time nodrag nopan nowheel">
+      {onMode && <label className="effect-option">Mode
+        <select aria-label="Slicer mode" value="stutter" onChange={() => onMode()}>
+          <option value="shuffle">Shuffle</option><option value="stutter">Stutter</option>
+        </select>
+      </label>}
       <label className="effect-option">Slice
-        <select aria-label="Repeater slice" value={settings.beats} onChange={(event) => {
+        <select aria-label="Slicer slice" value={settings.beats} onChange={(event) => {
           const found = repeaterDivisions.find(({ beats }) => beats === Number(event.currentTarget.value));
           if (found) onChange({ beats: found.beats });
         }}>
           {repeaterDivisions.map(({ beats, label }) => <option value={beats} key={label}>{label}</option>)}
         </select>
       </label>
-      <output aria-label="Repeater state">
+      <output aria-label="Slicer state">
         {settings.bypass ? "bypassed" : `${division?.label ?? settings.beats} stutter · ${Math.round(settings.chance)}% chance`}
       </output>
     </div>

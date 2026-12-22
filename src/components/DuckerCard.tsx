@@ -41,6 +41,7 @@ export default function DuckerCard({ settings, keyId, keys, onKey, onChange, ...
       </select>
     </label>}
     {!available && <p className="ducker-status" role="status">Sidechain unavailable</p>}
+    {available && !rhythm && !keyId && <p className="ducker-status">Pick a sidechain source (or Rhythm mode) to duck.</p>}
     <EffectKnobs>
       <CardKnob label="Amount" modulationParameter="amount" resetValue={defaultDucker.amount} min={0} max={100} step={1} value={settings.amount} display={`${settings.amount}%`}
         onChange={(amount) => onChange({ amount })} />

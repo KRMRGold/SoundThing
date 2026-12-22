@@ -1086,7 +1086,7 @@ export default function SamplerWaveform({
       </div>
       <div className="waveform-tools" role="group" aria-label="Waveform view">
         {viewSwitch && <button type="button" className="waveform-switch" onClick={viewSwitch.onClick}>{viewSwitch.label}</button>}
-        {onSectionAutomationChange && !slices && <button type="button" aria-pressed={automationOpen} disabled={!audio || readOnly}
+        {onSectionAutomationChange && !slices && <button type="button" aria-label="Section automation" aria-pressed={automationOpen} disabled={!audio || readOnly}
           title="Section automation: Level and Pitch lanes for one movable section of the waveform"
           onClick={() => {
             setAutomationOpen((value) => !value);

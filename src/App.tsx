@@ -159,13 +159,13 @@ import { defaultPlayerNote, noteFxPresets, noteFxSpec, playTransformedNote, type
 import VocoderCard from "./components/VocoderCard";
 import { defaultVocoder } from "./audio/vocoder";
 import { RepeaterCard, SpectralCard, WavefolderCard } from "./components/ExperimentalEffectCards";
-import { defaultRepeater, defaultSpectral, defaultWavefolder } from "./audio/experimentalEffects";
+import { defaultSpectral } from "./audio/experimentalEffects";
 
 // Note-graph processors (no audio ports): NoteEcho repeats, Note FX
 // arp/chord/scale transforms.
 const isNoteProcessor = (type: string | undefined) => type === "noteEcho" || type === "noteFx";
 import { gestureBars, gestureSteps, gestureToSteps, parameterPosition, type MidiCcBinding } from "./audio/performanceControls";
-import { defaultBitcrush, defaultMultitap, defaultNoisify } from "./audio/bespokeEffects";
+import { defaultBitcrush, defaultNoisify } from "./audio/bespokeEffects";
 import SynthCard from "./components/SynthCard";
 import { analyzeSampleToSynth, defaultSynth } from "./audio/synth";
 import { noteName } from "./audio/resonator";
@@ -180,9 +180,10 @@ import MixHistoryPanel, { captureMix } from "./components/MixHistoryPanel";
 import { mixHistory } from "./audio/mixHistory";
 import EventHistoryPanel from "./components/EventHistoryPanel";
 import SnapshotPanel from "./components/SnapshotPanel";
-import { clearPlayedEvents, eventsToSequencer, playedEvents, recordPlayedEvent } from "./audio/eventHistory";
-import { clearPerformanceEvents, deletePerformanceEvent, performanceEvents, performanceWindow,
-  recordPerformanceEvent, shiftPerformanceEvent } from "./audio/performanceCapture";
+import { actionsToSequencer, clearRecentActions, deleteRecentAction, recentActions,
+  recentActionsWindow, recordRecentAction, shiftRecentAction } from "./audio/recentActions";
+import { delayToMultitap, driveToClip, driveToFold, migrateConsolidatedNames,
+  multitapToDelay, slicerToShuffle, slicerToStutter } from "./audio/effectConsolidation";
 import RecordingControl from "./components/RecordingControl";
 import AudioInputsPanel from "./components/AudioInputsPanel";
 import SilenceControls from "./components/SilenceControls";
@@ -825,6 +826,8 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     destinations: effects.filter((effect) => !isNoteProcessor(effect.settings.type)),
     onOutputs: (effectIds: string[], master: boolean | undefined) => setOutputs(id, effectIds, master) };
   if (data.effect.type === "delay") return <DelayCard {...ports} settings={data.effect} bpm={bpm}
+    onTaps={(taps) => data.onEffectChange(id, (current) => current.type === "delay" && taps > 1
+      ? delayToMultitap(current, taps) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "delay" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "reverb") return <ReverbCard {...ports} settings={data.effect}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "reverb" ? { ...current, ...changes } : current)}
@@ -834,6 +837,9 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     onKey={(sourceId) => setControlSource(id, sourceId)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "ducker" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "distortion" || data.effect.type === "compressor" || data.effect.type === "limiter") return <DynamicsCard {...ports} settings={data.effect}
+    onDriveMode={data.effect.type === "distortion"
+      ? () => data.onEffectChange(id, (current) => current.type === "distortion" ? driveToFold(current) : current)
+      : undefined}
     onChange={(settings) => data.onEffectChange(id, (current) => current.type === settings.type ? settings : current)} />;
   if (data.effect.type === "resonator") return <ResonatorCard {...ports} settings={data.effect}
     armed={armedId === id} heldNotes={resonatorHeld.get(id) ?? []}
@@ -847,11 +853,14 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     onArm={() => data.onArm(id)} onHeldNotes={(notes, changed) => setSynthHeld(id, notes, changed)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "synth" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "shuffler") return <ShufflerCard {...ports} settings={data.effect}
+    onMode={() => data.onEffectChange(id, (current) => current.type === "shuffler" ? slicerToStutter(current) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "shuffler" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "granulator") return <GranulatorCard {...ports} settings={data.effect}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "granulator" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "multitap") return <MultitapCard {...ports} settings={data.effect}
-    onChange={(changes) => data.onEffectChange(id, (current) => current.type === "multitap" ? { ...current, ...changes } : current)} />;
+    onChange={(changes) => data.onEffectChange(id, (current) => current.type !== "multitap" ? current
+      : changes.taps !== undefined && changes.taps <= 1 ? multitapToDelay(current)
+      : { ...current, ...changes })} />;
   if (data.effect.type === "bitcrush") return <BitcrushCard {...ports} settings={data.effect}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "bitcrush" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "noisify") return <NoisifyCard {...ports} settings={data.effect}
@@ -861,8 +870,10 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   if (data.effect.type === "spectral") return <SpectralCard {...ports} settings={data.effect}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "spectral" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "wavefolder") return <WavefolderCard {...ports} settings={data.effect}
+    onMode={() => data.onEffectChange(id, (current) => current.type === "wavefolder" ? driveToClip(current) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "wavefolder" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "repeater") return <RepeaterCard {...ports} settings={data.effect}
+    onMode={() => data.onEffectChange(id, (current) => current.type === "repeater" ? slicerToShuffle(current) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "repeater" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "eq") return <EqCard {...ports} settings={data.effect}
     onChange={(settings) => data.onEffectChange(id, (current) => current.type === "eq" ? settings : current)} />;
@@ -1382,19 +1393,19 @@ function Canvas() {
   const [busy, setBusy] = useState<string | null>("Restoring workspace…");
   const [hasPreviousWorkspace, setHasPreviousWorkspace] = useState(false);
   const [armedId, setArmedId] = useState<string | null>(null);
-  // Retrospective event capture: remember played notes/pads on the
-  // master clock for Record -> Recent events.
-  const performanceReplay = useRef<{ timers: number[]; cleanups: (() => void)[] }>({ timers: [], cleanups: [] });
-  const suppressPerformanceCapture = useRef(false);
+  // Recent actions: remember played notes/pads (and, in editNodes,
+  // knob moves/mutes; scene launches in launchScene) on the master
+  // clock for Record -> Recent actions. One store: Sequencer capture
+  // filters note/pad kinds, replay plays the whole timeline.
+  const actionsReplay = useRef<{ timers: number[]; cleanups: (() => void)[] }>({ timers: [], cleanups: [] });
+  const suppressActionCapture = useRef(false);
   const captureEvent = useCallback((cardId: string, played: { note?: number; pad?: number }) => {
+    if (suppressActionCapture.current) return;
     const beat = masterBeatPhase().beat;
-    recordPlayedEvent(cardId, played, beat);
-    if (!suppressPerformanceCapture.current) {
-      const name = nodesRef.current.find((node) => node.id === cardId)?.data.sourceName ?? "Card";
-      recordPerformanceEvent({ kind: played.pad !== undefined ? "pad" : "note", cardId, beat,
-        label: played.pad !== undefined ? `${name} · Pad ${played.pad + 1}` : `${name} · ${noteName(played.note ?? 60)}`,
-        ...played });
-    }
+    const name = nodesRef.current.find((node) => node.id === cardId)?.data.sourceName ?? "Card";
+    recordRecentAction({ kind: played.pad !== undefined ? "pad" : "note", cardId, beat,
+      label: played.pad !== undefined ? `${name} · Pad ${played.pad + 1}` : `${name} · ${noteName(played.note ?? 60)}`,
+      ...played });
   }, []);
   const [resonatorHeld, setResonatorHeldState] = useState<ReadonlyMap<string, readonly number[]>>(new Map());
   const setResonatorHeld = useCallback((id: string, notes: number[], captureNotes?: number[]) => {
@@ -1691,11 +1702,11 @@ function Canvas() {
       }
     }
     next = cleanDeviceRefs(next);
-    // Performance capture: knob moves + mutes, diffed centrally so every
+    // Recent actions: knob moves + mutes, diffed centrally so every
     // control (drag, MIDI CC, keyboard) is caught the same way. Bulk
     // rewrites (randomize/morph/loads) change many knobs at once and
     // are not a performance, so they are skipped.
-    if (!suppressPerformanceCapture.current) {
+    if (!suppressActionCapture.current) {
       const before = new Map(previous.map((node) => [node.id, node]));
       const knobChanges: { id: string; name: string; parameter: ParameterId; position: number }[] = [];
       const beat = masterBeatPhase().beat;
@@ -1703,7 +1714,7 @@ function Canvas() {
         const old = before.get(node.id);
         if (!old || old.data === node.data) continue;
         if (Boolean(old.data.muted) !== Boolean(node.data.muted)) {
-          recordPerformanceEvent({ kind: "mute", cardId: node.id, beat, muted: Boolean(node.data.muted),
+          recordRecentAction({ kind: "mute", cardId: node.id, beat, muted: Boolean(node.data.muted),
             label: `${node.data.sourceName} · ${node.data.muted ? "Mute" : "Unmute"}` });
         }
         for (const parameter of availableTargetParameters(node.data)) {
@@ -1716,7 +1727,7 @@ function Canvas() {
       }
       if (knobChanges.length && knobChanges.length <= 4) {
         for (const change of knobChanges) {
-          recordPerformanceEvent({ kind: "knob", cardId: change.id, beat,
+          recordRecentAction({ kind: "knob", cardId: change.id, beat,
             parameter: change.parameter, position: change.position,
             label: `${change.name} · ${parameterRegistry[change.parameter].label} ${Math.round(change.position)}%` });
         }
@@ -2209,8 +2220,23 @@ function Canvas() {
 
   const updateEffect = useCallback((id: string, update: (settings: EffectSettings) => EffectSettings) => {
     if (operationInProgress.current) return;
-    editNodes((current) => current.map((node) => node.id === id && node.data.effect
-      ? { ...node, data: { ...node.data, effect: update(node.data.effect) } } : node));
+    editNodes((current) => {
+      const target = current.find((node) => node.id === id && node.data.effect);
+      if (!target?.data.effect) return current;
+      const next = update(target.data.effect);
+      if (next === target.data.effect) return current;
+      // Mode switch on a consolidated card (Slicer/Delay/Drive):
+      // modulation mappings to parameters the new mode lacks are dropped.
+      const available = next.type !== target.data.effect.type
+        ? new Set(availableTargetParameters({ ...target.data, effect: next })) : null;
+      return current.map((node) => node.id === id
+        ? { ...node, data: { ...node.data, effect: next } }
+        : available && node.data.modulationTargets?.some((mapping) =>
+            mapping.targetId === id && !available.has(mapping.parameter))
+          ? { ...node, data: { ...node.data, modulationTargets: node.data.modulationTargets
+              .filter((mapping) => mapping.targetId !== id || available.has(mapping.parameter)) } }
+          : node);
+    });
   }, [editNodes]);
 
   // Multi-card bypass: one editNodes call, so the whole group is a single
@@ -3523,8 +3549,8 @@ function Canvas() {
   };
 
   const launchScene = async (scene: Scene, follow?: { start: number; end: number }) => {
-    if (!follow && !suppressPerformanceCapture.current) {
-      recordPerformanceEvent({ kind: "scene", beat: masterBeatPhase().beat,
+    if (!follow && !suppressActionCapture.current) {
+      recordRecentAction({ kind: "scene", beat: masterBeatPhase().beat,
         sceneName: scene.name, label: `Scene · ${scene.name}` });
     }
     cancelScene();
@@ -5150,29 +5176,27 @@ function Canvas() {
   }, [editNodes, play]);
 
   const [historyView, setHistoryView] = useState<ReturnType<typeof captureMix> | null>(null);
-  const [eventView, setEventView] = useState<{ events: ReturnType<typeof playedEvents>; nowBeat: number } | null>(null);
-  const [performanceView, setPerformanceView] = useState<ReturnType<typeof performanceEvents>>([]);
-  const [performanceReplaying, setPerformanceReplaying] = useState(false);
+  const [eventView, setEventView] = useState<{ actions: ReturnType<typeof recentActions>; nowBeat: number } | null>(null);
+  const [actionsReplaying, setActionsReplaying] = useState(false);
   const refreshEventView = useCallback(() => {
-    setEventView({ events: playedEvents(), nowBeat: masterBeatPhase().beat });
-    setPerformanceView(performanceEvents());
+    setEventView({ actions: recentActions(), nowBeat: masterBeatPhase().beat });
   }, []);
-  const stopPerformanceReplay = useCallback(() => {
-    for (const timer of performanceReplay.current.timers) window.clearTimeout(timer);
-    for (const cleanup of performanceReplay.current.cleanups) cleanup();
-    performanceReplay.current = { timers: [], cleanups: [] };
-    suppressPerformanceCapture.current = false;
-    setPerformanceReplaying(false);
+  const stopActionsReplay = useCallback(() => {
+    for (const timer of actionsReplay.current.timers) window.clearTimeout(timer);
+    for (const cleanup of actionsReplay.current.cleanups) cleanup();
+    actionsReplay.current = { timers: [], cleanups: [] };
+    suppressActionCapture.current = false;
+    setActionsReplaying(false);
   }, []);
   // Replay the edited timeline: notes/pads sound again, knobs move,
   // mutes flip, scenes launch — at their captured beats. Capture is
   // suppressed throughout so replay never records itself.
-  const replayPerformance = useCallback((bars: number) => {
-    const timeline = performanceWindow(performanceEvents(), masterBeatPhase().beat, bars);
-    if (!timeline.length) { setMessage("Nothing in that performance window yet."); return; }
-    stopPerformanceReplay();
-    suppressPerformanceCapture.current = true;
-    setPerformanceReplaying(true);
+  const replayActions = useCallback((bars: number) => {
+    const timeline = recentActionsWindow(recentActions(), masterBeatPhase().beat, bars);
+    if (!timeline.length) { setMessage("Nothing in that window yet."); return; }
+    stopActionsReplay();
+    suppressActionCapture.current = true;
+    setActionsReplaying(true);
     const msPerBeat = 60000 / masterBpmRef.current;
     const timers: number[] = [];
     const cleanups: (() => void)[] = [];
@@ -5198,23 +5222,25 @@ function Canvas() {
       }, Math.max(0, event.beat * msPerBeat)));
     }
     timers.push(window.setTimeout(() => {
-      stopPerformanceReplay();
-      setMessage(`Replayed ${timeline.length} performance ${timeline.length === 1 ? "action" : "actions"}.`);
+      stopActionsReplay();
+      setMessage(`Replayed ${timeline.length} ${timeline.length === 1 ? "action" : "actions"}.`);
     }, bars * 4 * msPerBeat + 50));
-    performanceReplay.current = { timers, cleanups };
-  }, [editNodes, firePlayableNote, launchScene, playPad, setParameterPosition, stopPerformanceReplay]);
+    actionsReplay.current = { timers, cleanups };
+  }, [editNodes, firePlayableNote, launchScene, playPad, setParameterPosition, stopActionsReplay]);
   const applyWorkspace = useCallback((rawSnapshot: WorkspaceSnapshot, audio: Map<string, PreparedAudioSource>, lazy?: Map<string, LazyAudioSource>) => {
     // Recorder retirement: tape tracks become sound cards on load.
     const migration = migrateRecorderCards(rawSnapshot);
-    const snapshot = migration.value;
+    // Consolidated cards (0.243.0): untouched default names migrate
+    // (Shuffler 1 -> Slicer 1, Multitap 1 -> Delay 1, ...).
+    const snapshot = { ...migration.value,
+      routing: migrateConsolidatedNames(migration.value.routing) };
     if (migration.converted || migration.dropped) {
       setMessage(migration.converted
         ? `Recorder retired — ${migration.converted} tape track${migration.converted === 1 ? "" : "s"} became sound card${migration.converted === 1 ? "" : "s"}.`
         : "Recorder retired — the empty deck was removed.");
     }
     mixHistory.clear();
-    clearPlayedEvents();
-    clearPerformanceEvents();
+    clearRecentActions();
     setHistoryView(null);
     setEventView(null);
     for (const id of [...patternRuns.current.keys()]) stopPattern(id);
@@ -5658,7 +5684,7 @@ function Canvas() {
 
   const captureEventsToSequencer = useCallback((bars: number) => {
     if (operationInProgress.current) return;
-    const captured = eventsToSequencer(playedEvents(), masterBeatPhase().beat, bars);
+    const captured = actionsToSequencer(recentActions(), masterBeatPhase().beat, bars);
     if (!captured.settings.rows.length) { setMessage("No played notes or pads in that window yet."); return; }
     const names = new Set(nodesRef.current.map((node) => node.data.sourceName));
     let index = 1;
@@ -5731,15 +5757,16 @@ function Canvas() {
     }
   }, [beginOperation, editNodes, finishOperation, makeNode, placeCard, revealCard, updateSequencer]);
 
-  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Synth" | "Shuffler" | "Granulator" | "Multitap" | "Bitcrush" | "Noisify" | "NoteEcho" | "Arpeggiator" | "NotePlayer" | "Vocoder" | "Spectral" | "Wavefolder" | "Repeater") => {
+  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Drive" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Synth" | "Slicer" | "Granulator" | "Bitcrush" | "Noisify" | "NoteEcho" | "NotePlayer" | "Vocoder" | "Spectral") => {
     if (operationInProgress.current) return;
     const names = new Set(nodesRef.current.filter((node) => node.data.effect).map((node) => node.data.sourceName));
-    const displayKind = kind === "NotePlayer" ? "Note Player" : kind;
+    const displayKind = kind === "NotePlayer" ? "Note Player" : kind === "NoteEcho" ? "Note Echo"
+      : kind === "Spectral" ? "Spectral delay" : kind;
     let index = 1;
     while (names.has(`${displayKind} ${index}`)) index += 1;
     const settings = { Filter: defaultFilter, EQ: defaultEq, Delay: defaultDelay, Reverb: defaultReverb, Ducker: defaultDucker,
-      Distortion: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter, Resonator: defaultResonator, Tape: defaultTape, Synth: defaultSynth, Shuffler: defaultShuffler, Granulator: defaultGranulator, Multitap: defaultMultitap, Bitcrush: defaultBitcrush, Noisify: defaultNoisify, NoteEcho: defaultNoteEcho,
-      Arpeggiator: noteFxPresets.Arpeggiator, NotePlayer: noteFxPresets.NotePlayer, Vocoder: defaultVocoder, Spectral: defaultSpectral, Wavefolder: defaultWavefolder, Repeater: defaultRepeater };
+      Drive: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter, Resonator: defaultResonator, Tape: defaultTape, Synth: defaultSynth, Slicer: defaultShuffler, Granulator: defaultGranulator, Bitcrush: defaultBitcrush, Noisify: defaultNoisify, NoteEcho: defaultNoteEcho,
+      NotePlayer: noteFxPresets.NotePlayer, Vocoder: defaultVocoder, Spectral: defaultSpectral };
     const card = makeEffect({ id: crypto.randomUUID(), name: `${displayKind} ${index}`, position: placeCard(), settings: settings[kind] });
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), { ...card, selected: true }));
     revealCard(card.id);
@@ -5753,7 +5780,7 @@ function Canvas() {
       if (!acceptsModulation(kind, target.parameter) || nodesRef.current.some(({ data }) =>
         data.modulationTargets?.some((mapping) => modulationTargetKey(mapping) === modulationTargetKey(target)))) return;
     }
-    const name = type === "lfo" ? "LFO" : type === "envelope" ? "Envelope" : "Automation";
+    const name = type === "lfo" ? "LFO" : type === "envelope" ? "Envelope follower" : "Automation";
     const names = new Set(nodesRef.current.filter(({ data }) => data.modulator).map(({ data }) => data.sourceName));
     let index = 1;
     while (names.has(`${name} ${index}`)) index++;
@@ -6785,24 +6812,24 @@ function Canvas() {
                 if (type === "Crossfader") return addCrossfader();
                 if (type === "Morph") return addMorph();
                 if (type === "Filter" || type === "EQ" || type === "Delay" || type === "Reverb" || type === "Ducker"
-                  || type === "Distortion" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Shuffler" || type === "Granulator" || type === "Multitap" || type === "Bitcrush" || type === "Noisify" || type === "NoteEcho" || type === "Arpeggiator" || type === "NotePlayer" || type === "Vocoder" || type === "Spectral" || type === "Wavefolder" || type === "Repeater") addEffect(type);
+                  || type === "Drive" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Slicer" || type === "Granulator" || type === "Bitcrush" || type === "Noisify" || type === "NoteEcho" || type === "NotePlayer" || type === "Vocoder" || type === "Spectral") addEffect(type);
               }}>
               <option value="" disabled hidden>Effect</option>
               <optgroup label="Tone">
                 <option value="Filter">Filter</option><option value="EQ">EQ</option>
-                <option value="Distortion">Distortion</option><option value="Bitcrush">Bitcrush</option>
-                <option value="Noisify">Noisify</option><option value="Wavefolder">Wavefolder</option>
+                <option value="Drive">Drive</option><option value="Bitcrush">Bitcrush</option>
+                <option value="Noisify">Noisify</option>
               </optgroup>
               <optgroup label="Time">
                 <option value="Delay">Delay</option><option value="Reverb">Reverb</option>
-                <option value="Multitap">Multitap</option><option value="Tape">Tape</option>
-                <option value="Shuffler">Shuffler</option><option value="Granulator">Granulator</option>
-                <option value="Spectral">Spectral delay</option><option value="Repeater">Buffer repeater</option>
+                <option value="Tape">Tape</option>
+                <option value="Slicer">Slicer</option><option value="Granulator">Granulator</option>
+                <option value="Spectral">Spectral delay</option>
               </optgroup>
               <optgroup label="Instruments &amp; texture">
                 <option value="Synth">Synth</option><option value="Resonator">Resonator</option>
                 <option value="Vocoder">Vocoder</option>
-                <option value="NoteEcho">NoteEcho</option><option value="Arpeggiator">Arpeggiator</option>
+                <option value="NoteEcho">Note Echo</option>
                 <option value="NotePlayer">Note Player</option>
               </optgroup>
               <optgroup label="Dynamics &amp; mix">
@@ -6814,7 +6841,7 @@ function Canvas() {
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addSequencer}>Sequencer</button>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={() => addModulator("lfo")}>LFO</button>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={() => addModulator("pattern")}>Automation</button>
-            <button type="button" className="toolbar-button" title="Envelope follower: a sound's loudness drives mapped knobs" disabled={busy !== null} onClick={() => addModulator("envelope")}>Envelope</button>
+            <button type="button" className="toolbar-button" title="Envelope follower: a sound's loudness drives mapped knobs" disabled={busy !== null} onClick={() => addModulator("envelope")}>Envelope follower</button>
             <button type="button" className="toolbar-button" title="Create a device from the selected patch (macro knobs on the front, cards inside)"
               disabled={busy !== null || !visibleNodes.some((node) => node.selected)} onClick={createDevice}>Create Device</button>
           </div>
@@ -7600,15 +7627,15 @@ function Canvas() {
           </div>
         </div>
       )}
-      {eventView !== null && <EventHistoryPanel events={eventView.events} nowBeat={eventView.nowBeat}
+      {eventView !== null && <EventHistoryPanel actions={eventView.actions} nowBeat={eventView.nowBeat}
         names={new Map(nodes.map((node) => [node.id, node.data.sourceName]))}
         refresh={refreshEventView} close={() => setEventView(null)} disabled={busy !== null}
         onCapture={captureEventsToSequencer}
-        performance={performanceView} replaying={performanceReplaying}
-        onReplayPerformance={replayPerformance} onStopPerformance={stopPerformanceReplay}
-        onDeletePerformance={(id) => { deletePerformanceEvent(id); setPerformanceView(performanceEvents()); }}
-        onShiftPerformance={(id, steps) => { shiftPerformanceEvent(id, steps); setPerformanceView(performanceEvents()); }}
-        onClearPerformance={() => { clearPerformanceEvents(); setPerformanceView([]); }} />}
+        replaying={actionsReplaying}
+        onReplay={replayActions} onStopReplay={stopActionsReplay}
+        onDelete={(id) => { deleteRecentAction(id); refreshEventView(); }}
+        onShift={(id, steps) => { shiftRecentAction(id, steps); refreshEventView(); }}
+        onClear={() => { clearRecentActions(); refreshEventView(); }} />}
       {historyView !== null && <MixHistoryPanel snapshot={historyView} refresh={() => setHistoryView(captureMix())}
         close={() => setHistoryView(null)} disabled={busy !== null} onRecorded={addRecording}
         onDragFile={startFileDrag} onDragEnd={() => { folderDrag.current = null; }} />}

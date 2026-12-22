@@ -13,14 +13,14 @@ export function MultitapCard({ settings, onChange, ...ports }: EffectCardPorts &
     onGainChange={outputGainDb => onChange({ outputGainDb })}
     onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="resonator-top nodrag nopan nowheel">
-      <output aria-label="Multitap state">
+      <output aria-label="Delay state">
         {`${Math.round(settings.taps)} heads · every ${settings.spacing} beats`}
       </output>
     </div>
     <EffectKnobs>
       <CardKnob label="Taps" resetValue={defaultMultitap.taps}
-        min={2} max={8} step={1} value={settings.taps} display={`${Math.round(settings.taps)}`}
-        title="Number of delay heads"
+        min={1} max={8} step={1} value={settings.taps} display={`${Math.round(settings.taps)}`}
+        title="Number of delay heads — 1 is a classic delay"
         onChange={(taps) => onChange({ taps: Math.round(taps) })} />
       <CardKnob label="Spacing" modulationParameter="tapSpacing" resetValue={defaultMultitap.spacing}
         min={0.125} max={2} step={0.125} value={settings.spacing} display={`${settings.spacing} beats`}

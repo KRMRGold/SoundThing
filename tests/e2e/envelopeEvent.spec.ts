@@ -24,8 +24,8 @@ test("envelope follower opens a filter from another card's loudness", async ({ p
   const filter = page.getByRole("article", { name: "Filter 1", exact: true });
   await expect(filter).toBeVisible();
   await filter.getByRole("slider", { name: "Cutoff", exact: true }).press("Home");
-  await page.getByRole("button", { name: "Envelope", exact: true }).click();
-  const envelope = page.getByRole("article", { name: "Envelope 1", exact: true });
+  await page.getByRole("button", { name: "Envelope follower", exact: true }).click();
+  const envelope = page.getByRole("article", { name: "Envelope follower 1", exact: true });
   await expect(envelope).toBeVisible();
   await envelope.getByRole("slider", { name: "Gain", exact: true }).press("End");
   await page.getByRole("button", { name: "Fit View" }).click();
@@ -36,9 +36,9 @@ test("envelope follower opens a filter from another card's loudness", async ({ p
   await menu.getByRole("menuitemcheckbox", { name: "Filter 1", exact: true }).click();
   await page.keyboard.press("Escape");
   await key.getByLabel("Control output for key.wav").click();
-  await menu.getByRole("menuitemcheckbox", { name: "Envelope 1", exact: true }).click();
+  await menu.getByRole("menuitemcheckbox", { name: "Envelope follower 1", exact: true }).click();
   await page.keyboard.press("Escape");
-  await envelope.getByLabel("Modulation output for Envelope 1").click();
+  await envelope.getByLabel("Modulation output for Envelope follower 1").click();
   await menu.getByLabel("Search connections").fill("cutoff");
   await menu.getByRole("menuitemcheckbox", { name: /Filter 1 · Cutoff/ }).click();
   await page.keyboard.press("Escape");

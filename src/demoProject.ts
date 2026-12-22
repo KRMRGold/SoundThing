@@ -293,7 +293,7 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
       // in the open space under the Dream Pluck device, beside the
       // arp it processes — under the drum rack (the old spot) it was
       // buried inside the rack, which is far taller than a row gap.
-      shufflers: [{ id: "demo-shuffler", name: "Shuffler 1", position: { x: col(3), y: 480 }, color: "pink",
+      shufflers: [{ id: "demo-shuffler", name: "Slicer 1", position: { x: col(3), y: 480 }, color: "pink",
         settings: { ...defaultShuffler, division: 8, chance: 55, reverse: 20, seed: 7, mix: 60 } }],
       // Hats excite an A-minor resonator chord under the LFO (nudged
       // one grid step down: the LFO card ends just past the row line).

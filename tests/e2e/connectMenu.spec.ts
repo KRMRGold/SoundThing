@@ -102,13 +102,14 @@ test("Panic flushes multitap heads so sound does not restart", async ({ page }) 
   await dropAudio(page, { name: "panic-tone.wav", mimeType: "audio/wav", buffer: Buffer.from(wav) });
   const sound = page.getByRole("article", { name: "panic-tone.wav", exact: true });
   await expect(sound).toBeVisible();
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Multitap");
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Delay");
+  await page.locator(".delay-card").getByRole("slider", { name: "Taps", exact: true }).fill("4");
   await page.getByRole("button", { name: "Fit View" }).click();
-  const tap = page.getByRole("article", { name: "Multitap 1", exact: true });
+  const tap = page.getByRole("article", { name: "Delay 1", exact: true });
   // Wire via the connect menu.
   await sound.locator('[data-handleid="audio-out"]').click();
   await page.getByRole("menu", { name: "Connect", exact: true })
-    .getByRole("menuitemcheckbox", { name: /Multitap 1/ }).click();
+    .getByRole("menuitemcheckbox", { name: /Delay 1/ }).click();
   await page.keyboard.press("Escape");
   await tap.getByRole("slider", { name: "Spacing", exact: true }).fill("2");
   await tap.getByRole("slider", { name: "Feedback", exact: true }).fill("80");

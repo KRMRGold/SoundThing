@@ -168,13 +168,13 @@ test("distortion adds harmonics, compressor controls level and their chain reope
   const source = await importTone(page);
   await source.getByRole("combobox", { name: "Mode" }).selectOption("loop");
   const add = page.getByRole("combobox", { name: "Add effects or modulation" });
-  await add.selectOption("Distortion");
+  await add.selectOption("Drive");
   await add.selectOption("Compressor");
-  const distortion = page.getByRole("article", { name: "Distortion 1", exact: true });
+  const distortion = page.getByRole("article", { name: "Drive 1", exact: true });
   const compressor = page.getByRole("article", { name: "Compressor 1", exact: true });
   const knob = (card: Locator, name: string) => card.getByRole("slider", { name, exact: true });
   const output = (card: Locator) => card.locator("details.card-output summary[aria-label='Audio output']");
-  await chooseOutput(source, "Distortion 1");
+  await chooseOutput(source, "Drive 1");
   await knob(distortion, "Drive").fill("30");
   await knob(distortion, "Tone").fill("16000");
   await knob(distortion, "Output level").fill("-12");
@@ -214,7 +214,7 @@ test("distortion adds harmonics, compressor controls level and their chain reope
   await expect(page.getByText(/Opened dynamics\.soundthing/)).toBeVisible();
   await expect(knob(distortion, "Wet / dry")).toHaveValue("80");
   await expect(knob(compressor, "Makeup gain")).toHaveValue("12");
-  await expect(output(source)).toContainText("Distortion 1");
+  await expect(output(source)).toContainText("Drive 1");
   await expect(output(distortion)).toContainText("Compressor 1");
 });
 
@@ -1047,7 +1047,7 @@ test("every effect card has a Gain knob that changes value", async ({ page }) =>
   await page.goto("/");
   await importTone(page);
   const add = page.getByRole("combobox", { name: "Add effects or modulation" });
-  for (const kind of ["Filter", "EQ", "Delay", "Reverb", "Ducker", "Distortion", "Compressor", "Limiter"]) {
+  for (const kind of ["Filter", "EQ", "Delay", "Reverb", "Ducker", "Drive", "Compressor", "Limiter"]) {
     await add.selectOption(kind);
     const card = page.getByRole("article", { name: `${kind} 1`, exact: true });
     const gain = card.getByRole("slider", { name: "Gain", exact: true });

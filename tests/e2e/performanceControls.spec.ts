@@ -45,7 +45,7 @@ test("note echo repeats a held note to a downstream card", async ({ page }) => {
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("NoteEcho");
   const echo = page.locator(".noteEcho-card");
   await expect(echo).toBeVisible();
-  await expect(echo.getByLabel("NoteEcho state")).toHaveText("3 repeats · 250 ms");
+  await expect(echo.getByLabel("Note Echo state")).toHaveText("3 repeats · 250 ms");
   const knobNames = await echo.locator(".effect-knobs input[type=range]")
     .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
   expect(knobNames).toEqual(["Repeats", "Decay", "Transpose"]);
@@ -54,7 +54,7 @@ test("note echo repeats a held note to a downstream card", async ({ page }) => {
   const source = page.getByRole("article", { name: "tone.wav", exact: true });
   const target = page.getByRole("article", { name: "tone2.wav", exact: true });
   await page.getByRole("button", { name: /fit view/i }).click();
-  await linkNotes(page, source, "NoteEcho 1");
+  await linkNotes(page, source, "Note Echo 1");
   await linkNotes(page, echo, "tone2.wav");
   await expect(page.locator(".note-wire")).toHaveCount(2);
 

@@ -597,7 +597,7 @@ function playheadPercent(element: Element) {
   return (marker.x + marker.width / 2 - wave.x) / wave.width * 100;
 }
 
-test("the waveform playhead advances, holds during pause, and clears when playback ends", async ({ page }) => {
+test("the waveform playhead is always visible, advances, holds during pause, and returns to its start point when playback ends", async ({ page }) => {
   const card = await importSampler(page);
   await dragRegion(page, card, 0.12, 0.9);
   const marker = card.locator(".waveform-playhead");
@@ -605,7 +605,9 @@ test("the waveform playhead advances, holds during pause, and clears when playba
   const play = card.getByRole("button", { name: "Play", exact: true });
   const pause = card.getByRole("button", { name: "Pause", exact: true });
 
-  await expect(marker).toHaveCount(0);
+  // The playhead line is always visible, parked at the Playhead start point.
+  await expect(marker).toBeVisible();
+  const parked = await position();
   await play.click();
   await expect(marker).toBeVisible();
   await expect(marker).toHaveCSS("pointer-events", "none");
@@ -622,13 +624,16 @@ test("the waveform playhead advances, holds during pause, and clears when playba
   await card.getByRole("button", { name: "Resume", exact: true }).press("Enter");
   await expect.poll(position).toBeGreaterThan(held + 3);
   await card.getByRole("button", { name: "Stop", exact: true }).press("Enter");
-  await expect(marker).toHaveCount(0);
+  await expect(marker).toBeVisible();
+  await expect.poll(async () => Math.abs(await position() - parked)).toBeLessThan(2);
 
   await dragRegion(page, card, 0.2, 0.42);
+  const restart = await position();
   await play.click();
   await expect(marker).toBeVisible();
   await expect(play).toBeVisible();
-  await expect(marker).toHaveCount(0);
+  await expect(marker).toBeVisible();
+  await expect.poll(async () => Math.abs(await position() - restart)).toBeLessThan(2);
 });
 
 test("an offscreen playhead catches up when its card comes back into view", async ({ page }) => {

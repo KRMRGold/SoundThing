@@ -9,7 +9,7 @@ test("demo cards do not overlap in overview or full-card view", async ({ page })
   await page.goto("/?demo=1");
   await readyCanvas(page);
   await expect(page.getByRole("article", { name: "Demo drums.wav" })).toBeVisible();
-  await expect(page.getByRole("article", { name: "Shuffler 1" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Slicer 1" })).toBeVisible();
 
   const overlaps = () => page.locator(".react-flow__node").evaluateAll((nodes) => {
     const boxes = nodes.map((node) => {

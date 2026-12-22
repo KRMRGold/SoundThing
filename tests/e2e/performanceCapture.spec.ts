@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { makeToneWav } from "../fixtures/audio";
 import { dropAudio, readyCanvas } from "../fixtures/canvasActions";
 
-test("Performance timeline captures note, knob and mute, edits, and replays audibly", async ({ page }) => {
+test("Actions timeline captures note, knob and mute, edits, and replays audibly", async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto("/");
   await readyCanvas(page);
@@ -26,9 +26,9 @@ test("Performance timeline captures note, knob and mute, edits, and replays audi
   await card.getByRole("button", { name: "Mute", exact: true }).click();
 
   await page.locator(".record-button").click();
-  await page.getByRole("button", { name: "Recent events", exact: true }).click();
-  const panel = page.getByRole("region", { name: "Recent events" });
-  const timeline = panel.getByLabel("Performance timeline");
+  await page.getByRole("button", { name: "Recent actions", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Recent actions" });
+  const timeline = panel.getByLabel("Actions timeline");
   await expect(timeline).toContainText("perf.wav · C4");
   await expect(timeline).toContainText("perf.wav · Level");
   await expect(timeline).toContainText("perf.wav · Mute");
@@ -43,7 +43,13 @@ test("Performance timeline captures note, knob and mute, edits, and replays audi
   await expect(timeline).not.toContainText("perf.wav · Mute");
 
   // Replay: the captured note sounds again.
-  await timeline.getByRole("button", { name: "▶ Replay performance" }).click();
+  await timeline.getByRole("button", { name: "▶ Replay actions" }).click();
   await expect.poll(async () => page.evaluate(() => window.__soundthingTest!.rms()),
     { timeout: 8000, intervals: [50, 75, 100] }).toBeGreaterThan(0.01);
+  // Replay must not record itself into the same store (the old
+  // split-store bug polluted Recent events with replayed notes).
+  await page.waitForTimeout(4500);
+  await panel.getByLabel("Capture bars").selectOption("4");
+  await panel.getByRole("button", { name: "Refresh" }).click();
+  await expect(timeline.locator("li", { hasText: "perf.wav · C4" })).toHaveCount(1);
 });

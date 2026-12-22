@@ -126,10 +126,12 @@ export default function EffectCard({ id, name, outputIds, masterOutput, destinat
   </article>;
 }
 
-export function DelayCard({ settings, bpm, onChange, ...ports }: EffectCardPorts & {
+export function DelayCard({ settings, bpm, onChange, onTaps, ...ports }: EffectCardPorts & {
   settings: DelaySettings;
   bpm: number;
   onChange: (changes: Partial<DelaySettings>) => void;
+  /** Raise Taps past 1 to become a multi-tap delay. */
+  onTaps?: (taps: number) => void;
 }) {
   return <EffectCard {...ports} kind="delay" bypass={settings.bypass} gainDb={settings.outputGainDb} onGainChange={outputGainDb => onChange({ outputGainDb })} onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="delay-time">
@@ -148,6 +150,9 @@ export function DelayCard({ settings, bpm, onChange, ...ports }: EffectCardPorts
         display={`${settings.feedback}%`} onChange={(feedback) => onChange({ feedback })} />
       <CardKnob label="Mix" modulationParameter="mix" resetValue={defaultDelay.mix} min={0} max={100} step={1} value={settings.mix}
         display={`${settings.mix}%`} onChange={(mix) => onChange({ mix })} />
+      {onTaps && <CardKnob label="Taps" resetValue={1} min={1} max={8} step={1} value={1}
+        display="1" title="Delay heads — raise past 1 for multi-tap echoes"
+        onChange={(taps) => onTaps(Math.round(taps))} />}
       <EffectGainKnob />
     </EffectKnobs>
   </EffectCard>;

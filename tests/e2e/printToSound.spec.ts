@@ -22,12 +22,12 @@ test("Print to Sound captures processed output incl. effects into a new card", a
   await expect(card).toBeVisible();
   await card.getByLabel("Mode", { exact: true }).selectOption("loop");
 
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Distortion");
-  const distortion = page.getByRole("article", { name: "Distortion 1", exact: true });
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Drive");
+  const distortion = page.getByRole("article", { name: "Drive 1", exact: true });
   await expect(distortion).toBeVisible();
   const summary = card.locator("details.card-output summary[aria-label='Audio output']");
   await summary.press("Enter");
-  const checkbox = card.getByRole("checkbox", { name: "Distortion 1", exact: true });
+  const checkbox = card.getByRole("checkbox", { name: "Drive 1", exact: true });
   if (!(await checkbox.isChecked())) await checkbox.press("Space");
   await expect(checkbox).toBeChecked();
   await summary.press("Enter");

@@ -470,7 +470,7 @@ test("card collapse and drag lock remain independent of the other cards", async 
   const nodes = cards(page);
   const first = nodes.first();
   const second = nodes.nth(1);
-  const trim = (card: Locator) => card.getByRole("group", { name: "Selection boundaries" });
+  const trim = (card: Locator) => card.getByRole("group", { name: "Selection and playhead" });
   await first.getByRole("button", { name: "Collapse card", exact: true }).click();
   await expect(trim(first)).toBeHidden();
   await expect(trim(second)).toBeVisible();

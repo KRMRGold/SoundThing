@@ -136,7 +136,7 @@ export default function RecordingControl({ disabled, onRecorded, onError, onHist
       {onEvents && <button className="toolbar-button" type="button" onClick={event => {
         event.currentTarget.closest("details")!.open = false;
         onEvents();
-      }}>Recent events</button>}
+      }}>Recent actions</button>}
     </div>
   </details>;
 }

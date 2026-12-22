@@ -15,7 +15,7 @@ test("shuffler rearranges slices deterministically and sounds shuffled", async (
   const card = page.getByRole("article", { name: "steps.wav", exact: true });
   await expect(card).toBeVisible();
 
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Shuffler");
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Slicer");
   const shuffler = page.locator(".shuffler-card");
   await expect(shuffler).toBeVisible();
   const knobNames = await shuffler.locator(".effect-knobs input[type=range]")
@@ -24,7 +24,7 @@ test("shuffler rearranges slices deterministically and sounds shuffled", async (
 
   // 4 slices, chance 100, reverse 0, seed 7 -> pattern 4 4 3 4:
   // slice 4 (550 Hz) plays three of the four slots.
-  await shuffler.getByLabel("Shuffler division").selectOption("4");
+  await shuffler.getByLabel("Slicer division").selectOption("4");
   await shuffler.getByRole("slider", { name: "Chance", exact: true }).press("End");
   await shuffler.getByRole("slider", { name: "Reverse", exact: true }).press("Home");
   await expect(shuffler.getByLabel("Shuffle pattern")).toHaveText("4 4 3 4");
@@ -32,7 +32,7 @@ test("shuffler rearranges slices deterministically and sounds shuffled", async (
 
   const summary = card.locator("details.card-output summary[aria-label='Audio output']");
   await summary.press("Enter");
-  const checkbox = card.getByRole("checkbox", { name: "Shuffler 1", exact: true });
+  const checkbox = card.getByRole("checkbox", { name: "Slicer 1", exact: true });
   if (!(await checkbox.isChecked())) await checkbox.press("Space");
   await expect(checkbox).toBeChecked();
   await summary.press("Enter");

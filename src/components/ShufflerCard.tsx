@@ -2,17 +2,24 @@ import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from ".
 import CardKnob from "./CardKnob";
 import { defaultShuffler, shufflePattern, shufflerDivisions, type ShufflerSettings } from "../audio/shuffler";
 
-export default function ShufflerCard({ settings, onChange, ...ports }: EffectCardPorts & {
+export default function ShufflerCard({ settings, onChange, onMode, ...ports }: EffectCardPorts & {
   settings: ShufflerSettings;
   onChange: (changes: Partial<ShufflerSettings>) => void;
+  /** Switch Slicer to Stutter mode. */
+  onMode?: () => void;
 }) {
   const pattern = shufflePattern(settings);
   return <EffectCard {...ports} kind="shuffler" bypass={settings.bypass} gainDb={settings.outputGainDb}
     onGainChange={outputGainDb => onChange({ outputGainDb })}
     onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="resonator-top nodrag nopan nowheel">
+      {onMode && <label className="effect-option">Mode
+        <select aria-label="Slicer mode" value="shuffle" onChange={() => onMode()}>
+          <option value="shuffle">Shuffle</option><option value="stutter">Stutter</option>
+        </select>
+      </label>}
       <label className="effect-option">Division
-        <select aria-label="Shuffler division" value={settings.division}
+        <select aria-label="Slicer division" value={settings.division}
           onChange={(event) => onChange({ division: Number(event.currentTarget.value) as ShufflerSettings["division"] })}>
           {shufflerDivisions.map((division) => <option key={division} value={division}>{division} slices</option>)}
         </select>

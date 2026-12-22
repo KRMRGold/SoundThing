@@ -118,6 +118,7 @@ class EffectChannel implements MixerOutput {
   private readonly dry: GainNode;
   private readonly wet: GainNode;
   get limiterReduction() { return this.limiter?.reduction ?? 0; }
+  get effectType() { return this.settings?.type; }
   private settings?: EffectSettings;
   private formantLive = { vowel: 0, shift: 0 };
   private bpm?: number;
@@ -984,7 +985,20 @@ class CardMixer {
       this.destinations.set(soundId, outputs);
     }
     for (const { id, settings } of effects) {
-      const effect = this.effects.get(id);
+      let effect = this.effects.get(id);
+      // Consolidated-card mode switch (Slicer Shuffle/Stutter, Delay
+      // taps, Drive Clip/Fold) changes the settings type: rebuild the
+      // channel with the sibling engine and let syncConnections below
+      // rewire both directions.
+      if (effect && effect.effectType !== settings.type) {
+        for (const channel of [...this.channels.values(), ...this.effects.values()]) {
+          if (channel !== effect) this.disconnectRoute(channel, id);
+        }
+        this.disconnectAll(effect);
+        effect.dispose();
+        this.effects.delete(id);
+        effect = undefined;
+      }
       if (effect) effect.update(settings, bpm, readSource);
       else this.effects.set(id, new EffectChannel(this.context, settings, bpm, readSource, () => this.refreshModulation()));
     }

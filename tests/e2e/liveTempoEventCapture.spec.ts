@@ -46,7 +46,7 @@ test("BPM and Beat Offset apply live while dragging, one undo per drag", async (
   await expect(offsetKnob).toHaveValue("0");
 });
 
-test("Recent events captures played notes and pads into an editable Sequencer", async ({ page }) => {
+test("Recent actions captures played notes and pads into an editable Sequencer", async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto("/");
   await readyCanvas(page);
@@ -77,9 +77,9 @@ test("Recent events captures played notes and pads into an editable Sequencer", 
   await rack.getByRole("button", { name: /^Pad 2,/ }).click();
 
   await page.locator(".record-button").click();
-  await page.getByRole("button", { name: "Recent events", exact: true }).click();
-  const panel = page.getByRole("region", { name: "Recent events" });
-  await expect(panel).toContainText("4 events · 4 rows");
+  await page.getByRole("button", { name: "Recent actions", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Recent actions" });
+  await expect(panel).toContainText("4 notes/pads · 4 rows");
   await expect(panel).toContainText("keys.wav · C4");
   await expect(panel).toContainText("hits.wav · Pad 1");
   if (process.env.SOUNDTING_SCREENSHOT) {

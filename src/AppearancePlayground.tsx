@@ -108,11 +108,11 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-rack",name:"Drum rack",data:{color:"blue",rack:rack()}},
   {id:"preview-lfo",name:"LFO",data:{modulator:{...defaultLfo,bypass:true},modulationTargets:[{targetId:"preview-filter",parameter:"cutoff"}]}},
   {id:"preview-automation",name:"Automation",data:{modulator:{...defaultPattern,bypass:true}}},
-  {id:"preview-envelope",name:"Envelope",data:{modulator:{...defaultEnvelope,bypass:true},controlSourceId:"preview-rack",modulationTargets:[{targetId:"preview-filter",parameter:"cutoff"}]}},
+  {id:"preview-envelope",name:"Envelope follower",data:{modulator:{...defaultEnvelope,bypass:true},controlSourceId:"preview-rack",modulationTargets:[{targetId:"preview-filter",parameter:"cutoff"}]}},
   {id:"preview-reverb",name:"Reverb",data:{effect:defaultReverb}},
   {id:"preview-comb",name:"Comb",data:{effect:{...defaultFilter,type:"comb"}}},
   {id:"preview-formant",name:"Formant",data:{effect:{...defaultFilter,type:"formant"}}},
-  {id:"preview-distortion",name:"Distortion",data:{effect:defaultDistortion}},
+  {id:"preview-distortion",name:"Drive",data:{effect:defaultDistortion}},
   {id:"preview-compressor",name:"Compressor",data:{effect:defaultCompressor}},
   {id:"preview-limiter",name:"Limiter",data:{effect:defaultLimiter}},
   {id:"preview-eq",name:"EQ",data:{effect:{...defaultEq,bands:[{frequency:100,gainDb:5,q:0.7},{frequency:400,gainDb:-4,q:1.2},{frequency:1600,gainDb:6,q:1},{frequency:6400,gainDb:3,q:0.7}]}}},
@@ -120,23 +120,24 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-resonator",name:"Resonator",data:{effect:defaultResonator}},
   {id:"preview-tape",name:"Tape",data:{effect:defaultTape}},
   {id:"preview-synth",name:"Synth",data:{effect:defaultSynth}},
-  {id:"preview-shuffler",name:"Shuffler",data:{effect:defaultShuffler}},
+  {id:"preview-shuffler",name:"Slicer",data:{effect:defaultShuffler}},
   {id:"preview-granulator",name:"Granulator",data:{effect:defaultGranulator}},
-  {id:"preview-multitap",name:"Multitap",data:{effect:defaultMultitap}},
+  {id:"preview-multitap",name:"Delay (multi-tap)",data:{effect:defaultMultitap}},
   {id:"preview-bitcrush",name:"Bitcrush",data:{effect:defaultBitcrush}},
   {id:"preview-noisify",name:"Noisify",data:{effect:defaultNoisify}},
-  {id:"preview-noteEcho",name:"NoteEcho",data:{effect:defaultNoteEcho,noteOutputIds:["preview-instrument"]}},
-  {id:"preview-noteFx",name:"Arpeggiator",data:{effect:defaultNoteFx,noteOutputIds:["preview-instrument"]}},
+  {id:"preview-noteEcho",name:"Note Echo",data:{effect:defaultNoteEcho,noteOutputIds:["preview-instrument"]}},
+  {id:"preview-noteFx",name:"Note Player",data:{effect:defaultNoteFx,noteOutputIds:["preview-instrument"]}},
   {id:"preview-vocoder",name:"Vocoder",data:{effect:defaultVocoder}},
-  {id:"preview-spectral",name:"Spectral",data:{effect:defaultSpectral}},
-  {id:"preview-wavefolder",name:"Wavefolder",data:{effect:defaultWavefolder}},
-  {id:"preview-repeater",name:"Repeater",data:{effect:defaultRepeater}},
+  {id:"preview-spectral",name:"Spectral delay",data:{effect:defaultSpectral}},
+  {id:"preview-wavefolder",name:"Drive (Fold)",data:{effect:defaultWavefolder}},
+  {id:"preview-repeater",name:"Slicer (Stutter)",data:{effect:defaultRepeater}},
   {id:"preview-sync",name:"Synced sound",data:{loop:true,instrument:defaultInstrument,tempo:{originalBpm:120,sync:"off",quantize:"none",linkReferenceId:"preview-sample"}}},
   {id:"preview-blank",name:"Blank sound",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[]}},
   {id:"preview-sequencer",name:"Sequencer",data:{color:"amber",sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],sequencer:{length:16,rows:[
     {cardId:"preview-rack",steps:Array.from({length:16},(_,i)=>[0,4,7,10,13].includes(i)),euclid:{hits:5,rotation:0,probability:100,seed:1}},
     {cardId:"preview-instrument",steps:Array.from({length:16},(_,i)=>i%8===4)},
     {cardId:"preview-delay",steps:Array.from({length:16},(_,i)=>i%4===2),effect:{mode:"gate",parameter:"mix"}}]}}},
+  {id:"preview-crossfader",name:"Crossfader",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],crossfader:{a:["preview-sample"],b:["preview-rack"],position:35}}},
   {id:"preview-morph",name:"Morph",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],morph:{...defaultMorph,x:35,y:60,states:[{"preview-filter":{params:{cutoff:20}}},{"preview-filter":{params:{cutoff:85}}},null,null],original:{"preview-filter":{params:{cutoff:20}}}}}},
   {id:"preview-pattern",name:"Chain 1",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],pattern:{columns:[{cells:[{cardId:"preview-sample",beats:4},{cardId:"preview-rack",beats:2}],lengthBeats:6},{cells:[{cardId:"preview-instrument",beats:3},{cardId:null,beats:1}],lengthBeats:4}]}}}
 ];
@@ -378,10 +379,10 @@ function Playground() {
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-blank")}>Sound</button>
           <select className="toolbar-button" aria-label="Add effects or modulation" value=""
             onChange={event=>{const type=event.currentTarget.value;
-              const id={Filter:"preview-filter",EQ:"preview-eq",Delay:"preview-delay",Reverb:"preview-reverb",Ducker:"preview-ducker",Distortion:"preview-distortion",Compressor:"preview-compressor",Limiter:"preview-limiter",Resonator:"preview-resonator",Tape:"preview-tape",Synth:"preview-synth",Shuffler:"preview-shuffler",Granulator:"preview-granulator",Multitap:"preview-multitap",Bitcrush:"preview-bitcrush",Noisify:"preview-noisify",NoteEcho:"preview-noteEcho",Arpeggiator:"preview-noteFx",Vocoder:"preview-vocoder",Spectral:"preview-spectral",Wavefolder:"preview-wavefolder",Repeater:"preview-repeater"}[type];
+              const id={Filter:"preview-filter",EQ:"preview-eq",Delay:"preview-delay",Reverb:"preview-reverb",Ducker:"preview-ducker",Drive:"preview-distortion",Compressor:"preview-compressor",Limiter:"preview-limiter",Resonator:"preview-resonator",Tape:"preview-tape",Synth:"preview-synth",Slicer:"preview-shuffler",Granulator:"preview-granulator",Bitcrush:"preview-bitcrush",Noisify:"preview-noisify","Note Echo":"preview-noteEcho","Note Player":"preview-noteFx",Vocoder:"preview-vocoder","Spectral delay":"preview-spectral",Crossfader:"preview-crossfader",Morph:"preview-morph"}[type];
               if(id)addExample(id);}}>
             <option value="" disabled hidden>Effect</option>
-            {["Filter","EQ","Delay","Reverb","Ducker","Distortion","Compressor","Limiter","Resonator","Tape","Synth","Shuffler","Granulator","Multitap","Bitcrush","Noisify","NoteEcho","Arpeggiator","Vocoder","Spectral","Wavefolder","Repeater"].map(type=><option key={type} value={type}>{type}</option>)}
+            {["Filter","EQ","Delay","Reverb","Ducker","Drive","Compressor","Limiter","Resonator","Tape","Synth","Slicer","Granulator","Bitcrush","Noisify","Note Echo","Note Player","Vocoder","Spectral delay","Crossfader","Morph"].map(type=><option key={type} value={type}>{type}</option>)}
           </select>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-pattern")}>Chain</button>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-sequencer")}>Sequencer</button>
