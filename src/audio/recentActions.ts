@@ -31,6 +31,10 @@ export type RecentAction = {
   position?: number;
   muted?: boolean;
   sceneName?: string;
+  /** How hard it was played, 0..1 (MIDI/keyboard/piano). */
+  velocity?: number;
+  /** How long it was held, in beats, filled in on note-off. */
+  durationBeats?: number;
 };
 
 const maxEvents = 2048;
@@ -68,6 +72,18 @@ export function recentActions(): RecentAction[] {
 
 export function clearRecentActions() { events = []; }
 
+/** Note-off: stamp the held length onto the matching open note/pad. */
+export function finishRecentAction(cardId: string, played: { note?: number; pad?: number }, beat: number) {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
+    if (event.cardId !== cardId || event.durationBeats !== undefined) continue;
+    if (played.pad !== undefined ? event.pad !== played.pad : event.note !== played.note) continue;
+    const duration = beat - event.beat;
+    if (duration > 0) events[index] = { ...event, durationBeats: Math.min(16, duration) };
+    return;
+  }
+}
+
 export function deleteRecentAction(id: string) {
   events = events.filter((event) => event.id !== id);
 }
@@ -99,10 +115,12 @@ export type CapturedPattern = {
 };
 
 /**
- * Quantize the note/pad actions in the last `bars` bars (the current
- * bar is the last one) to 16th steps: one Sequencer row per
- * card+note/pad, steps where it was played. Velocity/duration are not
- * kept — steps are on/off, editable like any painted row.
+ * Place the note/pad actions in the last `bars` bars (the current
+ * bar is the last one) on 16th steps: one Sequencer row per
+ * card+note/pad. The raw feel is kept alongside the grid — per-step
+ * offset (fraction of a step, early/late), velocity and held length —
+ * and the Sequencer's Tightness dial scales offsets back to the grid
+ * without destroying them. Steps stay editable like any painted row.
  */
 export function actionsToSequencer(all: readonly RecentAction[], nowBeat: number, bars: number): CapturedPattern {
   const length = bars * 16;
@@ -122,8 +140,22 @@ export function actionsToSequencer(all: readonly RecentAction[], nowBeat: number
       };
       rows.set(key, row);
     }
-    const step = Math.round((event.beat - start) * 4) % length;
+    const exact = (event.beat - start) * 4;
+    const step = ((Math.round(exact) % length) + length) % length;
     row.steps[step] = true;
+    const offset = exact - Math.round(exact);
+    if (Math.abs(offset) > 0.01) {
+      row.offsets ??= Array.from({ length }, () => null);
+      row.offsets[step] = offset;
+    }
+    if (event.velocity !== undefined && event.velocity < 0.99) {
+      row.velocities ??= Array.from({ length }, () => null);
+      row.velocities[step] = Math.max(0.05, Math.min(1, event.velocity));
+    }
+    if (event.durationBeats !== undefined) {
+      row.durations ??= Array.from({ length }, () => null);
+      row.durations[step] = event.durationBeats;
+    }
   }
   return {
     settings: { rows: [...rows.values()].slice(0, maxSequencerRows), length },

@@ -6,7 +6,7 @@ import { normalizeCreationState } from "../audio/creationState";
 import { defaultBpm } from "../audio/tempo";
 import { defaultMasterLimiter } from "../audio/dynamics";
 import { defaultMasterEq } from "../audio/eq";
-import { eventActions, eventTriggers, type EventLink, type RoutingGraph } from "../audio/routing";
+import { eventActions, eventLinkKey, eventTriggers, normalizeEventLink, type EventLink, type RoutingGraph } from "../audio/routing";
 import { acceptsModulation, type ModulationRoute, type StoredModulator } from "../audio/modulation";
 
 export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined {
@@ -96,8 +96,8 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     for (const entry of data.eventOutputs ?? []) {
       if (!allIds.has(entry.targetId) || !eventTriggers.includes(entry.trigger)
         || !eventActions.includes(entry.action)) continue;
-      const link = { sourceId: id, ...entry };
-      const key = JSON.stringify(link);
+      const link = normalizeEventLink({ sourceId: id, ...entry });
+      const key = eventLinkKey(link);
       if (seenEventLinks.has(key)) continue;
       seenEventLinks.add(key);
       eventLinks.push(link);

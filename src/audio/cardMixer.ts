@@ -21,7 +21,7 @@ import { blendGains, type Crossfader } from "./crossfader";
 import { createSamplePitch } from "./samplePitch";
 import { defaultStereoWidth, type CardMix } from "./cardPresentation";
 
-type RouteConnection = { nodes: AudioNode[]; feedback: boolean };
+type RouteConnection = { nodes: AudioNode[]; feedback: boolean; gate?: GainNode };
 type MixerOutput = { send: GainNode; connections: Map<string, RouteConnection> };
 export type LiveMix = CardMix & { stretchSemitones?: number };
 type SoundChannel = MixerOutput & {
@@ -664,6 +664,60 @@ class CardMixer {
   private faders: ReadonlyMap<string, Crossfader> = new Map();
   private readonly previews = new Map<string, number>();
   private gains = new Map<string, number>();
+  // Send-gate owners: route key -> owner -> open(1)/closed(0). The
+  // route is open only when every owner leaves it open.
+  private readonly routeGates = new Map<string, Map<string, number>>();
+  private readonly levelTaps = new Map<string, { analyser: AnalyserNode; samples: Float32Array }>();
+
+  private routeGateLevel(sourceId: string, destination: string) {
+    const owners = this.routeGates.get(routeKey(sourceId, destination));
+    if (!owners?.size) return 1;
+    return Math.min(...owners.values());
+  }
+
+  /** Open/close one input into an effect (Send rows). value null
+   * releases this owner's claim, restoring the route. */
+  setRouteGate(owner: string, sourceId: string, destination: string, value: number | null) {
+    const key = routeKey(sourceId, destination);
+    let owners = this.routeGates.get(key);
+    if (value === null) {
+      owners?.delete(owner);
+      if (owners && !owners.size) this.routeGates.delete(key);
+    } else {
+      owners ??= new Map();
+      owners.set(owner, Math.max(0, Math.min(1, value)));
+      this.routeGates.set(key, owners);
+    }
+    const channel = this.channels.get(sourceId) ?? this.effects.get(sourceId);
+    const gate = channel?.connections.get(destination)?.gate;
+    gate?.gain.setTargetAtTime(this.routeGateLevel(sourceId, destination),
+      this.context.currentTime, 0.004);
+  }
+
+  clearRouteGates(owner: string) {
+    for (const [key, owners] of [...this.routeGates]) {
+      if (!owners.has(owner)) continue;
+      const [sourceId, destination] = JSON.parse(key) as [string, string];
+      this.setRouteGate(owner, sourceId, destination, null);
+    }
+  }
+
+  /** Live RMS level of a sound card's send (event level triggers). */
+  readSourceLevel(id: string) {
+    if (!this.soundIds.has(id)) return 0;
+    let tap = this.levelTaps.get(id);
+    if (!tap) {
+      const analyser = this.context.createAnalyser();
+      analyser.fftSize = 512;
+      this.channel(id).send.connect(analyser);
+      tap = { analyser, samples: new Float32Array(analyser.fftSize) };
+      this.levelTaps.set(id, tap);
+    }
+    tap.analyser.getFloatTimeDomainData(tap.samples as Float32Array<ArrayBuffer>);
+    let sum = 0;
+    for (const sample of tap.samples) sum += sample * sample;
+    return Math.sqrt(sum / tap.samples.length);
+  }
 
   private blend() {
     return blendGains(Array.from(this.faders, ([id, fader]) => {
@@ -722,9 +776,14 @@ class CardMixer {
     }
     const target = this.effects.get(destination);
     if (!target) return;
+    // Per-route send gate: Sequencer Send rows close one input into an
+    // effect without bypassing it, so tails already inside ring on.
+    const gate = this.context.createGain();
+    gate.gain.value = this.routeGateLevel(sourceId, destination);
+    channel.send.connect(gate);
     if (!feedback) {
-      channel.send.connect(target.input);
-      channel.connections.set(destination, { nodes: [], feedback: false });
+      gate.connect(target.input);
+      channel.connections.set(destination, { nodes: [gate], feedback: false, gate });
       return;
     }
     const gain = this.context.createGain();
@@ -743,9 +802,8 @@ class CardMixer {
     delay.delayTime.value = 0.001;
     // Clip first, then the capped gain: loop gain stays below 1 at any
     // level, so feedback always decays instead of latching.
-    channel.send.connect(clip).connect(dcBlock).connect(gain).connect(delay).connect(target.input);
-    channel.connections.set(destination, { nodes: [clip, dcBlock, gain, delay], feedback: true });
-    void sourceId;
+    gate.connect(clip).connect(dcBlock).connect(gain).connect(delay).connect(target.input);
+    channel.connections.set(destination, { nodes: [gate, clip, dcBlock, gain, delay], feedback: true, gate });
   }
 
   private disconnectRoute(channel: MixerOutput, destination: string) {
@@ -1139,4 +1197,14 @@ export function flushEffectTails() {
 export function resetCardMixer() {
   const context = Tone.getContext().rawContext as BaseAudioContext;
   mixers.get(context)?.update(new Set(), [], [], defaultBpm);
+}
+
+export function setRouteSendGate(owner: string, sourceId: string, destination: string, value: number | null) {
+  mixers.get(Tone.getContext().rawContext as BaseAudioContext)?.setRouteGate(owner, sourceId, destination, value);
+}
+export function clearRouteSendGates(owner: string) {
+  mixers.get(Tone.getContext().rawContext as BaseAudioContext)?.clearRouteGates(owner);
+}
+export function readCardLevel(id: string) {
+  return mixers.get(Tone.getContext().rawContext as BaseAudioContext)?.readSourceLevel(id) ?? 0;
 }

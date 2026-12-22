@@ -18,6 +18,7 @@ import {
 } from "../audio/sequencer";
 import EuclidControls from "./EuclidControls";
 import DjSyncStrip from "./DjSyncStrip";
+import TimingControls from "./TimingControls";
 import { PadRecordControl } from "./LoopCaptureControl";
 
 const noPeaks: number[] = [];
@@ -558,6 +559,8 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
               : updateRackEuclid(rack.sequence, index, {}), index) })} />
         <DjSyncStrip sync={rack.sequence?.djSync} onNudge={onDjNudge} onBend={onDjBend}
           onChange={(djSync) => onChange({ ...rack, sequence: { ...(rack.sequence ?? emptyRackSequence()), djSync } })} />
+        <TimingControls timing={rack.sequence?.timing}
+          onChange={(timing) => onChange({ ...rack, sequence: { ...(rack.sequence ?? emptyRackSequence()), timing } })} />
         <div className="step-grid" role="group" aria-label={`Sequence steps for pad ${index + 1}`}>
           {(rack.sequence ?? emptyRackSequence()).steps.map((pads, step) => (
             <button key={step} type="button"

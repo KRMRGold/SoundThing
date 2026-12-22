@@ -11,7 +11,7 @@ import type { EffectSettings } from "./routing";
 import type { EffectRowMode } from "./sequencer";
 export type { EffectRowMode };
 export const effectRowModeLabels: Record<EffectRowMode, string> = {
-  gate: "Gate", toggle: "Toggle", lock: "Lock",
+  gate: "Gate", toggle: "Toggle", lock: "Lock", send: "Send",
 };
 
 /** The parameter a Lock row drives first: Mix where the effect has one. */

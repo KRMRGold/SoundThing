@@ -9,8 +9,8 @@ import {
   euclideanSteps, isEuclidean, normalizeEuclidean, type EuclideanSettings,
 } from "./euclidean";
 export type { EuclideanSettings };
-export type EffectRowMode = "gate" | "toggle" | "lock";
-export const effectRowModes: readonly EffectRowMode[] = ["gate", "toggle", "lock"];
+export type EffectRowMode = "gate" | "toggle" | "lock" | "send";
+export const effectRowModes: readonly EffectRowMode[] = ["gate", "toggle", "lock", "send"];
 export type { DjSync };
 
 export const stepLengths = [4, 8, 12, 16, 24, 32, 48, 64] as const;
@@ -25,6 +25,7 @@ export type RackSequence = {
   /** Euclidean generator settings per pad, kept for re-fill/live tweak. */
   euclid?: Record<number, EuclideanSettings>;
   groove?: GrooveSettings;
+  timing?: TimingSettings;
 };
 
 /**
@@ -40,7 +41,40 @@ export type SequencerEffectRow = {
   parameter?: ParameterId;
   lockValue?: number;
   locks?: (number | null)[];
+  /** Send mode: only this input card feeds the effect on on-steps;
+   * off-steps close that one input, so tails already inside ring on.
+   * Absent = every input is gated together. */
+  sendSourceId?: string;
 };
+
+/** Timing feel for recorded steps. Tightness 0 = as played (raw
+ * offsets/groove kept), 100 = straight grid. Swing 0..75 delays odd
+ * 16ths by that percent of a step. Original offsets are never
+ * rewritten — both are playback-only, so the feel is reversible. */
+export type TimingSettings = { tightness: number; swing: number };
+export const defaultTiming: TimingSettings = { tightness: 0, swing: 0 };
+export function normalizeTiming(value: unknown): TimingSettings | undefined {
+  if (!isRecord(value)) return undefined;
+  const tightness = typeof value.tightness === "number" && Number.isFinite(value.tightness)
+    ? Math.max(0, Math.min(100, Math.round(value.tightness))) : 0;
+  const swing = typeof value.swing === "number" && Number.isFinite(value.swing)
+    ? Math.max(0, Math.min(75, Math.round(value.swing))) : 0;
+  return tightness || swing ? { tightness, swing } : undefined;
+}
+export function isTiming(value: unknown): value is TimingSettings {
+  return isRecord(value)
+    && typeof value.tightness === "number" && value.tightness >= 0 && value.tightness <= 100
+    && typeof value.swing === "number" && value.swing >= 0 && value.swing <= 75;
+}
+/** Milliseconds a step plays after its grid time: raw offset (fraction
+ * of a step) scaled by tightness, plus swing on odd 16ths. */
+export function timingStepDelayMs(timing: TimingSettings | undefined, step: number,
+  rawOffset: number, bpm: number): number {
+  const stepMs = stepSeconds(bpm) * 1000;
+  const kept = rawOffset * (1 - (timing?.tightness ?? 0) / 100);
+  const swing = step % 2 === 1 ? (timing?.swing ?? 0) / 100 : 0;
+  return (kept + swing) * stepMs;
+}
 
 /** Extracted groove: per-step timing offsets (fraction of a step,
  * -0.45..0.45; positive = late) scaled by amount (0 = straight grid,
@@ -56,6 +90,11 @@ export type SequencerRow = {
   steps: boolean[];
   /** Per-step velocity 0..1 from groove extraction (null = full). */
   velocities?: (number | null)[];
+  /** Per-step raw timing offset, fraction of a step (-0.5..0.5,
+   * positive = played late), from captured playing. */
+  offsets?: (number | null)[];
+  /** Per-step held length in beats from captured playing. */
+  durations?: (number | null)[];
   muted?: boolean;
   /** Captured-event rows: trigger this MIDI note (instrument/Synth/
    * Resonator) or this pad (drum rack) instead of root/groove. */
@@ -71,6 +110,7 @@ export type SequencerSettings = {
   length: number;
   djSync?: DjSync;
   groove?: GrooveSettings;
+  timing?: TimingSettings;
 };
 
 const grooveOffset = (value: unknown): number =>
@@ -131,11 +171,12 @@ export function normalizeRackSequence(value: unknown): RackSequence | undefined 
   const djSync = normalizeDjSync(value.djSync);
   const euclid = normalizeRackEuclid(value.euclid, length);
   const groove = normalizeGroove(value.groove, length);
+  const timing = normalizeTiming(value.timing);
   // An empty groove is no groove (unless DJ sync is armed on it, or a
   // non-default length was chosen — that choice must survive painting
   // every step off).
-  return steps.some((pads) => pads.length) || djSync || euclid || groove || length !== defaultStepLength
-    ? { length, steps, ...(djSync && { djSync }), ...(euclid && { euclid }), ...(groove && { groove }) } : undefined;
+  return steps.some((pads) => pads.length) || djSync || euclid || groove || timing || length !== defaultStepLength
+    ? { length, steps, ...(djSync && { djSync }), ...(euclid && { euclid }), ...(groove && { groove }), ...(timing && { timing }) } : undefined;
 }
 
 function normalizeRackEuclid(value: unknown, length: number): Record<number, EuclideanSettings> | undefined {
@@ -174,7 +215,7 @@ export function toggleRackStep(sequence: RackSequence | undefined, step: number,
   if (step < 0 || step >= current.length || pad < 0) return sequence;
   const steps = current.steps.map((pads, index) => index !== step ? pads
     : pads.includes(pad) ? pads.filter((entry) => entry !== pad) : [...pads, pad].sort((a, b) => a - b));
-  return normalizeRackSequence({ length: current.length, steps, djSync: current.djSync, euclid: current.euclid, groove: current.groove });
+  return normalizeRackSequence({ length: current.length, steps, djSync: current.djSync, euclid: current.euclid, groove: current.groove, timing: current.timing });
 }
 
 export function resizeRackSequence(sequence: RackSequence | undefined, length: number): RackSequence | undefined {
@@ -183,7 +224,7 @@ export function resizeRackSequence(sequence: RackSequence | undefined, length: n
   const steps = Array.from({ length: next }, (_, step) => current.steps[step % current.length] ?? []);
   const groove = current.groove && normalizeGroove({ ...current.groove,
     offsets: Array.from({ length: next }, (_, step) => current.groove!.offsets[step % current.length] ?? 0) }, next);
-  return normalizeRackSequence({ length: next, steps, djSync: current.djSync, euclid: current.euclid, groove });
+  return normalizeRackSequence({ length: next, steps, djSync: current.djSync, euclid: current.euclid, groove, timing: current.timing });
 }
 
 /** Pad slots swapped (pad move): the groove follows the sounds. */
@@ -198,6 +239,7 @@ export function swapRackSequencePads(sequence: RackSequence | undefined, from: n
     djSync: sequence.djSync,
     euclid,
     groove: sequence.groove,
+    timing: sequence.timing,
   });
 }
 
@@ -212,8 +254,11 @@ export function normalizeSequencerEffectRow(value: unknown, length: number): Seq
   const lockValue = lockPosition(value.lockValue);
   const rawLocks = Array.isArray(value.locks) ? value.locks : [];
   const locks = Array.from({ length }, (_, step) => lockPosition(rawLocks[step]));
+  const sendSourceId = typeof value.sendSourceId === "string" && value.sendSourceId
+    ? value.sendSourceId : undefined;
   return {
     mode,
+    ...(mode === "send" && sendSourceId && { sendSourceId }),
     ...(parameter && { parameter }),
     ...(lockValue !== null && lockValue !== 75 && { lockValue }),
     ...(locks.some((lock) => lock !== null) && { locks }),
@@ -226,6 +271,8 @@ export function isSequencerEffectRow(value: unknown, length: number): value is S
     && (typeof value.parameter !== "string" || !Object.hasOwn(parameterRegistry, value.parameter))) return false;
   if (value.lockValue !== undefined
     && (typeof value.lockValue !== "number" || !(value.lockValue >= 0 && value.lockValue <= 100))) return false;
+  if (value.sendSourceId !== undefined
+    && (typeof value.sendSourceId !== "string" || !value.sendSourceId)) return false;
   return value.locks === undefined || (Array.isArray(value.locks) && value.locks.length === length
     && value.locks.every((lock) => lock === null
       || (typeof lock === "number" && lock >= 0 && lock <= 100)));
@@ -245,10 +292,24 @@ export function normalizeSequencerSettings(value: unknown): SequencerSettings {
       ? row.pad : undefined;
     const velocities = Array.isArray(row.velocities)
       ? Array.from({ length }, (_, step) => stepVelocity((row.velocities as unknown[])[step])) : undefined;
+    const offsets = Array.isArray(row.offsets)
+      ? Array.from({ length }, (_, step) => {
+          const raw = (row.offsets as unknown[])[step];
+          return typeof raw === "number" && Number.isFinite(raw)
+            ? Math.max(-0.5, Math.min(0.5, raw)) : null;
+        }) : undefined;
+    const durations = Array.isArray(row.durations)
+      ? Array.from({ length }, (_, step) => {
+          const raw = (row.durations as unknown[])[step];
+          return typeof raw === "number" && Number.isFinite(raw) && raw > 0
+            ? Math.min(16, raw) : null;
+        }) : undefined;
     return [{
       cardId: row.cardId,
       steps: Array.from({ length }, (_, step) => rawSteps[step] === true),
       ...(velocities?.some((velocity) => velocity !== null) && { velocities }),
+      ...(offsets?.some((offset) => offset !== null && offset !== 0) && { offsets }),
+      ...(durations?.some((duration) => duration !== null) && { durations }),
       ...(row.muted === true && { muted: true }),
       ...(note !== undefined && pad === undefined && { note }),
       ...(pad !== undefined && { pad }),
@@ -258,7 +319,8 @@ export function normalizeSequencerSettings(value: unknown): SequencerSettings {
   }).slice(0, maxSequencerRows);
   const djSync = normalizeDjSync(value.djSync);
   const groove = normalizeGroove(value.groove, length);
-  return { rows, length, ...(djSync && { djSync }), ...(groove && { groove }) };
+  const timing = normalizeTiming(value.timing);
+  return { rows, length, ...(djSync && { djSync }), ...(groove && { groove }), ...(timing && { timing }) };
 }
 
 export function isSequencerSettings(value: unknown): value is SequencerSettings {
@@ -267,6 +329,7 @@ export function isSequencerSettings(value: unknown): value is SequencerSettings 
   if (value.rows.length > maxSequencerRows) return false;
   if (value.djSync !== undefined && !isDjSync(value.djSync)) return false;
   if (value.groove !== undefined && !isGroove(value.groove, value.length as number)) return false;
+  if (value.timing !== undefined && !isTiming(value.timing)) return false;
   return value.rows.every((row) => isRecord(row)
     && typeof row.cardId === "string" && row.cardId.length > 0
     && Array.isArray(row.steps) && row.steps.length === value.length
@@ -278,6 +341,12 @@ export function isSequencerSettings(value: unknown): value is SequencerSettings 
     && (row.velocities === undefined || (Array.isArray(row.velocities) && row.velocities.length === value.length
       && row.velocities.every((velocity) => velocity === null
         || (typeof velocity === "number" && velocity >= 0.05 && velocity <= 1))))
+    && (row.offsets === undefined || (Array.isArray(row.offsets) && row.offsets.length === value.length
+      && row.offsets.every((offset) => offset === null
+        || (typeof offset === "number" && offset >= -0.5 && offset <= 0.5))))
+    && (row.durations === undefined || (Array.isArray(row.durations) && row.durations.length === value.length
+      && row.durations.every((duration) => duration === null
+        || (typeof duration === "number" && duration > 0 && duration <= 16))))
     && (row.effect === undefined || isSequencerEffectRow(row.effect, value.length as number))
     && (row.euclid === undefined || isEuclidean(row.euclid, value.length as number)));
 }
@@ -336,6 +405,10 @@ export function resizeSequencer(settings: SequencerSettings, length: number): Se
       steps: Array.from({ length: next }, (_, step) => row.steps[step % settings.length] ?? false),
       ...(row.velocities && { velocities: Array.from({ length: next }, (_, step) =>
         row.velocities![step % settings.length] ?? null) }),
+      ...(row.offsets && { offsets: Array.from({ length: next }, (_, step) =>
+        row.offsets![step % settings.length] ?? null) }),
+      ...(row.durations && { durations: Array.from({ length: next }, (_, step) =>
+        row.durations![step % settings.length] ?? null) }),
       ...(row.effect && { effect: normalizeSequencerEffectRow({
         ...row.effect,
         locks: Array.from({ length: next }, (_, step) => row.effect?.locks?.[step % settings.length] ?? null),

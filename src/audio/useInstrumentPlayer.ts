@@ -91,7 +91,8 @@ function sameTargetShape(previous: PlayTarget, next: PlayTarget) {
 }
 
 export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message: string) => void,
-  onPlayed?: (cardId: string, played: { note?: number; pad?: number }) => void) {
+  onPlayed?: (cardId: string, played: { note?: number; pad?: number; velocity?: number }) => void,
+  onReleased?: (cardId: string, played: { note?: number; pad?: number }) => void) {
   // Primary receiver first, then every instrument/rack reachable through
   // note wires. Each keeps its own voice bank and audio routing.
   const targets = useRef<PlayTarget[]>([]);
@@ -144,9 +145,13 @@ export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message:
     if (!press) return;
     if (presses?.length === 0) held.current.delete(key);
     press.released = true;
+    for (const entry of targets.current) {
+      const padIndex = padForMidiNote(press.note);
+      onReleased?.(entry.id, "rack" in entry ? { pad: padIndex } : { note: press.note });
+    }
     for (const release of press.releases) release();
     for (const entry of targets.current) updateNoteInput(entry.id, { held: heldNotes(held.current) });
-  }, []);
+  }, [onReleased]);
 
   const noteOn = useCallback((key: string, note: number, velocity: number, keyboard: boolean) => {
     const current = targets.current;
@@ -157,7 +162,7 @@ export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message:
       || (padIndex >= 0 && padIndex < rackPadCount(entry.rack)));
     if (!playable.length) return;
     // Retrospective event capture: what the player played, per card.
-    for (const entry of playable) onPlayed?.(entry.id, "rack" in entry ? { pad: padIndex } : { note });
+    for (const entry of playable) onPlayed?.(entry.id, "rack" in entry ? { pad: padIndex, velocity } : { note, velocity });
     const running = isAudioEngineRunning();
     if (!running && !keyboard && !navigator.userActivation?.hasBeenActive) return;
     const previousGeneration = generation.current;

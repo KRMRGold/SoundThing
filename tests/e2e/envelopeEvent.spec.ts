@@ -90,7 +90,7 @@ test("loop-end event wire toggles another card each cycle", async ({ page }) => 
   await clock.getByLabel("Event output for clock.wav").click();
   const menu = page.getByRole("menu", { name: "Connect", exact: true });
   await menu.getByLabel("Search connections").fill("toggle on loop");
-  await menu.getByRole("menuitemcheckbox", { name: /target\.wav · toggle on loop end/ }).click();
+  await menu.getByRole("menuitemcheckbox", { name: "target.wav · toggle on loop end", exact: true }).click();
   await page.keyboard.press("Escape");
   await expect(page.locator(".event-wire")).toHaveCount(1);
 

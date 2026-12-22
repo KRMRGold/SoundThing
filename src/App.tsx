@@ -94,10 +94,10 @@ import { reverseSectionAutomation, shiftSectionAutomation } from "./audio/sectio
 import { extractLayerDifference, maxOverdubs, renderOverdub, type OverdubMode, type OverdubSource } from "./audio/overdub";
 import { allLoopMidiActions, loopMidiActions, midiTriggerKey, recordMidiActions, type LoopMidiAction, type MidiTrigger } from "./audio/loopMidi";
 import { defaultBlankLoop, type BlankLoopSettings } from "./audio/loopRecordingSettings";
-import { setResonatorNotes, synthNote } from "./audio/cardMixer";
+import { clearRouteSendGates, readCardLevel, setResonatorNotes, setRouteSendGate, synthNote } from "./audio/cardMixer";
 import { cardColorHex, cardColors, defaultStereoWidth, maxSamplePitch, maxStereoWidth, normalizeColorGroups, type CardColor, type CardMix, type ColorGroups, type KnobBookmarks } from "./audio/cardPresentation";
 import CardHeading, { CardIdentity } from "./components/CardHeading";
-import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, eventTriggers, noteLinkTargets, routingEffects, signalOutputs,
+import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, eventLinkKey, eventTriggerLabel, normalizeEventLink, noteLinkTargets, routingEffects, signalOutputs,
   type EffectSettings, type EventLink, type RoutingGraph, type StoredEffect } from "./audio/routing";
 import { acceptsModulation, defaultEnvelope, defaultLfo, defaultPattern, modulationRouteKey, modulationTargetKey, parameterRegistry,
   type ModulationTarget, type ModulatorSettings, type ParameterId, type StoredModulator } from "./audio/modulation";
@@ -118,7 +118,7 @@ import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
 import DjSyncStrip from "./components/DjSyncStrip";
 import SequencerCard from "./components/SequencerCard";
-import { grooveStepDelayMs, normalizeSequencerSettings, stepSeconds, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
+import { normalizeSequencerSettings, stepSeconds, timingStepDelayMs, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
 import { extractGroove } from "./audio/groove";
 import { analyzeSound, type SoundFeatures } from "./audio/similarSounds";
 import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer";
@@ -180,7 +180,7 @@ import MixHistoryPanel, { captureMix } from "./components/MixHistoryPanel";
 import { mixHistory } from "./audio/mixHistory";
 import EventHistoryPanel from "./components/EventHistoryPanel";
 import SnapshotPanel from "./components/SnapshotPanel";
-import { actionsToSequencer, clearRecentActions, deleteRecentAction, recentActions,
+import { actionsToSequencer, clearRecentActions, deleteRecentAction, finishRecentAction, recentActions,
   recentActionsWindow, recordRecentAction, shiftRecentAction } from "./audio/recentActions";
 import { delayToMultitap, driveToClip, driveToFold, migrateConsolidatedNames,
   multitapToDelay, slicerToShuffle, slicerToStutter } from "./audio/effectConsolidation";
@@ -236,7 +236,7 @@ function changedPlayback(current: PlaybackSettings, next: PlaybackSettings): Par
 export type SynthHeldChange = { note: number; on: boolean; velocity?: number; capture?: boolean };
 export const instrumentRouting = createContext<{ armedId: string | null; receiverId?: string; midiInput: boolean;
   resonatorHeld: ReadonlyMap<string, readonly number[]>; setResonatorHeld: (id: string, notes: number[], captureNotes?: number[]) => void;
-  captureEvent: (cardId: string, played: { note?: number; pad?: number }) => void;
+  captureEvent: (cardId: string, played: { note?: number; pad?: number; velocity?: number }) => void;
   synthHeld: ReadonlyMap<string, readonly number[]>;
   setSynthHeld: (id: string, notes: number[], changed: SynthHeldChange) => void;
   // A sound card's own piano keys also play whatever its note wires
@@ -1399,13 +1399,17 @@ function Canvas() {
   // filters note/pad kinds, replay plays the whole timeline.
   const actionsReplay = useRef<{ timers: number[]; cleanups: (() => void)[] }>({ timers: [], cleanups: [] });
   const suppressActionCapture = useRef(false);
-  const captureEvent = useCallback((cardId: string, played: { note?: number; pad?: number }) => {
+  const captureEvent = useCallback((cardId: string, played: { note?: number; pad?: number; velocity?: number }) => {
     if (suppressActionCapture.current) return;
     const beat = masterBeatPhase().beat;
     const name = nodesRef.current.find((node) => node.id === cardId)?.data.sourceName ?? "Card";
     recordRecentAction({ kind: played.pad !== undefined ? "pad" : "note", cardId, beat,
       label: played.pad !== undefined ? `${name} · Pad ${played.pad + 1}` : `${name} · ${noteName(played.note ?? 60)}`,
       ...played });
+  }, []);
+  const captureEventOff = useCallback((cardId: string, played: { note?: number; pad?: number }) => {
+    if (suppressActionCapture.current) return;
+    finishRecentAction(cardId, played, masterBeatPhase().beat);
   }, []);
   const [resonatorHeld, setResonatorHeldState] = useState<ReadonlyMap<string, readonly number[]>>(new Map());
   const setResonatorHeld = useCallback((id: string, notes: number[], captureNotes?: number[]) => {
@@ -1415,11 +1419,12 @@ function Canvas() {
   }, [captureEvent]);
   const [synthHeld, setSynthHeldState] = useState<ReadonlyMap<string, readonly number[]>>(new Map());
   const setSynthHeld = useCallback((id: string, notes: number[], changed: SynthHeldChange) => {
-    if (changed.on && changed.capture !== false) captureEvent(id, { note: changed.note });
+    if (changed.on && changed.capture !== false) captureEvent(id, { note: changed.note, velocity: changed.velocity ?? 0.9 });
+    if (!changed.on) captureEventOff(id, { note: changed.note });
     setSynthHeldState((current) => new Map(current).set(id, notes));
     if (changed.on) void resumeAudioEngine().then(() => synthNote(id, changed.note, changed.velocity ?? 0.9, true)).catch(() => {});
     else synthNote(id, changed.note, 0, false);
-  }, [captureEvent]);
+  }, [captureEvent, captureEventOff]);
   // Sound one note on a Synth/Resonator card; returns its release.
   const fireEffectNote = useCallback((id: string, kind: "synth" | "resonator", note: number, velocity: number) => {
     if (kind === "synth") {
@@ -1861,7 +1866,7 @@ function Canvas() {
     void fitView({ nodes: selected.map((node) => ({ id: node.id })), padding: 0.15, maxZoom: 1.6, duration: 220 });
   }, [fitView]);
 
-  const { onMidiNote, onMidiPitchBend, releaseAll, setTarget, setTargets, padPage } = useInstrumentPlayer(operationInProgress, setMessage, captureEvent);
+  const { onMidiNote, onMidiPitchBend, releaseAll, setTarget, setTargets, padPage } = useInstrumentPlayer(operationInProgress, setMessage, captureEvent, captureEventOff);
   const [learning, setLearning] = useState<{ id: string; action: LoopMidiAction } | null>(null);
   const learningRef = useRef<typeof learning>(null);
   const cancelMidiLearning = useCallback((id?: string) => {
@@ -2034,7 +2039,8 @@ function Canvas() {
     const target = nodesRef.current.find(({ id }) => id === targetId);
     if (!target) return [];
     if (target.data.effect || target.data.modulator) return ["bypass", "randomize"];
-    if (target.data.pattern || target.data.sequencer || target.data.sourceId) {
+    if (target.data.pattern) return ["play", "stop", "toggle", "randomize", "advance"];
+    if (target.data.sequencer || target.data.sourceId) {
       return ["play", "stop", "toggle", "randomize"];
     }
     return [];
@@ -2044,21 +2050,22 @@ function Canvas() {
     const source = cards.find(({ id }) => id === link.sourceId);
     if (!source?.data.sourceId || source.data.rack || source.data.pattern || source.data.sequencer) return false;
     if (!eventActionsFor(link.targetId).includes(link.action)) return false;
+    const normalized = normalizeEventLink(link);
     return !(source.data.eventOutputs ?? []).some((entry) =>
-      entry.targetId === link.targetId && entry.trigger === link.trigger && entry.action === link.action);
+      eventLinkKey({ sourceId: link.sourceId, ...entry }) === eventLinkKey(normalized));
   }, [eventActionsFor]);
   const addEventLink = useCallback((link: EventLink) => {
     if (operationInProgress.current || !validEventLink(link)) return;
+    const { sourceId: _sourceId, ...entry } = normalizeEventLink(link);
     editNodes((current) => current.map((node) => node.id === link.sourceId
-      ? { ...node, data: { ...node.data, eventOutputs: [...(node.data.eventOutputs ?? []),
-          { targetId: link.targetId, trigger: link.trigger, action: link.action }] } } : node));
+      ? { ...node, data: { ...node.data, eventOutputs: [...(node.data.eventOutputs ?? []), entry] } } : node));
   }, [editNodes, validEventLink]);
   const removeEventLink = useCallback((link: EventLink) => {
     if (operationInProgress.current) return;
     editNodes((current) => current.map((node) => {
       if (node.id !== link.sourceId) return node;
       const eventOutputs = (node.data.eventOutputs ?? []).filter((entry) =>
-        !(entry.targetId === link.targetId && entry.trigger === link.trigger && entry.action === link.action));
+        eventLinkKey({ sourceId: link.sourceId, ...entry }) !== eventLinkKey(normalizeEventLink(link)));
       return { ...node, data: { ...node.data, eventOutputs: eventOutputs.length ? eventOutputs : undefined } };
     }));
   }, [editNodes]);
@@ -2206,7 +2213,7 @@ function Canvas() {
     for (const { sourceId, targetId } of routing?.noteLinks ?? []) addWire("note", sourceId, targetId);
     for (const link of routing?.eventLinks ?? []) {
       addWire("event", link.sourceId, link.targetId,
-        new Set([`${link.action} on ${link.trigger === "loop" ? "loop end" : "halfway"}`]));
+        new Set([`${link.action} on ${eventTriggerLabel(link)}`]));
     }
     for (const { sourceId, targetId, parameter } of routing?.modulations ?? []) {
       addWire("modulation", sourceId, targetId, new Set([parameterRegistry[parameter].label]));
@@ -2557,6 +2564,7 @@ function Canvas() {
     segmentIndex: number;
     startedAt?: number;
     nextAt: number;
+    step?: () => void;
   };
   type PatternRun = { columns: PatternColumnRun[] };
   const patternRuns = useRef(new Map<string, PatternRun>());
@@ -2789,6 +2797,7 @@ function Canvas() {
         columnRun.segmentIndex = (columnRun.segmentIndex + 1) % segments.length;
         columnRun.timer = window.setTimeout(step, Math.max(0, columnRun.nextAt - performance.now()));
       };
+      columnRun.step = step;
       step();
     });
   }, [play, setNodes, stopPattern, triggerPatternEntry]);
@@ -2843,7 +2852,7 @@ function Canvas() {
   // drift-corrected timer chains like Pattern columns. Step voices
   // release at the next step (step gate); live playing is untouched.
   type StepRun = { timer?: number; step: number; nextAt: number; releases: (() => void)[]; owner?: string;
-    effectToggles?: Map<number, boolean> };
+    effectToggles?: Map<number, boolean>; timers?: number[]; held?: (() => void)[] };
   const rackRuns = useRef(new Map<string, StepRun>());
   const sequencerRuns = useRef(new Map<string, StepRun>());
 
@@ -2863,6 +2872,7 @@ function Canvas() {
     rackRuns.current.delete(id);
     childRuns.current.delete(id);
     window.clearTimeout(run.timer);
+    for (const timer of run.timers ?? []) window.clearTimeout(timer);
     for (const release of run.releases) { try { release(); } catch { /* voice gone */ } }
     setSequenceState(id, false, undefined);
   }, [setSequenceState]);
@@ -2898,7 +2908,9 @@ function Canvas() {
       setSequenceState(id, true, step);
       run.step = step + 1;
       run.nextAt += stepSeconds(masterBpmRef.current) * 1000;
-      const delay = grooveStepDelayMs(sequence.groove, run.step % sequence.length, masterBpmRef.current);
+      const nextStep = run.step % sequence.length;
+      const grooveOffset = (sequence.groove?.offsets[nextStep] ?? 0) * (sequence.groove?.amount ?? 0);
+      const delay = timingStepDelayMs(sequence.timing, nextStep, grooveOffset, masterBpmRef.current);
       run.timer = window.setTimeout(tick, Math.max(0, run.nextAt + delay - performance.now()));
     };
     tick();
@@ -2910,12 +2922,14 @@ function Canvas() {
       sequencerRuns.current.delete(id);
       childRuns.current.delete(id);
       window.clearTimeout(run.timer);
-      for (const release of run.releases) { try { release(); } catch { /* voice gone */ } }
+      for (const timer of run.timers ?? []) window.clearTimeout(timer);
+      for (const release of [...run.releases, ...(run.held ?? [])]) { try { release(); } catch { /* voice gone */ } }
     }
     for (const [rackId, rackRun] of [...rackRuns.current]) {
       if (rackRun.owner === id) stopRackSequence(rackId);
     }
     setEffectOverrides(id, null); // effect rows hand the card back as saved
+    clearRouteSendGates(id); // Send rows reopen their inputs
     if (run) setSequenceState(id, false, undefined);
   }, [setEffectOverrides, setSequenceState, stopRackSequence]);
 
@@ -2931,6 +2945,13 @@ function Canvas() {
         midiEffectToggles.current.set(source, next);
         setEffectOverrides(source, new Map([[cardId, { ...base, bypass: next }]]));
         return undefined;
+      }
+      if (row.effect.mode === "send") {
+        const sources = row.effect.sendSourceId ? [row.effect.sendSourceId]
+          : nodesRef.current.filter((entry) => entry.data.outputEffectIds?.includes(cardId))
+            .map((entry) => entry.id);
+        for (const sourceId of sources) setRouteSendGate(source, sourceId, cardId, 1);
+        return () => { for (const sourceId of sources) setRouteSendGate(source, sourceId, cardId, null); };
       }
       const settings = row.effect.mode === "lock"
         ? applyEffectLock(base, row.effect.parameter ?? defaultEffectParameter(base),
@@ -3002,38 +3023,98 @@ function Canvas() {
       for (const release of run.releases) { try { release(); } catch { /* voice gone */ } }
       run.releases = [];
       const step = run.step % settings.length;
+      const gridAt = run.nextAt;
+      const bpm = masterBpmRef.current;
+      const grooveOffset = (settings.groove?.offsets[step] ?? 0) * (settings.groove?.amount ?? 0);
+      // Per-row feel: captured raw offset (or groove) scaled by
+      // Tightness, odd 16ths swung. Rows fire at grid + their delay;
+      // the tick itself is scheduled at the earliest row delay so
+      // early-played notes can sound before the grid.
+      const rowDelay = (row: SequencerRow) => timingStepDelayMs(settings.timing, step,
+        row.offsets?.[step] ?? grooveOffset, bpm);
       const overrides = new Map<string, EffectSettings>();
+      const applyOverrides = () => setEffectOverrides(id, overrides);
+      let overridesPending = false;
       settings.rows.forEach((row, rowIndex) => {
-        if (row.muted) return;
-        if (!row.effect) {
-          if (!row.steps[step]) return;
-          const release = triggerSequencerTarget(id, row.cardId, row,
-            row.velocities?.[step] ?? 1);
-          if (release) run.releases.push(release);
+        if (row.muted) {
+          if (row.effect?.mode === "send") {
+            const sources = row.effect.sendSourceId ? [row.effect.sendSourceId]
+              : nodesRef.current.filter((entry) => entry.data.outputEffectIds?.includes(row.cardId))
+                .map((entry) => entry.id);
+            for (const sourceId of sources) setRouteSendGate(id, sourceId, row.cardId, null);
+          }
           return;
         }
-        const base = nodesRef.current.find((entry) => entry.id === row.cardId)?.data.effect;
-        if (!base) return;
-        if (row.effect.mode === "gate") {
-          overrides.set(row.cardId, { ...base, bypass: !row.steps[step] });
-        } else if (row.effect.mode === "toggle") {
-          run.effectToggles ??= new Map();
-          if (row.steps[step]) {
-            run.effectToggles.set(rowIndex, !(run.effectToggles.get(rowIndex) ?? base.bypass));
+        const fire = () => {
+          if (sequencerRuns.current.get(id) !== run) return;
+          if (!row.effect) {
+            if (!row.steps[step]) return;
+            const release = triggerSequencerTarget(id, row.cardId, row,
+              row.velocities?.[step] ?? 1);
+            if (!release) return;
+            const duration = row.durations?.[step];
+            if (duration) {
+              run.held ??= [];
+              run.held.push(release);
+              run.timers ??= [];
+              run.timers.push(window.setTimeout(() => {
+                try { release(); } catch { /* voice gone */ }
+                run.held = run.held?.filter((entry) => entry !== release);
+              }, duration * 60_000 / masterBpmRef.current));
+            } else run.releases.push(release);
+            return;
           }
-          const bypass = run.effectToggles.get(rowIndex);
-          if (bypass !== undefined) overrides.set(row.cardId, { ...base, bypass });
-        } else if (row.steps[step]) {
-          overrides.set(row.cardId, applyEffectLock(base,
-            row.effect.parameter ?? defaultEffectParameter(base),
-            row.effect.locks?.[step] ?? row.effect.lockValue ?? 75));
+          const base = nodesRef.current.find((entry) => entry.id === row.cardId)?.data.effect;
+          if (!base) return;
+          if (row.effect.mode === "send") {
+            // Send gate: only the chosen input (or every input) feeds
+            // the effect on on-steps; closing it never bypasses the
+            // effect, so delay/reverb tails already inside ring on.
+            const sources = row.effect.sendSourceId ? [row.effect.sendSourceId]
+              : nodesRef.current.filter((entry) => entry.data.outputEffectIds?.includes(row.cardId))
+                .map((entry) => entry.id);
+            for (const sourceId of sources) {
+              setRouteSendGate(id, sourceId, row.cardId, row.steps[step] ? 1 : 0);
+            }
+            if (row.steps[step] && base.bypass) {
+              overrides.set(row.cardId, { ...base, bypass: false });
+              applyOverrides();
+            }
+            return;
+          }
+          if (row.effect.mode === "gate") {
+            overrides.set(row.cardId, { ...base, bypass: !row.steps[step] });
+          } else if (row.effect.mode === "toggle") {
+            run.effectToggles ??= new Map();
+            if (row.steps[step]) {
+              run.effectToggles.set(rowIndex, !(run.effectToggles.get(rowIndex) ?? base.bypass));
+            }
+            const bypass = run.effectToggles.get(rowIndex);
+            if (bypass !== undefined) overrides.set(row.cardId, { ...base, bypass });
+          } else if (row.steps[step]) {
+            overrides.set(row.cardId, applyEffectLock(base,
+              row.effect.parameter ?? defaultEffectParameter(base),
+              row.effect.locks?.[step] ?? row.effect.lockValue ?? 75));
+          }
+          applyOverrides();
+        };
+        const wait = gridAt + rowDelay(row) - performance.now();
+        if (wait <= 1) fire();
+        else {
+          overridesPending = overridesPending || Boolean(row.effect);
+          run.timers ??= [];
+          run.timers.push(window.setTimeout(fire, wait));
         }
       });
-      setEffectOverrides(id, overrides);
+      if (!overridesPending) applyOverrides();
       setSequenceState(id, true, step);
       run.step = step + 1;
-      run.nextAt += stepSeconds(masterBpmRef.current) * 1000;
-      const delay = grooveStepDelayMs(settings.groove, run.step % settings.length, masterBpmRef.current);
+      run.nextAt += stepSeconds(bpm) * 1000;
+      const nextStep = run.step % settings.length;
+      const nextGroove = (settings.groove?.offsets[nextStep] ?? 0) * (settings.groove?.amount ?? 0);
+      const delays = settings.rows.filter((row) => !row.muted).map((row) =>
+        timingStepDelayMs(settings.timing, nextStep, row.offsets?.[nextStep] ?? nextGroove, bpm));
+      const delay = delays.length ? Math.min(...delays) : 0;
       run.timer = window.setTimeout(tick, Math.max(0, run.nextAt + delay - performance.now()));
     };
     tick();
@@ -3206,6 +3287,17 @@ function Canvas() {
       }));
       return;
     }
+    if (link.action === "advance" && data.pattern) {
+      const run = patternRuns.current.get(link.targetId);
+      if (!run) { void playPattern(link.targetId); return; }
+      // Chain advance: every lane jumps to its next segment now.
+      for (const column of run.columns) {
+        window.clearTimeout(column.timer);
+        column.nextAt = performance.now();
+        column.step?.();
+      }
+      return;
+    }
     const playing = data.pattern || data.sequencer ? data.playing || data.sequencePlaying : data.playing;
     const shouldPlay = link.action === "play" || (link.action === "toggle" && !playing);
     if (data.pattern) { if (shouldPlay) void playPattern(link.targetId); else stopPattern(link.targetId); }
@@ -3219,6 +3311,8 @@ function Canvas() {
     }
   }, [play, playPattern, playRackSequence, playSequencer, setNodes, stop, stopPattern, stopRackSequence, stopSequencer]);
   const eventPhases = useRef(new Map<string, number>());
+  const eventLoopCounts = useRef(new Map<string, number>());
+  const eventLevels = useRef(new Map<string, number>());
   useEffect(() => {
     const timer = window.setInterval(() => {
       for (const node of nodesRef.current) {
@@ -3226,6 +3320,8 @@ function Canvas() {
         if (!outputs?.length || !node.data.sourceId || node.data.rack) continue;
         if (!node.data.playing || node.data.paused || !node.data.loop) {
           eventPhases.current.delete(node.id);
+          eventLoopCounts.current.delete(node.id);
+          eventLevels.current.delete(node.id);
           continue;
         }
         const position = getSoundThingPlayhead(node.id);
@@ -3236,12 +3332,30 @@ function Canvas() {
         eventPhases.current.set(node.id, phase);
         if (previous === undefined) continue;
         const wrapped = previous > 0.8 && phase < 0.2;
-        const crossedHalfway = previous < 0.5 && phase >= 0.5 && phase - previous < 0.25;
-        if (!wrapped && !crossedHalfway) continue;
+        if (wrapped) eventLoopCounts.current.set(node.id,
+          (eventLoopCounts.current.get(node.id) ?? 0) + 1);
+        const loops = eventLoopCounts.current.get(node.id) ?? 0;
+        const crossed = (at: number) => previous < at && phase >= at && phase - previous < 0.25;
+        // Level trigger: rising edge through the threshold, with
+        // hysteresis so a hovering level does not machine-gun.
+        let level = 0;
+        let previousLevel = 0;
+        if (outputs.some((entry) => entry.trigger === "level")) {
+          level = readCardLevel(node.id);
+          previousLevel = eventLevels.current.get(node.id) ?? 0;
+          eventLevels.current.set(node.id, level);
+        }
         for (const entry of outputs) {
-          if ((entry.trigger === "loop" && wrapped) || (entry.trigger === "halfway" && crossedHalfway)) {
-            runEventAction({ sourceId: node.id, ...entry });
-          }
+          const every = entry.every ?? 1;
+          // every-N: loop/marker/halfway fire on the Nth loop's pass;
+          // level fires whenever, gated to Nth-loop windows.
+          const inWindow = every <= 1 || (loops + 1) % every === 0;
+          const fired = entry.trigger === "loop" ? wrapped && (every <= 1 || loops % every === 0)
+            : entry.trigger === "halfway" ? crossed(0.5) && inWindow
+            : entry.trigger === "marker" ? crossed(entry.marker ?? 0.25) && inWindow
+            : previousLevel < (entry.threshold ?? 0.5) * 0.8
+              && level >= (entry.threshold ?? 0.5) && inWindow;
+          if (fired) runEventAction({ sourceId: node.id, ...entry });
         }
       }
     }, 33);
@@ -3843,7 +3957,8 @@ function Canvas() {
     for (const target of effectTargets) {
       const key = `${target.id}:${note.note}`;
       if (note.type === "on") {
-        if (target.id === primaryId) captureEvent(target.id, { note: note.note });
+        if (target.id === primaryId && note.type === "on") captureEvent(target.id, { note: note.note, velocity: note.velocity });
+        if (target.id === primaryId && note.type !== "on") captureEventOff(target.id, { note: note.note });
         void resumeAudioEngine().catch(() => {});
         const cleanups = scheduleNoteChain(target.echo, target.fx, note.note, note.velocity,
           (atNote, velocity) => fireEffectNote(target.id, target.kind, atNote, velocity));
@@ -3870,7 +3985,7 @@ function Canvas() {
       sequencerMidiReleases.current.get(note.note)?.();
       sequencerMidiReleases.current.delete(note.note);
     }
-  }, [armedId, receiverId, onMidiNote, triggerSequencerTarget, captureEvent, effectNoteTargets, fireEffectNote, scheduleNoteChain]);
+  }, [armedId, receiverId, onMidiNote, triggerSequencerTarget, captureEvent, captureEventOff, effectNoteTargets, fireEffectNote, scheduleNoteChain]);
   const midi = useMidiInput(onSequencerMidiNote, releaseAll, onLoopMidi, onMidiPitchBend, onMidiControlChange);
   // Computer keys play an armed resonator/synth like an armed
   // instrument (E F T G Y H U J K = D#4..C5); WASD stays canvas pan.
@@ -3891,7 +4006,7 @@ function Canvas() {
       void resumeAudioEngine().catch(() => {});
       const note = 63 + index;
       for (const target of effectTargets) {
-        if (target.id === primaryId) captureEvent(target.id, { note });
+        if (target.id === primaryId) captureEvent(target.id, { note, velocity: 0.9 });
         const cleanups = scheduleNoteChain(target.echo, target.fx, note, 0.9,
           (atNote, velocity) => fireEffectNote(target.id, target.kind, atNote, velocity));
         const key = `${event.code}:${target.id}`;
@@ -3909,7 +4024,7 @@ function Canvas() {
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
-  }, [armedId, receiverId, nodes, captureEvent, effectNoteTargets, fireEffectNote, scheduleNoteChain]);
+  }, [armedId, receiverId, nodes, captureEvent, captureEventOff, effectNoteTargets, fireEffectNote, scheduleNoteChain]);
   const midiAvailable = Boolean(midi.input);
   const activeArmedId = armed?.id ?? (nodes.some((node) => node.id === armedId
     && (node.data.sequencer || node.data.effect?.type === "resonator" || node.data.effect?.type === "synth"
@@ -4786,7 +4901,7 @@ function Canvas() {
       await resumeAudioEngine();
       const current = nodesRef.current.find((entry) => entry.id === id)?.data;
       if (current?.rack === rack && !operationInProgress.current) {
-        captureEvent(id, { pad: index });
+        captureEvent(id, { pad: index, velocity: 1 });
         return triggerDrumPad({ ...current, id, rack }, index, 1);
       }
     } catch (error) {
@@ -5203,10 +5318,10 @@ function Canvas() {
     for (const event of timeline) {
       timers.push(window.setTimeout(() => {
         if (event.kind === "note" && event.cardId && event.note !== undefined) {
-          const cleanup = firePlayableNote(event.cardId, event.note, 0.9);
+          const cleanup = firePlayableNote(event.cardId, event.note, event.velocity ?? 0.9);
           if (cleanup) {
             cleanups.push(cleanup);
-            timers.push(window.setTimeout(cleanup, Math.min(900, msPerBeat)));
+            timers.push(window.setTimeout(cleanup, event.durationBeats ? event.durationBeats * msPerBeat : Math.min(900, msPerBeat)));
           }
         } else if (event.kind === "pad" && event.cardId && event.pad !== undefined) {
           void playPad(event.cardId, event.pad);
@@ -7227,13 +7342,21 @@ function Canvas() {
                   const targetId = isOut ? other.id : self.id;
                   const existing = new Set((nodes.find((node) => node.id === sourceId)?.data.eventOutputs ?? [])
                     .filter((entry) => entry.targetId === targetId)
-                    .map((entry) => `${entry.trigger}:${entry.action}`));
-                  for (const trigger of eventTriggers) {
+                    .map((entry) => eventLinkKey({ sourceId, ...entry })));
+                  // Trigger variants: plain, marker at 25/75%, level,
+                  // and every-2/4-loops versions of loop end.
+                  const variants: Pick<EventLink, "trigger" | "marker" | "every" | "threshold">[] = [
+                    { trigger: "loop" }, { trigger: "halfway" },
+                    { trigger: "marker", marker: 0.25 }, { trigger: "marker", marker: 0.75 },
+                    { trigger: "level", threshold: 0.3 }, { trigger: "level", threshold: 0.6 },
+                    { trigger: "loop", every: 2 }, { trigger: "loop", every: 4 },
+                  ];
+                  for (const variant of variants) {
                     for (const action of eventActionsFor(targetId)) {
-                      const connected = existing.has(`${trigger}:${action}`);
-                      const link: EventLink = { sourceId, targetId, trigger, action };
-                      entries.push({ key: `${other.id}:event:${trigger}:${action}`,
-                        label: `${other.data.sourceName} · ${action} on ${trigger === "loop" ? "loop end" : "halfway"}`,
+                      const link: EventLink = { sourceId, targetId, action, ...variant };
+                      const connected = existing.has(eventLinkKey(normalizeEventLink(link)));
+                      entries.push({ key: `${other.id}:event:${eventLinkKey(link)}`,
+                        label: `${other.data.sourceName} · ${action} on ${eventTriggerLabel(link)}`,
                         group, connected,
                         run: () => { if (connected) removeEventLink(link); else addEventLink(link); } });
                     }

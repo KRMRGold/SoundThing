@@ -132,20 +132,53 @@ export type ControlRoute = { sourceId: string; targetId: string };
 // Resonator / NoteEcho): playing the source plays every reachable
 // target with the same notes.
 export type NoteLink = { sourceId: string; targetId: string };
-// Playback event wires: when the source loop wraps (loop) or crosses
-// its region halfway point (halfway), the target card does the action.
-// Playable targets play/stop/toggle/randomize; effect/modulator
-// targets toggle bypass or randomize.
-export const eventTriggers = ["loop", "halfway"] as const;
-export const eventActions = ["play", "stop", "toggle", "bypass", "randomize"] as const;
+// Playback event wires: when the source loop wraps (loop), crosses
+// its region halfway point (halfway) or a user marker (marker, phase
+// 0..1), or its level crosses a threshold (level), the target card
+// does the action — optionally only every Nth loop (every).
+// Playable targets play/stop/toggle/randomize; Chains also advance
+// to their next segment; effect/modulator targets toggle bypass or
+// randomize.
+export const eventTriggers = ["loop", "halfway", "marker", "level"] as const;
+export const eventActions = ["play", "stop", "toggle", "bypass", "randomize", "advance"] as const;
 export type EventLink = {
   sourceId: string;
   targetId: string;
   trigger: typeof eventTriggers[number];
   action: typeof eventActions[number];
+  /** Marker phase 0..1 (trigger "marker"). */
+  marker?: number;
+  /** Fire only every Nth loop (2..16); absent = every loop. */
+  every?: number;
+  /** Level threshold 0..1 RMS (trigger "level"). */
+  threshold?: number;
 };
 export function eventLinkKey(link: EventLink) {
-  return JSON.stringify([link.sourceId, link.targetId, link.trigger, link.action]);
+  return JSON.stringify([link.sourceId, link.targetId, link.trigger, link.action,
+    link.marker ?? null, link.every ?? null, link.threshold ?? null]);
+}
+/** True when the link uses event-wires v2 fields (format 91). */
+export function eventLinkIsV2(link: EventLink) {
+  return link.trigger === "marker" || link.trigger === "level" || link.action === "advance"
+    || link.marker !== undefined || link.every !== undefined || link.threshold !== undefined;
+}
+export function eventTriggerLabel(link: Pick<EventLink, "trigger" | "marker" | "every" | "threshold">) {
+  const base = link.trigger === "loop" ? "loop end"
+    : link.trigger === "halfway" ? "halfway"
+    : link.trigger === "marker" ? `marker ${Math.round((link.marker ?? 0.25) * 100)}%`
+    : `level > ${Math.round((link.threshold ?? 0.5) * 100)}%`;
+  return link.every && link.every > 1 ? `${base}, every ${link.every} loops` : base;
+}
+export function normalizeEventLink(link: EventLink): EventLink {
+  return {
+    sourceId: link.sourceId, targetId: link.targetId,
+    trigger: link.trigger, action: link.action,
+    ...(link.trigger === "marker" && { marker: Math.max(0.01, Math.min(0.99, link.marker ?? 0.25)) }),
+    ...(link.every !== undefined && link.every > 1
+      && { every: Math.max(2, Math.min(16, Math.round(link.every))) }),
+    ...(link.trigger === "level"
+      && { threshold: Math.max(0.02, Math.min(0.98, link.threshold ?? 0.5)) }),
+  };
 }
 export type RoutingGraph = {
   filters: StoredFilter[];
@@ -437,6 +470,9 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
       || (!cardIds.has(entry.targetId) && !effectIds.has(entry.targetId)
         && !(modulators ?? []).some(({ id }) => id === entry.targetId))
       || !eventTriggers.includes(entry.trigger) || !eventActions.includes(entry.action)
+      || (entry.marker !== undefined && !(typeof entry.marker === "number" && entry.marker > 0 && entry.marker < 1))
+      || (entry.every !== undefined && !(Number.isInteger(entry.every) && entry.every >= 2 && entry.every <= 16))
+      || (entry.threshold !== undefined && !(typeof entry.threshold === "number" && entry.threshold > 0 && entry.threshold < 1))
       || seenEventLinks.has(eventLinkKey(entry))) {
       throw new Error("This project has an invalid event connection.");
     }

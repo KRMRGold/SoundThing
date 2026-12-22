@@ -13,6 +13,7 @@ import { cardAudioType, carriesAudio } from "./audioDrop";
 import CardHeading, { CardIdentity } from "./CardHeading";
 import { patternSourcesContext } from "./PatternCard";
 import DjSyncStrip from "./DjSyncStrip";
+import TimingControls from "./TimingControls";
 import EuclidControls from "./EuclidControls";
 import { midiNoteName } from "../audio/noteInputFeedback";
 
@@ -105,6 +106,8 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
 
       <DjSyncStrip sync={settings.djSync} onNudge={onDjNudge} onBend={onDjBend}
         onChange={(djSync) => onChange({ ...settings, djSync })} />
+      <TimingControls timing={settings.timing}
+        onChange={(timing) => onChange({ ...settings, timing })} />
       {settings.groove && <div className="groove-strip nodrag nopan nowheel" aria-label="Extracted groove">
         <span title="Timing offsets extracted from audio: bars right of center play late, left early">
           Groove{settings.groove.name ? ` · ${settings.groove.name}` : ""}</span>
@@ -151,13 +154,24 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
               {effectRow && (
                 <span className="sequencer-effect-controls">
                   <select aria-label={`${label} effect mode`} value={effectRow.mode}
-                    title="Gate: effect on only on steps · Toggle: step flips bypass · Lock: step sets a parameter"
+                    title="Gate: effect on only on steps · Toggle: step flips bypass · Lock: step sets a parameter · Send: only the chosen input feeds the effect on steps, tails ring on"
                     onChange={(event) => onChange(updateSequencerEffectRow(settings, rowIndex,
                       { mode: event.currentTarget.value as EffectRowMode, parameter: lockParameter }))}>
                     {effectRowModes.map((mode) => (
                       <option key={mode} value={mode}>{effectRowModeLabels[mode]}</option>
                     ))}
                   </select>
+                  {effectRow.mode === "send" && (
+                    <select aria-label={`${label} send input`} value={effectRow.sendSourceId ?? ""}
+                      title="Which input feeds this effect on on-steps (wire that card into the effect; keep its Master send for the dry sound). Tails ring past off-steps."
+                      onChange={(event) => onChange(updateSequencerEffectRow(settings, rowIndex,
+                        { sendSourceId: event.currentTarget.value || undefined }))}>
+                      <option value="">All inputs</option>
+                      {sources.filter((entry) => entry.id !== row.cardId).map((entry) => (
+                        <option key={entry.id} value={entry.id}>{entry.kind} · {entry.name}</option>
+                      ))}
+                    </select>
+                  )}
                   {effectRow.mode === "lock" && lockParameter && (<>
                     <select aria-label={`${label} lock parameter`} value={lockParameter}
                       onChange={(event) => onChange(updateSequencerEffectRow(settings, rowIndex,
@@ -192,8 +206,9 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                       ? `${label} · step ${step + 1} · ${lockParameter ? parameterRegistry[lockParameter].label : "Lock"} ${lock}% · click-drag to paint`
                       : `${label} · step ${step + 1}${row.velocities?.[step] != null
                         ? ` · velocity ${Math.round(row.velocities[step]! * 100)}%` : ""}${
-                        settings.groove?.offsets[step]
-                          ? ` · ${settings.groove.offsets[step] > 0 ? "late" : "early"}` : ""} · click-drag to paint`}
+                        row.offsets?.[step]
+                          ? ` · played ${row.offsets[step]! > 0 ? "late" : "early"}` : ""}${
+                        row.durations?.[step] ? ` · held ${row.durations[step]!.toFixed(2)} beats` : ""} · click-drag to paint`}
                     onPointerDown={(event) => {
                       if (event.button !== 0) return;
                       const next = !on;
@@ -232,8 +247,10 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
 
       <p className="pattern-hint nodrag nopan nowheel">
         Rows run on their steps at the master BPM: a rack row restarts its groove,
-        a sound row plays its root note, an effect row gates, toggles, or locks
-        its effect (Lock paints the slider value per step). Euclid Fill spreads
+        a sound row plays its root note, an effect row gates, toggles, locks,
+        or sends one input into its effect (Send lets tails ring past off-steps;
+        Lock paints the slider value per step). Timing Tightness/Swing shape
+        recorded feel without rewriting it. Euclid Fill spreads
         hits evenly over the steps; Prob thins them by Seed, repeatably.
         Arm for MIDI — note 36 is row 1.
       </p>

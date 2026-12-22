@@ -53,7 +53,7 @@ export default function EventHistoryPanel({ actions, nowBeat, names, close, refr
           {row.steps.map((on, step) => <i key={step} className={on ? "on" : step % 4 === 0 ? "beat" : undefined} />)}
         </span>
       </div>)}
-      <p>Quantized to 16ths at the master BPM. The Sequencer rows stay editable — paint steps, mute, resize.</p>
+      <p>Placed on 16ths at the master BPM, raw feel kept: early/late offsets, velocity and held length ride along — dial Tightness/Swing on the Sequencer to straighten or swing it. Rows stay editable.</p>
     </div> : <p>Play some notes or pads, then Refresh — the last minute is remembered here.</p>}
     <div className="performance-timeline" aria-label="Actions timeline">
       <header>
@@ -69,7 +69,10 @@ export default function EventHistoryPanel({ actions, nowBeat, names, close, refr
         {timeline.map((event) => <li key={event.id}>
           <span className="performance-beat">bar {Math.floor(event.beat / 4) + 1} · {(event.beat % 4).toFixed(2)}</span>
           <span className="performance-kind">{event.kind}</span>
-          <span className="performance-label">{event.label}</span>
+          <span className="performance-label">{event.label}
+            {event.velocity !== undefined && event.velocity < 0.99
+              ? ` · vel ${Math.round(event.velocity * 100)}%` : ""}
+            {event.durationBeats !== undefined ? ` · ${event.durationBeats.toFixed(2)} beats` : ""}</span>
           <button className="toolbar-button" aria-label={`Shift ${event.label} earlier`}
             title="Move one 16th earlier" onClick={() => onShift(event.id, -1)}>◀</button>
           <button className="toolbar-button" aria-label={`Shift ${event.label} later`}
