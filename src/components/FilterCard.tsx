@@ -69,14 +69,6 @@ function CombControls({ settings, onChange }: { settings: CombSettings; onChange
   const available = useSyncExternalStore(subscribeCombAvailability, isCombAvailable);
   return <>
     {!available && <small role="status">Comb unavailable; passing dry audio.</small>}
-    <div className="effect-option nodrag nopan nowheel">
-      <label>Mode <select aria-label="Comb mode" value={settings.mode} onChange={e=>onChange({...settings,mode:e.target.value as CombSettings["mode"]})}>
-        <option value="feedback">Resonant</option><option value="feedforward">Feed-forward</option>
-      </select></label>
-      <label>Polarity <select aria-label="Comb polarity" value={settings.polarity} onChange={e=>onChange({...settings,polarity:e.target.value==="1"?1:-1})}>
-        <option value={1}>Positive</option><option value={-1}>Negative</option>
-      </select></label>
-    </div>
     <EffectKnobs>
       <CardKnob label="Frequency" modulationParameter="combFrequency" min={0} max={Math.log10(200)} step={0.001} resetValue={Math.log10(defaultComb.frequency/20)}
         value={Math.log10(settings.frequency/20)} display={Math.round(settings.frequency)+" Hz"} onChange={value=>onChange({...settings,frequency:Math.max(20,Math.min(4000,Math.round(20*10**value)))})}/>
@@ -93,10 +85,6 @@ function CombControls({ settings, onChange }: { settings: CombSettings; onChange
 function FormantControls({ settings, onChange }: { settings: FormantSettings; onChange: (s: FormantSettings) => void }) {
   const label = (v: number) => Number.isInteger(v) ? vowelNames[v] : vowelNames[Math.floor(v)]+" → "+vowelNames[Math.ceil(v)];
   return <>
-    <label className="effect-option nodrag nopan nowheel">Vowel <select aria-label="Formant vowel" value={Number.isInteger(settings.vowel)?settings.vowel:""} onChange={e=>onChange({...settings,vowel:Number(e.target.value)})}>
-      {!Number.isInteger(settings.vowel)&&<option value="" disabled>Blend</option>}
-      {vowelNames.map((name,i)=><option key={name} value={i}>{name}</option>)}
-    </select></label>
     <EffectKnobs>
       <CardKnob label="Vowel morph" modulationParameter="vowel" min={0} max={4} step={0.01} resetValue={0} value={settings.vowel} display={label} onChange={vowel=>onChange({...settings,vowel})}/>
       <CardKnob label="Shift" modulationParameter="formantShift" min={-12} max={12} step={0.1} resetValue={0} value={settings.shift} display={v=>v.toFixed(1)+" st"} onChange={shift=>onChange({...settings,shift})}/>
@@ -113,12 +101,23 @@ export default function FilterCard({ settings, onChange, ...ports }: EffectCardP
 }) {
   const frequency = `${settings.cutoff.toLocaleString()} Hz`;
   return <EffectCard {...ports} kind="filter" bypass={settings.bypass} gainDb={settings.outputGainDb} onGainChange={outputGainDb => onChange({ outputGainDb })} onBypass={() => onChange({ bypass: !settings.bypass })}>
-    <label className="effect-option nodrag nopan nowheel">Type
+    <div className="effect-option filter-type-row nodrag nopan nowheel"><label>Type
       <select aria-label="Filter type" title={hints[settings.type]} value={settings.type} onChange={(event) =>
         onChange({ type: event.target.value as FilterSettings["type"] })}>
         {filterTypes.map((type) => <option key={type} value={type}>{labels[type]}</option>)}
       </select>
     </label>
+    {settings.type === "comb" && <><label>Mode <select aria-label="Comb mode" value={(settings.comb ?? defaultComb).mode} onChange={e=>onChange({comb:{...(settings.comb ?? defaultComb),mode:e.target.value as CombSettings["mode"]}})}>
+        <option value="feedback">Resonant</option><option value="feedforward">Feed-forward</option>
+      </select></label>
+      <label>Polarity <select aria-label="Comb polarity" value={(settings.comb ?? defaultComb).polarity} onChange={e=>onChange({comb:{...(settings.comb ?? defaultComb),polarity:e.target.value==="1"?1:-1}})}>
+        <option value={1}>Positive</option><option value={-1}>Negative</option>
+      </select></label></>}
+    {settings.type === "formant" && <label>Vowel <select aria-label="Formant vowel" value={Number.isInteger((settings.formant ?? defaultFormant).vowel)?(settings.formant ?? defaultFormant).vowel:""} onChange={e=>onChange({formant:{...(settings.formant ?? defaultFormant),vowel:Number(e.target.value)}})}>
+      {!Number.isInteger((settings.formant ?? defaultFormant).vowel)&&<option value="" disabled>Blend</option>}
+      {vowelNames.map((name,i)=><option key={name} value={i}>{name}</option>)}
+    </select></label>}
+    </div>
     {settings.type === "comb" ? <CombControls settings={settings.comb ?? defaultComb} onChange={comb=>onChange({comb})}/> : settings.type === "formant" ? <FormantControls settings={settings.formant ?? defaultFormant} onChange={formant=>onChange({formant})}/> : <EffectKnobs>
       <CardKnob label="Cutoff" modulationParameter="cutoff" resetValue={Math.log10(defaultFilter.cutoff / minCutoff)} min={0} max={3} step={0.001} value={Math.log10(settings.cutoff / minCutoff)}
         display={frequency} onChange={(value) => onChange({ cutoff: Math.min(maxCutoff, Math.round(minCutoff * 10 ** value)) })} />
@@ -128,7 +127,6 @@ export default function FilterCard({ settings, onChange, ...ports }: EffectCardP
         value={settings.gainDb ?? 0} display={value => `${value > 0 ? "+" : ""}${value} dB`} onChange={gainDb => onChange({ gainDb })} />}
       <EffectGainKnob />
     </EffectKnobs>}
-    {(settings.type === "comb" || settings.type === "formant") && ports.modulationInput && <small className="effect-option">Cutoff/resonance mappings are inactive in this mode; comb/formant controls can be modulated.</small>}
     <FilterResponse settings={settings} />
   </EffectCard>;
 }

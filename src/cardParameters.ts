@@ -8,6 +8,8 @@ import { parameterPosition } from "./audio/performanceControls";
 import type { MorphCardState, MorphState } from "./audio/morph";
 
 export function parameterTarget(data?: SoundThingData) {
+  if (data?.morph) return "morph" as const;
+  if (data?.device) return "device" as const;
   if (data?.effect) return effectParameterTarget(data.effect);
   if (data?.modulator?.type === "lfo") return "modulator" as const;
   if (data?.sourceId) return "sound" as const;
@@ -48,6 +50,14 @@ export function applyParameterPositionToData(data: SoundThingData, parameter: Pa
       ? spec.min * (spec.max / spec.min) ** (at / 100)
       : spec.min + (spec.max - spec.min) * at / 100;
   };
+  if (data.morph && (parameter === "morphX" || parameter === "morphY")) {
+    return { ...data, morph: { ...data.morph, [parameter === "morphX" ? "x" : "y"]: at } };
+  }
+  if (data.device && /^macro[1-4]$/.test(parameter)) {
+    const index = Number(parameter.slice(5)) - 1;
+    return { ...data, device: { ...data.device,
+      macros: data.device.macros.map((macro, i) => i === index ? { ...macro, value: at } : macro) } };
+  }
   if (data.effect) return { ...data, effect: applyEffectParameter(data.effect, parameter, at) };
   if (data.modulator?.type === "lfo") {
     return { ...data, modulator: parameter === "lfoRate"
@@ -82,6 +92,8 @@ export function currentParameterPosition(data: SoundThingData, parameter: MacroP
   if (/^macro[1-4]$/.test(parameter)) {
     return data.device?.macros[Number(parameter.slice(5)) - 1]?.value ?? 50;
   }
+  if (parameter === "morphX") return data.morph?.x ?? 50;
+  if (parameter === "morphY") return data.morph?.y ?? 50;
   const param = parameter as ParameterId;
   const pos = (value: number | undefined) => value === undefined || !Number.isFinite(value)
     ? 50 : parameterPosition(param, value) * 100;
@@ -158,10 +170,10 @@ export function macroRangeFor(current: number, value: number): { min: number; ma
 // --- Preset morph capture / apply ---
 
 /** A card can join a morph capture when it exposes continuous knob
- * positions or mutable steps. Morph/Crossfader/Device/Chain cards and
+ * positions, Device macros, or mutable steps. Morph/Crossfader/Chain and
  * pattern/envelope modulators have neither and are skipped. */
 export function morphCaptureCard(data: SoundThingData): MorphCardState | undefined {
-  if (data.morph || data.crossfader || data.device || data.pattern) return undefined;
+  if (data.morph || data.crossfader || data.pattern) return undefined;
   const params: MorphCardState["params"] = {};
   for (const parameter of availableTargetParameters(data)) {
     params[parameter] = Math.round(currentParameterPosition(data, parameter) * 100) / 100;

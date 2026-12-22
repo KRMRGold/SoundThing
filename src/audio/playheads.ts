@@ -14,6 +14,12 @@ export type ExtraPlayhead = {
   /** Playhead position as a fraction of this head's region (0..0.99),
    * set by the Hx playhead knob; omitted = region start. Format 82. */
   phase?: number;
+  /** Pitch shift in semitones, independent of speed (format 92). */
+  pitch?: number;
+  /** Granular hold: freeze a short grain at the phase (format 92). */
+  hold?: boolean;
+  /** Speed envelope end multiplier; speed ramps to this each cycle. */
+  speedEnd?: number;
 };
 
 export const maxExtraPlayheads = 3;
@@ -34,6 +40,10 @@ export function normalizePlayhead(value: unknown): ExtraPlayhead | undefined {
   const end = clamp(head.end!, start + minFraction, 1);
   const phase = typeof head.phase === "number" && Number.isFinite(head.phase)
     ? round(clamp(head.phase, 0, 0.99)) : 0;
+  const pitch = typeof head.pitch === "number" && Number.isFinite(head.pitch)
+    ? Math.round(clamp(head.pitch, -24, 24)) : 0;
+  const speedEnd = typeof head.speedEnd === "number" && Number.isFinite(head.speedEnd)
+    ? round(clamp(head.speedEnd, 0.25, 2)) : undefined;
   return {
     start: round(start),
     end: round(end),
@@ -41,6 +51,9 @@ export function normalizePlayhead(value: unknown): ExtraPlayhead | undefined {
     direction: head.direction,
     pan: Math.round(clamp(head.pan!, -100, 100)),
     ...(phase > 0 && { phase }),
+    ...(pitch !== 0 && { pitch }),
+    ...(head.hold === true && { hold: true }),
+    ...(speedEnd !== undefined && speedEnd !== round(clamp(head.speed!, 0.25, 2)) && { speedEnd }),
   };
 }
 

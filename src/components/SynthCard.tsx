@@ -10,13 +10,15 @@ const sharp = (note: number) => [1, 3, 6, 8, 10].includes(note % 12);
 // Additive synth made from a sample: harmonic bars are the analyzed
 // cycle spectrum (drag to edit), keys play oscillators at any pitch,
 // ADSR knobs shape any length. Arm for MIDI / computer keys.
-export default function SynthCard({ settings, armed, heldNotes, onArm, onHeldNotes, onChange, ...ports }: EffectCardPorts & {
+export default function SynthCard({ settings, armed, heldNotes, onArm, onHeldNotes, onChange, onReanalyze, onAudition, ...ports }: EffectCardPorts & {
   settings: SynthSettings;
   armed: boolean;
   heldNotes: readonly number[];
   onArm: () => void;
   onHeldNotes: (notes: number[], changed: { note: number; on: boolean }) => void;
   onChange: (changes: Partial<SynthSettings>) => void;
+  onReanalyze?: () => void;
+  onAudition?: (which: "original" | "synth") => void;
 }) {
   const press = (note: number) => {
     if (!heldNotes.includes(note)) onHeldNotes([...heldNotes, note], { note, on: true });
@@ -40,6 +42,22 @@ export default function SynthCard({ settings, armed, heldNotes, onArm, onHeldNot
         title="Arm MIDI / keys for this synth" onClick={onArm}>Arm</button>
       <output aria-label="Synth notes">{heldNotes.length ? heldNotes.map(noteName).join(" ") : "—"}</output>
     </div>
+    {settings.origin && <div className="synth-origin nodrag nopan nowheel" role="group" aria-label="Synth origin">
+      <CardKnob label="Cycle" min={0} max={100} step={1} resetValue={0}
+        value={Math.round(settings.origin.cycle * 100)}
+        display={value => `${Math.round(value)}%`}
+        title="Which cycle of the original sample to analyze (0% = first stable cycle)"
+        onChange={(cycle) => onChange({ origin: { ...settings.origin!, cycle: cycle / 100 } })} />
+      <button type="button" className="card-action"
+        title="Re-extract harmonics from the original at this root note and cycle"
+        onClick={onReanalyze}>Re-analyze</button>
+      <button type="button" className="card-action" aria-label="Audition original"
+        title="A: original sample selection, level-matched"
+        onClick={() => onAudition?.("original")}>A original</button>
+      <button type="button" className="card-action" aria-label="Audition synth"
+        title="B: synth at its root note, level-matched"
+        onClick={() => onAudition?.("synth")}>B synth</button>
+    </div>}
     <div className="synth-harmonics nodrag nopan nowheel" role="group" aria-label="Harmonics">
       {settings.harmonics.map((amplitude, index) => (
         <div key={index} className="synth-harmonic" role="slider" tabIndex={0}

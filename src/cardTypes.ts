@@ -76,6 +76,8 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onCreateInstrument: (id: string) => void;
   onCreateRack: (id: string) => void;
   onMakeSynth?: (id: string) => void;
+  onSynthReanalyze?: (id: string) => void;
+  onSynthAudition?: (id: string, which: "original" | "synth") => void;
   onRackChange: (id: string, rack: DrumRackSettings, bookmarksOnly?: boolean) => void;
   onPadPlay: (id: string, index: number) => Promise<(() => void) | undefined>;
   onPadsToCard?: (id: string) => void;

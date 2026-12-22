@@ -34,6 +34,8 @@ export type SynthSettings = {
   mix: number; // percent wet (dry lets a wired input through)
   outputGainDb?: number;
   bypass: boolean;
+  /** Make-synth origin for manual root/cycle re-analysis + A/B (format 92). */
+  origin?: { sourceId: string; start: number; end: number; cycle: number };
 };
 
 export const defaultSynth: SynthSettings = {
@@ -47,7 +49,7 @@ const inRange = (value: unknown, min: number, max: number): value is number =>
 
 export function isSynthSettings(value: unknown): value is SynthSettings {
   if (!value || typeof value !== "object") return false;
-  const { type, rootNote, transpose, harmonics, attack, decay, sustain, release, brightness, noise, transient, attackSamples, attackSampleRate, mix, outputGainDb, bypass } =
+  const { type, rootNote, transpose, harmonics, attack, decay, sustain, release, brightness, noise, transient, attackSamples, attackSampleRate, mix, outputGainDb, bypass, origin } =
     value as Partial<SynthSettings>;
   return type === "synth"
     && typeof rootNote === "number" && Number.isInteger(rootNote) && rootNote >= minSynthNote && rootNote <= maxSynthNote
@@ -63,7 +65,11 @@ export function isSynthSettings(value: unknown): value is SynthSettings {
       : Array.isArray(attackSamples) && attackSamples.length >= 16 && attackSamples.length <= maxAttackSamples
         && attackSamples.every((entry) => inRange(entry, -1, 1)) && attackSamples.some((entry) => entry !== 0)
         && inRange(attackSampleRate, 4000, 96000))
-    && validEffectGainDb(outputGainDb) && typeof bypass === "boolean";
+    && validEffectGainDb(outputGainDb) && typeof bypass === "boolean"
+    && (origin === undefined || (typeof origin === "object" && origin !== null
+      && typeof origin.sourceId === "string" && origin.sourceId.length > 0 && origin.sourceId.length <= 200
+      && inRange(origin.start, 0, 3600) && inRange(origin.end, 0, 3600) && origin.end > origin.start
+      && inRange(origin.cycle, 0, 1)));
 }
 
 export type SynthAnalysis = { settings: SynthSettings; confident: boolean; frequency: number };
@@ -146,7 +152,8 @@ function harmonicSpectrum(allSamples: Float32Array, sampleRate: number, frequenc
 }
 
 export function analyzeSampleToSynth(channels: readonly Float32Array[], sampleRate: number,
-  startSeconds: number, endSeconds: number): SynthAnalysis {
+  startSeconds: number, endSeconds: number,
+  options?: { rootNote?: number; cycle?: number }): SynthAnalysis {
   const start = clamp(Math.floor(startSeconds * sampleRate), 0, channels[0]?.length ?? 0);
   const end = clamp(Math.floor(endSeconds * sampleRate), start, channels[0]?.length ?? 0);
   const length = Math.max(1, end - start);
@@ -186,7 +193,8 @@ export function analyzeSampleToSynth(channels: readonly Float32Array[], sampleRa
     ? clamp((rms.length - lastAudible) * secondsPerWindow + 0.1, 0.05, 2)
     : 0.4;
   // Pitch + cycle spectrum from the loudest stable stretch after attack.
-  const pitchStart = Math.min(length - 1, Math.floor((peakAt * secondsPerWindow + 0.01) * sampleRate));
+  const cycleOffset = Math.floor(clamp(options?.cycle ?? 0, 0, 1) * Math.max(0, length - sampleRate * 0.3));
+  const pitchStart = Math.min(length - 1, Math.floor((peakAt * secondsPerWindow + 0.01) * sampleRate) + cycleOffset);
   const pitchWindow = mono.subarray(pitchStart, Math.min(length, pitchStart + Math.floor(sampleRate * 0.3)));
   const estimated = estimatePitch(pitchWindow, sampleRate);
   const confidence = estimated.confidence;
@@ -201,10 +209,13 @@ export function analyzeSampleToSynth(channels: readonly Float32Array[], sampleRa
       if (magnitude > bestMagnitude) { bestMagnitude = magnitude; frequency = candidate; }
     }
   }
-  const confident = confidence > 0.55 && frequency > 0;
-  const rootNote = confident
+  const manualRoot = options?.rootNote !== undefined
+    ? clamp(Math.round(options.rootNote), minSynthNote, maxSynthNote) : undefined;
+  if (manualRoot !== undefined) frequency = noteFrequency(manualRoot);
+  const confident = manualRoot !== undefined || (confidence > 0.55 && frequency > 0);
+  const rootNote = manualRoot ?? (confident
     ? clamp(Math.round(69 + 12 * Math.log2(frequency / 440)), minSynthNote, maxSynthNote)
-    : defaultSynth.rootNote;
+    : defaultSynth.rootNote);
   const harmonics = confident
     ? harmonicSpectrum(pitchWindow, sampleRate, frequency)
     : [...defaultSynth.harmonics];

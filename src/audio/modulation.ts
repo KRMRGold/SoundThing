@@ -1,7 +1,7 @@
 import { maxReverbPreDelay } from "./reverb";
 import { isCardColor, validBookmarks, type CardPresentation } from "./cardPresentation";
 
-export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "recorder" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "noteEcho" | "vocoder" | "noteFx" | "spectral" | "wavefolder" | "repeater" | "modulator";
+export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "recorder" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "noteEcho" | "vocoder" | "noteFx" | "spectral" | "wavefolder" | "repeater" | "modulator" | "morph" | "device";
 
 type ParameterSpec = {
   label: string;
@@ -105,6 +105,12 @@ export const parameterRegistry = {
   outputGain: { label: "Gain", min: -24, max: 24, scale: "linear", unit: "dB", targets: effectTargets },
   lfoRate: { label: "Rate", min: 0.05, max: 20, scale: "log", unit: "Hz", targets: ["modulator"] },
   lfoDepth: { label: "Depth", min: 0, max: 100, scale: "linear", unit: "%", targets: ["modulator"] },
+  morphX: { label: "Morph X", min: 0, max: 100, scale: "linear", unit: "%", targets: ["morph"] },
+  morphY: { label: "Morph Y", min: 0, max: 100, scale: "linear", unit: "%", targets: ["morph"] },
+  macro1: { label: "Macro 1", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device"] },
+  macro2: { label: "Macro 2", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device"] },
+  macro3: { label: "Macro 3", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device"] },
+  macro4: { label: "Macro 4", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device"] },
 } satisfies Record<string, ParameterSpec>;
 
 // Parameters/targets that need project format 44 (expanded modulation).

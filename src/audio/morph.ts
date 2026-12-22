@@ -33,6 +33,10 @@ export type MorphSettings = {
   mutationGeneration: number;
   /** Pre-mutation baseline; Return restores it exactly. */
   original?: MorphState;
+  /** Auto-mutate at loop/bar boundaries (format 92). */
+  autoMutate?: boolean;
+  /** Bars between auto-mutations, 1..16. */
+  autoMutateBars?: number;
 };
 
 export const defaultMorph: MorphSettings = {
@@ -45,7 +49,7 @@ export type MorphAction =
   | { kind: "capture"; corner: MorphCorner }
   | { kind: "mutate" }
   | { kind: "return" }
-  | { kind: "settings"; mutationAmount?: number; mutationSeed?: number };
+  | { kind: "settings"; mutationAmount?: number; mutationSeed?: number; autoMutate?: boolean; autoMutateBars?: number };
 
 const clamp100 = (value: number) => Math.max(0, Math.min(100, value));
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -79,7 +83,7 @@ export function validMorphState(value: unknown): value is MorphState {
 
 export function validMorph(value: unknown): value is MorphSettings {
   if (!isRecord(value)) return false;
-  const { x, y, states, mutationAmount, mutationSeed, mutationGeneration, original } = value;
+  const { x, y, states, mutationAmount, mutationSeed, mutationGeneration, original, autoMutate, autoMutateBars } = value;
   return bounded(x, 0, 100) && bounded(y, 0, 100)
     && Array.isArray(states) && states.length === 4
     && states.every((state) => state === null || validMorphState(state))
@@ -87,7 +91,10 @@ export function validMorph(value: unknown): value is MorphSettings {
     && Number.isInteger(mutationSeed) && (mutationSeed as number) >= 0 && (mutationSeed as number) <= 999_999
     && Number.isInteger(mutationGeneration) && (mutationGeneration as number) >= 0
     && (mutationGeneration as number) <= 100_000
-    && (original === undefined || validMorphState(original));
+    && (original === undefined || validMorphState(original))
+    && (autoMutate === undefined || typeof autoMutate === "boolean")
+    && (autoMutateBars === undefined || (Number.isInteger(autoMutateBars)
+      && (autoMutateBars as number) >= 1 && (autoMutateBars as number) <= 16));
 }
 
 /** Bilinear corner weights for an XY position (A/B/C/D). */

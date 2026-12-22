@@ -94,7 +94,7 @@ import { reverseSectionAutomation, shiftSectionAutomation } from "./audio/sectio
 import { extractLayerDifference, maxOverdubs, renderOverdub, type OverdubMode, type OverdubSource } from "./audio/overdub";
 import { allLoopMidiActions, loopMidiActions, midiTriggerKey, recordMidiActions, type LoopMidiAction, type MidiTrigger } from "./audio/loopMidi";
 import { defaultBlankLoop, type BlankLoopSettings } from "./audio/loopRecordingSettings";
-import { clearRouteSendGates, readCardLevel, setResonatorNotes, setRouteSendGate, synthNote } from "./audio/cardMixer";
+import { auditionRegion, clearRouteSendGates, readCardLevel, setResonatorNotes, setRouteSendGate, synthNote } from "./audio/cardMixer";
 import { cardColorHex, cardColors, defaultStereoWidth, maxSamplePitch, maxStereoWidth, normalizeColorGroups, type CardColor, type CardMix, type ColorGroups, type KnobBookmarks } from "./audio/cardPresentation";
 import CardHeading, { CardIdentity } from "./components/CardHeading";
 import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, eventLinkKey, eventTriggerLabel, normalizeEventLink, noteLinkTargets, routingEffects, signalOutputs,
@@ -644,6 +644,17 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
                 value={head.pan} display={value => value === 0 ? "C" : `${Math.abs(Math.round(value))}${value < 0 ? "L" : "R"}`}
                 title="Head stereo pan"
                 onChange={(pan) => patchHead(index, { pan })} />
+              <CardKnob label={`H${index + 2} pitch`} min={-24} max={24} step={1} resetValue={0}
+                value={head.pitch ?? 0} display={value => `${value > 0 ? "+" : ""}${Math.round(value)} st`}
+                title="Head pitch shift in semitones, independent of speed"
+                onChange={(pitch) => patchHead(index, { pitch: Math.round(pitch) || undefined })} />
+              <CardKnob label={`H${index + 2} speed end`} min={0.25} max={2} step={0.01} resetValue={head.speed}
+                value={head.speedEnd ?? head.speed} display={value => `${value.toFixed(2)}×`}
+                title="Speed envelope: head speed ramps to this over each cycle"
+                onChange={(speedEnd) => patchHead(index, { speedEnd: Math.abs(speedEnd - head.speed) < 0.005 ? undefined : speedEnd })} />
+              <button type="button" className="card-action" aria-label={`H${index + 2} hold`}
+                aria-pressed={Boolean(head.hold)} title="Granular hold: freeze a short grain at the head playhead"
+                onClick={() => patchHead(index, { hold: head.hold ? undefined : true })}>Hold</button>
               <button type="button" className="card-action" aria-label={`H${index + 2} reverse`}
                 aria-pressed={head.direction === -1} title="Play this head backwards"
                 onClick={() => patchHead(index, { direction: head.direction === 1 ? -1 : 1 })}>Rev</button>
@@ -851,6 +862,8 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   if (data.effect.type === "synth") return <SynthCard {...ports} settings={data.effect}
     armed={armedId === id} heldNotes={synthHeld.get(id) ?? []}
     onArm={() => data.onArm(id)} onHeldNotes={(notes, changed) => setSynthHeld(id, notes, changed)}
+    onReanalyze={data.onSynthReanalyze ? () => data.onSynthReanalyze!(id) : undefined}
+    onAudition={data.onSynthAudition ? (which) => data.onSynthAudition!(id, which) : undefined}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "synth" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "shuffler") return <ShufflerCard {...ports} settings={data.effect}
     onMode={() => data.onEffectChange(id, (current) => current.type === "shuffler" ? slicerToStutter(current) : current)}
@@ -1766,9 +1779,20 @@ function Canvas() {
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!node?.data.morph) return;
     const morph = node.data.morph;
-    const applyState = (current: SoundThingNode[], state: MorphState, withSteps = false) =>
-      current.map((entry) => state[entry.id]
+    const applyState = (current: SoundThingNode[], state: MorphState, withSteps = false) => {
+      let next = current.map((entry) => state[entry.id]
         ? { ...entry, data: applyMorphCardState(entry.data, state[entry.id], withSteps) } : entry);
+      // Device macros drive their targets, not just the macro value.
+      for (const [cardId, card] of Object.entries(state)) {
+        for (let index = 0; index < 4; index++) {
+          const position = card.params[`macro${index + 1}` as ParameterId];
+          if (position !== undefined && next.some((entry) => entry.id === cardId && entry.data.device)) {
+            next = applyDeviceMacro(next, cardId, index, position);
+          }
+        }
+      }
+      return next;
+    };
     const withMorph = (current: SoundThingNode[], next: MorphSettings) =>
       current.map((entry) => entry.id === id ? { ...entry, data: { ...entry.data, morph: next } } : entry);
     const captureTargets = () => {
@@ -1781,7 +1805,9 @@ function Canvas() {
     if (action.kind === "settings") {
       editNodes((current) => withMorph(current, { ...morph,
         ...(action.mutationAmount !== undefined && { mutationAmount: action.mutationAmount }),
-        ...(action.mutationSeed !== undefined && { mutationSeed: action.mutationSeed }) }));
+        ...(action.mutationSeed !== undefined && { mutationSeed: action.mutationSeed }),
+        ...(action.autoMutate !== undefined && { autoMutate: action.autoMutate || undefined }),
+        ...(action.autoMutateBars !== undefined && { autoMutateBars: action.autoMutateBars }) }));
       return;
     }
     if (action.kind === "xy") {
@@ -2113,9 +2139,21 @@ function Canvas() {
   const ccGroups = useRef(new Map<string, { group: symbol; at: number }>());
   const setParameterPosition = useCallback((target: ModulationTarget, position: number, group?: symbol) => {
     if (operationInProgress.current) return;
-    editNodes((current) => current.map((node) => node.id === target.targetId
-      ? { ...node, data: applyParameterPositionToData(node.data, target.parameter, position) } : node), group);
-  }, [editNodes]);
+    const node = nodesRef.current.find((entry) => entry.id === target.targetId);
+    if (node?.data.morph && (target.parameter === "morphX" || target.parameter === "morphY")) {
+      handleMorph(target.targetId, { kind: "xy", group,
+        x: target.parameter === "morphX" ? position : node.data.morph.x,
+        y: target.parameter === "morphY" ? position : node.data.morph.y });
+      return;
+    }
+    if (node?.data.device && /^macro[1-4]$/.test(target.parameter)) {
+      editNodes((current) => applyDeviceMacro(current, target.targetId,
+        Number(target.parameter.slice(5)) - 1, position), group);
+      return;
+    }
+    editNodes((current) => current.map((entry) => entry.id === target.targetId
+      ? { ...entry, data: applyParameterPositionToData(entry.data, target.parameter, position) } : entry), group);
+  }, [editNodes, handleMorph]);
   const [learningCc, setLearningCc] = useState<ModulationTarget | null>(null);
   const learningCcRef = useRef<ModulationTarget | null>(null);
   const startMidiLearn = useCallback((target: ModulationTarget) => {
@@ -2161,6 +2199,59 @@ function Canvas() {
     }
     return false;
   }, [editNodes, setParameterPosition]);
+  // Morph XY + Device macros as modulation targets: the engine
+  // publishes live values as feedback; poll and apply through the same
+  // paths as dragging (blend / macro targets), grouped as one undo
+  // gesture per burst. Auto-mutate fires on bar boundaries while any
+  // card is playing.
+  const morphModGroup = useRef<{ group: symbol; at: number } | null>(null);
+  const autoMutateBar = useRef(new Map<string, number>());
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (operationInProgress.current) return;
+      const now = performance.now();
+      for (const node of nodesRef.current) {
+        if (node.data.morph) {
+          const x = readModulationFeedback(modulationTargetKey({ targetId: node.id, parameter: "morphX" }));
+          const y = readModulationFeedback(modulationTargetKey({ targetId: node.id, parameter: "morphY" }));
+          const nextX = x ?? node.data.morph.x, nextY = y ?? node.data.morph.y;
+          if ((x !== undefined || y !== undefined)
+            && (Math.abs(nextX - node.data.morph.x) > 0.5 || Math.abs(nextY - node.data.morph.y) > 0.5)) {
+            if (!morphModGroup.current || now - morphModGroup.current.at > 1000) {
+              morphModGroup.current = { group: Symbol(), at: now };
+            }
+            morphModGroup.current.at = now;
+            handleMorph(node.id, { kind: "xy", x: nextX, y: nextY, group: morphModGroup.current.group });
+          }
+          if (node.data.morph.autoMutate
+            && nodesRef.current.some((entry) => entry.data.playing)) {
+            const bars = node.data.morph.autoMutateBars ?? 4;
+            const bar = Math.floor(masterBeatPhase().beat / 4);
+            const last = autoMutateBar.current.get(node.id);
+            if (last === undefined) autoMutateBar.current.set(node.id, bar);
+            else if (bar - last >= bars) {
+              autoMutateBar.current.set(node.id, bar);
+              handleMorph(node.id, { kind: "mutate" });
+            }
+          }
+        }
+        if (node.data.device) {
+          node.data.device.macros.forEach((macro, index) => {
+            const parameter = `macro${index + 1}` as ParameterId;
+            const value = readModulationFeedback(modulationTargetKey({ targetId: node.id, parameter }));
+            if (value !== undefined && Math.abs(value - macro.value) > 0.5) {
+              if (!morphModGroup.current || now - morphModGroup.current.at > 1000) {
+                morphModGroup.current = { group: Symbol(), at: now };
+              }
+              morphModGroup.current.at = now;
+              setParameterPosition({ targetId: node.id, parameter }, value, morphModGroup.current.group);
+            }
+          });
+        }
+      }
+    }, 50);
+    return () => window.clearInterval(timer);
+  }, [handleMorph, setParameterPosition]);
   const hasModulators = cardContents.some(({ data }) => (data.modulator || (data.sourceId && !data.rack))
     && (data.deviceParentId ?? undefined) === openDeviceId);
   const hasEnvelope = cardContents.some(({ data }) => data.modulator?.type === "envelope"
@@ -4959,6 +5050,8 @@ function Canvas() {
         onCreateInstrument: createInstrument,
         onCreateRack: createRack,
         onMakeSynth: (id: string) => void makeSynth(id),
+        onSynthReanalyze: (id: string) => void synthReanalyze(id),
+        onSynthAudition: (id: string, which: "original" | "synth") => void synthAudition(id, which),
         onRackChange: updateRack,
         onPadPlay: playPad,
         onPadsToCard: (rackId: string) => { void padsToCardRef.current(rackId); },
@@ -5066,7 +5159,9 @@ function Canvas() {
       const base = node.data.sourceName.replace(/\.[^.]+$/, "");
       const card = makeEffect({ id: crypto.randomUUID(), name: `${base} synth`,
         position: { x: node.position.x + (node.measured?.width ?? wideCardWidth) + 40, y: node.position.y + 45 },
-        settings: analysis.settings, ...(node.data.color && { color: node.data.color }) });
+        settings: { ...analysis.settings, origin: { sourceId: node.data.sourceId,
+          start: node.data.sampleStart, end: node.data.sampleEnd, cycle: 0 } },
+        ...(node.data.color && { color: node.data.color }) });
       editNodes((current) => appendCard(current.map((entry) => entry.selected ? { ...entry, selected: false } : entry),
         { ...card, selected: true }));
       revealCard(card.id);
@@ -5077,6 +5172,59 @@ function Canvas() {
       setMessage(error instanceof Error ? error.message : "Could not make a synth from that card.");
     }
   }, [editNodes, makeEffect, revealCard]);
+
+  // Manual root/cycle: re-extract the spectrum from the origin sample
+  // at the card's root note and cycle offset, keeping envelope edits.
+  const synthReanalyze = useCallback(async (id: string) => {
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    const settings = node?.data.effect?.type === "synth" ? node.data.effect : undefined;
+    if (!node || !settings?.origin || operationInProgress.current) return;
+    try {
+      const audio = await ensureAudioSource(settings.origin.sourceId);
+      if (!audio) { setMessage("Origin audio is still loading — try again in a moment."); return; }
+      const channels = Array.from({ length: audio.numberOfChannels }, (_, channel) => audio.getChannelData(channel));
+      const analysis = analyzeSampleToSynth(channels, audio.sampleRate,
+        settings.origin.start, settings.origin.end,
+        { rootNote: settings.rootNote, cycle: settings.origin.cycle });
+      editNodes((current) => current.map((entry) => entry.id === id && entry.data.effect?.type === "synth"
+        ? { ...entry, data: { ...entry.data, effect: { ...entry.data.effect,
+            harmonics: analysis.settings.harmonics, noise: analysis.settings.noise,
+            transient: analysis.settings.transient, attackSamples: analysis.settings.attackSamples,
+            attackSampleRate: analysis.settings.attackSampleRate } } }
+        : entry));
+      setMessage(`Re-analyzed at root ${noteName(settings.rootNote)}, cycle ${Math.round(settings.origin.cycle * 100)}%.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not re-analyze that synth.");
+    }
+  }, [editNodes]);
+
+  // A/B audition at matched level: original selection vs synth root,
+  // both normalized to the same RMS through the synth card output.
+  const synthAudition = useCallback(async (id: string, which: "original" | "synth") => {
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    const settings = node?.data.effect?.type === "synth" ? node.data.effect : undefined;
+    if (!node || !settings?.origin) return;
+    await resumeAudioEngine().catch(() => {});
+    const seconds = Math.min(4, Math.max(0.25, settings.origin.end - settings.origin.start));
+    if (which === "synth") {
+      synthNote(id, settings.rootNote, 0.9, true);
+      window.setTimeout(() => synthNote(id, settings.rootNote, 0, false), seconds * 1000);
+      return;
+    }
+    const audio = await ensureAudioSource(settings.origin.sourceId);
+    if (!audio) { setMessage("Origin audio is still loading — try again in a moment."); return; }
+    const start = Math.floor(settings.origin.start * audio.sampleRate);
+    const end = Math.min(audio.length, start + Math.floor(seconds * audio.sampleRate));
+    let sum = 0, peak = 0;
+    const channel = audio.getChannelData(0);
+    for (let index = start; index < end; index++) {
+      sum += channel[index] ** 2;
+      peak = Math.max(peak, Math.abs(channel[index]));
+    }
+    const rms = Math.sqrt(sum / Math.max(1, end - start));
+    const gain = rms > 0 ? Math.min(0.25 / rms, peak > 0 ? 0.89 / peak : 1) : 1;
+    auditionRegion(id, audio, settings.origin.start, settings.origin.start + seconds, gain);
+  }, []);
 
   // Extract layer (idea 3): spawn the last recorded layer as its own
   // looping card; the original loop keeps the layer too. Layers recorded
@@ -6355,7 +6503,7 @@ function Canvas() {
   }
   const menuIsMacro = parameterMenu?.target.parameter === "macro1" || parameterMenu?.target.parameter === "macro2"
     || parameterMenu?.target.parameter === "macro3" || parameterMenu?.target.parameter === "macro4";
-  const menuSource = parameterMenu && !menuIsMacro && nodes.find(({ data }) => data.modulationTargets?.some((entry) =>
+  const menuSource = parameterMenu && nodes.find(({ data }) => data.modulationTargets?.some((entry) =>
     modulationTargetKey(entry) === modulationTargetKey(parameterMenu.target as ModulationTarget)));
 
   // Arrange layout: sound cards grouped by named color on the left
@@ -7673,8 +7821,8 @@ function Canvas() {
         return <div ref={parameterMenuRef} className="parameter-context-menu nodrag nopan nowheel" role="dialog"
           aria-label={`${label} modulation`} style={{ left: parameterMenu.x, top: parameterMenu.y }}>
           <strong>{label}</strong>
-          {menuIsMacro && <span>Open the device to assign targets to this macro.</span>}
-          {!menuIsMacro && (menuSource ? <>
+          {menuIsMacro && parentDevice && <span>Open the device to assign targets to this macro.</span>}
+          {(menuSource ? <>
             <span>{menuSource.data.sourceName}{menuSource.data.sourceId && !menuSource.data.modulator ? " · playhead" : ""}</span>
             {menuSource.data.sourceId && !menuSource.data.modulator && (() => {
               const entry = menuSource.data.modulationTargets?.find((item) =>
@@ -7701,8 +7849,8 @@ function Canvas() {
                 closeParameterMenu();
               }}>{assigned ? "✓ " : ""}Assign to {macro.name}</button>;
           })}
-          {!menuIsMacro && <button type="button" onClick={() => { startGesture(plain); closeParameterMenu(false); }}>Record movement</button>}
-          {!menuIsMacro && (targetCard?.data.midiCcBindings
+          <button type="button" onClick={() => { startGesture(plain); closeParameterMenu(false); }}>Record movement</button>
+          {(targetCard?.data.midiCcBindings
             ?.some((binding) => binding.parameter === parameterMenu.target.parameter)
             ? <button type="button" onClick={() => { clearMidiCc(plain); closeParameterMenu(); }}>Clear MIDI CC</button>
             : <button type="button" onClick={() => { startMidiLearn(plain); closeParameterMenu(false); }}>MIDI Learn CC</button>)}

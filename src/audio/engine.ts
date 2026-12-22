@@ -11,12 +11,14 @@ import { defaultPadEnvelope } from "./instrumentSettings";
 import { ClickMonitor } from "./metronome";
 import { planLoopStart } from "./tempo";
 import { normalizePlayheads, playheadPositionAt, samePlayheads, type ExtraPlayhead } from "./playheads";
+import { createSamplePitch } from "./samplePitch";
 import { normalizeSectionAutomation, sameSectionAutomation } from "./sectionAutomation";
 
 export type { PlaybackSettings } from "./playback";
 export type { NoteVoiceOptions } from "./noteVoices";
 
-type HeadVoice = { player: Tone.Player; panner: Tone.Panner; head: ExtraPlayhead; startedAt: number; baseRate: number };
+type HeadVoice = { player: Tone.Player; panner: Tone.Panner; head: ExtraPlayhead; startedAt: number; baseRate: number;
+  pitch?: ReturnType<typeof createSamplePitch>; speedTimer?: number };
 type ActivePlayer = {
   heads: HeadVoice[];
   player: Tone.Player;
@@ -614,25 +616,55 @@ function startHeadVoices(id: string, audio: AudioBuffer, settings: PlaybackSetti
       ? new Tone.Player({ url: reversedRegion(audio, start, end) })
       : new Tone.Player({ url: new Tone.ToneAudioBuffer(audio) });
     const panner = new Tone.Panner(head.pan / 100);
-    player.connect(panner);
+    // Per-head pitch shifts without changing speed (granular taps).
+    const context = Tone.getContext().rawContext as BaseAudioContext;
+    const pitch = head.pitch ? createSamplePitch(context,
+      (player as unknown as { output: AudioNode }).output ?? (player as unknown as AudioNode),
+      (panner as unknown as { input: AudioNode }).input ?? (panner as unknown as AudioNode),
+      head.pitch) : undefined;
+    if (!pitch) player.connect(panner);
     Tone.connect(panner, getCardInput(id, true));
     player.loop = true;
-    if (head.direction === 1) player.setLoopPoints(start, end);
+    // Granular hold freezes a short grain around the phase.
+    const phaseAt = start + (head.phase ?? 0) * (end - start);
+    const holdStart = Math.max(head.direction === 1 ? start : 0, (head.direction === 1 ? phaseAt : (head.phase ?? 0) * (end - start)) - 0.04);
+    const holdEnd = holdStart + 0.08;
+    if (head.hold) player.setLoopPoints(holdStart, Math.min(head.direction === 1 ? end : end - start, holdEnd));
+    else if (head.direction === 1) player.setLoopPoints(start, end);
     player.playbackRate = baseRate * head.speed;
+    // Speed envelope: ramp speed -> speedEnd over each cycle.
+    let speedTimer: number | undefined;
+    if (head.speedEnd !== undefined && !head.hold) {
+      const cycleSeconds = (end - start) / Math.max(0.01, baseRate * head.speed);
+      // Tone.Player playbackRate is a plain number; step it along the
+      // envelope by cycle phase.
+      const ramp = () => {
+        const elapsed = Tone.now() - startTime;
+        if (elapsed < 0) return;
+        const phase = (elapsed % cycleSeconds) / cycleSeconds;
+        try {
+          player.playbackRate = baseRate * (head.speed + (head.speedEnd! - head.speed) * phase);
+        } catch { /* player stopping */ }
+      };
+      speedTimer = window.setInterval(ramp, 50);
+    }
     // Each extra head sits a little under head 1 so adding heads
     // thickens instead of jumping in level.
     player.volume.value = fadeIn > 0 ? -Infinity : settings.volumeDb - 3;
     if (fadeIn > 0) player.volume.linearRampToValueAtTime(settings.volumeDb - 3, startTime + fadeIn);
-    player.start(startTime, head.direction === 1 ? start + (head.phase ?? 0) * (end - start) : (head.phase ?? 0) * (end - start));
-    return { player, panner, head, startedAt: startTime, baseRate };
+    player.start(startTime, head.hold ? holdStart
+      : head.direction === 1 ? start + (head.phase ?? 0) * (end - start) : (head.phase ?? 0) * (end - start));
+    return { player, panner, head, startedAt: startTime, baseRate, pitch, speedTimer };
   });
 }
 
 function stopHeadVoices(heads: HeadVoice[], at?: number) {
-  for (const { player, panner } of heads) {
-    player.onstop = () => { if (!player.context.isOffline) { player.dispose(); panner.dispose(); } };
+  for (const { player, panner, pitch, speedTimer } of heads) {
+    if (speedTimer !== undefined) window.clearInterval(speedTimer);
+    const dispose = () => { pitch?.dispose(); player.dispose(); panner.dispose(); };
+    player.onstop = () => { if (!player.context.isOffline) dispose(); };
     try { player.stop(at); } catch { /* already stopped */ }
-    if (at === undefined && !player.context.isOffline) { player.dispose(); panner.dispose(); }
+    if (at === undefined && !player.context.isOffline) dispose();
   }
 }
 

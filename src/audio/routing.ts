@@ -366,7 +366,8 @@ function isStoredEffect<T extends EffectSettings | RecorderSettings>(value: unkn
 // acyclic rules for older project formats.
 export function validateRouting(value: unknown, soundIds: Set<string>, cardIds = soundIds, allowEffectRoutes = true, allowDelays = true,
   allowReverbs = true, allowControls = true, allowModulation = true, allowDynamics = true, allowMultiRouting = true, allowExpandedModulation = true,
-  allowNoteLinks = true, playableIds: ReadonlySet<string> = soundIds, allowEq = true, allowResonators = true, allowTapes = true, allowRecorders = true, allowSynths = true, allowShufflers = true, allowGranulators = true, allowBespoke = true, allowPerformance = true, allowNoteFxVocoder = true, allowPlayheadModulation = true, allowEventEnvelope = true, allowExperimental = true): RoutingGraph {
+  allowNoteLinks = true, playableIds: ReadonlySet<string> = soundIds, allowEq = true, allowResonators = true, allowTapes = true, allowRecorders = true, allowSynths = true, allowShufflers = true, allowGranulators = true, allowBespoke = true, allowPerformance = true, allowNoteFxVocoder = true, allowPlayheadModulation = true, allowEventEnvelope = true, allowExperimental = true,
+  extraParameterTargets?: ReadonlyMap<string, ParameterTarget>): RoutingGraph {
   if (!value || typeof value !== "object") throw new Error("This project has no valid audio routing.");
   const { filters, delays, reverbs, duckers, dynamics, eqs, resonators, tapes, recorders, synths, shufflers, granulators, multitaps, bitcrushes, noisifies, noteEchoes, noteFxs, vocoders, spectrals, wavefolders, repeaters, midiCcBindings, routes, masterSends, controls, noteLinks, eventLinks, modulators, modulations } = value as Partial<RoutingGraph>;
   if (!Array.isArray(filters) || !filters.every((filter) => isStoredEffect(filter, isFilterSettings)) || !Array.isArray(routes)
@@ -407,6 +408,8 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
     routes, ...(masterSends?.length && { masterSends }), ...(controls?.length && { controls }), ...(noteLinks?.length && { noteLinks }), ...(eventLinks?.length && { eventLinks }),
     ...(modulators?.length && { modulators }), ...(modulations?.length && { modulations }) };
   const parameterTargets = new Map<string, ParameterTarget>([...soundIds].map((id) => [id, "sound"]));
+  // Morph XY and Device macros are modulation/CC targets too (format 92).
+  for (const [id, target] of extraParameterTargets ?? []) parameterTargets.set(id, target);
   for (const effect of routingEffects(routing)) {
     if (effectIds.has(effect.id) || cardIds.has(effect.id)) throw new Error("This project contains duplicate card IDs.");
     effectIds.add(effect.id);
@@ -482,6 +485,7 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
   for (const binding of midiCcBindings ?? []) {
     const key = `${binding.channel}:${binding.number}`;
     if (seenCc.has(key) || (!soundIds.has(binding.targetId) && !effectIds.has(binding.targetId)
+      && !extraParameterTargets?.has(binding.targetId)
       && !(modulators ?? []).some(({ id }) => id === binding.targetId))) {
       throw new Error("This project has an invalid MIDI CC binding.");
     }

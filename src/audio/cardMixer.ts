@@ -1176,6 +1176,21 @@ export function setResonatorNotes(id: string, notes: readonly number[]) {
   mixers.get(Tone.getContext().rawContext as BaseAudioContext)?.setResonatorNotes(id, notes);
 }
 
+/** A/B audition: play a buffer region through a card's output at a
+ * given gain (matched-level original vs synth comparison). */
+export function auditionRegion(id: string, buffer: AudioBuffer, start: number, end: number, gainValue: number) {
+  const context = Tone.getContext().rawContext as BaseAudioContext;
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  const gain = context.createGain();
+  gain.gain.value = gainValue;
+  source.connect(gain);
+  const output = mixers.get(context)?.output(id);
+  if (output) gain.connect(output); else gain.connect(Tone.getDestination() as unknown as AudioNode);
+  source.onended = () => { source.disconnect(); gain.disconnect(); };
+  source.start(context.currentTime, start, Math.max(0.01, end - start));
+}
+
 export function synthNote(id: string, note: number, velocity: number, on: boolean) {
   mixers.get(Tone.getContext().rawContext as BaseAudioContext)?.synthNote(id, note, velocity, on);
 }

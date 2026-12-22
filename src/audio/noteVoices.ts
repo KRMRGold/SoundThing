@@ -1,5 +1,6 @@
 import { prepareLoopBuffer } from "./loopBuffer";
 import { normalizePlayheads, type ExtraPlayhead } from "./playheads";
+import { createSamplePitch } from "./samplePitch";
 import { normalizeSampleFades, type SampleFades } from "./playback";
 import type { SectionAutomation } from "./sectionAutomation";
 
@@ -30,6 +31,7 @@ export type NoteVoiceOptions = SampleFades & {
 export type NoteHeadSpec = {
   start: number; end: number; speed: number; pan: number;
   phase: number; direction: 1 | -1;
+  pitch?: number; hold?: boolean; speedEnd?: number;
 };
 
 export function noteHeadSpecs(playheads: readonly ExtraPlayhead[] | undefined,
@@ -39,6 +41,9 @@ export function noteHeadSpecs(playheads: readonly ExtraPlayhead[] | undefined,
     start: head.start * duration, end: head.end * duration,
     speed: head.speed, pan: head.pan, phase: head.phase ?? 0,
     direction: head.direction,
+    ...(head.pitch !== undefined && { pitch: head.pitch }),
+    ...(head.hold && { hold: true }),
+    ...(head.speedEnd !== undefined && { speedEnd: head.speedEnd }),
   }));
 }
 
@@ -46,6 +51,7 @@ type Voice = {
   group: number;
   isHead?: boolean;
   panner?: StereoPannerNode;
+  pitchShift?: ReturnType<typeof createSamplePitch>;
   source: AudioBufferSourceNode;
   baseRate: number;
   envelope: GainNode;
@@ -242,12 +248,22 @@ export class NoteVoiceBank {
     // head's phase. Heads sit -3 dB under head 1, like loop playback.
     const parts = [
       { buffer: this.playable, start: this.start, end: this.end, offset: this.start,
-        baseRate: noteRate, level: velocity, pan: undefined as number | undefined, isHead: false },
-      ...this.heads.map(({ spec, buffer, start, end }) => ({
-        buffer, start, end, offset: start + spec.phase * (end - start),
-        baseRate: noteRate * spec.speed, level: velocity * 10 ** (-3 / 20),
-        pan: spec.pan / 100, isHead: true,
-      })),
+        baseRate: noteRate, level: velocity, pan: undefined as number | undefined, isHead: false,
+        pitch: undefined as number | undefined, hold: false, speedEnd: undefined as number | undefined },
+      ...this.heads.map(({ spec, buffer, start, end }) => {
+        const phaseAt = start + spec.phase * (end - start);
+        const holdStart = Math.max(start, phaseAt - 0.04);
+        return {
+          buffer,
+          start: spec.hold ? holdStart : start,
+          end: spec.hold ? Math.min(end, holdStart + 0.08) : end,
+          offset: spec.hold ? holdStart : phaseAt,
+          baseRate: noteRate * spec.speed, level: velocity * 10 ** (-3 / 20),
+          pan: spec.pan / 100, isHead: true,
+          pitch: spec.pitch, hold: Boolean(spec.hold),
+          speedEnd: spec.speedEnd !== undefined ? noteRate * spec.speedEnd : undefined,
+        };
+      }),
     ];
     const voices: Voice[] = [];
     try {
@@ -256,7 +272,7 @@ export class NoteVoiceBank {
         const envelope = this.context.createGain();
         source.buffer = part.buffer;
         source.playbackRate.value = part.baseRate * this.pitchRatio();
-        source.loop = this.loop;
+        source.loop = this.loop || part.hold;
         source.loopStart = part.start;
         source.loopEnd = part.end;
         const gain = envelope.gain;
@@ -265,7 +281,9 @@ export class NoteVoiceBank {
         if (this.attack > 0) gain.linearRampToValueAtTime(part.level, attackEnd);
         if (this.decay > 0) gain.linearRampToValueAtTime(part.level * this.sustain, attackEnd + this.decay);
         else if (this.sustain !== 1) gain.setValueAtTime(part.level * this.sustain, attackEnd);
-        source.connect(envelope);
+        const pitchShift = part.pitch
+          ? createSamplePitch(this.context, source, envelope, part.pitch) : undefined;
+        if (!pitchShift) source.connect(envelope);
         const panner = part.pan !== undefined && this.context.createStereoPanner
           ? this.context.createStereoPanner() : undefined;
         if (panner) {
@@ -273,7 +291,7 @@ export class NoteVoiceBank {
           envelope.connect(panner);
           panner.connect(this.output);
         } else envelope.connect(this.output);
-        const voice: Voice = { group, isHead: part.isHead || undefined, panner, source,
+        const voice: Voice = { group, isHead: part.isHead || undefined, panner, pitchShift, source,
           baseRate: part.baseRate, envelope, attack: this.attack, decay: this.decay,
           sustain: this.sustain, startedAt, velocity: part.level, releaseAt: Infinity,
           releaseDuration: this.release, stolenAt: Infinity };
@@ -281,7 +299,13 @@ export class NoteVoiceBank {
         // Non-looping heads play their region out once from the phase
         // offset (duration is output seconds, so divide by the rate);
         // head 1 keeps its existing region-duration behavior.
-        source.start(startedAt, part.offset, this.loop ? undefined
+        if (part.speedEnd !== undefined && !part.hold) {
+          const cycle = (part.end - part.start) / Math.max(0.01, source.playbackRate.value);
+          source.playbackRate.setValueAtTime(source.playbackRate.value, startedAt);
+          source.playbackRate.linearRampToValueAtTime(
+            part.speedEnd * this.pitchRatio(), startedAt + cycle);
+        }
+        source.start(startedAt, part.offset, this.loop || part.hold ? undefined
           : part.isHead ? (part.end - part.offset) / source.playbackRate.value
           : part.end - part.start);
         voices.push(voice);
@@ -373,6 +397,7 @@ export class NoteVoiceBank {
   private disconnect(voice: Voice) {
     voice.source.onended = null;
     voice.source.disconnect();
+    voice.pitchShift?.dispose();
     voice.envelope.disconnect();
     voice.panner?.disconnect();
     this.allocated.delete(voice);

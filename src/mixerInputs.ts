@@ -35,6 +35,16 @@ export function mixerInputs(cards: readonly SoundThingNode[], routing: RoutingGr
 
   for (const { id, data } of cards) {
     if (data.crossfader) faders.set(id, data.crossfader);
+    if (links.length && data.morph) {
+      values.set(id, new Map<ParameterId, BaseValue>([
+        ["morphX", { base: data.morph.x, min: 0, max: 100 }],
+        ["morphY", { base: data.morph.y, min: 0, max: 100 }],
+      ]));
+    }
+    if (links.length && data.device) {
+      values.set(id, new Map<ParameterId, BaseValue>(data.device.macros.map((macro, index) =>
+        [`macro${index + 1}` as ParameterId, { base: macro.value, min: 0, max: 100 }])));
+    }
     if (!data.sourceId) continue;
     active.add(id);
     const rate = data.loop && data.tempo?.sync === "repitch"

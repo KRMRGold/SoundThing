@@ -63,9 +63,9 @@ export function MorphCard({ id, name, value, onMorph }: {
           top: `clamp(10px, ${value.y}%, calc(100% - 10px))` }} />
     </div>
     <div className="morph-xy nodrag nopan nowheel">
-      <label>X<RangeSlider aria-label="Morph X" step={0.1} value={value.x}
+      <label>X<RangeSlider aria-label="Morph X" data-modulation-parameter="morphX" title="Right-click for modulation / MIDI Learn" step={0.1} value={value.x}
         onChange={(event) => onMorph({ kind: "xy", x: event.target.valueAsNumber, y: value.y })} /></label>
-      <label>Y<RangeSlider aria-label="Morph Y" step={0.1} value={value.y}
+      <label>Y<RangeSlider aria-label="Morph Y" data-modulation-parameter="morphY" title="Right-click for modulation / MIDI Learn" step={0.1} value={value.y}
         onChange={(event) => onMorph({ kind: "xy", x: value.x, y: event.target.valueAsNumber })} /></label>
     </div>
     <div className="morph-capture nodrag nopan nowheel" role="group" aria-label="Capture morph states">
@@ -103,6 +103,16 @@ export function MorphCard({ id, name, value, onMorph }: {
       <button type="button" className="card-action" disabled={!value.original}
         title="Restore the pre-mutation original exactly"
         onClick={() => onMorph({ kind: "return" })}>Return original</button>
+      <button type="button" className="card-action" aria-pressed={Boolean(value.autoMutate)}
+        title="Mutate automatically every few bars while something is playing"
+        onClick={() => onMorph({ kind: "settings", autoMutate: !value.autoMutate })}>
+        Auto-mutate</button>
+      <label>Every
+        <select aria-label="Auto-mutate bars" value={value.autoMutateBars ?? 4}
+          onChange={(event) => onMorph({ kind: "settings", autoMutateBars: Number(event.target.value) })}>
+          {[1, 2, 4, 8, 16].map((bars) => <option key={bars} value={bars}>{bars} {bars === 1 ? "bar" : "bars"}</option>)}
+        </select>
+      </label>
       <small aria-label="Mutation generation">
         {value.mutationGeneration > 0 ? `Generation ${value.mutationGeneration} · seed ${value.mutationSeed}` : "Not mutated"}
       </small>

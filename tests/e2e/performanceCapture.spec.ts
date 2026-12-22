@@ -48,7 +48,12 @@ test("Actions timeline captures note, knob and mute, edits, and replays audibly"
     { timeout: 8000, intervals: [50, 75, 100] }).toBeGreaterThan(0.01);
   // Replay must not record itself into the same store (the old
   // split-store bug polluted Recent events with replayed notes).
-  await page.waitForTimeout(4500);
+  // Wait for the replay to actually finish (button flips back), not a
+  // fixed delay: on slow CI runners a fixed 4.5s wait after the note
+  // sounds ages the original note out of the 4-bar window below, and
+  // the count reads 0 (hosted Builds #444/#445 flake).
+  await expect(timeline.getByRole("button", { name: "▶ Replay actions" }))
+    .toBeVisible({ timeout: 10_000 });
   await panel.getByLabel("Capture bars").selectOption("4");
   await panel.getByRole("button", { name: "Refresh" }).click();
   await expect(timeline.locator("li", { hasText: "perf.wav · C4" })).toHaveCount(1);
