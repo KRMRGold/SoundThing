@@ -334,3 +334,8 @@ Open the playground from the small layout icon in the top bar (separate tab, `?p
 ## Performance inspector
 
 Click **Perf** in the footer. It shows measured FPS, average/p95/worst frame time, card and DOM counts, and the most expensive cards ranked by an estimate combining processor weight with measured DOM/canvas size (browsers don't expose per-card audio CPU, so treat ms as ranking, not profiling). **Pause visualizers** throttles meters/scope/spectrum to 1fps; bypassed visual cards show the saving. Measure in the production build — dev-server numbers are far worse than shipped.
+
+
+## Performance capture
+
+Record → Recent events also shows a **Performance timeline**: the last minute of played notes/pads, knob moves, mutes and scene launches. Pick 1/2/4 bars, shift an action a 16th earlier/later or delete it, then **Replay performance** plays the edited timeline back at the master BPM. Replay does not record itself. The timeline is session-only and is not saved in projects.

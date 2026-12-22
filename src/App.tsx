@@ -181,6 +181,8 @@ import { mixHistory } from "./audio/mixHistory";
 import EventHistoryPanel from "./components/EventHistoryPanel";
 import SnapshotPanel from "./components/SnapshotPanel";
 import { clearPlayedEvents, eventsToSequencer, playedEvents, recordPlayedEvent } from "./audio/eventHistory";
+import { clearPerformanceEvents, deletePerformanceEvent, performanceEvents, performanceWindow,
+  recordPerformanceEvent, shiftPerformanceEvent } from "./audio/performanceCapture";
 import RecordingControl from "./components/RecordingControl";
 import AudioInputsPanel from "./components/AudioInputsPanel";
 import SilenceControls from "./components/SilenceControls";
@@ -1381,8 +1383,17 @@ function Canvas() {
   const [armedId, setArmedId] = useState<string | null>(null);
   // Retrospective event capture: remember played notes/pads on the
   // master clock for Record -> Recent events.
+  const performanceReplay = useRef<{ timers: number[]; cleanups: (() => void)[] }>({ timers: [], cleanups: [] });
+  const suppressPerformanceCapture = useRef(false);
   const captureEvent = useCallback((cardId: string, played: { note?: number; pad?: number }) => {
-    recordPlayedEvent(cardId, played, masterBeatPhase().beat);
+    const beat = masterBeatPhase().beat;
+    recordPlayedEvent(cardId, played, beat);
+    if (!suppressPerformanceCapture.current) {
+      const name = nodesRef.current.find((node) => node.id === cardId)?.data.sourceName ?? "Card";
+      recordPerformanceEvent({ kind: played.pad !== undefined ? "pad" : "note", cardId, beat,
+        label: played.pad !== undefined ? `${name} · Pad ${played.pad + 1}` : `${name} · ${noteName(played.note ?? 60)}`,
+        ...played });
+    }
   }, []);
   const [resonatorHeld, setResonatorHeldState] = useState<ReadonlyMap<string, readonly number[]>>(new Map());
   const setResonatorHeld = useCallback((id: string, notes: number[], captureNotes?: number[]) => {
@@ -1679,6 +1690,37 @@ function Canvas() {
       }
     }
     next = cleanDeviceRefs(next);
+    // Performance capture: knob moves + mutes, diffed centrally so every
+    // control (drag, MIDI CC, keyboard) is caught the same way. Bulk
+    // rewrites (randomize/morph/loads) change many knobs at once and
+    // are not a performance, so they are skipped.
+    if (!suppressPerformanceCapture.current) {
+      const before = new Map(previous.map((node) => [node.id, node]));
+      const knobChanges: { id: string; name: string; parameter: ParameterId; position: number }[] = [];
+      const beat = masterBeatPhase().beat;
+      for (const node of next) {
+        const old = before.get(node.id);
+        if (!old || old.data === node.data) continue;
+        if (Boolean(old.data.muted) !== Boolean(node.data.muted)) {
+          recordPerformanceEvent({ kind: "mute", cardId: node.id, beat, muted: Boolean(node.data.muted),
+            label: `${node.data.sourceName} · ${node.data.muted ? "Mute" : "Unmute"}` });
+        }
+        for (const parameter of availableTargetParameters(node.data)) {
+          const position = currentParameterPosition(node.data, parameter);
+          if (Math.abs(position - currentParameterPosition(old.data, parameter)) > 0.5) {
+            knobChanges.push({ id: node.id, name: node.data.sourceName, parameter,
+              position: Math.round(position * 10) / 10 });
+          }
+        }
+      }
+      if (knobChanges.length && knobChanges.length <= 4) {
+        for (const change of knobChanges) {
+          recordPerformanceEvent({ kind: "knob", cardId: change.id, beat,
+            parameter: change.parameter, position: change.position,
+            label: `${change.name} · ${parameterRegistry[change.parameter].label} ${Math.round(change.position)}%` });
+        }
+      }
+    }
     recordEdit(group);
     setNodes(next);
   }, [recordEdit, setNodes]);
@@ -3480,6 +3522,10 @@ function Canvas() {
   };
 
   const launchScene = async (scene: Scene, follow?: { start: number; end: number }) => {
+    if (!follow && !suppressPerformanceCapture.current) {
+      recordPerformanceEvent({ kind: "scene", beat: masterBeatPhase().beat,
+        sceneName: scene.name, label: `Scene · ${scene.name}` });
+    }
     cancelScene();
     if ((!follow && queuedScene === scene) || captureActive.current || operationInProgress.current) return;
     const generation = sceneGeneration.current;
@@ -5040,7 +5086,58 @@ function Canvas() {
 
   const [historyView, setHistoryView] = useState<ReturnType<typeof captureMix> | null>(null);
   const [eventView, setEventView] = useState<{ events: ReturnType<typeof playedEvents>; nowBeat: number } | null>(null);
-  const refreshEventView = useCallback(() => setEventView({ events: playedEvents(), nowBeat: masterBeatPhase().beat }), []);
+  const [performanceView, setPerformanceView] = useState<ReturnType<typeof performanceEvents>>([]);
+  const [performanceReplaying, setPerformanceReplaying] = useState(false);
+  const refreshEventView = useCallback(() => {
+    setEventView({ events: playedEvents(), nowBeat: masterBeatPhase().beat });
+    setPerformanceView(performanceEvents());
+  }, []);
+  const stopPerformanceReplay = useCallback(() => {
+    for (const timer of performanceReplay.current.timers) window.clearTimeout(timer);
+    for (const cleanup of performanceReplay.current.cleanups) cleanup();
+    performanceReplay.current = { timers: [], cleanups: [] };
+    suppressPerformanceCapture.current = false;
+    setPerformanceReplaying(false);
+  }, []);
+  // Replay the edited timeline: notes/pads sound again, knobs move,
+  // mutes flip, scenes launch — at their captured beats. Capture is
+  // suppressed throughout so replay never records itself.
+  const replayPerformance = useCallback((bars: number) => {
+    const timeline = performanceWindow(performanceEvents(), masterBeatPhase().beat, bars);
+    if (!timeline.length) { setMessage("Nothing in that performance window yet."); return; }
+    stopPerformanceReplay();
+    suppressPerformanceCapture.current = true;
+    setPerformanceReplaying(true);
+    const msPerBeat = 60000 / masterBpmRef.current;
+    const timers: number[] = [];
+    const cleanups: (() => void)[] = [];
+    for (const event of timeline) {
+      timers.push(window.setTimeout(() => {
+        if (event.kind === "note" && event.cardId && event.note !== undefined) {
+          const cleanup = firePlayableNote(event.cardId, event.note, 0.9);
+          if (cleanup) {
+            cleanups.push(cleanup);
+            timers.push(window.setTimeout(cleanup, Math.min(900, msPerBeat)));
+          }
+        } else if (event.kind === "pad" && event.cardId && event.pad !== undefined) {
+          void playPad(event.cardId, event.pad);
+        } else if (event.kind === "knob" && event.cardId && event.parameter && event.position !== undefined) {
+          setParameterPosition({ targetId: event.cardId, parameter: event.parameter }, event.position);
+        } else if (event.kind === "mute" && event.cardId) {
+          editNodes((current) => current.map((node) => node.id === event.cardId
+            ? { ...node, data: { ...node.data, muted: event.muted } } : node));
+        } else if (event.kind === "scene" && event.sceneName) {
+          const scene = scenesRef.current.find((entry) => entry.name === event.sceneName);
+          if (scene) void launchScene(scene);
+        }
+      }, Math.max(0, event.beat * msPerBeat)));
+    }
+    timers.push(window.setTimeout(() => {
+      stopPerformanceReplay();
+      setMessage(`Replayed ${timeline.length} performance ${timeline.length === 1 ? "action" : "actions"}.`);
+    }, bars * 4 * msPerBeat + 50));
+    performanceReplay.current = { timers, cleanups };
+  }, [editNodes, firePlayableNote, launchScene, playPad, setParameterPosition, stopPerformanceReplay]);
   const applyWorkspace = useCallback((rawSnapshot: WorkspaceSnapshot, audio: Map<string, PreparedAudioSource>, lazy?: Map<string, LazyAudioSource>) => {
     // Recorder retirement: tape tracks become sound cards on load.
     const migration = migrateRecorderCards(rawSnapshot);
@@ -5052,6 +5149,7 @@ function Canvas() {
     }
     mixHistory.clear();
     clearPlayedEvents();
+    clearPerformanceEvents();
     setHistoryView(null);
     setEventView(null);
     for (const id of [...patternRuns.current.keys()]) stopPattern(id);
@@ -7433,7 +7531,12 @@ function Canvas() {
       {eventView !== null && <EventHistoryPanel events={eventView.events} nowBeat={eventView.nowBeat}
         names={new Map(nodes.map((node) => [node.id, node.data.sourceName]))}
         refresh={refreshEventView} close={() => setEventView(null)} disabled={busy !== null}
-        onCapture={captureEventsToSequencer} />}
+        onCapture={captureEventsToSequencer}
+        performance={performanceView} replaying={performanceReplaying}
+        onReplayPerformance={replayPerformance} onStopPerformance={stopPerformanceReplay}
+        onDeletePerformance={(id) => { deletePerformanceEvent(id); setPerformanceView(performanceEvents()); }}
+        onShiftPerformance={(id, steps) => { shiftPerformanceEvent(id, steps); setPerformanceView(performanceEvents()); }}
+        onClearPerformance={() => { clearPerformanceEvents(); setPerformanceView([]); }} />}
       {historyView !== null && <MixHistoryPanel snapshot={historyView} refresh={() => setHistoryView(captureMix())}
         close={() => setHistoryView(null)} disabled={busy !== null} onRecorded={addRecording}
         onDragFile={startFileDrag} onDragEnd={() => { folderDrag.current = null; }} />}
