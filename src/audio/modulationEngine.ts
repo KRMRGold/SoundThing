@@ -1,6 +1,6 @@
 import * as Tone from "tone";
-import { effectiveModulators, lfoSeed, modulationRouteKey, modulationTargetKey, modulationValueAt, parameterRegistry,
-  type ModulationClock, type ModulationRoute, type ModulatorSettings } from "./modulation";
+import { effectiveModulators, lfoSeed, modulationRouteKey, modulationTargetKey, modulationValueAt, parameterRegistry, phaseModulationValue,
+  type ModulationClock, type ModulationRoute, type ModulationSourceSettings } from "./modulation";
 
 const workletURL = new URL("./modulation.worklet.js?no-inline", import.meta.url);
 const unavailable = new WeakSet<BaseAudioContext>();
@@ -65,8 +65,10 @@ export type ParameterBinding = {
 export type ModulationBinding = {
   route: ModulationRoute;
   clock: ModulationClock;
-  settings: ModulatorSettings;
+  settings: ModulationSourceSettings;
   binding: ParameterBinding;
+  // Playhead sources read their live loop phase (0..1) through this.
+  phase?: () => number;
 };
 
 type Connection = {
@@ -83,8 +85,14 @@ export class ModulationEngine {
   private loading = false;
   private ready = false;
   private desired: ModulationBinding[] = [];
-  private sources = new Map<string, ModulatorSettings>();
+  private sources = new Map<string, ModulationSourceSettings>();
   private readonly connections = new Map<string, Connection>();
+  // Playhead routes drive a ConstantSource offset (updated at tick rate)
+  // into the same AudioParams the worklet offsets feed, so intrinsic
+  // values and other routes' offsets keep summing normally.
+  private readonly phaseConnections = new Map<string, {
+    source: ConstantSourceNode; gains: GainNode[]; params: AudioParam[]; targetKey: string;
+  }>();
   private readonly contributions = new Map<string, Map<string, Contribution>>();
   private timer: number | undefined;
   private lastEffective = "";
@@ -121,10 +129,19 @@ export class ModulationEngine {
     this.connections.delete(key);
   }
 
+  private disposePhase(key: string, connection: { source: ConstantSourceNode; gains: GainNode[]; targetKey: string }) {
+    this.setContribution(key, connection.targetKey, undefined);
+    try { connection.source.stop(); } catch { /* already stopped */ }
+    connection.source.disconnect();
+    for (const gain of connection.gains) gain.disconnect();
+    this.phaseConnections.delete(key);
+  }
+
   private fail(error: unknown) {
     if (!unavailable.has(this.context)) console.warn("SoundThing modulation unavailable", error);
     reportUnavailable(this.context);
     for (const [key, connection] of this.connections) this.dispose(key, connection);
+    for (const [key, connection] of this.phaseConnections) this.disposePhase(key, connection);
     this.stopTimer();
   }
 
@@ -140,7 +157,7 @@ export class ModulationEngine {
     }
   }
 
-  update(bindings: ModulationBinding[], sources: ReadonlyMap<string, ModulatorSettings> = new Map()) {
+  update(bindings: ModulationBinding[], sources: ReadonlyMap<string, ModulationSourceSettings> = new Map()) {
     this.desired = bindings;
     this.sources = new Map(sources);
     for (const { route, settings } of bindings) {
@@ -163,7 +180,8 @@ export class ModulationEngine {
   // vowel/shift) and self-modulation need a UI-rate tick; pure AudioParam
   // routes keep running entirely in the worklet.
   private needsTick() {
-    return this.desired.some(({ route, binding }) => binding.apply || !binding.outputs.length
+    return this.desired.some(({ route, binding, settings }) => binding.apply || !binding.outputs.length
+      || settings.type === "playhead"
       || route.parameter === "lfoRate" || route.parameter === "lfoDepth");
   }
 
@@ -184,15 +202,27 @@ export class ModulationEngine {
     }
     // Aggregate JS targets per parameter so several modulators sum.
     const jsTargets = new Map<string, { base: number; offset: number; min: number; max: number; apply?: (value: number) => void }>();
-    for (const { route, binding } of this.desired) {
-      if (binding.outputs.length && !binding.apply) continue;
+    for (const { route, binding, phase } of this.desired) {
       const settings = effective.get(route.sourceId);
       if (!settings) continue;
+      const isPhase = settings.type === "playhead";
+      if (binding.outputs.length && !binding.apply && !isPhase) continue;
       const spec = parameterRegistry[route.parameter];
       const min = binding.min ?? spec.min;
       const max = binding.max ?? spec.max;
-      const value = binding.enabled === false ? binding.base
+      const value = binding.enabled === false || settings.bypass ? binding.base
+        : isPhase ? phaseModulationValue(route, phase?.() ?? 0, binding.base, { min, max })
         : modulationValueAt(route, settings, binding.base, clock, time, { min, max });
+      if (isPhase && binding.outputs.length) {
+        const connection = this.phaseConnections.get(modulationRouteKey(route));
+        if (connection) {
+          const ceiling = binding.ceiling ?? max;
+          const offset = binding.gain
+            ? 10 ** ((value - binding.base) / 20) - 1
+            : Math.min(value, ceiling) - Math.min(binding.base, ceiling);
+          connection.source.offset.setTargetAtTime(offset, time, 0.01);
+        }
+      }
       const key = modulationTargetKey(route);
       const entry = jsTargets.get(key) ?? { base: binding.base, offset: 0, min, max, apply: binding.apply };
       entry.offset += value - binding.base;
@@ -206,7 +236,7 @@ export class ModulationEngine {
     }
   }
 
-  private reconcile(effective?: Map<string, ModulatorSettings>) {
+  private reconcile(effective?: Map<string, ModulationSourceSettings>) {
     if (unavailable.has(this.context) || !this.ready) return;
     const clock = this.desired[0]?.clock;
     const links = this.desired.map(({ route }) => route);
@@ -217,6 +247,26 @@ export class ModulationEngine {
     try {
       for (const { route, clock: routeClock, binding } of this.desired) {
         if (!binding.outputs.length) continue;
+        if (settingsBySource.get(route.sourceId)?.type === "playhead") {
+          const key = modulationRouteKey(route);
+          active.add(key);
+          const existingPhase = this.phaseConnections.get(key);
+          if (existingPhase && binding.outputs.length === existingPhase.params.length
+            && binding.outputs.every(({ param }, index) => param === existingPhase.params[index])) continue;
+          if (existingPhase) this.disposePhase(key, existingPhase);
+          const source = this.context.createConstantSource();
+          source.offset.value = 0;
+          const gains = binding.outputs.map(({ param, factor }) => {
+            const gain = this.context.createGain();
+            gain.gain.value = factor;
+            source.connect(gain).connect(param);
+            return gain;
+          });
+          source.start();
+          this.phaseConnections.set(key, { source, gains,
+            params: binding.outputs.map(({ param }) => param), targetKey: modulationTargetKey(route) });
+          continue;
+        }
         const key = modulationRouteKey(route);
         const targetKey = modulationTargetKey(route);
         active.add(key);
@@ -260,6 +310,9 @@ export class ModulationEngine {
         };
         outputs.forEach(({ param, factor }) => node.connect(param, factors.indexOf(factor)));
       }
+      for (const [key, connection] of this.phaseConnections) {
+        if (!active.has(key)) this.disposePhase(key, connection);
+      }
       for (const [key, connection] of this.connections) {
         if (active.has(key) || connection.retiring !== undefined) continue;
         this.setContribution(key, connection.targetKey, undefined);
@@ -270,7 +323,7 @@ export class ModulationEngine {
       const liveRoutes = new Set(this.desired.map(({ route }) => modulationRouteKey(route)));
       for (const [targetKey, parts] of this.contributions) {
         for (const routeKey of [...parts.keys()]) {
-          if (!liveRoutes.has(routeKey) && !this.connections.has(routeKey)) {
+          if (!liveRoutes.has(routeKey) && !this.connections.has(routeKey) && !this.phaseConnections.has(routeKey)) {
             parts.delete(routeKey);
             this.publishAggregate(targetKey);
           }

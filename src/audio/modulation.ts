@@ -197,7 +197,12 @@ export type PatternSettings = {
   steps: number[];
   bypass: boolean;
 };
+// A sound card's playhead is also a modulation source: phase 0 at Start,
+// 1 at End, sweeping the target like an automation pattern. It is never
+// stored as a modulator card; links name the sound card as sourceId.
+export type PlayheadSettings = { type: "playhead"; bypass: boolean };
 export type ModulatorSettings = LfoSettings | PatternSettings;
+export type ModulationSourceSettings = ModulatorSettings | PlayheadSettings;
 export type StoredModulator = CardPresentation & { id: string; name: string; position: { x: number; y: number }; settings: ModulatorSettings };
 export type ModulationTarget = { targetId: string; parameter: ParameterId; strength?: number; inverted?: boolean };
 
@@ -252,12 +257,12 @@ const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 // vowel/shift). Returns the modulated value in the parameter's units,
 // clamped to [min, max] (registry range unless overridden, e.g. a card's
 // own duration for Start/End). Bypassed sources return the base value.
-export function modulationValueAt(route: ModulationRoute, settings: ModulatorSettings, base: number,
+export function modulationValueAt(route: ModulationRoute, settings: ModulationSourceSettings, base: number,
   clock: ModulationClock, time: number, range?: { min: number; max: number }): number {
   const spec = parameterRegistry[route.parameter];
   const min = range?.min ?? spec.min;
   const max = range?.max ?? spec.max;
-  if (settings.bypass || !Number.isFinite(base) || !(max > min)) return base;
+  if (settings.bypass || settings.type === "playhead" || !Number.isFinite(base) || !(max > min)) return base;
   const basePosition = spec.scale === "log" && min > 0
     ? clamp01(Math.log(Math.max(min, base) / min) / Math.log(max / min))
     : clamp01((base - min) / (max - min));
@@ -281,12 +286,31 @@ export function modulationValueAt(route: ModulationRoute, settings: ModulatorSet
   return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : base;
 }
 
+// Playhead phase (0..1 through Start..End) mapped absolutely across the
+// target range, like a pattern value: strength blends from the base
+// position toward the phase position, inverted runs End->Start.
+export function phaseModulationValue(route: ModulationRoute, phase: number, base: number,
+  range?: { min: number; max: number }): number {
+  const spec = parameterRegistry[route.parameter];
+  const min = range?.min ?? spec.min;
+  const max = range?.max ?? spec.max;
+  if (!Number.isFinite(base) || !(max > min)) return base;
+  const basePosition = spec.scale === "log" && min > 0
+    ? clamp01(Math.log(Math.max(min, base) / min) / Math.log(max / min))
+    : clamp01((base - min) / (max - min));
+  const amount = (route.strength ?? 100) / 100;
+  const target = route.inverted ? 1 - clamp01(phase) : clamp01(phase);
+  const position = clamp01(basePosition + (target - basePosition) * amount);
+  const value = spec.scale === "log" && min > 0 ? min * (max / min) ** position : min + (max - min) * position;
+  return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : base;
+}
+
 // Effective LFO settings after routes that target modulators themselves
 // (self-modulation included). Bounded fixed-point iteration: rate is
 // clamped to minLfoHz..maxLfoHz and depth to 0..100 on every pass, so a
 // feedback loop between modulators cannot run away or produce NaN.
-export function effectiveModulators(sources: ReadonlyMap<string, ModulatorSettings>,
-  links: readonly ModulationRoute[], clock: ModulationClock, time: number): Map<string, ModulatorSettings> {
+export function effectiveModulators(sources: ReadonlyMap<string, ModulationSourceSettings>,
+  links: readonly ModulationRoute[], clock: ModulationClock, time: number): Map<string, ModulationSourceSettings> {
   const effective = new Map(sources);
   const modulatorLinks = links.filter(({ parameter }) => parameter === "lfoRate" || parameter === "lfoDepth");
   if (!modulatorLinks.length) return effective;

@@ -298,6 +298,8 @@ Reverb Wet/Dry become independent when either knob is edited. Legacy linked Mix 
 
 Knobs: drag up/down, **Alt-drag (or Ctrl-drag) for fine control**, double-click or press 0 to reset to the default. Alt-click a supported knob (no drag) or press Alt+B while focused to bookmark its position (up to eight). Click a dot to recall. Shift-click or Delete removes a bookmark. Resetting the knob keeps its bookmarks. Drum pad Level, Pitch, Fade In and Fade Out each keep their own bookmarks. These follow the pad sound when you move it, and projects and card presets preserve them.
 
+A sound card's **playhead phase** is also a modulation source: every sound card has a modulation-out port (right edge), and wiring it to a knob — click the port and pick a parameter, or drag onto a card's modulation-in — sweeps that knob across its range as the loop plays from Start to End, wrapping each cycle. It works on its own card too (a loop fading itself in, panning across, or opening its own filter). Right-click the target knob for **Invert phase** (End → Start) or to remove it. Projects using playhead modulation save as format 83.
+
 Each modulation destination has a strength from 0–100% and independent inversion. At 0%, the saved target value is unchanged; at 100%, the prior full-range behavior is preserved. Inversion reverses LFO polarity or mirrors a pattern's normalized values. Archive format 28 stores nondefault mapping amounts. Use Perform to temporarily hide detailed editors without changing sound or settings. 
 
 Shift-click or right-click a waveform fade handle (or focus it and press C) to cycle Smooth, Linear, Slow and Fast curves. Drag the handle to change duration. Smooth is the original taper; nondefault fade curves use archive format 29.

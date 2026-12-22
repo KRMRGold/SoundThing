@@ -147,8 +147,8 @@ test("Project left, Add middle, View right; transport in bottom panel", async ({
     return [style.scrollbarWidth, style.scrollbarColor];
   });
   await bar.getByRole("button", { name: "Files", exact: true }).click();
-  await expect(page.locator(".files-panel")).toBeVisible();
-  const filesScrollbar = await scrollbar(".files-panel");
+  await expect(page.locator("#files-panel")).toBeVisible();
+  const filesScrollbar = await scrollbar("#files-panel");
   await bar.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.locator(".settings-panel")).toBeVisible();
   expect(await scrollbar(".settings-panel")).toEqual(filesScrollbar);

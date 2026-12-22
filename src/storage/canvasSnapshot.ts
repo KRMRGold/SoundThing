@@ -36,6 +36,9 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
   for (const { id, position, data } of nodes) {
     if (data.modulator) {
       modulators.push({ id, name: data.sourceName, position, settings: data.modulator, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    }
+    // Modulator cards and sound cards (playhead phase) both source links.
+    if (data.modulator || (data.sourceId && !data.rack)) {
       for (const target of data.modulationTargets ?? []) {
         if (acceptsModulation(targets.get(target.targetId), target.parameter)) modulationLinks.push({ ...target, sourceId: id });
       }
@@ -76,7 +79,7 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     : []);
   const midiCcBindings = nodes.flatMap(({ id, data }) => (data.midiCcBindings ?? [])
     .map((binding) => ({ ...binding, targetId: id })));
-  if (!effectIds.size && !modulators.length && !noteLinks.length && !midiCcBindings.length) return undefined;
+  if (!effectIds.size && !modulators.length && !noteLinks.length && !midiCcBindings.length && !modulationLinks.length) return undefined;
   const routes = nodes.flatMap(({ id, data }) => (data.sourceId || (data.effect && data.effect.type !== "noteEcho" && data.effect.type !== "noteFx"))
     ? [...new Set(data.outputEffectIds ?? [])].filter((filterId) => audioEffectIds.has(filterId))
       .map((filterId) => ({ soundId: id, filterId }))

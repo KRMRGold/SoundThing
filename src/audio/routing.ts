@@ -313,7 +313,7 @@ function isStoredEffect<T extends EffectSettings | RecorderSettings>(value: unkn
 // acyclic rules for older project formats.
 export function validateRouting(value: unknown, soundIds: Set<string>, cardIds = soundIds, allowEffectRoutes = true, allowDelays = true,
   allowReverbs = true, allowControls = true, allowModulation = true, allowDynamics = true, allowMultiRouting = true, allowExpandedModulation = true,
-  allowNoteLinks = true, playableIds: ReadonlySet<string> = soundIds, allowEq = true, allowResonators = true, allowTapes = true, allowRecorders = true, allowSynths = true, allowShufflers = true, allowGranulators = true, allowBespoke = true, allowPerformance = true, allowNoteFxVocoder = true): RoutingGraph {
+  allowNoteLinks = true, playableIds: ReadonlySet<string> = soundIds, allowEq = true, allowResonators = true, allowTapes = true, allowRecorders = true, allowSynths = true, allowShufflers = true, allowGranulators = true, allowBespoke = true, allowPerformance = true, allowNoteFxVocoder = true, allowPlayheadModulation = true): RoutingGraph {
   if (!value || typeof value !== "object") throw new Error("This project has no valid audio routing.");
   const { filters, delays, reverbs, duckers, dynamics, eqs, resonators, tapes, recorders, synths, shufflers, granulators, multitaps, bitcrushes, noisifies, noteEchoes, noteFxs, vocoders, midiCcBindings, routes, masterSends, controls, noteLinks, modulators, modulations } = value as Partial<RoutingGraph>;
   if (!Array.isArray(filters) || !filters.every((filter) => isStoredEffect(filter, isFilterSettings)) || !Array.isArray(routes)
@@ -421,7 +421,8 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
   const mapped = new Set<string>();
   const mappedTargets = new Set<string>();
   for (const link of modulations ?? []) {
-    if (!link || typeof link !== "object" || !modulatorIds.has(link.sourceId)
+    if (!link || typeof link !== "object"
+      || !(modulatorIds.has(link.sourceId) || (allowPlayheadModulation && soundIds.has(link.sourceId)))
       || !acceptsModulation(parameterTargets.get(link.targetId), link.parameter) || !validModulationAmount(link)
       || (!allowExpandedModulation && (expandedParameters.has(link.parameter)
         || parameterTargets.get(link.targetId) === "modulator"

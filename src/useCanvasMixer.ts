@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SoundThingNode } from "./cardTypes";
 import type { StoredEffect, EffectSettings, RoutingGraph } from "./audio/routing";
 import { configureCardMixer } from "./audio/cardMixer";
-import { getDecodedAudio, getModulationClock } from "./audio/engine";
+import { getDecodedAudio, getModulationClock, getSoundThingPlayhead } from "./audio/engine";
 import { mixerInputs } from "./mixerInputs";
 
 export function useCanvasMixer(cardContents: SoundThingNode[], routing: RoutingGraph | undefined,
@@ -30,7 +30,7 @@ export function useCanvasMixer(cardContents: SoundThingNode[], routing: RoutingG
     : effectCards, [effectCards, effectStepOverrides]);
 
   useLayoutEffect(() => {
-    const { active, modulation, mix, faders } = mixerInputs(cardContents, routing, masterBpm, getModulationClock);
+    const { active, modulation, mix, faders } = mixerInputs(cardContents, routing, masterBpm, getModulationClock, getSoundThingPlayhead);
     configureCardMixer(active, mixerEffects, routing?.routes ?? [], masterBpm, getDecodedAudio,
       routing?.controls, modulation, mix, routing?.masterSends, faders);
   }, [cardContents, mixerEffects, routing, masterBpm, decodedVersion]);

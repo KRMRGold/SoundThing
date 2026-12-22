@@ -228,8 +228,8 @@ test("protect local storage visibly answers when already protected", async ({ pa
   const panel = page.getByRole("complementary", { name: "Settings" });
   const status = panel.locator(".storage-status");
   await expect(status).toHaveAttribute("data-protection", "protected");
-  // Beside Save/Save As in the Project section.
-  await expect(panel.getByRole("region", { name: "Project" }).locator(".storage-status")).toHaveCount(1);
+  // Storage lives in the System group since the 0.227 Settings reorganization.
+  await expect(panel.getByRole("region", { name: "System" }).locator(".storage-status")).toHaveCount(1);
   await status.getByRole("button", { name: /Storage protected/ }).click();
   await expect(status.getByRole("status")).toContainText("Already protected");
   await page.screenshot({ path: "../../your_files/soundthing-settings-storage.png" });

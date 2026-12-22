@@ -2,16 +2,31 @@ import type { SoundThingNode } from "./cardTypes";
 import type { RoutingGraph } from "./audio/routing";
 import type { LiveMix } from "./audio/cardMixer";
 import type { Crossfader } from "./audio/crossfader";
-import type { ModulationClock, ParameterId } from "./audio/modulation";
+import type { ModulationClock, ModulationSourceSettings, ParameterId } from "./audio/modulation";
 
 type BaseValue = { base: number; min?: number; max?: number };
 
 // Derive audio inputs from the whole patch, including hidden device children.
 // Only patches with modulation links need the per-sound parameter maps.
 export function mixerInputs(cards: readonly SoundThingNode[], routing: RoutingGraph | undefined,
-  masterBpm: number, readClock: () => ModulationClock) {
+  masterBpm: number, readClock: () => ModulationClock,
+  readPlayhead: (id: string) => number | null = () => null) {
   const links = routing?.modulations ?? [];
-  const sources = routing?.modulators ?? [];
+  const sources: { id: string; settings: ModulationSourceSettings }[] = [...(routing?.modulators ?? [])];
+  const phases = new Map<string, () => number>();
+  // Sound cards named as modulation sources emit their loop phase.
+  const byId = new Map(cards.map((card) => [card.id, card]));
+  for (const { sourceId } of links) {
+    const card = byId.get(sourceId);
+    if (!card?.data.sourceId || card.data.rack || phases.has(sourceId)) continue;
+    sources.push({ id: sourceId, settings: { type: "playhead", bypass: false } });
+    phases.set(sourceId, () => {
+      const { sampleStart, sampleEnd } = byId.get(sourceId)?.data ?? card.data;
+      const position = readPlayhead(sourceId);
+      if (position === null || !(sampleEnd > sampleStart)) return 0;
+      return Math.max(0, Math.min(1, (position - sampleStart) / (sampleEnd - sampleStart)));
+    });
+  }
   const active = new Set<string>();
   const mix = new Map<string, LiveMix>();
   const faders = new Map<string, Crossfader>();
@@ -47,8 +62,8 @@ export function mixerInputs(cards: readonly SoundThingNode[], routing: RoutingGr
   }
   const connected = new Set(links.map(link => link.sourceId));
   const clocked = sources.some(({ id, settings }) => connected.has(id)
-    && (settings.type === "pattern" || settings.rateMode === "sync"));
-  const modulation = links.length ? { links, sources, levels, values,
+    && (settings.type === "pattern" || (settings.type === "lfo" && settings.rateMode === "sync")));
+  const modulation = links.length ? { links, sources, levels, values, phases,
     clock: clocked ? readClock() : { time: 0, beat: 0, bpm: masterBpm } } : undefined;
   return { active, modulation, mix, faders };
 }

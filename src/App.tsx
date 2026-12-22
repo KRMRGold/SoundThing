@@ -357,13 +357,14 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const hasAudioOutput = !empty && effects.length > 0;
   const hasControlOutput = !empty && effects.some(({ settings }) => settings.type === "ducker");
   const hasModulationInput = !empty && hasModulators;
+  const hasModulationOutput = !empty && !rack;
   const playable = Boolean(instrument || rack);
   const hasNotePorts = playable && noteDestinations.some((destination) => destination.id !== id);
   const syncTempo = sampleLoopTempo(data);
   const hasSyncInput = syncTempo?.sync === "off";
   const hasSyncOutput = Boolean(syncTempo && !syncTempo.linkReferenceId);
   useLayoutEffect(() => { updateNodeInternals(id); },
-    [id, hasAudioOutput, hasControlOutput, hasModulationInput, hasNotePorts, hasSyncInput, hasSyncOutput, updateNodeInternals]);
+    [id, hasAudioOutput, hasControlOutput, hasModulationInput, hasModulationOutput, hasNotePorts, hasSyncInput, hasSyncOutput, updateNodeInternals]);
   const takesDrop = !rack;
   const loopTempo = data.loop ? data.tempo : undefined;
   const referenceId = loopTempo?.linkReferenceId;
@@ -425,7 +426,10 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
       {hasControlOutput && <Handle type="source" position={Position.Right} id="control-out" className="control-port"
         aria-label={`Control output for ${data.sourceName}`} title="Send this output as a sidechain trigger" />}
       {hasModulationInput && <Handle type="target" position={Position.Left} id="modulation-in" className="modulation-port"
-        aria-label={`Modulation input for ${data.sourceName}`} title="Connect an LFO or automation pattern to Level" />}
+        aria-label={`Modulation input for ${data.sourceName}`} title="Connect an LFO, automation pattern, or a loop's playhead phase" />}
+      {hasModulationOutput && <Handle type="source" position={Position.Right} id="modulation-out" className="modulation-port"
+        aria-label={`Playhead modulation output for ${data.sourceName}`}
+        title="Playhead phase (Start to End) modulates a knob on another card" />}
       {hasNotePorts && <Handle type="target" position={Position.Left} id="note-in" className="note-port"
         aria-label={`Note input for ${data.sourceName}`} title="Play this card from a linked instrument" />}
       {hasNotePorts && <Handle type="source" position={Position.Right} id="note-out" className="note-port"
@@ -1793,7 +1797,8 @@ function Canvas() {
   }, [editNodes, validControl]);
   const availableParameters = useCallback((sourceId: string, targetId: string) => {
     const cards = nodesRef.current;
-    if (!cards.some(({ id, data }) => id === sourceId && data.modulator)) return [];
+    if (!cards.some(({ id, data }) => id === sourceId
+      && (data.modulator || (data.sourceId && !data.rack)))) return [];
     const parameters = availableTargetParameters(cards.find(({ id }) => id === targetId)?.data);
     if (!parameters.length) return [];
     const used = new Set(cards.filter(({ id }) => id === sourceId).flatMap(({ data }) => (data.modulationTargets ?? [])
@@ -1882,7 +1887,8 @@ function Canvas() {
     }
     return false;
   }, [editNodes, setParameterPosition]);
-  const hasModulators = cardContents.some(({ data }) => data.modulator && (data.deviceParentId ?? undefined) === openDeviceId);
+  const hasModulators = cardContents.some(({ data }) => (data.modulator || (data.sourceId && !data.rack))
+    && (data.deviceParentId ?? undefined) === openDeviceId);
   const routingValue = useMemo(() => ({
     effects: effectCards.filter((effect) => !isNoteProcessor(effect.settings.type) && (effect.deviceParentId ?? undefined) === openDeviceId), outputs, bpm: masterBpm, signalSources, setOutputs, addOutput, removeOutput, setControlSource,
     noteDestinations, setNoteOutputs,
@@ -4781,6 +4787,12 @@ function Canvas() {
       const node = makeModulator(modulator);
       nextNodes.push({ ...node, data: { ...node.data, modulationTargets: modulationTargets.get(node.id), midiCcBindings: ccByTarget.get(node.id) } });
     }
+    // Playhead-phase links live on their sound card.
+    for (const node of nextNodes) {
+      if (node.data.sourceId && !node.data.rack && modulationTargets.has(node.id)) {
+        node.data.modulationTargets = modulationTargets.get(node.id);
+      }
+    }
     cancelMapping();
     setTarget(null);
     setArmedId(null);
@@ -4976,7 +4988,9 @@ function Canvas() {
         if (!source || !target) continue;
         const node = byId.get(source)!;
         node.data = { ...node.data, modulationTargets: [...(node.data.modulationTargets ?? []),
-          { targetId: target, parameter: modulation.parameter }] };
+          { targetId: target, parameter: modulation.parameter,
+            ...(modulation.strength !== undefined && { strength: modulation.strength }),
+            ...(modulation.inverted && { inverted: true }) }] };
       }
     }
     return all;
@@ -5982,7 +5996,8 @@ function Canvas() {
       return playable(node) && (outs.some((id) => !patchIds.has(id)) || !outs.length);
     }).flatMap(expandNoteOut));
     const modulationOutputs = unique(selected.flatMap((node) => node.data.device
-      ? node.data.device.modulationOutputs : node.data.modulator ? [node.id] : []));
+      ? node.data.device.modulationOutputs
+      : node.data.modulator || (node.data.sourceId && !node.data.rack) ? [node.id] : []));
     // Default macros from the most musical knobs in the patch; the macro
     // starts at the knob's current position so creating changes no sound.
     const candidates: { label: string; targetId: string; parameter: MacroParameter; score: number }[] = [];
@@ -6974,7 +6989,14 @@ function Canvas() {
           <strong>{label}</strong>
           {menuIsMacro && <span>Open the device to assign targets to this macro.</span>}
           {!menuIsMacro && (menuSource ? <>
-            <span>{menuSource.data.sourceName}</span>
+            <span>{menuSource.data.sourceName}{menuSource.data.sourceId && !menuSource.data.modulator ? " · playhead" : ""}</span>
+            {menuSource.data.sourceId && !menuSource.data.modulator && (() => {
+              const entry = menuSource.data.modulationTargets?.find((item) =>
+                item.targetId === plain.targetId && item.parameter === plain.parameter);
+              return <button type="button" aria-pressed={Boolean(entry?.inverted)}
+                onClick={() => { updateMapping(menuSource.id, { ...plain, strength: entry?.strength, inverted: !entry?.inverted }); closeParameterMenu(); }}>
+                {entry?.inverted ? "✓ " : ""}Invert phase</button>;
+            })()}
             <button type="button" onClick={() => { unmapParameter(menuSource.id, plain); closeParameterMenu(); }}>Remove modulation</button>
           </> : <>
             <button type="button" onClick={() => { addModulator("lfo", plain); closeParameterMenu(); }}>Add LFO</button>

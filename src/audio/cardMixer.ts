@@ -12,7 +12,7 @@ import { createGranulator, type GranulatorSettings } from "./granulator";
 import { createBitcrush, createMultitap, createNoisify, type BitcrushSettings, type MultitapSettings, type NoisifySettings } from "./bespokeEffects";
 import { createVocoder, type VocoderSettings } from "./vocoder";
 import { effectGainLinear } from "./effectGain";
-import { lfoBaseRate, type ModulationClock, type ModulationRoute, type ParameterId, type StoredModulator } from "./modulation";
+import { lfoBaseRate, type ModulationClock, type ModulationRoute, type ModulationSourceSettings, type ParameterId } from "./modulation";
 import { ModulationEngine, type ParameterBinding } from "./modulationEngine";
 import { createReverbBuffer, maxReverbPreDelay } from "./reverb";
 import { defaultBpm } from "./tempo";
@@ -28,12 +28,14 @@ type SoundChannel = MixerOutput & {
   pitch?: ReturnType<typeof createSamplePitch>; semitones?: number; width?: ReturnType<typeof connectStereoWidth> };
 type ReadSource = (sourceId: string) => AudioBuffer | undefined;
 type ModulationPlan = {
-  sources: readonly StoredModulator[];
+  sources: readonly { id: string; settings: ModulationSourceSettings }[];
   links: readonly ModulationRoute[];
   levels: ReadonlyMap<string, number>;
   // Base values for JS-computed sound targets (ADSR in ms/%, Start/End in
   // seconds against the card duration).
   values?: ReadonlyMap<string, ReadonlyMap<ParameterId, { base: number; min?: number; max?: number }>>;
+  // Live loop phase (0..1) readers for playhead modulation sources.
+  phases?: ReadonlyMap<string, () => number>;
   clock: ModulationClock;
 };
 
@@ -823,7 +825,8 @@ class CardMixer {
         const value = plan.values.get(targetId)!.get(parameter)!;
         binding = { base: value.base, min: value.min, max: value.max, outputs: [] };
       } else binding = this.effects.get(targetId)?.modulationParameter(parameter);
-      return binding ? [{ route, settings, binding, clock: plan.clock }] : [];
+      return binding ? [{ route, settings, binding, clock: plan.clock,
+        phase: plan.phases?.get(route.sourceId) }] : [];
     }), sources);
   }
 
