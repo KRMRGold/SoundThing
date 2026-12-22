@@ -1,0 +1,96 @@
+import { expect, test } from "vitest";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import {
+  defaultRepeater, defaultSpectral, defaultWavefolder, foldSample,
+  isRepeaterSettings, isSpectralSettings, isWavefolderSettings,
+  spectralBandDelay, spectralBandFrequencies,
+} from "../../src/audio/experimentalEffects";
+import { validateRouting, type RoutingGraph } from "../../src/audio/routing";
+import { acceptsModulation } from "../../src/audio/modulation";
+import { randomizeEffect } from "../../src/audio/randomize";
+import { applyEffectLock, defaultEffectParameter } from "../../src/audio/effectSequencer";
+import { createProjectFile, readProjectFile } from "../../src/storage/projectFile";
+import type { StoredSoundThing } from "../../src/storage/workspace";
+import { makeToneWav } from "../fixtures/audio";
+
+test("spectral band delays tilt with spread, fold reflects peaks", () => {
+  expect(spectralBandFrequencies(12)).toHaveLength(12);
+  expect(spectralBandFrequencies(12)[0]).toBeCloseTo(90);
+  const up = { bands: 12 as const, time: 200, spread: 100 };
+  expect(spectralBandDelay(up, 11)).toBeGreaterThan(spectralBandDelay(up, 0) * 10);
+  const down = { ...up, spread: -100 };
+  expect(spectralBandDelay(down, 0)).toBeGreaterThan(spectralBandDelay(down, 11) * 10);
+  expect(spectralBandDelay({ ...up, spread: 0 }, 5)).toBeCloseTo(0.2);
+  // Folding: output stays bounded and non-monotonic at high drive —
+  // louder input can come back quieter (reflected), unlike clipping.
+  expect(Math.abs(foldSample(1, 100, 0))).toBeLessThanOrEqual(1);
+  expect(foldSample(0.4, 100, 0)).toBeLessThan(0);
+  expect(foldSample(0.1, 100, 0)).toBeGreaterThan(foldSample(0.4, 100, 0));
+  expect(foldSample(0.5, 0, 0)).toBeGreaterThan(0.4);
+  expect(foldSample(0, 50, 100)).not.toBeCloseTo(0);
+});
+
+test("experimental settings validate, modulate, lock, randomize", () => {
+  expect(isSpectralSettings(defaultSpectral)).toBe(true);
+  expect(isSpectralSettings({ ...defaultSpectral, bands: 10 })).toBe(false);
+  expect(isSpectralSettings({ ...defaultSpectral, spread: 101 })).toBe(false);
+  expect(isWavefolderSettings(defaultWavefolder)).toBe(true);
+  expect(isWavefolderSettings({ ...defaultWavefolder, drive: 101 })).toBe(false);
+  expect(isRepeaterSettings(defaultRepeater)).toBe(true);
+  expect(isRepeaterSettings({ ...defaultRepeater, beats: 3 })).toBe(false);
+  for (const [target, parameter] of [
+    ["spectral", "spectralTime"], ["spectral", "spectralSpread"], ["spectral", "feedback"], ["spectral", "mix"],
+    ["wavefolder", "foldDrive"], ["wavefolder", "foldSymmetry"], ["wavefolder", "mix"],
+    ["repeater", "repeatChance"], ["repeater", "repeatCount"], ["repeater", "mix"],
+  ] as const) expect(acceptsModulation(target, parameter)).toBe(true);
+  expect(defaultEffectParameter(defaultSpectral)).toBe("mix");
+  const locked = applyEffectLock({ ...defaultWavefolder, bypass: true }, "foldDrive", 100);
+  expect(locked.type === "wavefolder" && locked.drive).toBe(100);
+  expect(locked.bypass).toBe(false);
+  let seed = 11;
+  const rng = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  for (let i = 0; i < 50; i++) {
+    expect(isSpectralSettings(randomizeEffect(defaultSpectral, rng))).toBe(true);
+    expect(isWavefolderSettings(randomizeEffect(defaultWavefolder, rng))).toBe(true);
+    expect(isRepeaterSettings(randomizeEffect(defaultRepeater, rng))).toBe(true);
+  }
+});
+
+const tone = makeToneWav({ segments: [{ freq: 440, seconds: 1 }] });
+const source = {
+  id: "tone", name: "tone.wav", mimeType: "audio/wav", size: tone.length,
+  duration: 1, waveform: [0.25], blob: new Blob([tone], { type: "audio/wav" }),
+};
+const sound: StoredSoundThing = {
+  id: "sound", sourceId: source.id, sourceName: "tone.wav", duration: 1, waveform: source.waveform,
+  position: { x: 0, y: 0 }, playbackRate: 1, volumeDb: -6, loop: true,
+  sampleStart: 0, sampleEnd: 1, loopStart: 0, loopEnd: 1,
+};
+
+test("spectral + wavefolder + repeater round-trip at format 85, rejected below", async () => {
+  const routing: RoutingGraph = {
+    filters: [],
+    spectrals: [{ id: "spec1", name: "Spectral 1", position: { x: 300, y: 0 }, settings: defaultSpectral }],
+    wavefolders: [{ id: "fold1", name: "Wavefolder 1", position: { x: 600, y: 0 }, settings: defaultWavefolder }],
+    repeaters: [{ id: "rep1", name: "Repeater 1", position: { x: 900, y: 0 }, settings: defaultRepeater }],
+    routes: [
+      { soundId: "sound", filterId: "spec1" },
+      { soundId: "spec1", filterId: "fold1" },
+      { soundId: "fold1", filterId: "rep1" },
+    ],
+  };
+  expect(validateRouting(routing, new Set(["sound"])).spectrals?.[0].settings).toEqual(defaultSpectral);
+  const archive = await createProjectFile([sound], [source], 120, routing);
+  const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(files["manifest.json"]));
+  expect(manifest.version).toBe(85);
+  const read = await readProjectFile(archive);
+  expect(read.routing?.spectrals?.[0].settings).toEqual(defaultSpectral);
+  expect(read.routing?.wavefolders?.[0].settings).toEqual(defaultWavefolder);
+  expect(read.routing?.repeaters?.[0].settings).toEqual(defaultRepeater);
+
+  manifest.version = 84;
+  files["manifest.json"] = strToU8(JSON.stringify(manifest));
+  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
+    .rejects.toThrow(/invalid effect settings|format 85/);
+});

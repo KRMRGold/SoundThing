@@ -1,7 +1,7 @@
 import { maxReverbPreDelay } from "./reverb";
 import { isCardColor, validBookmarks, type CardPresentation } from "./cardPresentation";
 
-export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "recorder" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "noteEcho" | "vocoder" | "noteFx" | "modulator";
+export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "recorder" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "noteEcho" | "vocoder" | "noteFx" | "spectral" | "wavefolder" | "repeater" | "modulator";
 
 type ParameterSpec = {
   label: string;
@@ -12,7 +12,7 @@ type ParameterSpec = {
   targets: readonly ParameterTarget[];
 };
 
-const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter", "eq", "resonator", "tape", "recorder", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "noteEcho", "vocoder", "noteFx"] as const;
+const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter", "eq", "resonator", "tape", "recorder", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "noteEcho", "vocoder", "noteFx", "spectral", "wavefolder", "repeater"] as const;
 export const parameterRegistry = {
   level: { label: "Level", min: -60, max: 6, scale: "linear", unit: "dB", targets: ["sound"] },
   pan: { label: "Pan", min: -1, max: 1, scale: "linear", unit: "", targets: ["sound"] },
@@ -35,9 +35,9 @@ export const parameterRegistry = {
   vowel: { label: "Vowel morph", min: 0, max: 4, scale: "linear", unit: "", targets: ["filter"] },
   formantShift: { label: "Formant shift", min: -12, max: 12, scale: "linear", unit: "st", targets: ["filter"] },
   formantFocus: { label: "Formant focus", min: 2, max: 20, scale: "linear", unit: "Q", targets: ["filter"] },
-  feedback: { label: "Feedback", min: 0, max: 85, scale: "linear", unit: "%", targets: ["delay", "multitap"] },
+  feedback: { label: "Feedback", min: 0, max: 85, scale: "linear", unit: "%", targets: ["delay", "multitap", "spectral"] },
   delayTime: { label: "Delay time", min: 0.01, max: 2, scale: "log", unit: "s", targets: ["delay"] },
-  mix: { label: "Mix", min: 0, max: 100, scale: "linear", unit: "%", targets: ["delay", "reverb", "filter", "distortion", "resonator", "tape", "recorder", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "vocoder"] },
+  mix: { label: "Mix", min: 0, max: 100, scale: "linear", unit: "%", targets: ["delay", "reverb", "filter", "distortion", "resonator", "tape", "recorder", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "vocoder", "spectral", "wavefolder", "repeater"] },
   dry: { label: "Dry", min: 0, max: 100, scale: "linear", unit: "%", targets: ["reverb"] },
   preDelay: { label: "Pre-delay", min: 0, max: maxReverbPreDelay, scale: "linear", unit: "ms", targets: ["reverb"] },
   amount: { label: "Amount", min: 0, max: 100, scale: "linear", unit: "%", targets: ["ducker"] },
@@ -95,6 +95,12 @@ export const parameterRegistry = {
   vocoderFormant: { label: "Formant", min: -12, max: 12, scale: "linear", unit: "st", targets: ["vocoder"] },
   noteFxOctaves: { label: "Octaves", min: 1, max: 3, scale: "linear", unit: "", targets: ["noteFx"] },
   noteFxGate: { label: "Gate", min: 10, max: 100, scale: "linear", unit: "%", targets: ["noteFx"] },
+  spectralTime: { label: "Time", min: 10, max: 1500, scale: "log", unit: "ms", targets: ["spectral"] },
+  spectralSpread: { label: "Spread", min: -100, max: 100, scale: "linear", unit: "%", targets: ["spectral"] },
+  foldDrive: { label: "Drive", min: 0, max: 100, scale: "linear", unit: "%", targets: ["wavefolder"] },
+  foldSymmetry: { label: "Symmetry", min: -100, max: 100, scale: "linear", unit: "%", targets: ["wavefolder"] },
+  repeatChance: { label: "Chance", min: 0, max: 100, scale: "linear", unit: "%", targets: ["repeater"] },
+  repeatCount: { label: "Repeats", min: 1, max: 16, scale: "linear", unit: "", targets: ["repeater"] },
   outputGain: { label: "Gain", min: -24, max: 24, scale: "linear", unit: "dB", targets: effectTargets },
   lfoRate: { label: "Rate", min: 0.05, max: 20, scale: "log", unit: "Hz", targets: ["modulator"] },
   lfoDepth: { label: "Depth", min: 0, max: 100, scale: "linear", unit: "%", targets: ["modulator"] },
@@ -116,6 +122,7 @@ export const expandedParameters = new Set<ParameterId>([
   "grainSize", "grainDensity", "grainPosition", "grainPitch",
   "tapSpacing", "tapDecay", "crushRate", "crushBits", "noiseAmount", "noiseColor", "echoRepeats", "echoDecay", "echoTranspose",
   "grainSwell", "vocoderPitch", "vocoderFormant", "noteFxOctaves", "noteFxGate",
+  "spectralTime", "spectralSpread", "foldDrive", "foldSymmetry", "repeatChance", "repeatCount",
 ]);
 
 export type ParameterId = keyof typeof parameterRegistry;

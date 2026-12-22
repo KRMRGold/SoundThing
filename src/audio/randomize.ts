@@ -106,6 +106,15 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
         wave: pick(rng, ["sawtooth", "sawtooth", "square", "noise"] as const),
         bands: pick(rng, [8, 12, 12, 16] as const), formant: int(rng, -7, 7),
         drive: int(rng, 80, 220), release: int(rng, 20, 180), mix: int(rng, 70, 100) };
+    case "spectral":
+      return { ...settings, ...base, bands: pick(rng, [8, 12, 12, 16] as const),
+        time: int(rng, 40, 700), spread: int(rng, -90, 90), feedback: int(rng, 0, 60), mix: int(rng, 35, 85) };
+    case "wavefolder":
+      return { ...settings, ...base, drive: int(rng, 15, 90), symmetry: int(rng, -60, 60),
+        tone: Math.round(logRange(rng, 1500, 16000) / 100) * 100, mix: int(rng, 60, 100) };
+    case "repeater":
+      return { ...settings, ...base, beats: pick(rng, [0.25, 0.5, 0.5, 1, 2] as const),
+        chance: int(rng, 15, 80), repeats: int(rng, 2, 10), reverse: int(rng, 0, 60), mix: int(rng, 70, 100) };
     case "noteFx":
       return { ...settings, ...base,
         pattern: pick(rng, ["up", "down", "updown", "random"] as const),

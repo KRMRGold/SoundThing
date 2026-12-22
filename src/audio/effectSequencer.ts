@@ -17,7 +17,7 @@ export const effectRowModeLabels: Record<EffectRowMode, string> = {
 /** The parameter a Lock row drives first: Mix where the effect has one. */
 export function defaultEffectParameter(settings: EffectSettings): ParameterId {
   switch (settings.type) {
-    case "delay": case "reverb": case "resonator": case "tape": case "synth": case "shuffler": case "granulator": case "multitap": case "bitcrush": case "noisify": case "vocoder": return "mix";
+    case "delay": case "reverb": case "resonator": case "tape": case "synth": case "shuffler": case "granulator": case "multitap": case "bitcrush": case "noisify": case "vocoder": case "spectral": case "wavefolder": case "repeater": return "mix";
     case "noteEcho": return "echoRepeats";
     case "noteFx": return "noteFxOctaves";
     case "ducker": return "amount";
@@ -147,6 +147,19 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
     case "vocoder":
       if (parameter === "vocoderPitch") return { ...base, pitch: Math.round(value) };
       if (parameter === "vocoderFormant") return { ...base, formant: Math.round(value) };
+      return base;
+    case "spectral":
+      if (parameter === "spectralTime") return { ...base, time: Math.round(value) };
+      if (parameter === "spectralSpread") return { ...base, spread: Math.round(value) };
+      if (parameter === "feedback") return { ...base, feedback: value };
+      return base;
+    case "wavefolder":
+      if (parameter === "foldDrive") return { ...base, drive: Math.round(value) };
+      if (parameter === "foldSymmetry") return { ...base, symmetry: Math.round(value) };
+      return base;
+    case "repeater":
+      if (parameter === "repeatChance") return { ...base, chance: Math.round(value) };
+      if (parameter === "repeatCount") return { ...base, repeats: Math.round(value) };
       return base;
     case "noteFx":
       if (parameter === "noteFxOctaves") return { ...base, octaves: Math.round(value) };

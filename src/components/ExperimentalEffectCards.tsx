@@ -1,0 +1,129 @@
+import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
+import CardKnob from "./CardKnob";
+import {
+  defaultRepeater, defaultSpectral, defaultWavefolder, repeaterDivisions, spectralBandCounts,
+  type RepeaterSettings, type SpectralSettings, type WavefolderSettings,
+} from "../audio/experimentalEffects";
+
+export function SpectralCard({ settings, onChange, ...ports }: EffectCardPorts & {
+  settings: SpectralSettings;
+  onChange: (changes: Partial<SpectralSettings>) => void;
+}) {
+  return <EffectCard {...ports} kind="spectral" bypass={settings.bypass} gainDb={settings.outputGainDb}
+    onGainChange={outputGainDb => onChange({ outputGainDb })}
+    onBypass={() => onChange({ bypass: !settings.bypass })}>
+    <div className="delay-time nodrag nopan nowheel">
+      <label className="effect-option">Bands
+        <select aria-label="Spectral bands" value={settings.bands} onChange={(event) => {
+          const bands = spectralBandCounts.find((count) => count === Number(event.currentTarget.value));
+          if (bands) onChange({ bands });
+        }}>
+          {spectralBandCounts.map((count) => <option value={count} key={count}>{count}</option>)}
+        </select>
+      </label>
+      <output aria-label="Spectral state">
+        {settings.bypass ? "bypassed"
+          : `${settings.bands} bands · ${settings.spread >= 0 ? "highs later" : "lows later"}`}
+      </output>
+    </div>
+    <EffectKnobs>
+      <CardKnob label="Time" modulationParameter="spectralTime" resetValue={defaultSpectral.time}
+        min={10} max={1500} step={5} value={settings.time} display={`${Math.round(settings.time)}ms`}
+        title="Base band delay — each frequency band waits a different time"
+        onChange={(time) => onChange({ time: Math.round(time) })} />
+      <CardKnob label="Spread" modulationParameter="spectralSpread" resetValue={defaultSpectral.spread}
+        min={-100} max={100} step={1} value={settings.spread}
+        display={`${settings.spread > 0 ? "+" : ""}${Math.round(settings.spread)}%`}
+        title="Tilt: positive delays highs later, negative delays lows later"
+        onChange={(spread) => onChange({ spread: Math.round(spread) })} />
+      <CardKnob label="Feedback" modulationParameter="feedback" resetValue={defaultSpectral.feedback}
+        min={0} max={85} step={1} value={settings.feedback} display={`${Math.round(settings.feedback)}%`}
+        title="Bands feed back into their own delay lines"
+        onChange={(feedback) => onChange({ feedback: Math.round(feedback) })} />
+      <CardKnob label="Mix" modulationParameter="mix" resetValue={defaultSpectral.mix}
+        min={0} max={100} step={1} value={settings.mix} display={`${settings.mix}%`}
+        title="Blend the smeared bands with the dry input"
+        onChange={(mix) => onChange({ mix })} />
+      <EffectGainKnob />
+    </EffectKnobs>
+  </EffectCard>;
+}
+
+export function WavefolderCard({ settings, onChange, ...ports }: EffectCardPorts & {
+  settings: WavefolderSettings;
+  onChange: (changes: Partial<WavefolderSettings>) => void;
+}) {
+  return <EffectCard {...ports} kind="wavefolder" bypass={settings.bypass} gainDb={settings.outputGainDb}
+    onGainChange={outputGainDb => onChange({ outputGainDb })}
+    onBypass={() => onChange({ bypass: !settings.bypass })}>
+    <div className="resonator-top nodrag nopan nowheel">
+      <output aria-label="Wavefolder state">
+        {settings.bypass ? "bypassed" : `${Math.round(settings.drive)}% fold`}
+      </output>
+    </div>
+    <EffectKnobs>
+      <CardKnob label="Drive" modulationParameter="foldDrive" resetValue={defaultWavefolder.drive}
+        min={0} max={100} step={1} value={settings.drive} display={`${Math.round(settings.drive)}%`}
+        title="How hard the wave folds back on itself instead of clipping"
+        onChange={(drive) => onChange({ drive: Math.round(drive) })} />
+      <CardKnob label="Symmetry" modulationParameter="foldSymmetry" resetValue={0}
+        min={-100} max={100} step={1} value={settings.symmetry}
+        display={`${settings.symmetry > 0 ? "+" : ""}${Math.round(settings.symmetry)}%`}
+        title="Bias before folding — even harmonics and asymmetry"
+        onChange={(symmetry) => onChange({ symmetry: Math.round(symmetry) })} />
+      <CardKnob label="Tone" resetValue={defaultWavefolder.tone}
+        min={300} max={20000} step={100} value={settings.tone}
+        display={`${Math.round(settings.tone / 100) / 10}kHz`}
+        title="Post-fold lowpass tames the harshest harmonics"
+        onChange={(tone) => onChange({ tone: Math.round(tone) })} />
+      <CardKnob label="Mix" modulationParameter="mix" resetValue={defaultWavefolder.mix}
+        min={0} max={100} step={1} value={settings.mix} display={`${settings.mix}%`}
+        title="Blend the folded signal with the dry input"
+        onChange={(mix) => onChange({ mix })} />
+      <EffectGainKnob />
+    </EffectKnobs>
+  </EffectCard>;
+}
+
+export function RepeaterCard({ settings, onChange, ...ports }: EffectCardPorts & {
+  settings: RepeaterSettings;
+  onChange: (changes: Partial<RepeaterSettings>) => void;
+}) {
+  const division = repeaterDivisions.find(({ beats }) => beats === settings.beats);
+  return <EffectCard {...ports} kind="repeater" bypass={settings.bypass} gainDb={settings.outputGainDb}
+    onGainChange={outputGainDb => onChange({ outputGainDb })}
+    onBypass={() => onChange({ bypass: !settings.bypass })}>
+    <div className="delay-time nodrag nopan nowheel">
+      <label className="effect-option">Slice
+        <select aria-label="Repeater slice" value={settings.beats} onChange={(event) => {
+          const found = repeaterDivisions.find(({ beats }) => beats === Number(event.currentTarget.value));
+          if (found) onChange({ beats: found.beats });
+        }}>
+          {repeaterDivisions.map(({ beats, label }) => <option value={beats} key={label}>{label}</option>)}
+        </select>
+      </label>
+      <output aria-label="Repeater state">
+        {settings.bypass ? "bypassed" : `${division?.label ?? settings.beats} stutter · ${Math.round(settings.chance)}% chance`}
+      </output>
+    </div>
+    <EffectKnobs>
+      <CardKnob label="Chance" modulationParameter="repeatChance" resetValue={defaultRepeater.chance}
+        min={0} max={100} step={1} value={settings.chance} display={`${Math.round(settings.chance)}%`}
+        title="Chance per slice to grab it and stutter"
+        onChange={(chance) => onChange({ chance: Math.round(chance) })} />
+      <CardKnob label="Repeats" modulationParameter="repeatCount" resetValue={defaultRepeater.repeats}
+        min={1} max={16} step={1} value={settings.repeats} display={`${Math.round(settings.repeats)}×`}
+        title="How many times a grabbed slice repeats"
+        onChange={(repeats) => onChange({ repeats: Math.round(repeats) })} />
+      <CardKnob label="Reverse" resetValue={defaultRepeater.reverse}
+        min={0} max={100} step={1} value={settings.reverse} display={`${Math.round(settings.reverse)}%`}
+        title="Chance a stutter plays backwards"
+        onChange={(reverse) => onChange({ reverse: Math.round(reverse) })} />
+      <CardKnob label="Mix" modulationParameter="mix" resetValue={defaultRepeater.mix}
+        min={0} max={100} step={1} value={settings.mix} display={`${settings.mix}%`}
+        title="Blend the stutter with the dry input"
+        onChange={(mix) => onChange({ mix })} />
+      <EffectGainKnob />
+    </EffectKnobs>
+  </EffectCard>;
+}

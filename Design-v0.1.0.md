@@ -875,12 +875,12 @@ Once the core musical functions and parameter model are stable, refine sound car
 Explore these capabilities in existing Sound cards, effects, modulators or editable Device patches first; introduce separate card types only when their musical roles warrant it.
 
 - **Spectral editing:** An optional Sound card spectrogram view for drawing/erasing or selecting time-frequency regions, freezing selected frequencies, stretching harmonic content, morphing compatible spectra and separating tonal/noisy components. Explore transferring spectral selections into playable sounds or synths; retain original audio and make edits reversible. Evaluate transform resolution, resynthesis artifacts and latency/memory before choosing a representation.
-- **Buffer repeater:** Extend beat repeat/stutter toward capturing tiny live input regions and independently retriggering them. Compare with existing Shuffler, tape and granular buffering.
-- **Spectral delay:** Delay frequency regions independently, with bounded feedback and controllable frequency/time resolution.
+- **Buffer repeater:** Extend beat repeat/stutter toward capturing tiny live input regions and independently retriggering them. Compare with existing Shuffler, tape and granular buffering. (Shipped 0.236.0: Repeater card, tempo slices, Chance/Repeats/Reverse, worklet ring that keeps recording underneath.)
+- **Spectral delay:** Delay frequency regions independently, with bounded feedback and controllable frequency/time resolution. (Shipped 0.236.0: Spectral card, 8/12/16-band filterbank, per-band delays tilted by Spread, bounded per-band feedback.)
 - **Frequency shifter:** Explore frequency translation distinct from musical pitch shift.
 - **Cross-synthesis:** Exchange or combine spectral characteristics of two signals; compare the existing Vocoder before adding another processor.
 - **Granular delay:** Reassemble delayed audio as grains, using existing granular and delay capabilities where possible.
-- **Wavefolder:** Explore nonlinear waveform folding with controllable drive, gain and aliasing management.
+- **Wavefolder:** Explore nonlinear waveform folding with controllable drive, gain and aliasing management. (Shipped 0.236.0: Wavefolder card, Drive/Symmetry/Tone, 4x-oversampled fold curve.)
 - **Physical modeling:** Explore exciting plucked-string or resonant models with recorded transients; first compare existing Resonator and Synth capabilities.
 - **Envelope follower:** Prioritize the already proposed audio-derived modulation source with attack/release, sensitivity, range and smoothing; route it to arbitrary compatible parameters through the existing registry. Reuse existing input/routing and envelope processing where practical.
 

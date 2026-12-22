@@ -155,6 +155,8 @@ import NoteFxCard from "./components/NoteFxCard";
 import { noteFxPresets, noteFxSpec, playTransformedNote, type NoteFxSpec } from "./audio/noteFx";
 import VocoderCard from "./components/VocoderCard";
 import { defaultVocoder } from "./audio/vocoder";
+import { RepeaterCard, SpectralCard, WavefolderCard } from "./components/ExperimentalEffectCards";
+import { defaultRepeater, defaultSpectral, defaultWavefolder } from "./audio/experimentalEffects";
 
 // Note-graph processors (no audio ports): NoteEcho repeats, Note FX
 // arp/chord/scale transforms.
@@ -839,6 +841,12 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "noisify" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "vocoder") return <VocoderCard {...ports} settings={data.effect}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "vocoder" ? { ...current, ...changes } : current)} />;
+  if (data.effect.type === "spectral") return <SpectralCard {...ports} settings={data.effect}
+    onChange={(changes) => data.onEffectChange(id, (current) => current.type === "spectral" ? { ...current, ...changes } : current)} />;
+  if (data.effect.type === "wavefolder") return <WavefolderCard {...ports} settings={data.effect}
+    onChange={(changes) => data.onEffectChange(id, (current) => current.type === "wavefolder" ? { ...current, ...changes } : current)} />;
+  if (data.effect.type === "repeater") return <RepeaterCard {...ports} settings={data.effect}
+    onChange={(changes) => data.onEffectChange(id, (current) => current.type === "repeater" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "eq") return <EqCard {...ports} settings={data.effect}
     onChange={(settings) => data.onEffectChange(id, (current) => current.type === "eq" ? settings : current)} />;
   return <FilterCard {...ports} settings={data.effect}
@@ -5372,14 +5380,14 @@ function Canvas() {
     }
   }, [beginOperation, editNodes, finishOperation, makeNode, placeCard, revealCard, updateSequencer]);
 
-  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Synth" | "Shuffler" | "Granulator" | "Multitap" | "Bitcrush" | "Noisify" | "NoteEcho" | "Arpeggiator" | "Chord" | "Scale" | "Vocoder") => {
+  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Synth" | "Shuffler" | "Granulator" | "Multitap" | "Bitcrush" | "Noisify" | "NoteEcho" | "Arpeggiator" | "Chord" | "Scale" | "Vocoder" | "Spectral" | "Wavefolder" | "Repeater") => {
     if (operationInProgress.current) return;
     const names = new Set(nodesRef.current.filter((node) => node.data.effect).map((node) => node.data.sourceName));
     let index = 1;
     while (names.has(`${kind} ${index}`)) index += 1;
     const settings = { Filter: defaultFilter, EQ: defaultEq, Delay: defaultDelay, Reverb: defaultReverb, Ducker: defaultDucker,
       Distortion: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter, Resonator: defaultResonator, Tape: defaultTape, Synth: defaultSynth, Shuffler: defaultShuffler, Granulator: defaultGranulator, Multitap: defaultMultitap, Bitcrush: defaultBitcrush, Noisify: defaultNoisify, NoteEcho: defaultNoteEcho,
-      Arpeggiator: noteFxPresets.Arpeggiator, Chord: noteFxPresets.Chord, Scale: noteFxPresets.Scale, Vocoder: defaultVocoder };
+      Arpeggiator: noteFxPresets.Arpeggiator, Chord: noteFxPresets.Chord, Scale: noteFxPresets.Scale, Vocoder: defaultVocoder, Spectral: defaultSpectral, Wavefolder: defaultWavefolder, Repeater: defaultRepeater };
     const card = makeEffect({ id: crypto.randomUUID(), name: `${kind} ${index}`, position: placeCard(), settings: settings[kind] });
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), { ...card, selected: true }));
     revealCard(card.id);
@@ -6424,18 +6432,19 @@ function Canvas() {
                 const type = event.currentTarget.value;
                 if (type === "Crossfader") return addCrossfader();
                 if (type === "Filter" || type === "EQ" || type === "Delay" || type === "Reverb" || type === "Ducker"
-                  || type === "Distortion" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Shuffler" || type === "Granulator" || type === "Multitap" || type === "Bitcrush" || type === "Noisify" || type === "NoteEcho" || type === "Arpeggiator" || type === "Chord" || type === "Scale" || type === "Vocoder") addEffect(type);
+                  || type === "Distortion" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Shuffler" || type === "Granulator" || type === "Multitap" || type === "Bitcrush" || type === "Noisify" || type === "NoteEcho" || type === "Arpeggiator" || type === "Chord" || type === "Scale" || type === "Vocoder" || type === "Spectral" || type === "Wavefolder" || type === "Repeater") addEffect(type);
               }}>
               <option value="" disabled hidden>Effect</option>
               <optgroup label="Tone">
                 <option value="Filter">Filter</option><option value="EQ">EQ</option>
                 <option value="Distortion">Distortion</option><option value="Bitcrush">Bitcrush</option>
-                <option value="Noisify">Noisify</option>
+                <option value="Noisify">Noisify</option><option value="Wavefolder">Wavefolder</option>
               </optgroup>
               <optgroup label="Time">
                 <option value="Delay">Delay</option><option value="Reverb">Reverb</option>
                 <option value="Multitap">Multitap</option><option value="Tape">Tape</option>
                 <option value="Shuffler">Shuffler</option><option value="Granulator">Granulator</option>
+                <option value="Spectral">Spectral delay</option><option value="Repeater">Buffer repeater</option>
               </optgroup>
               <optgroup label="Instruments &amp; texture">
                 <option value="Synth">Synth</option><option value="Resonator">Resonator</option>

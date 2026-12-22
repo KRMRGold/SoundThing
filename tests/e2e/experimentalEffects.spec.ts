@@ -1,0 +1,98 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { makeToneWav } from "../fixtures/audio";
+import { dropAudio, readyCanvas } from "../fixtures/canvasActions";
+
+async function toneCard(page: Page, seconds = 2) {
+  await page.goto("/");
+  await readyCanvas(page);
+  await dropAudio(page, { name: "tone.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds }] })) });
+  const card = page.getByRole("article", { name: "tone.wav", exact: true });
+  await expect(card).toBeVisible();
+  return card;
+}
+async function routeTo(card: Locator, effectName: string) {
+  const summary = card.locator("details.card-output summary[aria-label='Audio output']");
+  await summary.press("Enter");
+  const checkbox = card.getByRole("checkbox", { name: effectName, exact: true });
+  if (!(await checkbox.isChecked())) await checkbox.press("Space");
+  await expect(checkbox).toBeChecked();
+  await summary.press("Enter");
+}
+const rms = (page: Page) => page.evaluate(() => window.__soundthingTest!.rms());
+const bandDb = (page: Page, hz: number) => page.evaluate((frequency) => {
+  const { analyser, context } = window.__soundthingTest!;
+  const spectrum = new Float32Array(analyser.frequencyBinCount);
+  analyser.getFloatFrequencyData(spectrum);
+  const bin = Math.round(frequency / (context.sampleRate / analyser.fftSize));
+  return Math.max(...spectrum.slice(Math.max(0, bin - 2), bin + 3));
+}, hz);
+async function knobNames(card: Locator) {
+  return card.locator(".effect-knobs input[type=range]")
+    .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+}
+
+test("spectral delay bands keep ringing after the source stops", async ({ page }) => {
+  test.setTimeout(90_000);
+  const card = await toneCard(page);
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Spectral");
+  const spectral = page.locator(".spectral-card");
+  await expect(spectral).toBeVisible();
+  await expect(spectral.getByLabel("Spectral state")).toHaveText("12 bands · highs later");
+  expect(await knobNames(spectral)).toEqual(["Time", "Spread", "Feedback", "Mix", "Gain"]);
+  await spectral.screenshot({ path: "../../your_files/soundthing-spectral-card.png" });
+  await routeTo(card, "Spectral 1");
+  await card.getByLabel("Mode", { exact: true }).selectOption("loop");
+  await card.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => rms(page), { timeout: 20_000 }).toBeGreaterThan(0.01);
+  await page.waitForTimeout(1500); // let every band's delay line fill
+  await card.getByRole("button", { name: "Stop", exact: true }).click();
+  await page.waitForTimeout(300);
+  // Dry is gone; delayed bands are still smearing out.
+  await expect.poll(() => rms(page), { timeout: 5_000 }).toBeGreaterThan(0.003);
+  // Panic flushes the band delay lines: no restart afterwards.
+  await page.getByRole("button", { name: "Panic", exact: true }).click();
+  await page.waitForTimeout(800);
+  await expect.poll(() => rms(page), { timeout: 5_000 }).toBeLessThan(0.003);
+});
+
+test("wavefolder folds a clean tone into harmonics", async ({ page }) => {
+  test.setTimeout(90_000);
+  const card = await toneCard(page);
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Wavefolder");
+  const folder = page.locator(".wavefolder-card");
+  await expect(folder).toBeVisible();
+  expect(await knobNames(folder)).toEqual(["Drive", "Symmetry", "Tone", "Mix", "Gain"]);
+  await folder.getByRole("slider", { name: "Drive", exact: true }).press("End");
+  await expect(folder.getByLabel("Wavefolder state")).toHaveText("100% fold");
+  await folder.screenshot({ path: "../../your_files/soundthing-wavefolder-card.png" });
+  await routeTo(card, "Wavefolder 1");
+  await card.getByLabel("Mode", { exact: true }).selectOption("loop");
+  await card.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => rms(page), { timeout: 20_000 }).toBeGreaterThan(0.01);
+  // Folding a 440 Hz sine grows strong odd harmonics a clean tone lacks.
+  await expect.poll(() => bandDb(page, 1320), { timeout: 20_000 }).toBeGreaterThan(-45);
+});
+
+test("buffer repeater stutters a grabbed slice after the source ends", async ({ page }) => {
+  test.setTimeout(90_000);
+  const card = await toneCard(page, 1);
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Repeater");
+  const repeater = page.locator(".repeater-card");
+  await expect(repeater).toBeVisible();
+  expect(await knobNames(repeater)).toEqual(["Chance", "Repeats", "Reverse", "Mix", "Gain"]);
+  await repeater.getByRole("slider", { name: "Chance", exact: true }).press("End");
+  await repeater.getByRole("slider", { name: "Repeats", exact: true }).press("End");
+  await repeater.getByRole("slider", { name: "Reverse", exact: true }).press("Home");
+  await expect(repeater.getByLabel("Repeater state")).toHaveText("1/8 stutter · 100% chance");
+  await repeater.screenshot({ path: "../../your_files/soundthing-repeater-card.png" });
+  await routeTo(card, "Repeater 1");
+  // One-shot 1s tone: slices grab and repeat 16x, so sound continues
+  // well past the end of the source itself.
+  await card.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => rms(page), { timeout: 20_000 }).toBeGreaterThan(0.01);
+  await page.waitForTimeout(1600);
+  await expect.poll(() => rms(page), { timeout: 5_000 }).toBeGreaterThan(0.005);
+  await page.getByRole("button", { name: /fit view/i }).click();
+  await page.screenshot({ path: "../../your_files/soundthing-experimental-effects.png" });
+});

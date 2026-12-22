@@ -19,6 +19,7 @@ import { defaultBitcrush, defaultMultitap, defaultNoisify } from "./audio/bespok
 import { defaultNoteEcho } from "./audio/noteEcho";
 import { defaultNoteFx } from "./audio/noteFx";
 import { defaultVocoder } from "./audio/vocoder";
+import { defaultRepeater, defaultSpectral, defaultWavefolder } from "./audio/experimentalEffects";
 import { defaultEnvelope, defaultLfo, defaultPattern, modulationTargetKey, type ModulationTarget } from "./audio/modulation";
 import { appendCard, canvasDotSize, separateMeasuredCards } from "./cardLayout";
 import CanvasPoles from "./components/CanvasPoles";
@@ -126,6 +127,9 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-noteEcho",name:"NoteEcho",data:{effect:defaultNoteEcho,noteOutputIds:["preview-instrument"]}},
   {id:"preview-noteFx",name:"Arpeggiator",data:{effect:defaultNoteFx,noteOutputIds:["preview-instrument"]}},
   {id:"preview-vocoder",name:"Vocoder",data:{effect:defaultVocoder}},
+  {id:"preview-spectral",name:"Spectral",data:{effect:defaultSpectral}},
+  {id:"preview-wavefolder",name:"Wavefolder",data:{effect:defaultWavefolder}},
+  {id:"preview-repeater",name:"Repeater",data:{effect:defaultRepeater}},
   {id:"preview-sync",name:"Synced sound",data:{loop:true,instrument:defaultInstrument,tempo:{originalBpm:120,sync:"off",quantize:"none",linkReferenceId:"preview-sample"}}},
   {id:"preview-blank",name:"Blank sound",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[]}},
   {id:"preview-sequencer",name:"Sequencer",data:{color:"amber",sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],sequencer:{length:16,rows:[
@@ -365,10 +369,10 @@ function Playground() {
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-blank")}>Sound</button>
           <select className="toolbar-button" aria-label="Add effects or modulation" value=""
             onChange={event=>{const type=event.currentTarget.value;
-              const id={Filter:"preview-filter",EQ:"preview-eq",Delay:"preview-delay",Reverb:"preview-reverb",Ducker:"preview-ducker",Distortion:"preview-distortion",Compressor:"preview-compressor",Limiter:"preview-limiter",Resonator:"preview-resonator",Tape:"preview-tape",Synth:"preview-synth",Shuffler:"preview-shuffler",Granulator:"preview-granulator",Multitap:"preview-multitap",Bitcrush:"preview-bitcrush",Noisify:"preview-noisify",NoteEcho:"preview-noteEcho",Arpeggiator:"preview-noteFx",Vocoder:"preview-vocoder"}[type];
+              const id={Filter:"preview-filter",EQ:"preview-eq",Delay:"preview-delay",Reverb:"preview-reverb",Ducker:"preview-ducker",Distortion:"preview-distortion",Compressor:"preview-compressor",Limiter:"preview-limiter",Resonator:"preview-resonator",Tape:"preview-tape",Synth:"preview-synth",Shuffler:"preview-shuffler",Granulator:"preview-granulator",Multitap:"preview-multitap",Bitcrush:"preview-bitcrush",Noisify:"preview-noisify",NoteEcho:"preview-noteEcho",Arpeggiator:"preview-noteFx",Vocoder:"preview-vocoder",Spectral:"preview-spectral",Wavefolder:"preview-wavefolder",Repeater:"preview-repeater"}[type];
               if(id)addExample(id);}}>
             <option value="" disabled hidden>Effect</option>
-            {["Filter","EQ","Delay","Reverb","Ducker","Distortion","Compressor","Limiter","Resonator","Tape","Synth","Shuffler","Granulator","Multitap","Bitcrush","Noisify","NoteEcho","Arpeggiator","Vocoder"].map(type=><option key={type} value={type}>{type}</option>)}
+            {["Filter","EQ","Delay","Reverb","Ducker","Distortion","Compressor","Limiter","Resonator","Tape","Synth","Shuffler","Granulator","Multitap","Bitcrush","Noisify","NoteEcho","Arpeggiator","Vocoder","Spectral","Wavefolder","Repeater"].map(type=><option key={type} value={type}>{type}</option>)}
           </select>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-pattern")}>Chain</button>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-sequencer")}>Sequencer</button>
