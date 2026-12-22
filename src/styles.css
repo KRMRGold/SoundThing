@@ -921,10 +921,31 @@ details.card-output .output-options label { display: flex; align-items: center; 
 }
 /* Zoomed-out tile: pad fills the tile width, corners/puck sized for
    card-space at overview zoom (like the 34px overview buttons). */
-.morph-overview { gap: 3%; }
-.morph-pad-overview { width: 66%; height: auto; aspect-ratio: 4 / 3; margin: 0; flex: none; }
-.card-overview .morph-corner { font-size: 30px; }
-.card-overview .morph-puck { width: 34px; height: 34px; border-width: 4px; }
+.morph-overview { gap: 6px; }
+.morph-overview > * { flex: none; }
+.morph-overview .overview-toggle { font-size: 28px; padding: 10px 16px; }
+.morph-overview > span { font-size: min(7.5cqw, 14cqh); }
+.morph-overview .overview-name { font-size: min(10cqw, 18cqh); line-height: 1.1; }
+/* Bigger and brighter than the full-card pad: at overview zoom the
+   panel-on-panel gradients read as a dark smudge (Alex, 0.252.1). */
+.morph-pad-overview {
+  width: min(82%, 62cqh); height: auto; aspect-ratio: 4 / 3; margin: 0; flex: none;
+  border: 3px solid var(--design-accent); border-radius: 14px;
+  background:
+    linear-gradient(90deg, transparent calc(50% - 1px), var(--design-accent) 50%, transparent calc(50% + 1px)),
+    linear-gradient(transparent calc(50% - 1px), var(--design-accent) 50%, transparent calc(50% + 1px)),
+    radial-gradient(circle at 0 0, color-mix(in srgb, var(--design-accent) 55%, transparent), transparent 60%),
+    radial-gradient(circle at 100% 0, color-mix(in srgb, var(--design-effect, var(--design-accent)) 50%, transparent), transparent 60%),
+    radial-gradient(circle at 0 100%, color-mix(in srgb, var(--design-modulation, var(--design-accent)) 50%, transparent), transparent 60%),
+    radial-gradient(circle at 100% 100%, color-mix(in srgb, var(--design-accent) 35%, transparent), transparent 65%),
+    color-mix(in srgb, var(--design-panel) 72%, var(--design-accent));
+}
+.card-overview .morph-corner { font-size: 34px; opacity: .8; }
+.card-overview .morph-corner[data-captured] { opacity: 1; text-shadow: 0 1px 4px #000; }
+.card-overview .morph-puck {
+  width: 38px; height: 38px; border-width: 4px;
+  background: var(--design-accent); box-shadow: 0 2px 8px #000c;
+}
 .morph-xy { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 8px; }
 .morph-xy label, .morph-mutation label { display: flex; align-items: center; gap: 6px; font-weight: 700; }
 .morph-xy input { flex: 1; min-width: 0; }
@@ -1345,8 +1366,11 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .workspace-body { display: flex; flex: 1; min-height: 0; min-width: 0; position: relative; }
 .workspace-body .canvas-wrap { min-width: 0; }
 .files-panel { position: absolute; inset: 0 auto 0 0; z-index: 6; width: 248px; max-width: 45vw; box-shadow: 8px 0 24px rgb(0 0 0 / .35); min-width: 0; padding: 12px; display: flex; flex-direction: column; gap: 9px;
-  overflow: auto; background: var(--panel); border-right: 1px solid var(--line); font-size: 12px; }
+  overflow: auto; overflow-x: hidden; background: var(--panel); border-right: 1px solid var(--line); font-size: 12px; }
 .files-panel[hidden] { display: none; }
+/* Sections keep their natural height and the panel scrolls; flex
+   squashing clipped the Devices empty text (Alex). */
+.files-panel > * { flex-shrink: 0; }
 .files-panel[data-folder-drag] { box-shadow: inset 0 0 0 2px var(--accent); }
 .files-folder-drop { margin: 0; padding: 12px 8px; text-align: center; border: 1px dashed #78665a; border-radius: 4px; color: var(--muted); }
 .files-save { display: grid; gap: 6px; padding: 8px; border: 1px solid #78665a; border-radius: 4px; }
@@ -1373,7 +1397,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .files-entry span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .files-entry-icon { width: 14px; flex-shrink: 0; text-align: center; color: #d6bda6; }
 .files-empty, .files-status { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
-.files-section { display: grid; gap: 4px; min-height: 0; }
+.files-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-height: 0; min-width: 0; }
 .files-section-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .files-section-head strong { color: #ead3bd; }
 .files-clear { border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; padding: 2px 4px; }
@@ -1950,7 +1974,8 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .connect-create:hover { background: #3a2f28; }
 
 /* Snapshots panel + branching timeline */
-.snapshots-panel { width: 292px; }
+.snapshots-section .snapshot-list { max-height: 180px; }
+.snapshot-take .toolbar-button { white-space: nowrap; padding: 6px 7px; }
 .snapshot-take { display: flex; gap: 5px; }
 .snapshot-take input { flex: 1; min-width: 0; padding: 5px 7px; border: 1px solid #51453a;
   border-radius: 4px; background: #231e1a; color: #eee8df; font: inherit; }

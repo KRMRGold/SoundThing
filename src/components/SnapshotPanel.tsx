@@ -8,14 +8,12 @@ import type { ProjectSnapshot } from "../storage/workspace";
  * Branch (restore + start a named branch from there). Taking a new
  * snapshot after restoring an old one forks the timeline.
  */
-export default function SnapshotPanel({ open, disabled, snapshots, activeId, currentNames,
-  onClose, onTake, onRestore, onBranch, onDelete }: {
-  open: boolean;
+export default function SnapshotSection({ disabled, snapshots, activeId, currentNames,
+  onTake, onRestore, onBranch, onDelete }: {
   disabled: boolean;
   snapshots: ProjectSnapshot[];
   activeId?: string;
   currentNames: string[];
-  onClose: () => void;
   onTake: (name: string) => void;
   onRestore: (entry: ProjectSnapshot) => void;
   onBranch: (entry: ProjectSnapshot) => void;
@@ -45,17 +43,10 @@ export default function SnapshotPanel({ open, disabled, snapshots, activeId, cur
     minY: Math.min(...positions.map((p) => p.y)), maxY: Math.max(...positions.map((p) => p.y)),
   } : undefined;
 
-  return <aside id="snapshots-panel" className="files-panel snapshots-panel" aria-label="Snapshots" hidden={!open}
-    onKeyDown={(event) => {
-      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); }
-    }}>
-    <header>
-      <strong>Snapshots</strong>
-      <button type="button" className="icon-button delete-card" title="Close snapshots"
-        aria-label="Close snapshots" onClick={onClose}>×</button>
-    </header>
-    <p className="files-empty">Named save-points in this browser. Restoring auto-snapshots
-      the current canvas first; snapshot again after a restore to branch.</p>
+  return <section className="files-section snapshots-section" aria-label="Snapshots">
+    <div className="files-section-head"><strong>Snapshots</strong></div>
+    <p className="files-empty">Named save-points in this browser. Restoring
+      auto-snapshots the current canvas first.</p>
     <div className="snapshot-take">
       <input type="text" value={name} placeholder={`Snapshot ${snapshots.length + 1}`}
         aria-label="Snapshot name" maxLength={80}
@@ -106,5 +97,5 @@ export default function SnapshotPanel({ open, disabled, snapshots, activeId, cur
           onClick={() => { onDelete(selected); setSelectedId(undefined); }}>Delete</button>
       </div>
     </section>}
-  </aside>;
+  </section>;
 }

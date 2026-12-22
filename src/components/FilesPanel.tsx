@@ -1,4 +1,6 @@
 import RangeSlider from "./RangeSlider";
+import SnapshotSection from "./SnapshotPanel";
+import type { ProjectSnapshot } from "../storage/workspace";
 import { useEffect, useRef, useState } from "react";
 import { cardAudioType } from "./audioDrop";
 import { canChooseExportFile, chooseExportFile, downloadFile, isCardPreset, writeFile, type FileExport } from "../storage/fileAccess";
@@ -18,7 +20,8 @@ export const folderAudioType = "application/x-soundthing-folder-file";
 
 export default function FilesPanel({ open, disabled, onClose, onImport, onDragFile, onDragEnd, selected,
   exportSelection, exportCard, canvasSounds, onSelectCanvasSound, recentProjects, onOpenRecent, onClearRecent, onImportFiles,
-  devices, canSaveDevice, onSaveDevice, onInsertDevice, onDeleteDevice, onAnalyzeCanvasSounds }: {
+  devices, canSaveDevice, onSaveDevice, onInsertDevice, onDeleteDevice, onAnalyzeCanvasSounds,
+  snapshots, activeSnapshotId, currentNames, onTakeSnapshot, onRestoreSnapshot, onBranchSnapshot, onDeleteSnapshot }: {
   open: boolean;
   disabled: boolean;
   onClose: () => void;
@@ -40,6 +43,13 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
   onInsertDevice: (id: string) => void;
   onDeleteDevice: (id: string) => void;
   onAnalyzeCanvasSounds: () => Promise<Record<string, SoundFeatures>>;
+  snapshots: ProjectSnapshot[];
+  activeSnapshotId?: string;
+  currentNames: string[];
+  onTakeSnapshot: (name: string) => void;
+  onRestoreSnapshot: (entry: ProjectSnapshot) => void;
+  onBranchSnapshot: (entry: ProjectSnapshot) => void;
+  onDeleteSnapshot: (entry: ProjectSnapshot) => void;
 }) {
   const [view, setView] = useState<DirectoryView>({ trail: [], entries: [] });
   const [filter, setFilter] = useState("");
@@ -410,6 +420,9 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
         </li>)}
       </ul> : <p className="files-empty">No saved devices yet. Select a device and Save device.</p>}
     </section>
+    <SnapshotSection disabled={disabled} snapshots={snapshots} activeId={activeSnapshotId}
+      currentNames={currentNames} onTake={onTakeSnapshot} onRestore={onRestoreSnapshot}
+      onBranch={onBranchSnapshot} onDelete={onDeleteSnapshot} />
     <div className="files-separator" role="separator" aria-label="Folder sounds" />
     <div className="files-actions">
       <button type="button" className="toolbar-button" disabled={pending} onClick={choose}>Choose folder…</button>

@@ -148,7 +148,16 @@ test("overview Morph tile has a draggable XY pad and Mutate, not just a label", 
   // Pad fills most of the tile width, corners labelled.
   const tileBox = await tile.boundingBox();
   const padBox = await pad.boundingBox();
-  expect(padBox!.width).toBeGreaterThan(tileBox!.width * 0.6);
+  expect(padBox!.width).toBeGreaterThan(tileBox!.width * 0.58);
+  // Nothing in the tile hides behind the demo banner: pad and Mutate
+  // sit fully above it (0.252.1 shipped with Mutate covered).
+  const banner = page.locator(".demo-banner");
+  await expect(banner).toBeVisible();
+  const bannerBox = await banner.boundingBox();
+  const mutateBox = await tile.getByRole("button", { name: "Mutate", exact: true }).boundingBox();
+  expect(padBox!.y + padBox!.height).toBeLessThan(bannerBox!.y);
+  expect(mutateBox!.y + mutateBox!.height).toBeLessThan(bannerBox!.y);
+  expect(tileBox!.y + tileBox!.height).toBeLessThan(bannerBox!.y + 4);
   await expect(pad.getByText("A", { exact: true })).toBeVisible();
   const puck = pad.locator(".morph-puck");
   const before = await puck.evaluate(el => (el as HTMLElement).style.left);

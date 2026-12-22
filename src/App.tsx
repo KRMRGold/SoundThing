@@ -184,7 +184,6 @@ import WireEdge, { wireActions } from "./components/WireEdge";
 import MixHistoryPanel, { captureMix } from "./components/MixHistoryPanel";
 import { mixHistory } from "./audio/mixHistory";
 import EventHistoryPanel from "./components/EventHistoryPanel";
-import SnapshotPanel from "./components/SnapshotPanel";
 import { actionsToSequencer, clearRecentActions, deleteRecentAction, finishRecentAction, recentActions,
   recentActionsWindow, recordRecentAction, shiftRecentAction } from "./audio/recentActions";
 import { delayToMultitap, driveToClip, driveToFold, migrateConsolidatedNames,
@@ -1299,6 +1298,12 @@ function Canvas() {
   const [autosaveFailed, setAutosaveFailed] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [demoDismissed, setDemoDismissed] = useState(false);
+  // The demo banner overlays the bottom-center of the canvas; fits
+  // reserve its height so bottom-row tiles (Morph's Mutate) are not
+  // hidden behind it (Alex, 0.252.1 screenshot).
+  const demoBannerVisible = !demoDismissed && nodes.some((node) => node.id.startsWith("demo-"));
+  const fitPadding = demoBannerVisible
+    ? { top: "24px", right: "24px", bottom: "84px", left: "24px" } as const : undefined;
   // The canvas overlay (grid/dots/poles/none) and the tiled-canvas layer
   // under it are both part of the theme: choosing a theme switches them,
   // and changing them here edits the current theme. Tiles are not an
@@ -1322,7 +1327,6 @@ function Canvas() {
   const projectThemeRef = useRef<PortableTheme | undefined>(undefined);
   const [pendingProjectTheme, setPendingProjectTheme] = useState<PortableTheme | undefined>(undefined);
   const [filesOpen, setFilesOpen] = useState(false);
-  const [snapshotsOpen, setSnapshotsOpen] = useState(false);
   const [projectSnapshots, setProjectSnapshots] = useState<ProjectSnapshot[]>([]);
   const [activeSnapshotId, setActiveSnapshotId] = useState<string | undefined>(
     () => localStorage.getItem("soundthing-active-snapshot") ?? undefined);
@@ -1334,12 +1338,12 @@ function Canvas() {
     else localStorage.removeItem("soundthing-active-snapshot");
   }, []);
   useEffect(() => {
-    if (!snapshotsOpen) return;
+    if (!filesOpen) return;
     let active = true;
     void listProjectSnapshots().then((entries) => { if (active) setProjectSnapshots(entries); })
       .catch(() => { if (active) setMessage("Couldn't load snapshots."); });
     return () => { active = false; };
-  }, [snapshotsOpen]);
+  }, [filesOpen]);
   const [recentProjects, setRecentProjects] = useState<RecentProject[]>([]);
   useEffect(() => {
     if (!filesOpen && !settingsOpen) return;
@@ -1924,7 +1928,7 @@ function Canvas() {
         if (active) setWorkspaceNeedsFit(false);
         return;
       }
-      void fitView(first ? { nodes: [{ id: first }], maxZoom: 1 } : { maxZoom: 1.6 }).finally(() => {
+      void fitView(first ? { nodes: [{ id: first }], maxZoom: 1 } : { maxZoom: 1.6, padding: fitPadding }).finally(() => {
         firstImport.current = null;
         if (active) setWorkspaceNeedsFit(false);
       });
@@ -7269,9 +7273,6 @@ function Canvas() {
               onClick={() => canOpenProjectFile ? void openProject() : projectInput.current?.click()}>Open</button>
             <button type="button" ref={filesButton} className="toolbar-button" aria-expanded={filesOpen}
               aria-controls="files-panel" onClick={() => setFilesOpen((open) => !open)}>Files</button>
-            <button type="button" className="toolbar-button" aria-expanded={snapshotsOpen}
-              title="Project snapshots: named save-points you can restore or branch from"
-              aria-controls="snapshots-panel" onClick={() => setSnapshotsOpen((open) => !open)}>Snapshots</button>
             <div className="history-controls" role="group" aria-label="Edit history">
               <button type="button" className="toolbar-button" title="Undo (Ctrl or Command + Z)" aria-label="Undo"
                 disabled={busy !== null || capturing || (historyControls !== "undo" && historyControls !== "both")} onClick={() => applyHistory("undo")}>↶</button>
@@ -7411,18 +7412,16 @@ function Canvas() {
         onImportFiles={(files) => void addFiles(files, placeCard())}
         onImport={(read) => void addFiles(read, placeCard())}
         onDragFile={startFileDrag}
-        onDragEnd={() => { folderDrag.current = null; }} />
-      <SnapshotPanel open={snapshotsOpen} disabled={busy !== null}
-        snapshots={projectSnapshots} activeId={activeSnapshotId}
+        onDragEnd={() => { folderDrag.current = null; }}
+        snapshots={projectSnapshots} activeSnapshotId={activeSnapshotId}
         currentNames={visibleNodes.filter((node) => !node.data.effect && !node.data.modulator)
           .map((node) => node.data.sourceName)}
-        onClose={() => setSnapshotsOpen(false)}
-        onTake={(name) => void takeSnapshot(name)
+        onTakeSnapshot={(name) => void takeSnapshot(name)
           .then((entry) => setMessage(`Snapshot “${entry.name}” saved.`))
           .catch(() => setMessage("Couldn't save that snapshot — storage may be full."))}
-        onRestore={(entry) => void restoreSnapshot(entry, false)}
-        onBranch={(entry) => void restoreSnapshot(entry, true)}
-        onDelete={(entry) => void deleteSnapshot(entry)} />
+        onRestoreSnapshot={(entry) => void restoreSnapshot(entry, false)}
+        onBranchSnapshot={(entry) => void restoreSnapshot(entry, true)}
+        onDeleteSnapshot={(entry) => void deleteSnapshot(entry)} />
       <section className="canvas-wrap" data-performance-mode={performanceMode || undefined} data-fitting-workspace={workspaceNeedsFit} onDrop={onDrop} onDragOver={onDragOver} onWheelCapture={onCanvasWheel}
         onPointerDownCapture={(event) => {
           const port = event.button === 0 ? portAt(event.target) : undefined;
@@ -7654,7 +7653,7 @@ function Canvas() {
               <div className="canvas-watermark" aria-hidden="true">
                 <strong>SoundThing</strong><small>{__APP_VERSION__}</small>
               </div>
-              <Controls position="bottom-right" fitViewOptions={{ maxZoom: 1.6 }} onInteractiveChange={setCanvasInteractive} />
+              <Controls position="bottom-right" fitViewOptions={{ maxZoom: 1.6, padding: fitPadding }} onInteractiveChange={setCanvasInteractive} />
               <MiniMap position="bottom-left" pannable zoomable maskColor="rgba(12, 11, 10, 0.7)"
                 nodeColor={(node) => { const color = (node.data as SoundThingData)?.color; return color ? cardColorHex[color] : "#a78368"; }} />
             </ReactFlow>
@@ -7959,7 +7958,7 @@ function Canvas() {
           else { learningCcRef.current = null; setLearningCc(null); }
         }}>{gestureRecording ? "Stop" : "Cancel"}</button>
       </div>}
-      {!demoDismissed && nodes.some((node) => node.id.startsWith("demo-")) && (
+      {demoBannerVisible && (
         <div className="demo-banner" role="note">
           <span>Demo project — press ▶ Play or launch Intro in Scenes. Drag Morph XY, press Note Player Play, double-click Dream Pluck to open it.</span>
           <button type="button" className="toolbar-button" onClick={() => {

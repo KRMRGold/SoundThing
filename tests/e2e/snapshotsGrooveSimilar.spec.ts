@@ -66,8 +66,8 @@ test("snapshots branch, groove extraction plays swung, similar map plots cousins
   await page.getByRole("button", { name: /fit view/i }).click();
 
   // --- Snapshots: take, change, restore, branch ---
-  await page.getByRole("button", { name: "Snapshots", exact: true }).click();
-  const panel = page.getByRole("complementary", { name: "Snapshots" });
+  await page.getByRole("button", { name: "Files", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Files" });
   await expect(panel).toBeVisible();
   await panel.getByLabel("Snapshot name").fill("Before blank");
   await panel.getByRole("button", { name: "Take snapshot" }).click();
@@ -85,7 +85,7 @@ test("snapshots branch, groove extraction plays swung, similar map plots cousins
   await panel.getByRole("button", { name: "Branch from here" }).click();
   await expect(panel.locator(".snapshot-entry", { hasText: "Branch of Before blank" }))
     .toBeVisible({ timeout: 15_000 });
-  await panel.getByRole("button", { name: "Close snapshots" }).click();
+  await panel.getByRole("button", { name: "Close files" }).click();
 
   // --- Similar-sound map ---
   const bass = page.getByRole("article", { name: "deep-bass.wav", exact: true });
