@@ -145,7 +145,7 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
 ];
 const noop = () => {};
 // Card sizes in the playground follow the appearance sliders, and not every
-// card is the base width: merged sound cards render one grid pitch wider,
+// card is the base width: merged sound cards render 1.5 grid pitches wider,
 // blank cards 1.2x, and the rack grows with pad width. Layout math that
 // assumes one uniform width parks neighbours inside the wide cards (the
 // rack especially, whenever it is not in the last column), so estimate each
@@ -167,7 +167,7 @@ function estimatedSize(data:Partial<SoundThingData>, appearance:Appearance): {wi
     ? 280 + appearance.filterGraphHeight + appearance.filterGraphPadding + appearance.filterGraphOffset
     : 500;
   else if (!data.sourceId) { width = appearance.width*1.2; height = 320 + appearance.waveform; }
-  else { width = appearance.width + appearance.gridPitch; height = 700 + appearance.waveform + appearance.knob; }
+  else { width = appearance.width + appearance.gridPitch * 1.5; height = 700 + appearance.waveform + appearance.knob; }
   return {width:Math.round(width),height:Math.max(appearance.height,Math.round(height+grow))};
 }
 function nodeSize(node:SoundThingNode, appearance:Appearance): {width:number;height:number} {

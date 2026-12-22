@@ -59,11 +59,11 @@ export function snapCardsToGrid<T extends Card>(cards: T[], moving: Set<string>,
     : card);
 }
 export const defaultCardWidth = defaultAppearance.width;
-// Sample cards render one grid pitch wider than the base width (0.177
+// Sample cards render 1.5 grid pitches wider than the base width (0.177
 // wide layout, unless narrowLayout keeps a tightly spaced project at
 // base width). Placement math that assumes base width parks neighbours
 // one grid pitch inside a wide card, covering its heading/ports (CI #335).
-export const wideCardWidth = defaultCardWidth + canvasGridPitch;
+export const wideCardWidth = defaultCardWidth + canvasGridPitch * 1.5;
 // Matches the drum-rack CSS width formula at the design defaults
 // (pad width / card padding deltas from their 86px / 9px references).
 export const rackCardWidth = defaultCardWidth + 270

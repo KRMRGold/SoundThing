@@ -5828,7 +5828,7 @@ function Canvas() {
       if (!node.data.sourceId || node.data.rack) continue;
       const { x, y } = node.position;
       node.data.narrowLayout = nextNodes.some(other => other.data.deviceParentId === node.data.deviceParentId && other.position.x > x
-        && other.position.x < x + defaultCardWidth + canvasGridPitch + 40
+        && other.position.x < x + wideCardWidth + 40
         && Math.abs(other.position.y - y) < 900);
     }
     projectThemeRef.current = snapshot.projectTheme;

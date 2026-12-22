@@ -1466,7 +1466,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .sample-performance > :is(.card-performance, .card-mix) { margin-top: 0; }
 .sample-performance > .card-performance { flex: 1 1 100%; min-width: 0; }
 @media (min-width: 760px) {
-  .canvas-wrap .sample-card:not([data-narrow]) { --card-width: calc(var(--design-width, 560px) + var(--design-gridPitch, 120px)); }
+  .canvas-wrap .sample-card:not([data-narrow]) { --card-width: calc(var(--design-width, 560px) + var(--design-gridPitch, 120px) * 1.5); }
   .canvas-wrap .sample-card .card-performance { justify-content: space-between; gap: 4px; padding-bottom: 0; }
   .canvas-wrap .sample-card .instrument-envelope {
     display: grid; grid-template-columns: 38% 1fr; column-gap: 12px; margin-top: 6px;
@@ -1615,7 +1615,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
    (650px at default), racks +270 and blank/New Sound 1.2x, all following
    the Card width slider instead of the fixed design width. */
 @media (min-width: 760px) {
-  .playground-canvas .sample-card:not([data-narrow]) { --card-width:calc(var(--pg-width) + var(--pg-gridPitch)); }
+  .playground-canvas .sample-card:not([data-narrow]) { --card-width:calc(var(--pg-width) + var(--pg-gridPitch) * 1.5); }
   .playground-canvas .sample-card .card-performance { justify-content:space-between; gap:4px; padding-bottom:0; }
   .playground-canvas .sample-card .instrument-envelope { display:grid; grid-template-columns:38% 1fr; column-gap:12px; margin-top:6px; }
   .playground-canvas .sample-card .envelope-controls { display:contents; }
@@ -1918,7 +1918,9 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .playheads { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; }
 .heads-tools { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; }
 .playheads[hidden], .card-compact .playheads, [data-performance-mode] .playheads { display: none; }
-.playheads .playhead-row { width: 100%; justify-content: space-evenly; border-top: 1px solid var(--line); padding-top: 4px; }
+.playheads .playhead-row { width: 100%; justify-content: space-between; gap: 6px; border-top: 1px solid var(--line); padding-top: 4px; }
+.playhead-row .card-knob { min-width: 64px; }
+.playhead-row .card-action { flex: none; }
 .playheads-label { font-size: 11px; opacity: .75; }
 .playhead-row { display: flex; align-items: center; gap: 2px; }
 .playhead-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
