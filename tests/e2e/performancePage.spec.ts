@@ -6,7 +6,10 @@ import { readyCanvas } from "../fixtures/canvasActions";
 test("performance page scenes, decks and footswitch work", async ({ page }) => {
   await page.goto("/?demo=1");
   await readyCanvas(page);
-  await page.getByRole("button", { name: "Perform", exact: true }).click();
+  // Perform lives in the bottom transport group, not the top View group.
+  const transport = page.locator("footer.statusbar").getByRole("group", { name: "Transport", exact: true });
+  await expect(page.locator("header.topbar").getByRole("button", { name: "Perform", exact: true })).toHaveCount(0);
+  await transport.getByRole("button", { name: "Perform", exact: true }).click();
   const perf = page.getByRole("dialog", { name: "Performance page" });
   await expect(perf).toBeVisible();
 

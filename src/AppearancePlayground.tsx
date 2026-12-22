@@ -399,8 +399,6 @@ function Playground() {
             onClick={()=>setNodes(current=>current.map(n=>n.selected?n:{...n,selected:true}))}>Select all</button>
           <button type="button" className="toolbar-button" disabled={!nodes.some(n=>n.selected)}
             onClick={()=>void fitView({nodes:nodes.filter(n=>n.selected).map(n=>({id:n.id})),padding:0.15,duration:180})}>Zoom selection</button>
-          <button type="button" className="toolbar-button" aria-pressed={perform}
-            title="Hide detailed editing controls while performing" onClick={()=>setPerform(v=>!v)}>Perform</button>
           <details className="wire-visibility">
             <summary className="toolbar-button">Wires</summary>
             <div className="wire-visibility-menu">
@@ -663,6 +661,8 @@ function Playground() {
             </details>
             <button type="button" className="toolbar-button panic-button"
               onClick={()=>{setTransportPlaying(false);showToast("Panic — all sound stopped");}}>Panic</button>
+            <button type="button" className="toolbar-button" aria-pressed={perform}
+              title="Hide detailed editing controls while performing" onClick={()=>setPerform(v=>!v)}>Perform</button>
           </div>
           <span className="master-tempo"><label>BPM <input aria-label="Master BPM" type="number" min={20} max={400} value={masterBpm}
             onChange={e=>setMasterBpm(Math.max(20,Math.min(400,e.currentTarget.valueAsNumber||120)))}/></label>

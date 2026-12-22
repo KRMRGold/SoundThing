@@ -7387,9 +7387,6 @@ function Canvas() {
               disabled={busy !== null || !visibleNodes.length || visibleNodes.every((node) => node.selected)} onClick={selectAllCards}>Select all</button>
             <button type="button" className="toolbar-button" title="Zoom to selected card(s) (Shift+F)"
               disabled={busy !== null || !visibleNodes.some((node) => node.selected)} onClick={zoomToSelection}>Zoom selection</button>
-            <button type="button" className="toolbar-button" aria-pressed={performanceMode}
-              title="Performance page: scene pads, DJ decks, footswitch (hides detailed editing controls)"
-              onClick={() => setPerformanceMode(value => !value)}>Perform</button>
             <details className="wire-visibility" ref={wireMenu}>
               <summary className="toolbar-button">Wires</summary>
               <div className="wire-visibility-menu">
@@ -8311,6 +8308,9 @@ function Canvas() {
           <RecordingControl onHistory={() => setHistoryView(captureMix())} onEvents={refreshEventView} disabled={busy !== null} onRecorded={addRecording} onError={setMessage} />
           <button type="button" className="toolbar-button panic-button" title="Stop everything now: patterns, loops, held notes and effect tails"
             onClick={panic}>Panic</button>
+          <button type="button" className="toolbar-button" aria-pressed={performanceMode}
+            title="Performance page: scene pads, DJ decks, footswitch (hides detailed editing controls)"
+            onClick={() => setPerformanceMode(value => !value)}>Perform</button>
         </div>
         <span className="master-tempo"><label>BPM <BpmInput label="Master BPM" value={masterBpm} disabled={busy !== null || Boolean(loopCapture.status?.fixed || loopCapture.status?.countIn)} onChange={(bpm) => applyMasterBpm(bpm)} /></label>
           <button type="button" className="tap-tempo" aria-label="Tap tempo" data-taps={tapCount}

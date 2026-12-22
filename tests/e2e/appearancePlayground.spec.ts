@@ -460,10 +460,10 @@ test("playground previews recent chrome and Theme/UI controls affect it", async 
   expect(recordBox.y+recordBox.height).toBeLessThanOrEqual(summaryBox.y+1);
   await expect(footer.getByLabel("Recording source")).toBeVisible();
   await footer.locator(".record-menu summary").click();
-  // Perform + Wires in View, like the workspace.
-  await topbar.getByRole("button",{name:"Perform",exact:true}).click();
+  // Perform in the bottom Transport, Wires in View, like the workspace.
+  await footer.getByRole("button",{name:"Perform",exact:true}).click();
   await expect(page.locator(".playground-canvas")).toHaveAttribute("data-performance-mode","true");
-  await topbar.getByRole("button",{name:"Perform",exact:true}).click();
+  await footer.getByRole("button",{name:"Perform",exact:true}).click();
   await expect(topbar.getByText("Wires",{exact:true})).toBeVisible();
   await expect(footer.getByRole("button",{name:"Play all"})).toBeVisible();
   await footer.getByRole("button",{name:"Panic",exact:true}).click();

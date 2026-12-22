@@ -74,4 +74,4 @@ Your original music and creative work are yours. SoundThing claims no ownership 
 - [Technical decisions](./docs/decisions.md) — voice engine comparison and measurements.
 
 
-**Performance page:** **Perform** opens scene pads + Morph, DJ decks with crossfader, and a footswitch view (keys 1–4) over the canvas.
+**Performance page:** **Perform** in the bottom transport opens scene pads + Morph, DJ decks with crossfader, and a footswitch view (keys 1–4) over the canvas.

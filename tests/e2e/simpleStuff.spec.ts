@@ -101,7 +101,7 @@ test("Project left, Add middle, View right; transport in bottom panel", async ({
   for (const group of ["Add", "Project", "View"])
     await expect(bar.getByRole("group", { name: group, exact: true })).toBeVisible();
   await expect(bar.getByRole("group", { name: "Transport", exact: true })).toHaveCount(0);
-  for (const name of ["Sound", "Chain", "LFO", "Automation", "Save", "Open", "Files", "Undo", "Redo", "Perform", "Settings", "Keyboard shortcuts"])
+  for (const name of ["Sound", "Chain", "LFO", "Automation", "Save", "Open", "Files", "Undo", "Redo", "Settings", "Keyboard shortcuts"])
     await expect(bar.getByRole("button", { name, exact: true })).toBeVisible();
   await expect(bar.getByLabel("Add effects or modulation")).toBeVisible();
   const boxes = await Promise.all(["Project", "Add", "View"].map(async (group) =>
@@ -117,7 +117,7 @@ test("Project left, Add middle, View right; transport in bottom panel", async ({
   expect(Math.abs(boxes[1].y - boxes[2].y)).toBeLessThan(2);
   const footer = page.locator("footer.statusbar");
   await expect(footer.getByRole("group", { name: "Transport", exact: true })).toBeVisible();
-  for (const name of ["Play all", "Stop all", "Metronome", "Recording count-in", "Panic", "Tap tempo"])
+  for (const name of ["Play all", "Stop all", "Metronome", "Recording count-in", "Panic", "Perform", "Tap tempo"])
     await expect(footer.getByRole("button", { name, exact: true })).toBeVisible();
   await expect(footer.locator(".record-dot")).toBeVisible();
   await expect(page.locator(".project-status")).toHaveCount(0);
