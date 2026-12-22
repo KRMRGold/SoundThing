@@ -69,7 +69,11 @@ export default function NoteFxCard({ id, name, settings, bpm, armed, playing, on
             <option value={note} key={note}>{noteLabel(note)}</option>)}
         </select>
       </label>
-      <output aria-label="Note FX state">{state}</output>
+      <button type="button" aria-pressed={Boolean(settings.hold)}
+        className={settings.hold ? "toolbar-button is-active" : "toolbar-button"}
+        title="Hold: notes keep arpeggiating after you let go, until a new note replaces them or Hold/Bypass/Panic stops them"
+        onClick={() => onChange({ hold: settings.hold ? undefined : true })}>Hold</button>
+      <output aria-label="Note FX state">{settings.hold ? `holding · ${state}` : state}</output>
     </div>
     <div className="delay-time nodrag nopan nowheel">
       <label className="effect-option">Rate

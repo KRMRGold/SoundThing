@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   arpSequence, chordNotes, defaultNoteFx, isNoteFxSettings, noteFxPresets, noteFxSpec,
-  playTransformedNote, snapToScale,
+  playTransformedNote, snapToScale, stopHeldNoteFx,
 } from "../../src/audio/noteFx";
 import { defaultVocoder, isVocoderSettings, vocoderBandFrequencies } from "../../src/audio/vocoder";
 import { defaultGranulator, isGranulatorSettings } from "../../src/audio/granulator";
@@ -127,4 +127,41 @@ test("noteFx + vocoder + sea round-trip at format 80, rejected below", async () 
   files["manifest.json"] = strToU8(JSON.stringify(manifest));
   await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
     .rejects.toThrow(/invalid effect settings|format 80/);
+});
+
+test("Note Player Hold latches after release, new note replaces, stop ends it", async () => {
+  vi.useFakeTimers();
+  try {
+    const fired: number[] = [];
+    const fire = (note: number) => { fired.push(note); return () => {}; };
+    const spec = noteFxSpec({ ...defaultNoteFx, octaves: 1, hold: true }, 120, "player1")!;
+    const release = playTransformedNote([spec], 57, 1, fire);
+    vi.advanceTimersByTime(250);
+    release(); // letting go does not stop a held arp
+    vi.advanceTimersByTime(250);
+    expect(fired.length).toBeGreaterThan(3);
+    // A new note on the same card replaces the latch.
+    fired.length = 0;
+    playTransformedNote([spec], 60, 1, fire);
+    vi.advanceTimersByTime(500);
+    expect(fired).toEqual([60, 63, 67, 60, 63]);
+    stopHeldNoteFx("player1");
+    const count = fired.length;
+    vi.advanceTimersByTime(1000);
+    expect(fired.length).toBe(count);
+  } finally { vi.useRealTimers(); }
+
+  // Format 99 only when Hold is on, rejected below.
+  const routing: RoutingGraph = { filters: [], routes: [],
+    noteFxs: [{ id: "fx1", name: "Note Player 1", position: { x: 300, y: 0 },
+      settings: { ...defaultNoteFx, note: 57, hold: true } }] };
+  const archive = await createProjectFile([sound], [source], 120, routing);
+  const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(files["manifest.json"]));
+  expect(manifest.version).toBe(99);
+  expect((await readProjectFile(archive)).routing?.noteFxs?.[0].settings.hold).toBe(true);
+  manifest.version = 98;
+  files["manifest.json"] = strToU8(JSON.stringify(manifest));
+  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
+    .rejects.toThrow(/format 99/);
 });

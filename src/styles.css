@@ -148,11 +148,13 @@ details.card-output .output-options label { display: flex; align-items: center; 
   display: grid; grid-template-columns: repeat(min(var(--design-knobColumns, 6), var(--knob-cols, 5)), minmax(0, 92px)); justify-content: center; gap: 2px; margin-top: 16px;
   padding: 18px 8px; border: 1px solid #465347; border-radius: 6px; background: #1a211c;
 }
-.delay-time { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.delay-time { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .delay-time output { color: #bdd8bd; font-size: 11px; font-variant-numeric: tabular-nums; }
 .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
 .segmented button { border: 0; border-radius: 0; }
 .segmented button + button { border-left: 1px solid var(--line); }
+.mode-segmented { flex: none; }
+.mode-segmented button { padding: 4px 9px; white-space: nowrap; }
 .reverb-impulse { display: flex; align-items: center; gap: 8px; margin-top: 9px; }
 .reverb-impulse .effect-option { flex: 1; min-width: 0; margin-top: 0; }
 .reverb-impulse select { flex: 1; text-overflow: ellipsis; }

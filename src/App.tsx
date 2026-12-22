@@ -160,7 +160,7 @@ import { BitcrushCard, MultitapCard, NoisifyCard } from "./components/BespokeEff
 import NoteEchoCard from "./components/NoteEchoCard";
 import { combineNoteEcho, defaultNoteEcho, noteEchoSpec, type NoteEchoSpec } from "./audio/noteEcho";
 import NoteFxCard from "./components/NoteFxCard";
-import { defaultPlayerNote, noteFxPresets, noteFxSpec, playTransformedNote, type NoteFxSpec } from "./audio/noteFx";
+import { defaultPlayerNote, noteFxPresets, noteFxSpec, playTransformedNote, stopHeldNoteFx, type NoteFxSpec } from "./audio/noteFx";
 import VocoderCard from "./components/VocoderCard";
 import { defaultVocoder } from "./audio/vocoder";
 import { FreqShiftCard, GranularDelayCard, RepeaterCard, SpectralCard, WavefolderCard } from "./components/ExperimentalEffectCards";
@@ -875,7 +875,8 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   if (data.effect.type === "noteFx") return <NoteFxCard id={id} name={data.sourceName} settings={data.effect} bpm={bpm}
     armed={armedId === id} playing={notePlayers.has(id)} onArm={() => data.onArm(id)}
     onTogglePlay={() => toggleNotePlayer(id)}
-    onChange={(changes) => data.onEffectChange(id, (current) => current.type === "noteFx" ? { ...current, ...changes } : current)}>
+    onChange={(changes) => { if (changes.hold === undefined && "hold" in changes || changes.bypass) stopHeldNoteFx(id);
+      data.onEffectChange(id, (current) => current.type === "noteFx" ? { ...current, ...changes } : current); }}>
     <NotePicker selfId={id} destinations={noteDestinations} targetIds={data.noteOutputIds}
       onTargets={(ids) => setNoteOutputs(id, ids)} />
   </NoteFxCard>;
@@ -1573,7 +1574,7 @@ function Canvas() {
         return;
       }
       if (data.effect?.type === "noteFx") {
-        const spec = noteFxSpec(data.effect, masterBpmRef.current);
+        const spec = noteFxSpec(data.effect, masterBpmRef.current, id);
         const nextFx = spec ? [...fx, spec] : fx;
         for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, echo, nextFx, depth + 1);
         return;
@@ -1608,7 +1609,7 @@ function Canvas() {
         return;
       }
       if (data.effect?.type === "noteFx") {
-        const spec = noteFxSpec(data.effect, masterBpmRef.current);
+        const spec = noteFxSpec(data.effect, masterBpmRef.current, id);
         const nextFx = spec ? [...fx, spec] : fx;
         for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, echo, nextFx, depth + 1);
         return;
@@ -2006,7 +2007,7 @@ function Canvas() {
         return;
       }
       if (data.effect?.type === "noteFx") {
-        const spec = noteFxSpec(data.effect, masterBpm);
+        const spec = noteFxSpec(data.effect, masterBpm, id);
         const nextFx = spec ? [...fx, spec] : fx;
         for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, echo, nextFx, depth + 1);
         return;
@@ -2829,7 +2830,7 @@ function Canvas() {
             return;
           }
           if (target.effect?.type === "noteFx") {
-            const spec = noteFxSpec(target.effect, masterBpmRef.current);
+            const spec = noteFxSpec(target.effect, masterBpmRef.current, id);
             const nextFx = spec ? [...fx, spec] : fx;
             for (const targetId of target.noteOutputIds ?? []) walk(targetId, echo, nextFx, depth + 1);
             return;
@@ -3833,6 +3834,7 @@ function Canvas() {
   const panic = useCallback(() => {
     cancelScene();
     for (const id of [...notePlayerCleanups.current.keys()]) stopNotePlayer(id);
+    stopHeldNoteFx();
     // A take finishing after Panic would save and start playing again;
     // same for tempo-audition clicks. Cancel both, and drop child
     // transport holds so a late release cannot restart a groove.

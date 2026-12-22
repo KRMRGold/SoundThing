@@ -90,7 +90,7 @@ test("granular delay echoes keep granulating after the source ends", async ({ pa
   test.setTimeout(90_000);
   const card = await dropCard(page, [{ freq: 440, seconds: 1 }]);
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Delay")
-  await page.locator(".delay-card").getByLabel("Delay mode").selectOption("granular");
+  await page.locator(".delay-card").getByLabel("Delay mode").getByRole("button", { name: "Granular" }).click();
   const delay = page.locator(".granularDelay-card");
   await expect(delay).toBeVisible();
   await expect(delay.getByLabel("Delay state")).toContainText("250ms");

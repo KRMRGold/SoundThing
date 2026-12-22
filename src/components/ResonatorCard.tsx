@@ -1,9 +1,10 @@
 import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import CardKnob from "./CardKnob";
 import RootHeader from "./RootHeader";
+import ModeSegmented from "./ModeSegmented";
 import {
   defaultResonator, maxResonatorNotes, noteName, resonatorModeLabels, resonatorModes,
-  type ResonatorMode, type ResonatorSettings,
+  type ResonatorSettings,
 } from "../audio/resonator";
 
 const keys = Array.from({ length: 25 }, (_, index) => 48 + index); // C3..C5
@@ -36,12 +37,13 @@ export default function ResonatorCard({ settings, armed, heldNotes, onArm, onHel
     onGainChange={outputGainDb => onChange({ outputGainDb })}
     onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="resonator-top nodrag nopan nowheel">
-      <label className="effect-option">Mode
-        <select aria-label="Resonator mode" value={settings.mode}
-          onChange={(event) => onChange({ mode: event.currentTarget.value as ResonatorMode })}>
-          {resonatorModes.map((mode) => <option key={mode} value={mode}>{resonatorModeLabels[mode]}</option>)}
-        </select>
-      </label>
+      <ModeSegmented label="Resonator mode" value={settings.mode}
+        onChange={(mode) => onChange({ mode })}
+        options={resonatorModes.map((mode) => ({
+          value: mode,
+          label: { note: "Note", chord: "Chord", harmonic: "Harmonic", midi: "MIDI" }[mode],
+          title: resonatorModeLabels[mode],
+        }))} />
       <RootHeader rootNote={settings.rootNote} transpose={settings.transpose ?? 0}
         onRoot={(rootNote) => onChange({ rootNote: Math.max(36, Math.min(84, rootNote)) })}
         onTranspose={(transpose) => onChange({ transpose: Math.max(-36, Math.min(36, transpose)) || undefined })} />

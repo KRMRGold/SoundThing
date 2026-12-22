@@ -1,5 +1,6 @@
 import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import CardKnob from "./CardKnob";
+import ModeSegmented from "./ModeSegmented";
 import { defaultGranulator, type GranulatorSettings } from "../audio/granulator";
 
 export default function GranulatorCard({ settings, onChange, ...ports }: EffectCardPorts & {
@@ -16,20 +17,18 @@ export default function GranulatorCard({ settings, onChange, ...ports }: EffectC
         onClick={() => onChange({ freeze: !settings.freeze })}>
         {settings.freeze ? "Frozen" : "Freeze"}
       </button>
-      <span className="segmented" role="group" aria-label="Granulator mode">
-        <button type="button" aria-pressed={!settings.sea}
-          className={!settings.sea ? "toolbar-button is-active" : "toolbar-button"}
-          title="Steady grain cloud"
-          onClick={() => onChange({ sea: undefined, looper: undefined })}>Cloud</button>
-        <button type="button" aria-pressed={Boolean(settings.sea)}
-          className={settings.sea ? "toolbar-button is-active" : "toolbar-button"}
-          title="SeaOfGrains: slow swells breathe density, position and grain size like waves"
-          onClick={() => onChange({ sea: true, looper: undefined, swell: settings.swell ?? 60 })}>Sea</button>
-        <button type="button" aria-pressed={Boolean(settings.looper)}
-          className={settings.looper ? "toolbar-button is-active" : "toolbar-button"}
-          title="LooperGranulator: grains feed back into the buffer, so the loop granulates itself and keeps evolving after the input stops"
-          onClick={() => onChange({ looper: true, sea: undefined, feedback: settings.feedback ?? 70 })}>Looper</button>
-      </span>
+      <ModeSegmented label="Granulator mode"
+        value={settings.looper ? "looper" : settings.sea ? "sea" : "cloud"}
+        onChange={(mode) => onChange(mode === "sea"
+          ? { sea: true, looper: undefined, swell: settings.swell ?? 60 }
+          : mode === "looper"
+            ? { looper: true, sea: undefined, feedback: settings.feedback ?? 70 }
+            : { sea: undefined, looper: undefined })}
+        options={[
+          { value: "cloud", label: "Cloud", title: "Steady grain cloud" },
+          { value: "sea", label: "Sea", title: "SeaOfGrains: slow swells breathe density, position and grain size like waves" },
+          { value: "looper", label: "Looper", title: "LooperGranulator: grains feed back into the buffer, so the loop granulates itself and keeps evolving after the input stops" },
+        ]} />
       <output aria-label="Granulator state">
         {settings.freeze ? "holding one moment" : settings.looper ? "granulating itself" : settings.sea ? "sea of grains" : `${settings.density} grains/s`}
       </output>

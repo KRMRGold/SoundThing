@@ -1,6 +1,7 @@
 import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import CardKnob from "./CardKnob";
 import { DelayModeSelect } from "./BespokeEffectCards";
+import ModeSegmented from "./ModeSegmented";
 import {
   defaultFreqShift, defaultGranularDelay, defaultRepeater, defaultSpectral, defaultWavefolder,
   repeaterDivisions, spectralBandCounts,
@@ -64,11 +65,8 @@ export function WavefolderCard({ settings, onChange, onMode, ...ports }: EffectC
     onGainChange={outputGainDb => onChange({ outputGainDb })}
     onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="resonator-top nodrag nopan nowheel">
-      {onMode && <label className="effect-option">Mode
-        <select aria-label="Drive mode" value="fold" onChange={() => onMode()}>
-          <option value="clip">Clip</option><option value="fold">Fold</option>
-        </select>
-      </label>}
+      {onMode && <ModeSegmented label="Drive mode" value="fold" onChange={() => onMode()}
+        options={[{ value: "clip", label: "Clip" }, { value: "fold", label: "Fold" }]} />}
       <output aria-label="Drive state">
         {settings.bypass ? "bypassed" : `${Math.round(settings.drive)}% fold`}
       </output>
@@ -108,11 +106,8 @@ export function RepeaterCard({ settings, onChange, onMode, ...ports }: EffectCar
     onGainChange={outputGainDb => onChange({ outputGainDb })}
     onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="delay-time nodrag nopan nowheel">
-      {onMode && <label className="effect-option">Mode
-        <select aria-label="Slicer mode" value="stutter" onChange={() => onMode()}>
-          <option value="shuffle">Shuffle</option><option value="stutter">Stutter</option>
-        </select>
-      </label>}
+      {onMode && <ModeSegmented label="Slicer mode" value="stutter" onChange={() => onMode()}
+        options={[{ value: "shuffle", label: "Shuffle" }, { value: "stutter", label: "Stutter" }]} />}
       <label className="effect-option">Slice
         <select aria-label="Slicer slice" value={settings.beats} onChange={(event) => {
           const found = repeaterDivisions.find(({ beats }) => beats === Number(event.currentTarget.value));

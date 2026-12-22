@@ -1,5 +1,6 @@
 import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import CardKnob from "./CardKnob";
+import ModeSegmented from "./ModeSegmented";
 import {
   defaultBitcrush, defaultMultitap, defaultNoisify,
   type BitcrushSettings, type MultitapSettings, type NoisifySettings,
@@ -10,11 +11,8 @@ export function DelayModeSelect({ mode, onMode }: {
   onMode?: (mode: "echo" | "spectral" | "granular") => void;
 }) {
   if (!onMode) return null;
-  return <label className="effect-option">Mode
-    <select aria-label="Delay mode" value={mode} onChange={(event) => onMode(event.currentTarget.value as typeof mode)}>
-      <option value="echo">Echo</option><option value="spectral">Spectral</option><option value="granular">Granular</option>
-    </select>
-  </label>;
+  return <ModeSegmented label="Delay mode" value={mode} onChange={onMode}
+    options={[{ value: "echo", label: "Echo" }, { value: "spectral", label: "Spectral" }, { value: "granular", label: "Granular" }]} />;
 }
 
 export function MultitapCard({ settings, onChange, onMode, ...ports }: EffectCardPorts & {
@@ -63,11 +61,8 @@ export function MultitapCard({ settings, onChange, onMode, ...ports }: EffectCar
 
 function DegradeModeSelect({ mode, onMode }: { mode: "crush" | "noise"; onMode?: () => void }) {
   if (!onMode) return null;
-  return <label className="effect-option">Mode
-    <select aria-label="Degrade mode" value={mode} onChange={() => onMode()}>
-      <option value="crush">Crush</option><option value="noise">Noise</option>
-    </select>
-  </label>;
+  return <ModeSegmented label="Degrade mode" value={mode} onChange={() => onMode()}
+    options={[{ value: "crush", label: "Crush" }, { value: "noise", label: "Noise" }]} />;
 }
 
 export function BitcrushCard({ settings, onChange, onMode, ...ports }: EffectCardPorts & {

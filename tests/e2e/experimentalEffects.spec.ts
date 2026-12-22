@@ -36,7 +36,7 @@ test("spectral delay bands keep ringing after the source stops", async ({ page }
   test.setTimeout(90_000);
   const card = await toneCard(page);
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Delay")
-  await page.locator(".delay-card").getByLabel("Delay mode").selectOption("spectral");
+  await page.locator(".delay-card").getByLabel("Delay mode").getByRole("button", { name: "Spectral" }).click();
   const spectral = page.locator(".spectral-card");
   await expect(spectral).toBeVisible();
   await expect(spectral.getByLabel("Delay state")).toHaveText("12 bands · highs later");
@@ -61,7 +61,7 @@ test("wavefolder folds a clean tone into harmonics", async ({ page }) => {
   test.setTimeout(90_000);
   const card = await toneCard(page);
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Drive");
-  await page.locator(".distortion-card").getByLabel("Drive mode").selectOption("fold");
+  await page.locator(".distortion-card").getByLabel("Drive mode").getByRole("button", { name: "Fold" }).click();
   const folder = page.locator(".wavefolder-card");
   await expect(folder).toBeVisible();
   expect(await knobNames(folder)).toEqual(["Drive", "Symmetry", "Tone", "Mix", "Gain"]);
@@ -80,7 +80,7 @@ test("buffer repeater stutters a grabbed slice after the source ends", async ({ 
   test.setTimeout(90_000);
   const card = await toneCard(page, 1);
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Slicer");
-  await page.locator(".shuffler-card").getByLabel("Slicer mode").selectOption("stutter");
+  await page.locator(".shuffler-card").getByLabel("Slicer mode").getByRole("button", { name: "Stutter" }).click();
   const repeater = page.locator(".repeater-card");
   await expect(repeater).toBeVisible();
   expect(await knobNames(repeater)).toEqual(["Chance", "Repeats", "Reverse", "Mix", "Gain"]);

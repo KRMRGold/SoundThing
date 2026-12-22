@@ -61,7 +61,7 @@ test("resonator rings a fixed chord from transients and follows a MIDI chord", a
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Resonator");
   const resonator = page.locator(".resonator-card");
   await expect(resonator).toBeVisible();
-  await expect(resonator.getByLabel("Resonator mode")).toHaveValue("chord");
+  await expect(resonator.getByLabel("Resonator mode").getByRole("button", { name: "Chord" })).toHaveAttribute("aria-pressed", "true");
   await expect(resonator.getByLabel("Resonator notes")).toHaveText("A3 C4 E4");
   const knobNames = await resonator.locator(".effect-knobs input[type=range]")
     .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
@@ -84,11 +84,11 @@ test("resonator rings a fixed chord from transients and follows a MIDI chord", a
     { timeout: 10_000 }).toBeGreaterThan(0.002);
 
   // Harmonic mode retunes the bank to the root's series.
-  await resonator.getByLabel("Resonator mode").selectOption("harmonic");
+  await resonator.getByLabel("Resonator mode").getByRole("button", { name: "Harmonic" }).click();
   await expect(resonator.getByLabel("Resonator notes")).toHaveText("A3");
 
   // MIDI chord mode: arm, enable MIDI, hold C major — readout + ring follow.
-  await resonator.getByLabel("Resonator mode").selectOption("midi");
+  await resonator.getByLabel("Resonator mode").getByRole("button", { name: "MIDI" }).click();
   await resonator.getByRole("button", { name: "Arm", exact: true }).click();
   await expect(resonator.getByRole("button", { name: "Arm", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Settings", exact: true }).click();

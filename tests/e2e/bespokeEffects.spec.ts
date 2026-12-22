@@ -77,7 +77,7 @@ test("noisify spreads a tone into broadband noise", async ({ page }) => {
   test.setTimeout(90_000);
   const card = await toneCard(page);
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Degrade")
-  await page.locator(".bitcrush-card").getByLabel("Degrade mode").selectOption("noise");
+  await page.locator(".bitcrush-card").getByLabel("Degrade mode").getByRole("button", { name: "Noise" }).click();
   const noisify = page.locator(".noisify-card");
   await expect(noisify).toBeVisible();
   const knobNames = await noisify.locator(".effect-knobs input[type=range]")

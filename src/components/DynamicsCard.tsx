@@ -8,6 +8,7 @@ const parameterIds: Partial<Record<keyof typeof dynamicsControls, ParameterId>> 
 };
 import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import LimiterVisual from "./LimiterVisual";
+import ModeSegmented from "./ModeSegmented";
 
 export default function DynamicsCard({ settings, onChange, onDriveMode, ...ports }: EffectCardPorts & {
   settings: DynamicsSettings;
@@ -24,11 +25,8 @@ export default function DynamicsCard({ settings, onChange, onDriveMode, ...ports
   return <EffectCard {...ports} kind={settings.type} bypass={settings.bypass} gainDb={settings.outputGainDb} onGainChange={outputGainDb => onChange({ ...settings, outputGainDb })}
     onBypass={() => onChange({ ...settings, bypass: !settings.bypass })}>
     {settings.type === "distortion" && onDriveMode && <div className="resonator-top nodrag nopan nowheel">
-      <label className="effect-option">Mode
-        <select aria-label="Drive mode" value="clip" onChange={() => onDriveMode()}>
-          <option value="clip">Clip</option><option value="fold">Fold</option>
-        </select>
-      </label>
+      <ModeSegmented label="Drive mode" value="clip" onChange={() => onDriveMode()}
+        options={[{ value: "clip", label: "Clip" }, { value: "fold", label: "Fold" }]} />
     </div>}
     {settings.type === "limiter" && <LimiterVisual cardId={ports.id} ceiling={settings.ceiling} bypass={settings.bypass} />}
     <EffectKnobs>

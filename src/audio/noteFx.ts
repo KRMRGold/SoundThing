@@ -46,6 +46,9 @@ export type NoteFxSettings = {
   gate: number;
   /** Note Player root note (MIDI) held while Play is on. Format 87. */
   note?: number;
+  /** Hold/latch: input notes keep arpeggiating after release until a
+   * new note replaces them or Hold/Bypass/Panic stops them. Format 99. */
+  hold?: boolean;
   outputGainDb?: number;
   bypass: boolean;
 };
@@ -71,6 +74,7 @@ export function isNoteFxSettings(value: unknown): value is NoteFxSettings {
     && typeof s.scale === "string" && s.scale in scaleTypes
     && bounded(s.root, 0, 11) && bounded(s.octaves, 1, 3) && bounded(s.gate, 10, 100)
     && (s.note === undefined || bounded(s.note, 0, 127))
+    && (s.hold === undefined || typeof s.hold === "boolean")
     && validEffectGainDb(s.outputGainDb) && typeof s.bypass === "boolean";
 }
 
@@ -107,6 +111,9 @@ export function arpSequence(note: number, chord: ChordType, octaves: number, pat
 }
 
 export type NoteFxSpec = {
+  /** Card id, so Hold can latch/replace per card. */
+  id?: string;
+  hold?: boolean;
   mode: NoteFxMode;
   intervalMs: number;
   pattern: ArpPattern;
@@ -117,9 +124,10 @@ export type NoteFxSpec = {
   gate: number;
 };
 
-export function noteFxSpec(settings: NoteFxSettings, bpm: number): NoteFxSpec | undefined {
+export function noteFxSpec(settings: NoteFxSettings, bpm: number, id?: string): NoteFxSpec | undefined {
   if (settings.bypass) return undefined;
   return {
+    id, hold: settings.hold || undefined,
     // Chord/Scale were removed: any legacy mode plays as an arp.
     mode: "arp",
     intervalMs: settings.beats * 60_000 / Math.max(20, bpm),
@@ -130,6 +138,14 @@ export function noteFxSpec(settings: NoteFxSettings, bpm: number): NoteFxSpec | 
 }
 
 type Fire = (note: number, velocity: number) => (() => void) | void;
+
+// Latched (Hold) arps by card id: release is ignored, a new note on
+// the same card replaces the latch, stopHeldNoteFx ends it.
+const heldArps = new Map<string, () => void>();
+export function stopHeldNoteFx(id?: string) {
+  if (id === undefined) { for (const stop of [...heldArps.values()]) stop(); heldArps.clear(); return; }
+  heldArps.get(id)?.(); heldArps.delete(id);
+}
 
 /**
  * Play one input note through a chain of Note FX specs into `fire`.
@@ -156,7 +172,7 @@ export function playTransformedNote(
   const releaseCurrent = () => { current?.(); current = undefined; };
   const tick = () => {
     if (stopped) return;
-    if (!sustain && step >= sequence.length) { stopped = true; return; }
+    if (!sustain && !spec.hold && step >= sequence.length) { stopped = true; return; }
     const atNote = spec.pattern === "random"
       ? sequence[Math.floor(Math.random() * sequence.length)]
       : sequence[step % sequence.length];
@@ -169,10 +185,18 @@ export function playTransformedNote(
     timer = setTimeout(tick, spec.intervalMs);
   };
   tick();
-  return () => {
+  const stop = () => {
     stopped = true;
     if (timer !== undefined) clearTimeout(timer);
     if (gateTimer !== undefined) clearTimeout(gateTimer);
     releaseCurrent();
   };
+  if (spec.hold && spec.id) {
+    // Latch: replace any previous held arp on this card; releasing
+    // the input note does not stop this one.
+    heldArps.get(spec.id)?.();
+    heldArps.set(spec.id, stop);
+    return () => {};
+  }
+  return stop;
 }

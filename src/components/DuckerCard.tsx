@@ -3,6 +3,7 @@ import { isSidechainAvailable, subscribeSidechainAvailability } from "../audio/d
 import { defaultDucker, duckerDivisions, duckerShapes, maxDuckerRelease, minDuckerRelease, type DuckerSettings } from "../audio/routing";
 import CardKnob from "./CardKnob";
 import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
+import ModeSegmented from "./ModeSegmented";
 
 export default function DuckerCard({ settings, keyId, keys, onKey, onChange, ...ports }: EffectCardPorts & {
   settings: DuckerSettings;
@@ -14,13 +15,9 @@ export default function DuckerCard({ settings, keyId, keys, onKey, onChange, ...
   const available = useSyncExternalStore(subscribeSidechainAvailability, isSidechainAvailable);
   const rhythm = settings.mode === "rhythm";
   return <EffectCard {...ports} kind="ducker" bypass={settings.bypass} gainDb={settings.outputGainDb} onGainChange={outputGainDb => onChange({ outputGainDb })} onBypass={() => onChange({ bypass: !settings.bypass })}>
-    <label className="effect-option nodrag nopan nowheel">Mode
-      <select aria-label="Ducker mode" value={settings.mode ?? "sidechain"}
-        onChange={(event) => onChange({ mode: event.currentTarget.value as DuckerSettings["mode"] })}>
-        <option value="sidechain">Sidechain</option>
-        <option value="rhythm">Rhythm</option>
-      </select>
-    </label>
+    <ModeSegmented label="Ducker mode" value={settings.mode ?? "sidechain"}
+      onChange={(mode) => onChange({ mode })}
+      options={[{ value: "sidechain", label: "Sidechain" }, { value: "rhythm", label: "Rhythm" }]} />
     {rhythm ? <>
       <label className="effect-option nodrag nopan nowheel">Division
         <select aria-label="Rhythm division" value={settings.rhythmBeats ?? 1}

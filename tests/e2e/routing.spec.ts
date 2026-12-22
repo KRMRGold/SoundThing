@@ -744,7 +744,7 @@ test("a rhythm Ducker ducks at the master tempo with no sidechain source", async
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Ducker");
   await fit(page);
   const ducker = page.getByRole("article", { name: "Ducker 1", exact: true });
-  await ducker.getByRole("combobox", { name: "Ducker mode" }).selectOption("rhythm");
+  await ducker.getByLabel("Ducker mode").getByRole("button", { name: "Rhythm" }).click();
   await ducker.getByRole("combobox", { name: "Rhythm division" }).selectOption("1");
   await ducker.getByRole("combobox", { name: "Rhythm shape" }).selectOption("pump");
   await expect(ducker.getByRole("combobox", { name: "Sidechain source" })).toHaveCount(0);

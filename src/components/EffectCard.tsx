@@ -6,6 +6,7 @@ import CardKnob from "./CardKnob";
 import CardHeading, { CardIdentity } from "./CardHeading";
 import { maxEffectGainDb } from "../audio/effectGain";
 import { balancedKnobColumns } from "./effectKnobGrid";
+import ModeSegmented from "./ModeSegmented";
 
 // The Gain knob lives in the effect's own knob grid (shorter cards);
 // EffectCard provides it and each card drops <EffectGainKnob /> into its
@@ -136,11 +137,8 @@ export function DelayCard({ settings, bpm, onChange, onTaps, onMode, ...ports }:
 }) {
   return <EffectCard {...ports} kind="delay" bypass={settings.bypass} gainDb={settings.outputGainDb} onGainChange={outputGainDb => onChange({ outputGainDb })} onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="delay-time">
-      {onMode && <label className="effect-option nodrag nopan nowheel">Mode
-        <select aria-label="Delay mode" value="echo" onChange={(event) => onMode(event.currentTarget.value as "echo" | "spectral" | "granular")}>
-          <option value="echo">Echo</option><option value="spectral">Spectral</option><option value="granular">Granular</option>
-        </select>
-      </label>}
+      {onMode && <ModeSegmented label="Delay mode" value="echo" onChange={onMode}
+        options={[{ value: "echo", label: "Echo" }, { value: "spectral", label: "Spectral" }, { value: "granular", label: "Granular" }]} />}
       <label className="effect-option nodrag nopan nowheel">Time
         <select aria-label="Delay time" value={settings.beats} onChange={(event) => {
           const division = delayDivisions.find(({ beats }) => beats === Number(event.currentTarget.value));
