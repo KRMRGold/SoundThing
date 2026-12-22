@@ -4,7 +4,7 @@ import { normalizeSectionAutomation, sectionAutomationValue, type SectionAutomat
 export type LoopBuffer = { audio: AudioBuffer; sourceOffset: number };
 
 export function prepareLoopBuffer(source: AudioBuffer, start: number, end: number,
-  settings: SampleFades & { loop: boolean; loopCrossfadeMs?: number; sectionAutomation?: SectionAutomation } = { loop: true }): LoopBuffer | undefined {
+  settings: SampleFades & { loop: boolean; loopCrossfadeMs?: number; sectionAutomation?: SectionAutomation; reversePlayback?: boolean } = { loop: true }): LoopBuffer | undefined {
   const firstFrame = Math.round(start * source.sampleRate);
   const endFrame = Math.min(source.length, Math.round(end * source.sampleRate));
   const lastFrame = endFrame - 1;
@@ -18,7 +18,7 @@ export function prepareLoopBuffer(source: AudioBuffer, start: number, end: numbe
     ? Math.min(Math.round(source.sampleRate * settings.loopCrossfadeMs / 1000), Math.floor(frameCount / 2)) : 0;
   const automation = normalizeSectionAutomation(settings.sectionAutomation, source.duration);
   const automationOverlaps = automation !== undefined && automation.end > start && automation.start < end;
-  if (!automationOverlaps && inFrames < 2 && outFrames < 2 && seamFrames < 2 && crossfade < 2) return undefined;
+  if (!settings.reversePlayback && !automationOverlaps && inFrames < 2 && outFrames < 2 && seamFrames < 2 && crossfade < 2) return undefined;
 
   const channels = Array.from({ length: source.numberOfChannels }, (_, index) => source.getChannelData(index));
   const hasSharpWrap = seamFrames >= 2 && channels.some((samples) => {
@@ -31,7 +31,7 @@ export function prepareLoopBuffer(source: AudioBuffer, start: number, end: numbe
   });
   const fadeInFrames = hasSharpWrap ? Math.max(inFrames, seamFrames) : inFrames;
   const fadeOutFrames = hasSharpWrap ? Math.max(outFrames, seamFrames) : outFrames;
-  if (!automationOverlaps && fadeInFrames < 2 && fadeOutFrames < 2 && crossfade < 2) return undefined;
+  if (!settings.reversePlayback && !automationOverlaps && fadeInFrames < 2 && fadeOutFrames < 2 && crossfade < 2) return undefined;
 
   // Shape a private copy so fades can repeat on loop wraps and shared source audio stays intact.
   const audio = new AudioBuffer({ length: frameCount, numberOfChannels: channels.length, sampleRate: source.sampleRate });
@@ -39,6 +39,9 @@ export function prepareLoopBuffer(source: AudioBuffer, start: number, end: numbe
     const target = audio.getChannelData(channel);
     target.set(samples.subarray(firstFrame, endFrame));
     if (automationOverlaps && automation) applySectionAutomation(target, source.sampleRate, start, automation);
+    // Non-destructive reverse: flip the private copy only. Fades below
+    // then taper the playback start/end (source End/Start).
+    if (settings.reversePlayback) target.reverse();
     blendLoopSeam(target, crossfade);
     taper(target, fadeInFrames, 0, 1, inFrames >= 2 ? settings.fadeInCurve : undefined);
     taper(target, fadeOutFrames, frameCount - 1, -1, outFrames >= 2 ? settings.fadeOutCurve : undefined);

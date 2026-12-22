@@ -30,6 +30,7 @@ export type InstrumentTarget = SampleFades & EchoTarget & {
   // Effective card BPM ratio (manual rate, or master/original under SYNC).
   tempoRate?: number;
   sectionAutomation?: SectionAutomation;
+  reversePlayback?: boolean;
   // Extra heads sound with every note (piano/keys/MIDI/note wires).
   playheads?: ExtraPlayhead[];
 };
@@ -46,6 +47,7 @@ export function canRetuneInstrument(previous: InstrumentTarget | DrumTarget | nu
     && previous.fadeIn === next.fadeIn && previous.fadeOut === next.fadeOut
     && previous.fadeInCurve === next.fadeInCurve && previous.fadeOutCurve === next.fadeOutCurve
     && sameSectionAutomation(previous.sectionAutomation, next.sectionAutomation)
+    && previous.reversePlayback === next.reversePlayback
     && samePlayheads(previous.playheads, next.playheads)
     && instrumentVoiceFields.every((key) => previous.instrument[key] === next.instrument[key]));
 }
@@ -70,9 +72,9 @@ export function applyModulatedVoice(bank: Bank, target: InstrumentTarget) {
   });
 }
 
-export function openInstrumentBank({ id, sourceId, instrument, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb, tempoRate, sectionAutomation, playheads }: InstrumentTarget) {
+export function openInstrumentBank({ id, sourceId, instrument, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb, tempoRate, sectionAutomation, reversePlayback, playheads }: InstrumentTarget) {
   return createInstrumentVoiceBank(id, sourceId, {
-    ...instrument, loop: instrument.hold === "loop", fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb, tempoRate, sectionAutomation, playheads,
+    ...instrument, loop: instrument.hold === "loop", fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb, tempoRate, sectionAutomation, reversePlayback, playheads,
   });
 }
 

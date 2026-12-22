@@ -121,6 +121,7 @@ export function normalizePlaybackSettings(
     ...(typeof settings.playheadStart === "number" && Number.isFinite(settings.playheadStart)
       && settings.playheadStart > sampleStart && settings.playheadStart < sampleEnd
       && { playheadStart: settings.playheadStart }),
+    ...(settings.reversePlayback === true && { reversePlayback: true }),
     ...normalizeSampleFades(settings),
   };
 }
@@ -609,7 +610,9 @@ function reversedRegion(audio: AudioBuffer, start: number, end: number): AudioBu
  * same card input, so wires/effects/mute treat the card as one. */
 function startHeadVoices(id: string, audio: AudioBuffer, settings: PlaybackSettings,
   baseRate: number, startTime: number, fadeIn = 0): HeadVoice[] {
-  return (settings.playheads ?? []).map((head) => {
+  return (settings.playheads ?? []).map((storedHead) => {
+    const head = settings.reversePlayback
+      ? { ...storedHead, direction: (storedHead.direction === 1 ? -1 : 1) as 1 | -1 } : storedHead;
     const start = head.start * audio.duration;
     const end = head.end * audio.duration;
     const player = head.direction === -1
@@ -717,7 +720,11 @@ function createActivePlayer(
   };
 
   players.set(soundThingId, active);
-  player.start(active.startedAt, clampOffset(plan.offset), plan.sourceDuration);
+  // Reversed buffer position mirrors the source offset inside the region.
+  const startBufferOffset = settings.reversePlayback
+    ? Math.min(playableDuration, Math.max(0, settings.sampleEnd - plan.offset))
+    : clampOffset(plan.offset);
+  player.start(active.startedAt, startBufferOffset, plan.sourceDuration);
   return active;
 }
 
@@ -962,7 +969,8 @@ function playbackAudioChanged(previous: SyncedLoop["region"], next: SyncedLoop["
     || previous.sampleStart !== next.sampleStart || previous.sampleEnd !== next.sampleEnd
     || previous.fadeIn !== next.fadeIn || previous.fadeOut !== next.fadeOut
     || previous.fadeInCurve !== next.fadeInCurve || previous.fadeOutCurve !== next.fadeOutCurve
-    || previous.loopCrossfadeMs !== next.loopCrossfadeMs;
+    || previous.loopCrossfadeMs !== next.loopCrossfadeMs
+    || previous.reversePlayback !== next.reversePlayback;
 }
 
 export function updateSoundThingSettings(

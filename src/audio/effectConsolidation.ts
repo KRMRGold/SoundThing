@@ -73,7 +73,7 @@ export function migrateConsolidatedNames(routing: RoutingGraph | undefined): Rou
     routing.dynamics, routing.eqs, routing.resonators, routing.tapes, routing.synths,
     routing.shufflers, routing.granulators, routing.multitaps, routing.bitcrushes,
     routing.noisifies, routing.noteEchoes, routing.noteFxs, routing.vocoders,
-    routing.spectrals, routing.wavefolders, routing.repeaters, routing.modulators]
+    routing.spectrals, routing.wavefolders, routing.repeaters, routing.freqShifters, routing.granularDelays, routing.modulators]
     .filter((group) => Boolean(group)) as { name: string }[][];
   const taken = new Set(groups.flatMap((group) => group.map((card) => card.name)));
   let changed = false;
@@ -110,6 +110,8 @@ export function migrateConsolidatedNames(routing: RoutingGraph | undefined): Rou
   next.spectrals = renameGroup(routing.spectrals);
   next.wavefolders = renameGroup(routing.wavefolders);
   next.repeaters = renameGroup(routing.repeaters);
+  next.freqShifters = renameGroup(routing.freqShifters);
+  next.granularDelays = renameGroup(routing.granularDelays);
   next.modulators = renameGroup(routing.modulators);
   return changed ? next : routing;
 }

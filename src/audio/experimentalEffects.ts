@@ -248,3 +248,161 @@ export function createRepeater(context: BaseAudioContext, initial: RepeaterSetti
     dispose: () => { disposed = true; disconnectProcessor(); input.disconnect(); output.disconnect(); },
   };
 }
+
+// --- Frequency shifter ----------------------------------------------
+// Single-sideband shift: every partial moves by the same Hz amount
+// (not a ratio), so harmonics go inharmonic — bells, metallic, seasick.
+// A Hilbert FIR worklet keeps one sideband and cancels the other.
+export type FreqShiftSettings = {
+  type: "freqShift";
+  /** Shift amount in Hz, signed: + up, - down. */
+  shiftHz: number;
+  /** Feedback around the shifter, percent: cascading shifts. */
+  feedback: number;
+  mix: number;
+  outputGainDb?: number;
+  bypass: boolean;
+};
+export const defaultFreqShift: FreqShiftSettings = {
+  type: "freqShift", shiftHz: 120, feedback: 0, mix: 60, bypass: false,
+};
+export function isFreqShiftSettings(value: unknown): value is FreqShiftSettings {
+  if (!value || typeof value !== "object") return false;
+  const s = value as Partial<FreqShiftSettings>;
+  return s.type === "freqShift" && bounded(s.shiftHz, -2000, 2000)
+    && bounded(s.feedback, 0, 85) && bounded(s.mix, 0, 100)
+    && validEffectGainDb(s.outputGainDb) && typeof s.bypass === "boolean";
+}
+const freqShiftWorkletUrl = new URL("./freqShift.worklet.js?no-inline", import.meta.url);
+const freqShiftModules = new WeakMap<BaseAudioContext, Promise<void>>();
+export function createFreqShift(context: BaseAudioContext, initial: FreqShiftSettings,
+  onParametersChanged?: () => void) {
+  const input = context.createGain();
+  const output = context.createGain();
+  input.connect(output);
+  let settings = initial;
+  let processor: AudioWorkletNode | undefined;
+  let disposed = false;
+  function update(next: FreqShiftSettings, immediate = false) {
+    settings = next;
+    if (!processor) return;
+    const values: Record<string, number> = { shiftHz: settings.shiftHz, feedback: settings.feedback };
+    for (const [name, value] of Object.entries(values)) {
+      const param = processor.parameters.get(name)!;
+      if (immediate) param.value = value; else param.setTargetAtTime(value, context.currentTime, 0.01);
+    }
+  }
+  function disconnectProcessor() {
+    if (!processor) return;
+    input.disconnect(processor); processor.disconnect();
+    processor.onprocessorerror = null; processor.port.close(); processor = undefined;
+    if (!disposed) input.connect(output);
+  }
+  async function start() {
+    if (!context.audioWorklet) return;
+    try {
+      let ready = freqShiftModules.get(context);
+      if (!ready) { ready = context.audioWorklet.addModule(freqShiftWorkletUrl.href); freqShiftModules.set(context, ready); }
+      await ready;
+      if (disposed) return;
+      processor = Tone.getContext().createAudioWorkletNode("soundthing-freq-shift", {
+        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
+      });
+      processor.onprocessorerror = () => { disconnectProcessor(); onParametersChanged?.(); };
+      update(settings, true);
+      input.disconnect(output);
+      input.connect(processor).connect(output);
+      onParametersChanged?.();
+    } catch { disconnectProcessor(); }
+  }
+  void start();
+  return {
+    input, output, update,
+    flush: () => processor?.port.postMessage("flush"),
+    dispose: () => { disposed = true; disconnectProcessor(); input.disconnect(); output.disconnect(); },
+  };
+}
+
+// --- Granular delay -------------------------------------------------
+export type GranularDelaySettings = {
+  type: "granularDelay";
+  /** Delay time in milliseconds before grains read the input. */
+  time: number;
+  /** Grain size in milliseconds. */
+  size: number;
+  /** Grains per second, percent. */
+  density: number;
+  /** Grain pitch in semitones. */
+  pitch: number;
+  /** Scatter of grain position/pitch, percent. */
+  spray: number;
+  feedback: number;
+  mix: number;
+  outputGainDb?: number;
+  bypass: boolean;
+};
+export const defaultGranularDelay: GranularDelaySettings = {
+  type: "granularDelay", time: 375, size: 90, density: 45, pitch: 0, spray: 30, feedback: 35, mix: 55, bypass: false,
+};
+export function isGranularDelaySettings(value: unknown): value is GranularDelaySettings {
+  if (!value || typeof value !== "object") return false;
+  const s = value as Partial<GranularDelaySettings>;
+  return s.type === "granularDelay" && bounded(s.time, 20, 4000) && bounded(s.size, 10, 1000)
+    && bounded(s.density, 1, 100) && bounded(s.pitch, -24, 24) && bounded(s.spray, 0, 100)
+    && bounded(s.feedback, 0, 90) && bounded(s.mix, 0, 100)
+    && validEffectGainDb(s.outputGainDb) && typeof s.bypass === "boolean";
+}
+const granularDelayWorkletUrl = new URL("./granularDelay.worklet.js?no-inline", import.meta.url);
+const granularDelayModules = new WeakMap<BaseAudioContext, Promise<void>>();
+export function createGranularDelay(context: BaseAudioContext, initial: GranularDelaySettings,
+  onParametersChanged?: () => void) {
+  const input = context.createGain();
+  const output = context.createGain();
+  input.connect(output);
+  let settings = initial;
+  let processor: AudioWorkletNode | undefined;
+  let disposed = false;
+  function update(next: GranularDelaySettings, immediate = false) {
+    settings = next;
+    if (!processor) return;
+    const values: Record<string, number> = {
+      delayFrames: settings.time / 1000 * context.sampleRate,
+      sizeFrames: settings.size / 1000 * context.sampleRate,
+      density: settings.density, pitch: settings.pitch,
+      spray: settings.spray, feedback: settings.feedback,
+    };
+    for (const [name, value] of Object.entries(values)) {
+      const param = processor.parameters.get(name)!;
+      if (immediate) param.value = value; else param.setTargetAtTime(value, context.currentTime, 0.01);
+    }
+  }
+  function disconnectProcessor() {
+    if (!processor) return;
+    input.disconnect(processor); processor.disconnect();
+    processor.onprocessorerror = null; processor.port.close(); processor = undefined;
+    if (!disposed) input.connect(output);
+  }
+  async function start() {
+    if (!context.audioWorklet) return;
+    try {
+      let ready = granularDelayModules.get(context);
+      if (!ready) { ready = context.audioWorklet.addModule(granularDelayWorkletUrl.href); granularDelayModules.set(context, ready); }
+      await ready;
+      if (disposed) return;
+      processor = Tone.getContext().createAudioWorkletNode("soundthing-granular-delay", {
+        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
+      });
+      processor.onprocessorerror = () => { disconnectProcessor(); onParametersChanged?.(); };
+      update(settings, true);
+      input.disconnect(output);
+      input.connect(processor).connect(output);
+      onParametersChanged?.();
+    } catch { disconnectProcessor(); }
+  }
+  void start();
+  return {
+    input, output, update,
+    flush: () => processor?.port.postMessage("flush"),
+    dispose: () => { disposed = true; disconnectProcessor(); input.disconnect(); output.disconnect(); },
+  };
+}

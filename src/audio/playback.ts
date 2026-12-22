@@ -57,6 +57,8 @@ export type PlaybackSettings = SampleFades & {
   sectionAutomation?: SectionAutomation;
   /** Where the sample starts, inside the Start..End selection (seconds). */
   playheadStart?: number;
+  /** Non-destructive reverse: selection plays End -> Start, source untouched. */
+  reversePlayback?: boolean;
 };
 
 export function normalizeSampleFades({ fadeIn, fadeOut, fadeInCurve, fadeOutCurve }: SampleFades): SampleFades {
@@ -80,17 +82,23 @@ export function fitSampleFades({ fadeIn = 0, fadeOut = 0 }: SampleFades, length:
   return { fadeIn: length * fractionIn, fadeOut: length * (1 - fractionIn) };
 }
 
-type SampleRegion = Pick<PlaybackSettings, "loop" | "sampleStart" | "sampleEnd">;
+type SampleRegion = Pick<PlaybackSettings, "loop" | "sampleStart" | "sampleEnd" | "reversePlayback">;
 
-export function planPlayback(region: SampleRegion, requestedOffset = region.sampleStart) {
-  const offset = requestedOffset >= region.sampleStart && requestedOffset < region.sampleEnd
+export function planPlayback(region: SampleRegion, requestedOffset?: number) {
+  const fallback = region.reversePlayback ? region.sampleEnd : region.sampleStart;
+  const offset = requestedOffset !== undefined
+    && (region.reversePlayback
+      ? requestedOffset > region.sampleStart && requestedOffset <= region.sampleEnd
+      : requestedOffset >= region.sampleStart && requestedOffset < region.sampleEnd)
     ? requestedOffset
-    : region.sampleStart;
+    : fallback;
 
   return {
     offset,
     // Tone.Player scales the requested duration by its playback rate.
-    sourceDuration: region.loop ? undefined : region.sampleEnd - offset,
+    // Reversed one-shots run from the offset back to the selection Start.
+    sourceDuration: region.loop ? undefined
+      : region.reversePlayback ? offset - region.sampleStart : region.sampleEnd - offset,
   };
 }
 
@@ -99,7 +107,16 @@ export function playheadAt(
   offset: number,
   elapsedSeconds: number,
 ) {
-  const position = offset + Math.max(0, elapsedSeconds * settings.playbackRate);
+  const travelled = Math.max(0, elapsedSeconds * settings.playbackRate);
+  if (settings.reversePlayback) {
+    const position = offset - travelled;
+    if (settings.loop && position < settings.sampleStart) {
+      const length = settings.sampleEnd - settings.sampleStart;
+      return settings.sampleEnd - ((settings.sampleStart - position) % length);
+    }
+    return Math.max(position, settings.sampleStart);
+  }
+  const position = offset + travelled;
   if (settings.loop && position >= settings.sampleEnd) {
     const length = settings.sampleEnd - settings.sampleStart;
     return settings.sampleStart + ((position - settings.sampleEnd) % length);

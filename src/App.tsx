@@ -158,13 +158,13 @@ import NoteFxCard from "./components/NoteFxCard";
 import { defaultPlayerNote, noteFxPresets, noteFxSpec, playTransformedNote, type NoteFxSpec } from "./audio/noteFx";
 import VocoderCard from "./components/VocoderCard";
 import { defaultVocoder } from "./audio/vocoder";
-import { RepeaterCard, SpectralCard, WavefolderCard } from "./components/ExperimentalEffectCards";
-import { defaultSpectral } from "./audio/experimentalEffects";
+import { FreqShiftCard, GranularDelayCard, RepeaterCard, SpectralCard, WavefolderCard } from "./components/ExperimentalEffectCards";
+import { defaultFreqShift, defaultGranularDelay, defaultSpectral } from "./audio/experimentalEffects";
 
 // Note-graph processors (no audio ports): NoteEcho repeats, Note FX
 // arp/chord/scale transforms.
 const isNoteProcessor = (type: string | undefined) => type === "noteEcho" || type === "noteFx";
-import { gestureBars, gestureSteps, gestureToSteps, parameterPosition, type MidiCcBinding } from "./audio/performanceControls";
+import { gestureBars, gestureSteps, gestureToSteps, parameterPosition, softTakeover, type MidiCcBinding, type SoftTakeoverState } from "./audio/performanceControls";
 import { defaultBitcrush, defaultNoisify } from "./audio/bespokeEffects";
 import SynthCard from "./components/SynthCard";
 import { analyzeSampleToSynth, defaultSynth } from "./audio/synth";
@@ -227,7 +227,7 @@ import { referencedSourceIds, remapRoutingSources, remapSources } from "./storag
 type CanvasEdit = { nodes: SoundThingNode[]; bpm: number };
 
 const playbackFields = ["playbackRate", "volumeDb", "loop", "sampleStart", "sampleEnd", "loopStart", "loopEnd",
-  "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "loopCrossfadeMs", "playheads", "sectionAutomation", "playheadStart"] as const;
+  "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "loopCrossfadeMs", "playheads", "sectionAutomation", "playheadStart", "reversePlayback"] as const;
 
 function changedPlayback(current: PlaybackSettings, next: PlaybackSettings): Partial<PlaybackSettings> {
   return Object.fromEntries(playbackFields.filter((key) => current[key] !== next[key]).map((key) => [key, next[key]]));
@@ -577,7 +577,9 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         </div>
 
         <div className="card-source-actions source-edits nodrag nopan nowheel">
-          <button type="button" className="card-action" title="Reverse the audio on this card" onClick={() => data.onAudioEdit(id, "reverse")}>Reverse</button>
+          <button type="button" className="card-action" aria-pressed={Boolean(data.reversePlayback)}
+            title="Reverse playback: the selection plays End to Start (loop, one-shot and notes). The audio itself is not changed — toggle off to play forward again."
+            onClick={() => data.onSettingsChange(id, { reversePlayback: data.reversePlayback ? undefined : true })}>Reverse</button>
           <button type="button" className="card-action" title="Normalize the selected audio to −1 dBFS"
             onClick={() => data.onAudioEdit(id, "normalize")}>Normalize</button>
           <button type="button" className="card-action" title="Trim silence from both ends of the selection"
@@ -705,7 +707,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           commitOnRelease onChange={value => data.onSettingsChange(id, { loopCrossfadeMs: value < 0 ? undefined : value })} />}
       </div>}
       {!rack && instrument && <InstrumentControls previewOnly={data.previewOnly} target={{ id, sourceId: data.sourceId, instrument, volumeDb: data.volumeDb,
-        sampleStart: data.sampleStart, sampleEnd: data.sampleEnd, fadeIn: data.fadeIn, fadeOut: data.fadeOut, fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, sectionAutomation: data.sectionAutomation, playheads: data.playheads,
+        sampleStart: data.sampleStart, sampleEnd: data.sampleEnd, fadeIn: data.fadeIn, fadeOut: data.fadeOut, fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, sectionAutomation: data.sectionAutomation, reversePlayback: data.reversePlayback, playheads: data.playheads,
         tempoRate: cardTempoRate(data, masterBpm) }}
         onError={data.onPianoError} onChange={(changes) => data.onInstrumentChange(id, changes)}
         onNoteWire={(note, on) => playNoteWire(id, note, on)}
@@ -888,6 +890,10 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   if (data.effect.type === "repeater") return <RepeaterCard {...ports} settings={data.effect}
     onMode={() => data.onEffectChange(id, (current) => current.type === "repeater" ? slicerToShuffle(current) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "repeater" ? { ...current, ...changes } : current)} />;
+  if (data.effect.type === "freqShift") return <FreqShiftCard {...ports} settings={data.effect}
+    onChange={(changes) => data.onEffectChange(id, (current) => current.type === "freqShift" ? { ...current, ...changes } : current)} />;
+  if (data.effect.type === "granularDelay") return <GranularDelayCard {...ports} settings={data.effect}
+    onChange={(changes) => data.onEffectChange(id, (current) => current.type === "granularDelay" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "eq") return <EqCard {...ports} settings={data.effect}
     onChange={(settings) => data.onEffectChange(id, (current) => current.type === "eq" ? settings : current)} />;
   return <FilterCard {...ports} settings={data.effect}
@@ -1570,7 +1576,7 @@ function Canvas() {
     if (!target.instrument) return undefined;
     const voiceTarget = { id, sourceId: target.sourceId, instrument: target.instrument,
       volumeDb: target.volumeDb, sampleStart: target.sampleStart, sampleEnd: target.sampleEnd,
-      fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve, sectionAutomation: target.sectionAutomation, playheads: target.playheads,
+      fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve, sectionAutomation: target.sectionAutomation, reversePlayback: target.reversePlayback, playheads: target.playheads,
       tempoRate: cardTempoRate(target, masterBpmRef.current) };
     const bank = openInstrumentBank(voiceTarget);
     applyModulatedVoice(bank, voiceTarget);
@@ -1955,7 +1961,7 @@ function Canvas() {
       if (data.rack) return [{ id, sourceId: data.sourceId, sampleEnd: data.sampleEnd, volumeDb: data.volumeDb, rack: data.rack, echo, fx }];
       if (data.instrument) return [{ id, sourceId: data.sourceId, sampleStart: data.sampleStart, sampleEnd: data.sampleEnd,
         volumeDb: data.volumeDb, instrument: data.instrument, fadeIn: data.fadeIn, fadeOut: data.fadeOut,
-        fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, sectionAutomation: data.sectionAutomation, playheads: data.playheads, tempoRate: cardTempoRate(data, masterBpm), echo, fx }];
+        fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, sectionAutomation: data.sectionAutomation, reversePlayback: data.reversePlayback, playheads: data.playheads, tempoRate: cardTempoRate(data, masterBpm), echo, fx }];
       return [];
     });
   }, [receiver, cardContents, masterBpm]);
@@ -2137,6 +2143,7 @@ function Canvas() {
   // --- Record movement + MIDI Learn (docs idea 4) ---
   // Write a parameter from a normalized 0..100 position (MIDI CC).
   const ccGroups = useRef(new Map<string, { group: symbol; at: number }>());
+  const ccTakeover = useRef(new Map<string, SoftTakeoverState>());
   const setParameterPosition = useCallback((target: ModulationTarget, position: number, group?: symbol) => {
     if (operationInProgress.current) return;
     const node = nodesRef.current.find((entry) => entry.id === target.targetId);
@@ -2190,11 +2197,17 @@ function Canvas() {
         entry.channel === control.channel && entry.number === control.number);
       if (!binding) continue;
       const key = `${control.channel}:${control.number}`;
+      // Soft takeover: don't jump until the knob crosses the value.
+      const ccPosition = control.value / 127 * 100;
+      const takeover = ccTakeover.current.get(key) ?? { caught: false };
+      ccTakeover.current.set(key, takeover);
+      if (!softTakeover(takeover, ccPosition,
+        currentParameterPosition(node.data, binding.parameter))) return true;
       const now = performance.now();
       const burst = ccGroups.current.get(key);
       const group = burst && now - burst.at < 1000 ? burst.group : Symbol();
       ccGroups.current.set(key, { group, at: now });
-      setParameterPosition({ targetId: node.id, parameter: binding.parameter }, control.value / 127 * 100, group);
+      setParameterPosition({ targetId: node.id, parameter: binding.parameter }, ccPosition, group);
       return true;
     }
     return false;
@@ -2758,7 +2771,7 @@ function Canvas() {
             if (!target.instrument) return undefined;
             const voiceTarget = { id, sourceId: target.sourceId, instrument: target.instrument,
               volumeDb: target.volumeDb, sampleStart: target.sampleStart, sampleEnd: target.sampleEnd,
-              fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve, sectionAutomation: target.sectionAutomation, playheads: target.playheads,
+              fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve, sectionAutomation: target.sectionAutomation, reversePlayback: target.reversePlayback, playheads: target.playheads,
               tempoRate: cardTempoRate(target, masterBpmRef.current) };
             const bank = openInstrumentBank(voiceTarget);
             applyModulatedVoice(bank, voiceTarget);
@@ -3467,8 +3480,9 @@ function Canvas() {
     if (kind === "audio") return node.data.device.audioInputs;
     if (kind === "note") return node.data.device.noteInputs;
     if (kind === "modulation") {
-      // Modulation into a device drives its first macro's targets.
-      return [...new Set(node.data.device.macros[0]?.targets.map((target) => target.targetId) ?? [])];
+      // Modulation into a device drives every macro's targets.
+      return [...new Set(node.data.device.macros.flatMap((macro) =>
+        macro.targets.map((target) => target.targetId)))];
     }
     return [];
   }, []);
@@ -3513,7 +3527,7 @@ function Canvas() {
     const targets = expandWireTarget(wire.target, kind);
     if (wire.sourceHandle === "modulation-out") {
       const deviceTarget = nodesRef.current.find((node) => node.id === wire.target)?.data.device;
-      const macroTargets = deviceTarget?.macros[0]?.targets ?? [];
+      const macroTargets = deviceTarget?.macros.flatMap((macro) => macro.targets) ?? [];
       const additions = new Map<string, ModulationTarget[]>();
       for (const sourceId of sources) {
         for (const targetId of targets) {
@@ -6020,16 +6034,18 @@ function Canvas() {
     }
   }, [beginOperation, editNodes, finishOperation, makeNode, placeCard, revealCard, updateSequencer]);
 
-  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Drive" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Synth" | "Slicer" | "Granulator" | "Bitcrush" | "Noisify" | "NoteEcho" | "NotePlayer" | "Vocoder" | "Spectral") => {
+  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Drive" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Synth" | "Slicer" | "Granulator" | "Bitcrush" | "Noisify" | "NoteEcho" | "NotePlayer" | "Vocoder" | "Spectral" | "FreqShift" | "GranularDelay") => {
     if (operationInProgress.current) return;
     const names = new Set(nodesRef.current.filter((node) => node.data.effect).map((node) => node.data.sourceName));
     const displayKind = kind === "NotePlayer" ? "Note Player" : kind === "NoteEcho" ? "Note Echo"
-      : kind === "Spectral" ? "Spectral delay" : kind;
+      : kind === "Spectral" ? "Spectral delay" : kind === "FreqShift" ? "Frequency shifter"
+      : kind === "GranularDelay" ? "Granular delay" : kind;
     let index = 1;
     while (names.has(`${displayKind} ${index}`)) index += 1;
     const settings = { Filter: defaultFilter, EQ: defaultEq, Delay: defaultDelay, Reverb: defaultReverb, Ducker: defaultDucker,
       Drive: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter, Resonator: defaultResonator, Tape: defaultTape, Synth: defaultSynth, Slicer: defaultShuffler, Granulator: defaultGranulator, Bitcrush: defaultBitcrush, Noisify: defaultNoisify, NoteEcho: defaultNoteEcho,
-      NotePlayer: noteFxPresets.NotePlayer, Vocoder: defaultVocoder, Spectral: defaultSpectral };
+      NotePlayer: noteFxPresets.NotePlayer, Vocoder: defaultVocoder, Spectral: defaultSpectral,
+      FreqShift: defaultFreqShift, GranularDelay: defaultGranularDelay };
     const card = makeEffect({ id: crypto.randomUUID(), name: `${displayKind} ${index}`, position: placeCard(), settings: settings[kind] });
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), { ...card, selected: true }));
     revealCard(card.id);
@@ -7075,19 +7091,21 @@ function Canvas() {
                 if (type === "Crossfader") return addCrossfader();
                 if (type === "Morph") return addMorph();
                 if (type === "Filter" || type === "EQ" || type === "Delay" || type === "Reverb" || type === "Ducker"
-                  || type === "Drive" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Slicer" || type === "Granulator" || type === "Bitcrush" || type === "Noisify" || type === "NoteEcho" || type === "NotePlayer" || type === "Vocoder" || type === "Spectral") addEffect(type);
+                  || type === "Drive" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Slicer" || type === "Granulator" || type === "Bitcrush" || type === "Noisify" || type === "NoteEcho" || type === "NotePlayer" || type === "Vocoder" || type === "Spectral" || type === "FreqShift" || type === "GranularDelay") addEffect(type);
               }}>
               <option value="" disabled hidden>Effect</option>
               <optgroup label="Tone">
                 <option value="Filter">Filter</option><option value="EQ">EQ</option>
                 <option value="Drive">Drive</option><option value="Bitcrush">Bitcrush</option>
                 <option value="Noisify">Noisify</option>
+                <option value="FreqShift">Frequency shifter</option>
               </optgroup>
               <optgroup label="Time">
                 <option value="Delay">Delay</option><option value="Reverb">Reverb</option>
                 <option value="Tape">Tape</option>
                 <option value="Slicer">Slicer</option><option value="Granulator">Granulator</option>
                 <option value="Spectral">Spectral delay</option>
+                <option value="GranularDelay">Granular delay</option>
               </optgroup>
               <optgroup label="Instruments &amp; texture">
                 <option value="Synth">Synth</option><option value="Resonator">Resonator</option>
@@ -7678,6 +7696,19 @@ function Canvas() {
           {midi.enabled && !receiverId && nodes.some((node) => node.data.instrument || node.data.rack)
             && <p role="status">Select or arm a sound card</p>}
           {midi.error && <p role="status">{midi.error}</p>}
+          <h3>MIDI Learn</h3>
+          {nodes.some((node) => node.data.midiCcBindings?.length) ? (
+            <ul className="files-list" aria-label="MIDI Learn bindings">
+              {nodes.flatMap((node) => (node.data.midiCcBindings ?? []).map((binding) => (
+                <li key={`${node.id}:${binding.parameter}`}>
+                  <span>{node.data.sourceName} · {parameterRegistry[binding.parameter].label}
+                    {" "}— Ch {binding.channel} CC {binding.number}</span>
+                  <button type="button" className="files-clear"
+                    aria-label={`Clear MIDI CC for ${node.data.sourceName} ${parameterRegistry[binding.parameter].label}`}
+                    onClick={() => clearMidiCc({ targetId: node.id, parameter: binding.parameter })}>Clear</button>
+                </li>)))}
+            </ul>
+          ) : <p>No MIDI CC bindings yet — right-click a knob and choose MIDI Learn CC. Knobs use soft takeover: they pick up the value when they cross it, so nothing jumps.</p>}
         </section>
         </section>
         <section className="settings-group" aria-label="System">

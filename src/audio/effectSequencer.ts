@@ -17,7 +17,7 @@ export const effectRowModeLabels: Record<EffectRowMode, string> = {
 /** The parameter a Lock row drives first: Mix where the effect has one. */
 export function defaultEffectParameter(settings: EffectSettings): ParameterId {
   switch (settings.type) {
-    case "delay": case "reverb": case "resonator": case "tape": case "synth": case "shuffler": case "granulator": case "multitap": case "bitcrush": case "noisify": case "vocoder": case "spectral": case "wavefolder": case "repeater": return "mix";
+    case "delay": case "reverb": case "resonator": case "tape": case "synth": case "shuffler": case "granulator": case "multitap": case "bitcrush": case "noisify": case "vocoder": case "spectral": case "wavefolder": case "repeater": case "freqShift": case "granularDelay": return "mix";
     case "noteEcho": return "echoRepeats";
     case "noteFx": return "noteFxOctaves";
     case "ducker": return "amount";
@@ -160,6 +160,17 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
     case "repeater":
       if (parameter === "repeatChance") return { ...base, chance: Math.round(value) };
       if (parameter === "repeatCount") return { ...base, repeats: Math.round(value) };
+      return base;
+    case "freqShift":
+      if (parameter === "shiftHz") return { ...base, shiftHz: Math.round(value) };
+      if (parameter === "feedback") return { ...base, feedback: value };
+      return base;
+    case "granularDelay":
+      if (parameter === "grainDelayTime") return { ...base, time: Math.round(value) };
+      if (parameter === "grainDelaySize") return { ...base, size: Math.round(value) };
+      if (parameter === "grainDelayPitch") return { ...base, pitch: Math.round(value) };
+      if (parameter === "grainDelaySpray") return { ...base, spray: Math.round(value) };
+      if (parameter === "feedback") return { ...base, feedback: value };
       return base;
     case "noteFx":
       if (parameter === "noteFxOctaves") return { ...base, octaves: Math.round(value) };

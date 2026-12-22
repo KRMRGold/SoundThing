@@ -10,7 +10,7 @@ export type CardCostInput = {
 export type CardCost = CardCostInput & { estimateMs: number; visualSavingMs: number };
 
 const processorWeight: Record<string, number> = {
-  reverb: 0.9, resonator: 0.8, tape: 0.7, synth: 0.6, shuffler: 0.7, granulator: 0.8, multitap: 0.45, bitcrush: 0.35, noisify: 0.3, noteEcho: 0.1, noteFx: 0.1, vocoder: 0.9, spectral: 0.8, wavefolder: 0.3, repeater: 0.5,
+  reverb: 0.9, resonator: 0.8, tape: 0.7, synth: 0.6, shuffler: 0.7, granulator: 0.8, multitap: 0.45, bitcrush: 0.35, noisify: 0.3, noteEcho: 0.1, noteFx: 0.1, vocoder: 0.9, spectral: 0.8, wavefolder: 0.3, repeater: 0.5, freqShift: 0.5, granularDelay: 0.8,
   delay: 0.35, eq: 0.3, limiter: 0.3, compressor: 0.25, distortion: 0.2,
   ducker: 0.2, filter: 0.15, rack: 0.4, chain: 0.2, sequencer: 0.2,
   modulator: 0.1, sound: 0.25, morph: 0.15, crossfader: 0.05,

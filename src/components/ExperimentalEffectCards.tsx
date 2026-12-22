@@ -1,8 +1,10 @@
 import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import CardKnob from "./CardKnob";
 import {
-  defaultRepeater, defaultSpectral, defaultWavefolder, repeaterDivisions, spectralBandCounts,
-  type RepeaterSettings, type SpectralSettings, type WavefolderSettings,
+  defaultFreqShift, defaultGranularDelay, defaultRepeater, defaultSpectral, defaultWavefolder,
+  repeaterDivisions, spectralBandCounts,
+  type FreqShiftSettings, type GranularDelaySettings, type RepeaterSettings,
+  type SpectralSettings, type WavefolderSettings,
 } from "../audio/experimentalEffects";
 
 export function SpectralCard({ settings, onChange, ...ports }: EffectCardPorts & {
@@ -136,6 +138,87 @@ export function RepeaterCard({ settings, onChange, onMode, ...ports }: EffectCar
       <CardKnob label="Mix" modulationParameter="mix" resetValue={defaultRepeater.mix}
         min={0} max={100} step={1} value={settings.mix} display={`${settings.mix}%`}
         title="Blend the stutter with the dry input"
+        onChange={(mix) => onChange({ mix })} />
+      <EffectGainKnob />
+    </EffectKnobs>
+  </EffectCard>;
+}
+
+export function FreqShiftCard({ settings, onChange, ...ports }: EffectCardPorts & {
+  settings: FreqShiftSettings;
+  onChange: (changes: Partial<FreqShiftSettings>) => void;
+}) {
+  return <EffectCard {...ports} kind="freqShift" bypass={settings.bypass} gainDb={settings.outputGainDb}
+    onGainChange={outputGainDb => onChange({ outputGainDb })}
+    onBypass={() => onChange({ bypass: !settings.bypass })}>
+    <div className="delay-time nodrag nopan nowheel">
+      <output aria-label="Frequency shifter state">
+        {settings.bypass ? "bypassed"
+          : settings.shiftHz === 0 ? "no shift"
+          : `${settings.shiftHz > 0 ? "+" : ""}${Math.round(settings.shiftHz)} Hz · every partial moves the same amount`}
+      </output>
+    </div>
+    <EffectKnobs>
+      <CardKnob label="Shift" modulationParameter="shiftHz" resetValue={defaultFreqShift.shiftHz}
+        min={-2000} max={2000} step={1} value={settings.shiftHz}
+        display={`${settings.shiftHz > 0 ? "+" : ""}${Math.round(settings.shiftHz)}Hz`}
+        title="Shift every partial by this many Hz (not a pitch ratio) — harmonics go inharmonic, bells and metal"
+        onChange={(shiftHz) => onChange({ shiftHz: Math.round(shiftHz) })} />
+      <CardKnob label="Feedback" modulationParameter="feedback" resetValue={defaultFreqShift.feedback}
+        min={0} max={85} step={1} value={settings.feedback} display={`${Math.round(settings.feedback)}%`}
+        title="Feed the shifted signal back in — shifts cascade further each pass"
+        onChange={(feedback) => onChange({ feedback: Math.round(feedback) })} />
+      <CardKnob label="Mix" modulationParameter="mix" resetValue={defaultFreqShift.mix}
+        min={0} max={100} step={1} value={settings.mix} display={`${settings.mix}%`}
+        title="Blend the shifted signal with the dry input"
+        onChange={(mix) => onChange({ mix })} />
+      <EffectGainKnob />
+    </EffectKnobs>
+  </EffectCard>;
+}
+
+export function GranularDelayCard({ settings, onChange, ...ports }: EffectCardPorts & {
+  settings: GranularDelaySettings;
+  onChange: (changes: Partial<GranularDelaySettings>) => void;
+}) {
+  return <EffectCard {...ports} kind="granularDelay" bypass={settings.bypass} gainDb={settings.outputGainDb}
+    onGainChange={outputGainDb => onChange({ outputGainDb })}
+    onBypass={() => onChange({ bypass: !settings.bypass })}>
+    <div className="delay-time nodrag nopan nowheel">
+      <output aria-label="Granular delay state">
+        {settings.bypass ? "bypassed"
+          : `${Math.round(settings.time)}ms · grains ${settings.pitch > 0 ? "+" : ""}${Math.round(settings.pitch)} st`}
+      </output>
+    </div>
+    <EffectKnobs>
+      <CardKnob label="Time" modulationParameter="grainDelayTime" resetValue={defaultGranularDelay.time}
+        min={20} max={4000} step={5} value={settings.time} display={`${Math.round(settings.time)}ms`}
+        title="How far behind the input grains read — the echo time"
+        onChange={(time) => onChange({ time: Math.round(time) })} />
+      <CardKnob label="Size" modulationParameter="grainDelaySize" resetValue={defaultGranularDelay.size}
+        min={10} max={1000} step={5} value={settings.size} display={`${Math.round(settings.size)}ms`}
+        title="Grain length — short is stuttery, long is smeared"
+        onChange={(size) => onChange({ size: Math.round(size) })} />
+      <CardKnob label="Density" resetValue={defaultGranularDelay.density}
+        min={1} max={100} step={1} value={settings.density} display={`${Math.round(settings.density)}%`}
+        title="How many grains spawn per second"
+        onChange={(density) => onChange({ density: Math.round(density) })} />
+      <CardKnob label="Pitch" modulationParameter="grainDelayPitch" resetValue={0}
+        min={-24} max={24} step={1} value={settings.pitch}
+        display={`${settings.pitch > 0 ? "+" : ""}${Math.round(settings.pitch)}st`}
+        title="Grain pitch — echoes climb or fall each repeat with feedback"
+        onChange={(pitch) => onChange({ pitch: Math.round(pitch) })} />
+      <CardKnob label="Spray" modulationParameter="grainDelaySpray" resetValue={defaultGranularDelay.spray}
+        min={0} max={100} step={1} value={settings.spray} display={`${Math.round(settings.spray)}%`}
+        title="Scatter grain positions and pitch around the delay time"
+        onChange={(spray) => onChange({ spray: Math.round(spray) })} />
+      <CardKnob label="Feedback" modulationParameter="feedback" resetValue={defaultGranularDelay.feedback}
+        min={0} max={90} step={1} value={settings.feedback} display={`${Math.round(settings.feedback)}%`}
+        title="Grains feed back into the delay — echoes keep re-granulating"
+        onChange={(feedback) => onChange({ feedback: Math.round(feedback) })} />
+      <CardKnob label="Mix" modulationParameter="mix" resetValue={defaultGranularDelay.mix}
+        min={0} max={100} step={1} value={settings.mix} display={`${settings.mix}%`}
+        title="Blend the granular echoes with the dry input"
         onChange={(mix) => onChange({ mix })} />
       <EffectGainKnob />
     </EffectKnobs>

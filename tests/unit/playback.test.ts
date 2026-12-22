@@ -33,3 +33,14 @@ test("fade shapes are bounded and use their expected midpoint and endpoints", ()
   expect(fadeGain(0.5, "fast")).toBe(0.75);
   expect(fadeGain(0.5)).toBeCloseTo(0.5);
 });
+
+test("reverse playback starts at End, runs back to Start, wraps loops", () => {
+  const reversed = { ...region, loop: false, reversePlayback: true };
+  expect(planPlayback(reversed)).toEqual({ offset: 2.25, sourceDuration: 1 });
+  expect(planPlayback(reversed, 1.75)).toEqual({ offset: 1.75, sourceDuration: 0.5 });
+  expect(planPlayback(reversed, 1.25)).toEqual({ offset: 2.25, sourceDuration: 1 });
+  const settings = { ...reversed, playbackRate: 1 };
+  expect(playheadAt(settings, 2.25, 0.25)).toBe(2);
+  expect(playheadAt(settings, 2.25, 2)).toBe(1.25);
+  expect(playheadAt({ ...settings, loop: true }, 2.25, 1.25)).toBe(2);
+});

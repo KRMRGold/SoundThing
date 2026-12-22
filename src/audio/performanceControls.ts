@@ -54,3 +54,28 @@ export function gestureToSteps(samples: readonly { at: number; position: number 
     return Math.round(Math.max(0, Math.min(1, position)) * 100);
   });
 }
+
+/**
+ * MIDI soft takeover (pickup): a controller knob only starts moving
+ * the parameter once it crosses the parameter's current position, so
+ * touching a knob whose physical position is elsewhere never jumps.
+ * `state` is per-binding; returns whether to apply this CC value.
+ */
+export type SoftTakeoverState = { lastCc?: number; caught: boolean; lastApplied?: number };
+export function softTakeover(state: SoftTakeoverState, ccPosition: number, currentPosition: number): boolean {
+  // Parameter moved by something else since our last apply: re-arm.
+  if (state.caught && state.lastApplied !== undefined
+    && Math.abs(currentPosition - state.lastApplied) > 3
+    && Math.abs(ccPosition - currentPosition) > 3) {
+    state.caught = false;
+  }
+  const crossed = state.lastCc !== undefined
+    && ((state.lastCc <= currentPosition && ccPosition >= currentPosition)
+      || (state.lastCc >= currentPosition && ccPosition <= currentPosition));
+  if (!state.caught && (crossed || Math.abs(ccPosition - currentPosition) <= 2)) {
+    state.caught = true;
+  }
+  state.lastCc = ccPosition;
+  if (state.caught) state.lastApplied = ccPosition;
+  return state.caught;
+}

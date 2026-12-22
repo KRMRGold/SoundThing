@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
-  defaultRepeater, defaultSpectral, defaultWavefolder, foldSample,
-  isRepeaterSettings, isSpectralSettings, isWavefolderSettings,
+  defaultFreqShift, defaultGranularDelay, defaultRepeater, defaultSpectral, defaultWavefolder, foldSample,
+  isFreqShiftSettings, isGranularDelaySettings, isRepeaterSettings, isSpectralSettings, isWavefolderSettings,
   spectralBandDelay, spectralBandFrequencies,
 } from "../../src/audio/experimentalEffects";
 import { validateRouting, type RoutingGraph } from "../../src/audio/routing";
@@ -93,4 +93,43 @@ test("spectral + wavefolder + repeater round-trip at format 85, rejected below",
   files["manifest.json"] = strToU8(JSON.stringify(manifest));
   await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
     .rejects.toThrow(/invalid effect settings|format 85/);
+});
+
+test("freq shift + granular delay validate, modulate, lock, randomize, round-trip format 93", async () => {
+  expect(isFreqShiftSettings(defaultFreqShift)).toBe(true);
+  expect(isFreqShiftSettings({ ...defaultFreqShift, shiftHz: 2001 })).toBe(false);
+  expect(isGranularDelaySettings(defaultGranularDelay)).toBe(true);
+  expect(isGranularDelaySettings({ ...defaultGranularDelay, pitch: 25 })).toBe(false);
+  for (const [target, parameter] of [
+    ["freqShift", "shiftHz"], ["freqShift", "feedback"], ["freqShift", "mix"],
+    ["granularDelay", "grainDelayTime"], ["granularDelay", "grainDelayPitch"],
+    ["granularDelay", "grainDelaySpray"], ["granularDelay", "feedback"], ["granularDelay", "mix"],
+  ] as const) expect(acceptsModulation(target, parameter)).toBe(true);
+  const locked = applyEffectLock({ ...defaultFreqShift, bypass: true }, "shiftHz", 100);
+  expect(locked.type === "freqShift" && locked.shiftHz).toBe(2000);
+  let seed = 7;
+  const rng = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  for (let i = 0; i < 50; i++) {
+    expect(isFreqShiftSettings(randomizeEffect(defaultFreqShift, rng))).toBe(true);
+    expect(isGranularDelaySettings(randomizeEffect(defaultGranularDelay, rng))).toBe(true);
+  }
+  const routing: RoutingGraph = {
+    filters: [],
+    freqShifters: [{ id: "fs1", name: "Frequency shifter 1", position: { x: 300, y: 0 }, settings: defaultFreqShift }],
+    granularDelays: [{ id: "gd1", name: "Granular delay 1", position: { x: 600, y: 0 }, settings: defaultGranularDelay }],
+    routes: [{ soundId: "sound", filterId: "fs1" }, { soundId: "fs1", filterId: "gd1" }],
+  };
+  const reversed = { ...sound, reversePlayback: true };
+  const archive = await createProjectFile([reversed], [source], 120, routing);
+  const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(files["manifest.json"]));
+  expect(manifest.version).toBe(93);
+  const read = await readProjectFile(archive);
+  expect(read.routing?.freqShifters?.[0].settings).toEqual(defaultFreqShift);
+  expect(read.routing?.granularDelays?.[0].settings).toEqual(defaultGranularDelay);
+  expect(read.soundThings[0].reversePlayback).toBe(true);
+  manifest.version = 92;
+  files["manifest.json"] = strToU8(JSON.stringify(manifest));
+  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
+    .rejects.toThrow(/format 93/);
 });

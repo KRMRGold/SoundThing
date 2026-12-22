@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { combineNoteEcho, defaultNoteEcho, isNoteEchoSettings, noteEchoSpec } from "../../src/audio/noteEcho";
-import { gestureToSteps, isMidiCcBinding, parameterPosition } from "../../src/audio/performanceControls";
+import { gestureToSteps, isMidiCcBinding, parameterPosition, softTakeover, type SoftTakeoverState } from "../../src/audio/performanceControls";
 import { validateRouting, type RoutingGraph } from "../../src/audio/routing";
 import { acceptsModulation } from "../../src/audio/modulation";
 import { randomizeEffect } from "../../src/audio/randomize";
@@ -97,4 +97,16 @@ test("note echo + midi cc round-trip at format 75, rejected below", async () => 
   const downgraded = zipSync(entries);
   await expect(readProjectFile(new File([downgraded], "x.soundthing")))
     .rejects.toThrow(/invalid effect settings|require project format 75/);
+});
+
+test("MIDI soft takeover waits for the knob to cross the value", () => {
+  const state: SoftTakeoverState = { caught: false };
+  expect(softTakeover(state, 10, 50)).toBe(false);
+  expect(softTakeover(state, 30, 50)).toBe(false);
+  expect(softTakeover(state, 55, 50)).toBe(true);
+  expect(softTakeover(state, 70, 55)).toBe(true);
+  // Parameter dragged elsewhere: knob must cross again, no jump.
+  expect(softTakeover(state, 72, 20)).toBe(false);
+  expect(softTakeover(state, 40, 20)).toBe(false);
+  expect(softTakeover(state, 15, 20)).toBe(true);
 });

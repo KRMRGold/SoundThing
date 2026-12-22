@@ -22,6 +22,7 @@ export type NoteVoiceOptions = SampleFades & {
   // Gate length % of the region; <100 auto-releases into the release stage.
   gateLength?: number;
   sectionAutomation?: SectionAutomation;
+  reversePlayback?: boolean;
   // Extra playheads: a note triggers every head too, each retriggered
   // from its phase at note pitch x head speed, own pan/direction.
   playheads?: ExtraPlayhead[];
@@ -120,7 +121,7 @@ export class NoteVoiceBank {
     }
 
     // Reuse the existing seam repair once per bank, never once per note.
-    const repaired = prepareLoopBuffer(audio, sampleStart, sampleEnd, { ...normalizeSampleFades(options), loop, sectionAutomation: options.sectionAutomation });
+    const repaired = prepareLoopBuffer(audio, sampleStart, sampleEnd, { ...normalizeSampleFades(options), loop, sectionAutomation: options.sectionAutomation, reversePlayback: options.reversePlayback });
     const offset = repaired?.sourceOffset ?? 0;
     this.playable = repaired?.audio ?? audio;
     this.sourceOffset = offset;
@@ -140,7 +141,9 @@ export class NoteVoiceBank {
     this.gateLength = gateLength;
     // Heads play the raw source (like loop playback heads), reversed
     // heads from a pre-reversed copy of their region.
-    this.heads = noteHeadSpecs(options.playheads, audio.duration).map((spec) => {
+    this.heads = noteHeadSpecs(options.playheads, audio.duration).map((storedSpec) => {
+      const spec = options.reversePlayback
+        ? { ...storedSpec, direction: (storedSpec.direction === 1 ? -1 : 1) as 1 | -1 } : storedSpec;
       if (spec.direction === 1) return { spec, buffer: audio, start: spec.start, end: spec.end };
       const frames = Math.max(1, Math.round((spec.end - spec.start) * audio.sampleRate));
       const reversed = context.createBuffer(audio.numberOfChannels, frames, audio.sampleRate);

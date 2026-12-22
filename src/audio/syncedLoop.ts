@@ -2,7 +2,7 @@ import { prepareLoopBuffer, type LoopBuffer } from "./loopBuffer";
 import type { PlaybackSettings } from "./playback";
 import { beatOffset, resolveBeatOrigin, type SampleTempo, type TempoClock } from "./tempo";
 
-type Region = Pick<PlaybackSettings, "sampleStart" | "sampleEnd" | "volumeDb" | "fadeIn" | "fadeOut" | "fadeInCurve" | "fadeOutCurve" | "loopCrossfadeMs" | "sectionAutomation">;
+type Region = Pick<PlaybackSettings, "sampleStart" | "sampleEnd" | "volumeDb" | "fadeIn" | "fadeOut" | "fadeInCurve" | "fadeOutCurve" | "loopCrossfadeMs" | "sectionAutomation" | "reversePlayback">;
 
 export class SyncedLoop {
   readonly output: GainNode;
@@ -56,7 +56,10 @@ export class SyncedLoop {
       this.output.gain.setValueAtTime(0, time);
       this.output.gain.linearRampToValueAtTime(10 ** (region.volumeDb / 20), time + this.fadeIn);
     }
-    this.source.start(time, clampOffset(scheduled?.position ?? region.sampleStart + phaseAtLaunch));
+    const startPosition = scheduled?.position ?? region.sampleStart + phaseAtLaunch;
+    this.source.start(time, region.reversePlayback
+      ? Math.min(this.source.buffer!.duration, Math.max(0, region.sampleEnd - startPosition))
+      : clampOffset(startPosition));
   }
 
   get playbackRate() { return this.clock.bpm / this.tempo.originalBpm * this.bendFactor; }
@@ -68,8 +71,10 @@ export class SyncedLoop {
   }
 
   getPosition(time = this.context.currentTime) {
-    return this.region.sampleStart + beatOffset(this.clock.beatAt(Math.max(time, this.startedAt)) + this.phaseBeats - this.gridOffset,
+    const forward = this.region.sampleStart + beatOffset(this.clock.beatAt(Math.max(time, this.startedAt)) + this.phaseBeats - this.gridOffset,
       this.tempo.originalBpm, this.region.sampleEnd - this.region.sampleStart);
+    return this.region.reversePlayback
+      ? this.region.sampleStart + this.region.sampleEnd - forward : forward;
   }
 
   updateRate(time: number) { this.source.playbackRate.setValueAtTime(this.playbackRate, time); }

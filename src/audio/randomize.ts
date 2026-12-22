@@ -115,6 +115,13 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
     case "repeater":
       return { ...settings, ...base, beats: pick(rng, [0.25, 0.5, 0.5, 1, 2] as const),
         chance: int(rng, 15, 80), repeats: int(rng, 2, 10), reverse: int(rng, 0, 60), mix: int(rng, 70, 100) };
+    case "freqShift":
+      return { ...settings, ...base, shiftHz: pick(rng, [-500, -250, -120, -60, 60, 120, 250, 500]),
+        feedback: int(rng, 0, 55), mix: int(rng, 40, 90) };
+    case "granularDelay":
+      return { ...settings, ...base, time: int(rng, 120, 1200), size: int(rng, 30, 300),
+        density: int(rng, 20, 80), pitch: pick(rng, [-12, -7, -5, 0, 0, 5, 7, 12]),
+        spray: int(rng, 10, 80), feedback: int(rng, 10, 70), mix: int(rng, 40, 85) };
     case "noteFx":
       return { ...settings, ...base,
         pattern: pick(rng, ["up", "down", "updown", "random"] as const),
