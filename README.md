@@ -72,3 +72,6 @@ Your original music and creative work are yours. SoundThing claims no ownership 
 - [Design document](./Design-v0.1.0.md) — product vision and principles.
 - [Build specification](./build-spec.md) — milestones and acceptance criteria.
 - [Technical decisions](./docs/decisions.md) — voice engine comparison and measurements.
+
+
+**Performance page:** **Perform** opens scene pads + Morph, DJ decks with crossfader, and a footswitch view (keys 1–4) over the canvas.

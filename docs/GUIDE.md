@@ -351,3 +351,6 @@ Click **Perf** in the footer. It shows measured FPS, average/p95/worst frame tim
 ## Performance capture
 
 Record → Recent actions is a single store: its **Actions timeline** is the same last minute of played notes/pads, knob moves, mutes and scene launches that feeds the Sequencer capture above it. Pick 1/2/4 bars, shift an action a 16th earlier/later or delete it (note edits move the Sequencer rows too), then **Replay actions** plays the edited timeline back at the master BPM. Replay does not record itself, and one **Clear** clears everything. The timeline is session-only and is not saved in projects.
+
+
+**Performance page:** **Perform** opens scene pads + Morph, DJ decks with crossfader, and a footswitch view (keys 1–4) over the canvas.
