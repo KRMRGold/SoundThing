@@ -86,7 +86,7 @@ export function OutputPicker({ selfId, destinations, outputIds, masterOutput, on
 export default function EffectCard({ id, name, outputIds, masterOutput, destinations, onOutputs, controlOutput, modulationInput, kind, bypass, onBypass, gainDb, onGainChange, children, onDragOver, onDrop }: EffectCardPorts & {
   gainDb?: number;
   onGainChange: (outputGainDb: number) => void;
-  kind: "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "vocoder" | "spectral" | "wavefolder" | "repeater" | "freqShift" | "granularDelay";
+  kind: "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "vocoder" | "spectral" | "wavefolder" | "repeater" | "freqShift" | "granularDelay" | "crossSynth" | "physical";
   bypass: boolean;
   onBypass: () => void;
   children: ReactNode;
@@ -106,6 +106,8 @@ export default function EffectCard({ id, name, outputIds, masterOutput, destinat
       aria-label={`Sidechain input for ${name}`} title="Sidechain trigger input" />}
     {kind === "vocoder" && <Handle type="target" position={Position.Left} id="control-in" className="control-port"
       aria-label={`Carrier input for ${name}`} title="Carrier input: wire any card in to replace the internal carrier" />}
+    {kind === "crossSynth" && <Handle type="target" position={Position.Left} id="control-in" className="control-port"
+      aria-label={`Shape input for ${name}`} title="Shape input: wire any card in — its spectrum shapes the main input" />}
     {controlOutput && <Handle type="source" position={Position.Right} id="control-out" className="control-port"
       aria-label={`Control output for ${name}`} title="Send this output as a sidechain trigger" />}
     <Handle type="target" position={Position.Left} id="event-in" className="event-port"

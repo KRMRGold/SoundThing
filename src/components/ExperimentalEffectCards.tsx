@@ -228,3 +228,98 @@ export function GranularDelayCard({ settings, onChange, onMode, ...ports }: Effe
     </EffectKnobs>
   </EffectCard>;
 }
+
+import { crossBandCounts, defaultCrossSynth, defaultPhysical, physicalModels,
+  type CrossSynthSettings, type PhysicalSettings } from "../audio/crossPhysical";
+import { noteNamesForPitch } from "../audio/vocoder";
+
+export function CrossSynthCard({ settings, onChange, shapeId, shapes, onShape, ...ports }: EffectCardPorts & {
+  settings: CrossSynthSettings;
+  onChange: (changes: Partial<CrossSynthSettings>) => void;
+  shapeId?: string;
+  shapes?: readonly { id: string; name: string }[];
+  onShape?: (sourceId: string | undefined) => void;
+}) {
+  return <EffectCard {...ports} kind="crossSynth" bypass={settings.bypass} gainDb={settings.outputGainDb}
+    onGainChange={outputGainDb => onChange({ outputGainDb })}
+    onBypass={() => onChange({ bypass: !settings.bypass })}>
+    <div className="delay-time nodrag nopan nowheel">
+      <ModeSegmented label="Cross-synthesis bands" value={String(settings.bands)}
+        onChange={(value) => {
+          const bands = crossBandCounts.find((count) => count === Number(value));
+          if (bands) onChange({ bands });
+        }}
+        options={crossBandCounts.map((count) => ({ value: String(count), label: `${count}` }))} />
+      {onShape && <label className="effect-option">Shape
+        <select aria-label="Cross-synthesis shape source" value={shapeId ?? ""}
+          onChange={(event) => onShape(event.currentTarget.value || undefined)}>
+          <option value="">None</option>
+          {(shapes ?? []).map(({ id, name }) => <option value={id} key={id}>{name}</option>)}
+        </select>
+      </label>}
+      <output aria-label="Cross-synthesis state">
+        {settings.bypass ? "bypassed" : shapeId
+          ? `${settings.bands} bands · wearing the shape sound`
+          : "wire a shape sound into the side port"}
+      </output>
+    </div>
+    <EffectKnobs>
+      <CardKnob label="Amount" modulationParameter="crossAmount" resetValue={defaultCrossSynth.amount}
+        min={0} max={100} step={1} value={settings.amount} display={`${Math.round(settings.amount)}%`}
+        title="How fully the shape sound's spectrum gates each band of the input"
+        onChange={(amount) => onChange({ amount: Math.round(amount) })} />
+      <CardKnob label="Release" resetValue={defaultCrossSynth.release}
+        min={5} max={600} step={5} value={settings.release} display={`${Math.round(settings.release)}ms`}
+        title="Shape envelope release — slow smears the shape, fast tracks hits"
+        onChange={(release) => onChange({ release: Math.round(release) })} />
+      <CardKnob label="Mix" modulationParameter="mix" resetValue={defaultCrossSynth.mix}
+        min={0} max={100} step={1} value={settings.mix} display={`${settings.mix}%`}
+        title="Blend the cross-synthesized signal with the dry input"
+        onChange={(mix) => onChange({ mix })} />
+      <EffectGainKnob />
+    </EffectKnobs>
+  </EffectCard>;
+}
+
+const physicalLabels = { string: "String", plate: "Plate", tube: "Tube" } as const;
+export function PhysicalCard({ settings, onChange, ...ports }: EffectCardPorts & {
+  settings: PhysicalSettings;
+  onChange: (changes: Partial<PhysicalSettings>) => void;
+}) {
+  return <EffectCard {...ports} kind="physical" bypass={settings.bypass} gainDb={settings.outputGainDb}
+    onGainChange={outputGainDb => onChange({ outputGainDb })}
+    onBypass={() => onChange({ bypass: !settings.bypass })}>
+    <div className="delay-time nodrag nopan nowheel">
+      <ModeSegmented label="Physical model" value={settings.model}
+        onChange={(model) => onChange({ model: model as PhysicalSettings["model"] })}
+        options={physicalModels.map((model) => ({ value: model, label: physicalLabels[model] }))} />
+      <output aria-label="Physical modeling state">
+        {settings.bypass ? "bypassed"
+          : `${physicalLabels[settings.model]} · ${noteNamesForPitch(settings.pitch)} · rings ${settings.decay}s`}
+      </output>
+    </div>
+    <EffectKnobs>
+      <CardKnob label="Pitch" modulationParameter="physicalPitch" resetValue={defaultPhysical.pitch}
+        min={24} max={84} step={1} value={settings.pitch} display={noteNamesForPitch(settings.pitch)}
+        title="Body pitch — the note the string, plate, or tube rings at"
+        onChange={(pitch) => onChange({ pitch: Math.round(pitch) })} />
+      <CardKnob label="Decay" modulationParameter="physicalDecay" resetValue={defaultPhysical.decay}
+        min={0.1} max={12} step={0.1} value={settings.decay} display={`${settings.decay}s`}
+        title="How long the body rings after it is excited"
+        onChange={(decay) => onChange({ decay: Math.round(decay * 10) / 10 })} />
+      <CardKnob label="Brightness" modulationParameter="physicalBright" resetValue={defaultPhysical.brightness}
+        min={0} max={100} step={1} value={settings.brightness} display={`${Math.round(settings.brightness)}%`}
+        title="Loop damping — bright rings long and glassy, dark thuds"
+        onChange={(brightness) => onChange({ brightness: Math.round(brightness) })} />
+      <CardKnob label="Excite" resetValue={defaultPhysical.excite}
+        min={0} max={200} step={1} value={settings.excite} display={`${Math.round(settings.excite)}%`}
+        title="How hard the input strikes, plucks, or blows the body"
+        onChange={(excite) => onChange({ excite: Math.round(excite) })} />
+      <CardKnob label="Mix" modulationParameter="mix" resetValue={defaultPhysical.mix}
+        min={0} max={100} step={1} value={settings.mix} display={`${settings.mix}%`}
+        title="Blend the ringing body with the dry input"
+        onChange={(mix) => onChange({ mix })} />
+      <EffectGainKnob />
+    </EffectKnobs>
+  </EffectCard>;
+}

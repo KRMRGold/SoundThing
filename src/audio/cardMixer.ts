@@ -11,6 +11,7 @@ import { createShuffler, type ShufflerSettings } from "./shuffler";
 import { createGranulator, type GranulatorSettings } from "./granulator";
 import { createBitcrush, createMultitap, createNoisify, type BitcrushSettings, type MultitapSettings, type NoisifySettings } from "./bespokeEffects";
 import { createVocoder, type VocoderSettings } from "./vocoder";
+import { createCrossSynth, createPhysical, type CrossSynthSettings, type PhysicalSettings } from "./crossPhysical";
 import { createFreqShift, createGranularDelay, createRepeater, createSpectral, createWavefolder, type FreqShiftSettings, type GranularDelaySettings, type RepeaterSettings, type SpectralSettings, type WavefolderSettings } from "./experimentalEffects";
 import { effectGainLinear } from "./effectGain";
 import { envelopeStep, lfoBaseRate, type EnvelopeSettings, type ModulationClock, type ModulationRoute, type ModulationSourceSettings, type ParameterId } from "./modulation";
@@ -105,6 +106,10 @@ class EffectChannel implements MixerOutput {
   private readonly freqShift?: ReturnType<typeof createFreqShift>;
   private freqShiftLive?: Pick<FreqShiftSettings, "shiftHz" | "feedback">;
   private readonly granularDelay?: ReturnType<typeof createGranularDelay>;
+  private readonly crossSynth?: ReturnType<typeof createCrossSynth>;
+  private crossSynthLive?: Pick<CrossSynthSettings, "amount">;
+  private readonly physical?: ReturnType<typeof createPhysical>;
+  private physicalLive?: Pick<PhysicalSettings, "pitch" | "decay" | "brightness">;
   private granularDelayLive?: Pick<GranularDelaySettings, "time" | "size" | "pitch" | "spray" | "feedback">;
   private readonly multitap?: ReturnType<typeof createMultitap>;
   private multitapLive?: Pick<MultitapSettings, "spacing" | "decay" | "feedback">;
@@ -198,6 +203,12 @@ class EffectChannel implements MixerOutput {
     } else if (settings.type === "granularDelay") {
       this.granularDelay = createGranularDelay(context, settings, onParametersChanged);
       this.processor = this.granularDelay.input;
+    } else if (settings.type === "crossSynth") {
+      this.crossSynth = createCrossSynth(context, settings);
+      this.processor = this.crossSynth.input;
+    } else if (settings.type === "physical") {
+      this.physical = createPhysical(context, settings);
+      this.processor = this.physical.input;
     } else if (settings.type === "noteEcho" || settings.type === "noteFx") {
       // Note processor: no audio DSP. A gain keeps the (unused) audio
       // path harmless if a legacy route ever points at it.
@@ -225,7 +236,7 @@ class EffectChannel implements MixerOutput {
     else this.input.connect(this.processor);
     if (this.wetLimiter) (this.resonator?.output ?? this.processor).connect(this.wetLimiter).connect(this.wet);
     else if (this.standardFilterWet) this.processor.connect(this.standardFilterWet).connect(this.wet);
-    else (this.distortion?.output ?? this.compressor?.output ?? this.limiter?.output ?? this.eq?.output ?? this.resonator?.output ?? this.tape?.output ?? this.synth?.output ?? this.shuffler?.output ?? this.granulator?.output ?? this.multitap?.output ?? this.bitcrush?.output ?? this.noisify?.output ?? this.vocoder?.output ?? this.spectral?.output ?? this.wavefolder?.output ?? this.repeater?.output ?? this.freqShift?.output ?? this.granularDelay?.output ?? this.processor).connect(this.wet);
+    else (this.distortion?.output ?? this.compressor?.output ?? this.limiter?.output ?? this.eq?.output ?? this.resonator?.output ?? this.tape?.output ?? this.synth?.output ?? this.shuffler?.output ?? this.granulator?.output ?? this.multitap?.output ?? this.bitcrush?.output ?? this.noisify?.output ?? this.vocoder?.output ?? this.spectral?.output ?? this.wavefolder?.output ?? this.repeater?.output ?? this.freqShift?.output ?? this.granularDelay?.output ?? this.crossSynth?.output ?? this.physical?.output ?? this.processor).connect(this.wet);
     this.dry.connect(this.send);
     this.wet.connect(this.send);
   }
@@ -294,6 +305,12 @@ class EffectChannel implements MixerOutput {
     } else if (settings.type === "granularDelay" && this.granularDelay) {
       this.granularDelayLive = { time: settings.time, size: settings.size, pitch: settings.pitch, spray: settings.spray, feedback: settings.feedback };
       this.granularDelay.update(settings);
+    } else if (settings.type === "crossSynth" && this.crossSynth) {
+      this.crossSynthLive = { amount: settings.amount };
+      this.crossSynth.update(settings);
+    } else if (settings.type === "physical" && this.physical) {
+      this.physicalLive = { pitch: settings.pitch, decay: settings.decay, brightness: settings.brightness };
+      this.physical.update(settings);
     } else if (settings.type === "granulator" && this.granulator) {
       this.granulatorLive = { size: settings.size, density: settings.density, position: settings.position, pitch: settings.pitch, swell: settings.swell };
       this.granulator.update(settings);
@@ -364,7 +381,7 @@ class EffectChannel implements MixerOutput {
   }
 
   get controlInput() {
-    return this.ducker?.key ?? this.vocoder?.carrierInput;
+    return this.ducker?.key ?? this.vocoder?.carrierInput ?? this.crossSynth?.shapeInput;
   }
 
   setCarrierConnected(active: boolean) {
@@ -403,6 +420,8 @@ class EffectChannel implements MixerOutput {
     if (settings?.type === "repeater") this.repeater?.flush();
     if (settings?.type === "freqShift") this.freqShift?.flush();
     if (settings?.type === "granularDelay") this.granularDelay?.flush();
+    if (settings?.type === "crossSynth") this.crossSynth?.flush();
+    if (settings?.type === "physical") this.physical?.flush();
     if (settings?.type === "multitap") this.multitap?.flush();
     if (settings?.type === "resonator") this.resonator?.flush();
     const wet = this.wet.gain;
@@ -570,6 +589,23 @@ class EffectChannel implements MixerOutput {
           this.granularDelay?.update({ ...settings, ...this.granularDelayLive });
         } };
     }
+    if (settings.type === "crossSynth" && this.crossSynth && id === "crossAmount") {
+      return { base: settings.amount, outputs: [], enabled: !settings.bypass,
+        apply: (value) => {
+          this.crossSynthLive = { amount: Math.round(value) };
+          this.crossSynth?.update({ ...settings, ...this.crossSynthLive });
+        } };
+    }
+    if (settings.type === "physical" && this.physical
+      && (id === "physicalPitch" || id === "physicalDecay" || id === "physicalBright")) {
+      const key = id === "physicalPitch" ? "pitch" : id === "physicalDecay" ? "decay" : "brightness";
+      return { base: settings[key], outputs: [], enabled: !settings.bypass,
+        apply: (value) => {
+          this.physicalLive = { ...(this.physicalLive ?? settings),
+            [key]: key === "decay" ? value : Math.round(value) };
+          this.physical?.update({ ...settings, ...this.physicalLive });
+        } };
+    }
     if (settings.type === "granulator" && this.granulator
       && (id === "grainSize" || id === "grainDensity" || id === "grainPosition" || id === "grainPitch" || id === "grainSwell" || id === "grainFeedback")) {
       const key = id === "grainSize" ? "size" : id === "grainDensity" ? "density"
@@ -690,6 +726,8 @@ class EffectChannel implements MixerOutput {
     this.repeater?.dispose();
     this.freqShift?.dispose();
     this.granularDelay?.dispose();
+    this.crossSynth?.dispose();
+    this.physical?.dispose();
     this.wet.disconnect();
     this.dry.disconnect();
   }

@@ -122,6 +122,13 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
       return { ...settings, ...base, time: int(rng, 120, 1200), size: int(rng, 30, 300),
         density: int(rng, 20, 80), pitch: pick(rng, [-12, -7, -5, 0, 0, 5, 7, 12]),
         spray: int(rng, 10, 80), feedback: int(rng, 10, 70), mix: int(rng, 40, 85) };
+    case "crossSynth":
+      return { ...settings, ...base, bands: pick(rng, [8, 12, 12, 16] as const),
+        amount: int(rng, 50, 100), release: int(rng, 20, 300), mix: int(rng, 70, 100) };
+    case "physical":
+      return { ...settings, ...base, model: pick(rng, ["string", "string", "plate", "tube"] as const),
+        pitch: pick(rng, [36, 41, 43, 45, 48, 50, 53, 55]), decay: int(rng, 5, 60) / 10,
+        brightness: int(rng, 25, 95), excite: int(rng, 60, 160), mix: int(rng, 60, 100) };
     case "noteFx":
       return { ...settings, ...base,
         pattern: pick(rng, ["up", "down", "updown", "random"] as const),

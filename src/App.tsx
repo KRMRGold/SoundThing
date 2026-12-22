@@ -163,8 +163,9 @@ import NoteFxCard from "./components/NoteFxCard";
 import { defaultPlayerNote, noteFxPresets, noteFxSpec, playTransformedNote, stopHeldNoteFx, type NoteFxSpec } from "./audio/noteFx";
 import VocoderCard from "./components/VocoderCard";
 import { defaultVocoder } from "./audio/vocoder";
-import { FreqShiftCard, GranularDelayCard, RepeaterCard, SpectralCard, WavefolderCard } from "./components/ExperimentalEffectCards";
+import { CrossSynthCard, FreqShiftCard, GranularDelayCard, PhysicalCard, RepeaterCard, SpectralCard, WavefolderCard } from "./components/ExperimentalEffectCards";
 import { defaultFreqShift } from "./audio/experimentalEffects";
+import { defaultCrossSynth, defaultPhysical } from "./audio/crossPhysical";
 
 // Note-graph processors (no audio ports): NoteEcho repeats, Note FX
 // arp/chord/scale transforms.
@@ -374,7 +375,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const frame = Math.min(1 / sampleRate, data.duration);
   const frameTime = (time: number) => Math.round(time * sampleRate) / sampleRate;
   const hasAudioOutput = !empty && effects.length > 0;
-  const hasControlOutput = !empty && (effects.some(({ settings }) => settings.type === "ducker" || settings.type === "vocoder") || hasEnvelope);
+  const hasControlOutput = !empty && (effects.some(({ settings }) => settings.type === "ducker" || settings.type === "vocoder" || settings.type === "crossSynth") || hasEnvelope);
   const hasModulationInput = !empty && hasModulators;
   const hasModulationOutput = !empty && !rack;
   const playable = Boolean(instrument || rack);
@@ -884,7 +885,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
       onTargets={(ids) => setNoteOutputs(id, ids)} />
   </NoteFxCard>;
   const ports = { id, name: data.sourceName, outputIds: data.outputEffectIds, masterOutput: data.masterOutput,
-    controlOutput: effects.some((effect) => effect.id !== id && (effect.settings.type === "ducker" || effect.settings.type === "vocoder")) || hasEnvelope,
+    controlOutput: effects.some((effect) => effect.id !== id && (effect.settings.type === "ducker" || effect.settings.type === "vocoder" || effect.settings.type === "crossSynth")) || hasEnvelope,
     modulationInput: hasModulators,
     destinations: effects.filter((effect) => !isNoteProcessor(effect.settings.type)),
     onOutputs: (effectIds: string[], master: boolean | undefined) => setOutputs(id, effectIds, master) };
@@ -953,6 +954,13 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   if (data.effect.type === "granularDelay") return <GranularDelayCard {...ports} settings={data.effect}
     onMode={(mode) => data.onEffectChange(id, (current) => current.type === "granularDelay" ? convertDelayMode(current, mode) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "granularDelay" ? { ...current, ...changes } : current)} />;
+  if (data.effect.type === "crossSynth") return <CrossSynthCard {...ports} settings={data.effect}
+    shapeId={data.controlSourceId}
+    shapes={signalSources.filter((source) => source.id !== id && canConnectSignal(outputs, source.id, id))}
+    onShape={(sourceId) => setControlSource(id, sourceId)}
+    onChange={(changes) => data.onEffectChange(id, (current) => current.type === "crossSynth" ? { ...current, ...changes } : current)} />;
+  if (data.effect.type === "physical") return <PhysicalCard {...ports} settings={data.effect}
+    onChange={(changes) => data.onEffectChange(id, (current) => current.type === "physical" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "eq") return <EqCard {...ports} settings={data.effect}
     onChange={(settings) => data.onEffectChange(id, (current) => current.type === "eq" ? settings : current)} />;
   return <FilterCard {...ports} settings={data.effect}
@@ -2120,7 +2128,7 @@ function Canvas() {
   const validControl = useCallback((targetId: string, sourceId: string | undefined) => {
     const cards = nodesRef.current;
     if (!cards.some(({ id, data }) => id === targetId
-      && (data.effect?.type === "ducker" || data.effect?.type === "vocoder" || data.modulator?.type === "envelope"))) return false;
+      && (data.effect?.type === "ducker" || data.effect?.type === "vocoder" || data.effect?.type === "crossSynth" || data.modulator?.type === "envelope"))) return false;
     if (!sourceId) return true;
     if (!cards.some(({ id, data }) => id === sourceId && (data.sourceId || data.effect))) return false;
     return canConnectSignal(signalOutputs(canvasRouting(cards)), sourceId, targetId);
@@ -6373,17 +6381,18 @@ function Canvas() {
     }
   }, [beginOperation, editNodes, finishOperation, makeNode, placeCard, revealCard, updateSequencer]);
 
-  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Drive" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Synth" | "Slicer" | "Granulator" | "Degrade" | "NoteEcho" | "NotePlayer" | "Vocoder" | "FreqShift") => {
+  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Drive" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Synth" | "Slicer" | "Granulator" | "Degrade" | "NoteEcho" | "NotePlayer" | "Vocoder" | "FreqShift" | "CrossSynth" | "Physical") => {
     if (operationInProgress.current) return;
     const names = new Set(nodesRef.current.filter((node) => node.data.effect).map((node) => node.data.sourceName));
     const displayKind = kind === "NotePlayer" ? "Note Player" : kind === "NoteEcho" ? "Note Echo"
-      : kind === "FreqShift" ? "Frequency shifter" : kind;
+      : kind === "FreqShift" ? "Frequency shifter" : kind === "CrossSynth" ? "Cross-synthesis"
+      : kind === "Physical" ? "Physical modeling" : kind;
     let index = 1;
     while (names.has(`${displayKind} ${index}`)) index += 1;
     const settings = { Filter: defaultFilter, EQ: defaultEq, Delay: defaultDelay, Reverb: defaultReverb, Ducker: defaultDucker,
       Drive: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter, Resonator: defaultResonator, Tape: defaultTape, Synth: defaultSynth, Slicer: defaultShuffler, Granulator: defaultGranulator, Degrade: defaultBitcrush, NoteEcho: defaultNoteEcho,
       NotePlayer: noteFxPresets.NotePlayer, Vocoder: defaultVocoder,
-      FreqShift: defaultFreqShift };
+      FreqShift: defaultFreqShift, CrossSynth: defaultCrossSynth, Physical: defaultPhysical };
     const card = makeEffect({ id: crypto.randomUUID(), name: `${displayKind} ${index}`, position: placeCard(), settings: settings[kind] });
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), { ...card, selected: true }));
     revealCard(card.id);
@@ -7441,7 +7450,7 @@ function Canvas() {
                 if (type === "Crossfader") return addCrossfader();
                 if (type === "Morph") return addMorph();
                 if (type === "Filter" || type === "EQ" || type === "Delay" || type === "Reverb" || type === "Ducker"
-                  || type === "Drive" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Slicer" || type === "Granulator" || type === "Degrade" || type === "NoteEcho" || type === "NotePlayer" || type === "Vocoder" || type === "FreqShift") addEffect(type);
+                  || type === "Drive" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Slicer" || type === "Granulator" || type === "Degrade" || type === "NoteEcho" || type === "NotePlayer" || type === "Vocoder" || type === "FreqShift" || type === "CrossSynth" || type === "Physical") addEffect(type);
               }}>
               <option value="" disabled hidden>Effect</option>
               <optgroup label="Tone">
@@ -7457,6 +7466,8 @@ function Canvas() {
               <optgroup label="Instruments &amp; texture">
                 <option value="Synth">Synth</option><option value="Resonator">Resonator</option>
                 <option value="Vocoder">Vocoder</option>
+                <option value="CrossSynth">Cross-synthesis</option>
+                <option value="Physical">Physical modeling</option>
                 <option value="NoteEcho">Note Echo</option>
                 <option value="NotePlayer">Note Player</option>
               </optgroup>

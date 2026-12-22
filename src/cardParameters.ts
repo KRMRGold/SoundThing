@@ -122,7 +122,8 @@ export function currentParameterPosition(data: SoundThingData, parameter: MacroP
       spectralTime: "time", spectralSpread: "spread", foldDrive: "drive", foldSymmetry: "symmetry",
       repeatChance: "chance", repeatCount: "repeats",
       shiftHz: "shiftHz", grainDelayTime: "time", grainDelaySize: "size",
-      grainDelayPitch: "pitch", grainDelaySpray: "spray",
+      grainDelayPitch: "pitch", grainDelaySpray: "spray", crossAmount: "amount",
+      physicalPitch: "pitch", physicalDecay: "decay", physicalBright: "brightness",
     };
     const eq = /^eqBand([1-4])(Frequency|Gain)$/.exec(param);
     if (eq && Array.isArray(effect.bands)) {

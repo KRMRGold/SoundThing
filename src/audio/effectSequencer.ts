@@ -17,7 +17,7 @@ export const effectRowModeLabels: Record<EffectRowMode, string> = {
 /** The parameter a Lock row drives first: Mix where the effect has one. */
 export function defaultEffectParameter(settings: EffectSettings): ParameterId {
   switch (settings.type) {
-    case "delay": case "reverb": case "resonator": case "tape": case "synth": case "shuffler": case "granulator": case "multitap": case "bitcrush": case "noisify": case "vocoder": case "spectral": case "wavefolder": case "repeater": case "freqShift": case "granularDelay": return "mix";
+    case "delay": case "reverb": case "resonator": case "tape": case "synth": case "shuffler": case "granulator": case "multitap": case "bitcrush": case "noisify": case "vocoder": case "spectral": case "wavefolder": case "repeater": case "freqShift": case "granularDelay": case "crossSynth": case "physical": return "mix";
     case "noteEcho": return "echoRepeats";
     case "noteFx": return "noteFxOctaves";
     case "ducker": return "amount";
@@ -171,6 +171,14 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
       if (parameter === "grainDelayPitch") return { ...base, pitch: Math.round(value) };
       if (parameter === "grainDelaySpray") return { ...base, spray: Math.round(value) };
       if (parameter === "feedback") return { ...base, feedback: value };
+      return base;
+    case "crossSynth":
+      if (parameter === "crossAmount") return { ...base, amount: Math.round(value) };
+      return base;
+    case "physical":
+      if (parameter === "physicalPitch") return { ...base, pitch: Math.round(value) };
+      if (parameter === "physicalDecay") return { ...base, decay: value };
+      if (parameter === "physicalBright") return { ...base, brightness: Math.round(value) };
       return base;
     case "noteFx":
       if (parameter === "noteFxOctaves") return { ...base, octaves: Math.round(value) };

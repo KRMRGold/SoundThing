@@ -64,9 +64,9 @@ export function printTailSeconds(effects: readonly EffectSettings[], bpm: number
       const feedback = Math.min(0.95, Math.max(0, effect.feedback / 100));
       const repeats = feedback > 0.01 ? Math.min(8, Math.log(0.01) / Math.log(feedback)) : 1;
       tail = Math.max(tail, multitapLengthSeconds(effect, bpm) * repeats);
-    } else if (effect.type === "resonator") {
+    } else if (effect.type === "resonator" || effect.type === "physical") {
       tail = Math.max(tail, effect.decay);
-    } else if (effect.type === "tape" || effect.type === "shuffler" || effect.type === "granulator" || effect.type === "bitcrush" || effect.type === "noisify" || effect.type === "vocoder" || effect.type === "spectral" || effect.type === "wavefolder" || effect.type === "repeater" || effect.type === "freqShift" || effect.type === "granularDelay") {
+    } else if (effect.type === "tape" || effect.type === "shuffler" || effect.type === "granulator" || effect.type === "bitcrush" || effect.type === "noisify" || effect.type === "vocoder" || effect.type === "spectral" || effect.type === "wavefolder" || effect.type === "repeater" || effect.type === "freqShift" || effect.type === "granularDelay" || effect.type === "crossSynth") {
       tail = Math.max(tail, 1);
     }
   }

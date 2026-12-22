@@ -879,13 +879,13 @@ Explore these capabilities in existing Sound cards, effects, modulators or edita
 - **Buffer repeater:** Extend beat repeat/stutter toward capturing tiny live input regions and independently retriggering them. Compare with existing Shuffler, tape and granular buffering. (Shipped 0.236.0 as Repeater; consolidated 0.243.0 into Slicer Stutter mode.)
 - **Spectral delay:** Delay frequency regions independently, with bounded feedback and controllable frequency/time resolution. (Shipped 0.236.0 as Spectral; consolidated 0.253.0 into Delay Spectral mode. Granular delay likewise shipped 0.247.0 and is now Delay Granular mode.)
 - **Frequency shifter:** Shipped 0.247.0 (Shift ±2000 Hz, Feedback, Mix; Hold freeze 0.253.0, format 97).
-- **Cross-synthesis:** Exchange or combine spectral characteristics of two signals; compare the existing Vocoder before adding another processor.
+- **Cross-synthesis:** Shipped 0.258.0 as its own card (distinct from Vocoder: the input keeps its tone, a shape card's spectral envelope gates it band by band, format 102).
 - **Granular delay:** Shipped 0.247.0; now Delay Granular mode (0.253.0).
 - **Wavefolder:** Explore nonlinear waveform folding with controllable drive, gain and aliasing management. (Shipped 0.236.0 as Wavefolder; consolidated 0.243.0 into Drive Fold mode.)
-- **Physical modeling:** Explore exciting plucked-string or resonant models with recorded transients; first compare existing Resonator and Synth capabilities.
+- **Physical modeling:** Shipped 0.258.0 as its own card: input excites String/Plate/Tube feedback-comb bodies at a chosen pitch (format 102).
 - **Envelope follower:** Shipped 0.235.0 (Attack/Release/Gain, live meter, Map to knob, Invert = ducking, format 84). Envelope → LFO Rate/Depth remains open.
 
-**Exploration priority (2026-12-22, after the 0.255.2 audit):** the items above have largely shipped; remaining candidates are offline export rendering, cross-synthesis and physical modeling (Chain p-locks/wait-for-cue, Vocoder external carrier and spectral Stretch/Morph shipped 0.256.0–0.257.0). Priorities guide exploration, not implementation commitments. Consider existing capabilities, musical usefulness, audio performance, saved-project compatibility and interface consolidation before introducing additional complexity.
+**Exploration priority (2026-12-22, after the 0.255.2 audit):** the items above have largely shipped; remaining candidate is offline export rendering (Chain p-locks/wait-for-cue, Vocoder external carrier, spectral Stretch/Morph, cross-synthesis and physical modeling shipped 0.256.0–0.258.0). Priorities guide exploration, not implementation commitments. Consider existing capabilities, musical usefulness, audio performance, saved-project compatibility and interface consolidation before introducing additional complexity.
 
 ## 15. Open Design Questions
 

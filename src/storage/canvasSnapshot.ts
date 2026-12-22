@@ -32,6 +32,8 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
   const repeaters: NonNullable<RoutingGraph["repeaters"]> = [];
   const freqShifters: NonNullable<RoutingGraph["freqShifters"]> = [];
   const granularDelays: NonNullable<RoutingGraph["granularDelays"]> = [];
+  const crossSynths: NonNullable<RoutingGraph["crossSynths"]> = [];
+  const physicals: NonNullable<RoutingGraph["physicals"]> = [];
   const controlLinks: NonNullable<RoutingGraph["controls"]> = [];
   const modulators: StoredModulator[] = [];
   const modulationLinks: ModulationRoute[] = [];
@@ -83,6 +85,11 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     else if (data.effect.type === "repeater") repeaters.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
     else if (data.effect.type === "freqShift") freqShifters.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
     else if (data.effect.type === "granularDelay") granularDelays.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+    else if (data.effect.type === "crossSynth") {
+      crossSynths.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+      if (data.controlSourceId) controlLinks.push({ sourceId: data.controlSourceId, targetId: id });
+    }
+    else if (data.effect.type === "physical") physicals.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
     else filters.push({ id, name: data.sourceName, position, settings: data.effect, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
   }
   const playableIds = new Set(nodes.flatMap(({ id, data }) =>
@@ -125,7 +132,7 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
       return split > 0 ? `${entry.slice(0, split)}:${id}->${entry.slice(split + 1)}` : entry;
     }));
   return { filters, ...(delays.length && { delays }), ...(reverbs.length && { reverbs }), ...(duckers.length && { duckers }),
-    ...(dynamics.length && { dynamics }), ...(eqs.length && { eqs }), ...(resonators.length && { resonators }), ...(tapes.length && { tapes }), ...(synths.length && { synths }), ...(shufflers.length && { shufflers }), ...(granulators.length && { granulators }), ...(multitaps.length && { multitaps }), ...(bitcrushes.length && { bitcrushes }), ...(noisifies.length && { noisifies }), ...(noteEchoes.length && { noteEchoes }), ...(noteFxs.length && { noteFxs }), ...(vocoders.length && { vocoders }), ...(spectrals.length && { spectrals }), ...(wavefolders.length && { wavefolders }), ...(repeaters.length && { repeaters }), ...(freqShifters.length && { freqShifters }), ...(granularDelays.length && { granularDelays }), ...(midiCcBindings.length && { midiCcBindings }),
+    ...(dynamics.length && { dynamics }), ...(eqs.length && { eqs }), ...(resonators.length && { resonators }), ...(tapes.length && { tapes }), ...(synths.length && { synths }), ...(shufflers.length && { shufflers }), ...(granulators.length && { granulators }), ...(multitaps.length && { multitaps }), ...(bitcrushes.length && { bitcrushes }), ...(noisifies.length && { noisifies }), ...(noteEchoes.length && { noteEchoes }), ...(noteFxs.length && { noteFxs }), ...(vocoders.length && { vocoders }), ...(spectrals.length && { spectrals }), ...(wavefolders.length && { wavefolders }), ...(repeaters.length && { repeaters }), ...(freqShifters.length && { freqShifters }), ...(granularDelays.length && { granularDelays }), ...(crossSynths.length && { crossSynths }), ...(physicals.length && { physicals }), ...(midiCcBindings.length && { midiCcBindings }),
     routes, ...(masterSends.length && { masterSends }), ...(controls.length && { controls }),
     ...(noteLinks.length && { noteLinks }), ...(eventLinks.length && { eventLinks }),
     ...(modulators.length && { modulators }),
