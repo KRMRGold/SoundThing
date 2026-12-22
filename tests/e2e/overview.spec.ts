@@ -136,3 +136,29 @@ test("Fit View from just above the hysteresis band restores overview tiles", asy
   await expect.poll(zoom).toBeLessThan(0.40);
   await expect(pattern.getByText("Play")).toBeVisible();
 });
+
+test("overview Morph tile has a draggable XY pad and Mutate, not just a label", async ({ page }) => {
+  await page.goto("/?demo=1");
+  await readyCanvas(page);
+  const tile = page.locator(".card-overview").filter({ hasText: "Morph 1" });
+  await expect(tile).toBeVisible();
+  const pad = tile.getByRole("group", { name: "Overview morph XY pad" });
+  await expect(pad).toBeVisible();
+  await expect(tile.getByRole("button", { name: "Mutate", exact: true })).toBeVisible();
+  // Pad fills most of the tile width, corners labelled.
+  const tileBox = await tile.boundingBox();
+  const padBox = await pad.boundingBox();
+  expect(padBox!.width).toBeGreaterThan(tileBox!.width * 0.6);
+  await expect(pad.getByText("A", { exact: true })).toBeVisible();
+  const puck = pad.locator(".morph-puck");
+  const before = await puck.evaluate(el => (el as HTMLElement).style.left);
+  // Drag toward the top-right corner; the puck (and blend) follows.
+  await page.mouse.move(padBox!.x + padBox!.width / 2, padBox!.y + padBox!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(padBox!.x + padBox!.width * 0.85, padBox!.y + padBox!.height * 0.15, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() => puck.evaluate(el => (el as HTMLElement).style.left)).not.toBe(before);
+  if (process.env.SCREENSHOT_MORPH_OVERVIEW) {
+    await page.screenshot({ path: process.env.SCREENSHOT_MORPH_OVERVIEW });
+  }
+});

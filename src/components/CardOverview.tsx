@@ -1,4 +1,5 @@
 import { CrossfadeSlider } from "./CrossfaderCard";
+import { MorphPad } from "./MorphCard";
 import { useReactFlow, useStoreApi } from "@xyflow/react";
 import { createContext, memo, useSyncExternalStore } from "react";
 import type { SoundThingData } from "../cardTypes";
@@ -108,16 +109,18 @@ export default function CardOverview({ id, data, armed }: { id: string; data: So
   const kind = data.device ? "Device" : data.morph ? "Morph" : data.crossfader ? "Crossfader" : pattern ? "Chain" : sequencer ? "Sequencer" : rack ? "Drum rack"
      : effect ? "Effect" : modulator ? (modulator.type === "lfo" ? "LFO" : "Automation")
     : sample ? (data.loop ? "Loop" : "Sample") : "Sound";
-  return <div className="card-overview" role="group" aria-label={sourceName} data-running={running || undefined}
+  return <div className={`card-overview${data.morph ? " morph-overview" : ""}`} role="group" aria-label={sourceName} data-running={running || undefined}
     style={{ color: data.color ? cardColorHex[data.color] : "var(--accent)" }}>
     <span>{kind}</span>
     <button type="button" className="overview-name nodrag nopan" title={`Zoom to ${sourceName}`}
       aria-label={`Zoom to ${sourceName}`}
       onClick={() => void fitView({ nodes: [{ id }], padding: 0.1, maxZoom: 1.3, duration: 180 })}>{sourceName}</button>
     {(sample || rack || instrument) && data.waveform.length > 0 && <Peaks values={data.waveform} />}
+    {data.morph && <MorphPad overview value={data.morph}
+      onMorph={action => data.onMorph?.(id, action)} />}
     {data.crossfader && <CrossfadeSlider id={id} overview position={data.crossfader.position}
       change={position => data.onCardChange(id, { crossfader: { ...data.crossfader!, position } })} />}
-    {(toggle || instrument || rack || sequencer || effect || pattern || data.device) && <div className="overview-actions">
+    {(toggle || instrument || rack || sequencer || effect || pattern || data.device || data.morph) && <div className="overview-actions">
       {data.device && <button type="button" className="overview-toggle nodrag nopan"
         onClick={() => void fitView({ nodes: [{ id }], padding: 0.1, maxZoom: 1.3, duration: 180 })}>Device</button>}
       {(instrument || rack || sequencer) && <button type="button" className="overview-toggle overview-arm nodrag nopan"
@@ -129,6 +132,9 @@ export default function CardOverview({ id, data, armed }: { id: string; data: So
       {(sample || rack) && <button type="button" className="overview-toggle overview-mute nodrag nopan"
         aria-label="Mute" title="Mute without stopping playback" aria-pressed={!!data.muted}
         onClick={() => data.onCardChange(id, { muted: !data.muted })}>M</button>}
+      {data.morph && <button type="button" className="overview-toggle nodrag nopan"
+        title="Seeded gradual change from the original"
+        onClick={() => data.onMorph?.(id, { kind: "mutate" })}>Mutate</button>}
       {effect && <button type="button" className="overview-toggle nodrag nopan"
         aria-pressed={effect.bypass} onClick={() => data.onEffectChange(id, settings => ({ ...settings, bypass: !settings.bypass }))}>Bypass</button>}
       {toggle && <button type="button" className="overview-toggle overview-play nodrag nopan"

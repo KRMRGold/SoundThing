@@ -8,6 +8,51 @@ import {
 
 const corners = ["A", "B", "C", "D"] as const;
 
+
+/** The XY pad itself, shared by the full card and the zoomed-out
+ * overview tile (which otherwise was just a label in a tall empty
+ * card — no pad, no actions, unlike Crossfader's overview slider). */
+export function MorphPad({ value, onMorph, overview = false }: {
+  value: MorphSettings; onMorph: (action: MorphAction) => void; overview?: boolean;
+}) {
+  const pad = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ pointer: number; group: symbol } | null>(null);
+  const captured = value.states.map((state) => morphStateStats(state));
+  function xyFromEvent(event: React.PointerEvent) {
+    const rect = pad.current!.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(100, (event.clientX - rect.left) / rect.width * 100)),
+      y: Math.max(0, Math.min(100, (event.clientY - rect.top) / rect.height * 100)),
+    };
+  }
+  return <div ref={pad} className={`morph-pad nodrag nopan nowheel${overview ? " morph-pad-overview" : ""}`}
+    role="group" aria-label={overview ? "Overview morph XY pad" : "Morph XY pad"}
+    title="Drag to blend the captured corner states"
+    onPointerDown={(event) => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      drag.current = { pointer: event.pointerId, group: Symbol() };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      onMorph({ kind: "xy", ...xyFromEvent(event), group: drag.current.group });
+    }}
+    onPointerMove={(event) => {
+      if (drag.current?.pointer !== event.pointerId) return;
+      onMorph({ kind: "xy", ...xyFromEvent(event), group: drag.current.group });
+    }}
+    onPointerUp={(event) => {
+      if (drag.current?.pointer === event.pointerId) drag.current = null;
+    }}
+    onPointerCancel={() => { drag.current = null; }}>
+    {corners.map((corner, index) => <span key={corner}
+      className={`morph-corner morph-corner-${corner.toLowerCase()}`}
+      data-captured={captured[index].cards > 0 || undefined}>{corner}</span>)}
+    <span className="morph-crosshair" aria-hidden="true"
+      style={{ left: `${value.x}%`, top: `${value.y}%` }} />
+    <span className="morph-puck" aria-hidden="true"
+      style={{ left: `clamp(10px, ${value.x}%, calc(100% - 10px))`,
+        top: `clamp(10px, ${value.y}%, calc(100% - 10px))` }} />
+  </div>;
+}
+
 /** XY preset morph: capture four knob states at the corners, drag the
  * pad to blend them live. Below, seeded musical mutation nudges the
  * captured original (knobs + Sequencer/rack steps) deterministically. */
@@ -16,19 +61,8 @@ export function MorphCard({ id, name, value, onMorph }: {
   onMorph: (action: MorphAction) => void;
 }) {
   const { deleteElements } = useReactFlow();
-  const pad = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ pointer: number; group: symbol } | null>(null);
   const captured = value.states.map((state) => morphStateStats(state));
   const capturedCount = captured.filter((entry) => entry.cards > 0).length;
-
-  function xyFromEvent(event: React.PointerEvent) {
-    const rect = pad.current!.getBoundingClientRect();
-    return {
-      x: Math.max(0, Math.min(100, (event.clientX - rect.left) / rect.width * 100)),
-      y: Math.max(0, Math.min(100, (event.clientY - rect.top) / rect.height * 100)),
-    };
-  }
-
   return <article className="sound-thing morph-card" aria-label={name}>
     <div className="sound-thing-top">
       <CardHeading name={name} actions={<button className="card-action nodrag" aria-label="Delete card"
@@ -36,32 +70,7 @@ export function MorphCard({ id, name, value, onMorph }: {
         <small>XY preset morph</small>
       </CardHeading>
     </div>
-    <div ref={pad} className="morph-pad nodrag nopan nowheel" role="group"
-      aria-label="Morph XY pad"
-      title="Drag to blend the captured corner states"
-      onPointerDown={(event) => {
-        if (event.button !== 0 || !event.isPrimary) return;
-        drag.current = { pointer: event.pointerId, group: Symbol() };
-        event.currentTarget.setPointerCapture(event.pointerId);
-        onMorph({ kind: "xy", ...xyFromEvent(event), group: drag.current.group });
-      }}
-      onPointerMove={(event) => {
-        if (drag.current?.pointer !== event.pointerId) return;
-        onMorph({ kind: "xy", ...xyFromEvent(event), group: drag.current.group });
-      }}
-      onPointerUp={(event) => {
-        if (drag.current?.pointer === event.pointerId) drag.current = null;
-      }}
-      onPointerCancel={() => { drag.current = null; }}>
-      {corners.map((corner, index) => <span key={corner}
-        className={`morph-corner morph-corner-${corner.toLowerCase()}`}
-        data-captured={captured[index].cards > 0 || undefined}>{corner}</span>)}
-      <span className="morph-crosshair" aria-hidden="true"
-        style={{ left: `${value.x}%`, top: `${value.y}%` }} />
-      <span className="morph-puck" aria-hidden="true"
-        style={{ left: `clamp(10px, ${value.x}%, calc(100% - 10px))`,
-          top: `clamp(10px, ${value.y}%, calc(100% - 10px))` }} />
-    </div>
+    <MorphPad value={value} onMorph={onMorph} />
     <div className="morph-xy nodrag nopan nowheel">
       <label>X<RangeSlider aria-label="Morph X" data-modulation-parameter="morphX" title="Right-click for modulation / MIDI Learn" step={0.1} value={value.x}
         onChange={(event) => onMorph({ kind: "xy", x: event.target.valueAsNumber, y: value.y })} /></label>

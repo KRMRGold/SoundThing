@@ -919,6 +919,12 @@ details.card-output .output-options label { display: flex; align-items: center; 
   background: color-mix(in srgb, var(--design-accent) 35%, transparent);
   box-shadow: 0 1px 5px #0009;
 }
+/* Zoomed-out tile: pad fills the tile width, corners/puck sized for
+   card-space at overview zoom (like the 34px overview buttons). */
+.morph-overview { gap: 3%; }
+.morph-pad-overview { width: 66%; height: auto; aspect-ratio: 4 / 3; margin: 0; flex: none; }
+.card-overview .morph-corner { font-size: 30px; }
+.card-overview .morph-puck { width: 34px; height: 34px; border-width: 4px; }
 .morph-xy { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 8px; }
 .morph-xy label, .morph-mutation label { display: flex; align-items: center; gap: 6px; font-weight: 700; }
 .morph-xy input { flex: 1; min-width: 0; }
