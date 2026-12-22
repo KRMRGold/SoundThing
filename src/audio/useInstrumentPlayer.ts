@@ -6,6 +6,7 @@ import type { MidiNote } from "./midiMessages";
 import { instrumentKeys, pitchBendRange, updateNoteInput } from "./noteInputFeedback";
 import type { SampleFades } from "./playback";
 import { sameSectionAutomation, type SectionAutomation } from "./sectionAutomation";
+import { sameSpectralEdits, type SpectralEdit } from "./spectralEdit";
 import { samePlayheads, type ExtraPlayhead } from "./playheads";
 import { modulationTargetKey } from "./modulation";
 import { readModulationFeedback } from "./modulationEngine";
@@ -31,6 +32,7 @@ export type InstrumentTarget = SampleFades & EchoTarget & {
   tempoRate?: number;
   sectionAutomation?: SectionAutomation;
   reversePlayback?: boolean;
+  spectralEdits?: SpectralEdit[];
   // Extra heads sound with every note (piano/keys/MIDI/note wires).
   playheads?: ExtraPlayhead[];
 };
@@ -48,6 +50,7 @@ export function canRetuneInstrument(previous: InstrumentTarget | DrumTarget | nu
     && previous.fadeInCurve === next.fadeInCurve && previous.fadeOutCurve === next.fadeOutCurve
     && sameSectionAutomation(previous.sectionAutomation, next.sectionAutomation)
     && previous.reversePlayback === next.reversePlayback
+    && sameSpectralEdits(previous.spectralEdits, next.spectralEdits)
     && samePlayheads(previous.playheads, next.playheads)
     && instrumentVoiceFields.every((key) => previous.instrument[key] === next.instrument[key]));
 }
@@ -72,9 +75,9 @@ export function applyModulatedVoice(bank: Bank, target: InstrumentTarget) {
   });
 }
 
-export function openInstrumentBank({ id, sourceId, instrument, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb, tempoRate, sectionAutomation, reversePlayback, playheads }: InstrumentTarget) {
+export function openInstrumentBank({ id, sourceId, instrument, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb, tempoRate, sectionAutomation, reversePlayback, spectralEdits, playheads }: InstrumentTarget) {
   return createInstrumentVoiceBank(id, sourceId, {
-    ...instrument, loop: instrument.hold === "loop", fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb, tempoRate, sectionAutomation, reversePlayback, playheads,
+    ...instrument, loop: instrument.hold === "loop", fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb, tempoRate, sectionAutomation, reversePlayback, spectralEdits, playheads,
   });
 }
 

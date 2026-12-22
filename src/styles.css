@@ -2027,3 +2027,38 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .section-automation-lane.pitch .section-automation-point { background: var(--design-modulation, #c4acf0); }
 .section-automation-row input[type="range"] { width: 74px; min-width: 0; accent-color: var(--accent); }
 .section-automation-value { font-size: 10px; font-variant-numeric: tabular-nums; }
+
+.spectral-editor {
+  margin-top: 4px; padding: 5px 6px; border: 1px solid var(--design-border, #51453a);
+  background: var(--design-panel, #25211e); color: var(--design-text, #dec4ac);
+}
+.spectral-editor-head {
+  display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 10px; margin-bottom: 4px;
+}
+.spectral-editor-head button {
+  min-height: var(--card-control-height); padding: 2px 7px; border: 1px solid var(--design-border, #51453a);
+  border-radius: 4px; background: transparent; color: inherit; font-size: 10px; cursor: pointer;
+}
+.spectral-editor-head button[aria-pressed="true"] {
+  background: var(--design-accent, #ffb454); color: #1c1712; font-weight: 700;
+  border-color: var(--design-accent, #ffb454);
+}
+.spectral-editor-head button:disabled { opacity: .45; cursor: default; }
+.spectral-editor-slider { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; }
+.spectral-editor-slider input[type="range"] { width: 56px; min-width: 0; accent-color: var(--accent); }
+.spectral-editor-count { opacity: .7; font-variant-numeric: tabular-nums; margin-left: auto; }
+.spectral-editor-view { position: relative; }
+.spectral-editor-canvas {
+  display: block; width: 100%; height: 150px; cursor: crosshair; touch-action: none;
+  border: 1px solid var(--design-border, #51453a); background: #120e1a;
+}
+.spectral-editor-draft { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.spectral-editor-draft polyline { stroke: #fff; stroke-width: 1.5; opacity: .85; }
+.spectral-editor-freeze {
+  position: absolute; pointer-events: none;
+  border: 1px solid #fff; background: rgba(255, 255, 255, .18);
+}
+.spectral-editor-freq {
+  position: absolute; left: 3px; transform: translateY(-50%); pointer-events: none;
+  font-size: 9px; color: rgba(255, 255, 255, .75); text-shadow: 0 1px 2px #000;
+}

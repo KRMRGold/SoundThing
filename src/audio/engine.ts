@@ -13,6 +13,7 @@ import { planLoopStart } from "./tempo";
 import { normalizePlayheads, playheadPositionAt, samePlayheads, type ExtraPlayhead } from "./playheads";
 import { createSamplePitch } from "./samplePitch";
 import { normalizeSectionAutomation, sameSectionAutomation } from "./sectionAutomation";
+import { normalizeSpectralEdits, sameSpectralEdits } from "./spectralEdit";
 
 export type { PlaybackSettings } from "./playback";
 export type { NoteVoiceOptions } from "./noteVoices";
@@ -122,6 +123,7 @@ export function normalizePlaybackSettings(
       && settings.playheadStart > sampleStart && settings.playheadStart < sampleEnd
       && { playheadStart: settings.playheadStart }),
     ...(settings.reversePlayback === true && { reversePlayback: true }),
+    ...(normalizeSpectralEdits(settings.spectralEdits, duration) && { spectralEdits: normalizeSpectralEdits(settings.spectralEdits, duration) }),
     ...normalizeSampleFades(settings),
   };
 }
@@ -970,7 +972,8 @@ function playbackAudioChanged(previous: SyncedLoop["region"], next: SyncedLoop["
     || previous.fadeIn !== next.fadeIn || previous.fadeOut !== next.fadeOut
     || previous.fadeInCurve !== next.fadeInCurve || previous.fadeOutCurve !== next.fadeOutCurve
     || previous.loopCrossfadeMs !== next.loopCrossfadeMs
-    || previous.reversePlayback !== next.reversePlayback;
+    || previous.reversePlayback !== next.reversePlayback
+    || !sameSpectralEdits(previous.spectralEdits, next.spectralEdits);
 }
 
 export function updateSoundThingSettings(

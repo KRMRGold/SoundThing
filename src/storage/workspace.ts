@@ -22,6 +22,7 @@ import { normalizeImageSound, type ImageSoundSettings } from "../audio/imageSoun
 import { normalizeDevice, type DeviceSettings } from "../audio/device";
 import { parsePortableTheme, type PortableTheme } from "../themes";
 import { normalizeSectionAutomation, type SectionAutomation } from "../audio/sectionAutomation";
+import { normalizeSpectralEdits, type SpectralEdit } from "../audio/spectralEdit";
 
 const DATABASE_NAME = "soundthing-workspace";
 const DATABASE_VERSION = 1;
@@ -57,6 +58,7 @@ export type StoredSoundThing = SampleFades & CardPresentation & CardMix & {
   sectionAutomation?: SectionAutomation;
   playheadStart?: number;
   reversePlayback?: boolean;
+  spectralEdits?: SpectralEdit[];
   playheads?: ExtraPlayhead[];
   mode?: "sample" | "instrument" | "sound" | "drumRack" | "empty" | "pattern" | "sequencer" | "device";
   device?: DeviceSettings;
@@ -115,7 +117,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
   const sampleEnd = Math.min(Math.max(Number.isFinite(value.sampleEnd) ? value.sampleEnd : duration, sampleStart + minimumRegion), duration);
   const loopStart = Math.min(Math.max(Number.isFinite(value.loopStart) ? value.loopStart : sampleStart, sampleStart), sampleEnd - minimumRegion);
   const loopEnd = Math.min(Math.max(Number.isFinite(value.loopEnd) ? value.loopEnd : sampleEnd, loopStart + minimumRegion), sampleEnd);
-  const { crossfader, morph, stretch, playheads, sectionAutomation, playheadStart, reversePlayback, rack, parts, overdubs, overdubSource, overdubMode, midiBindings, loopRecording, pattern, sequencer, creation, imageSound, device, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
+  const { crossfader, morph, stretch, playheads, sectionAutomation, playheadStart, reversePlayback, spectralEdits, rack, parts, overdubs, overdubSource, overdubMode, midiBindings, loopRecording, pattern, sequencer, creation, imageSound, device, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
   const blank = value.mode === "empty";
   const patternCard = value.mode === "pattern";
   const sequencerCard = value.mode === "sequencer";
@@ -148,7 +150,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     || (isLoopMidiBindings(midiBindings, loopMidiActions) && Object.keys(midiBindings).length)
     || validLoopCrossfade(value.loopCrossfadeMs) || normalizeSectionAutomation(sectionAutomation, duration)
     || (typeof playheadStart === "number" && playheadStart > sampleStart && playheadStart < sampleEnd)
-    || reversePlayback === true);
+    || reversePlayback === true || normalizeSpectralEdits(spectralEdits, duration));
   const storedMode = !sound ? value.mode
     : instrumentIsDefault ? (value.mode === "sample" ? "sample" as const : undefined)
     : hasSampleOnlyState ? "sound" as const : "instrument" as const;
@@ -181,6 +183,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     ...(sample && typeof playheadStart === "number" && Number.isFinite(playheadStart)
       && playheadStart > sampleStart && playheadStart < sampleEnd && { playheadStart }),
     ...(sample && reversePlayback === true && { reversePlayback: true }),
+    ...(sample && normalizeSpectralEdits(spectralEdits, duration) && { spectralEdits: normalizeSpectralEdits(spectralEdits, duration) }),
     ...(sample && normalizeSampleFades({ fadeIn, fadeOut, fadeInCurve, fadeOutCurve })),
     mode: storedMode,
     instrument,

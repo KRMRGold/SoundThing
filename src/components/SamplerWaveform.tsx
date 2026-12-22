@@ -14,6 +14,8 @@ import {
   sectionLevelRange, sectionPitchRange, setSectionAutomationPoint,
   type SectionAutomation, type SectionAutomationPoint,
 } from "../audio/sectionAutomation";
+import type { SpectralEdit } from "../audio/spectralEdit";
+import SpectralEditor from "./SpectralEditor";
 
 type Region = { sampleStart: number; sampleEnd: number };
 type View = { start: number; length: number };
@@ -60,6 +62,8 @@ type SamplerWaveformProps = {
   onRegionChange: (region: Region) => void;
   sectionAutomation?: SectionAutomation;
   onSectionAutomationChange?: (automation: SectionAutomation | undefined) => void;
+  spectralEdits?: SpectralEdit[];
+  onSpectralEditsChange?: (edits: SpectralEdit[] | undefined) => void;
   onDrawAudio?: (points: { time: number; value: number }[]) => void;
   /** Card whose input scrub audio plays through; enables tape scrubbing. */
   scrubCardId?: string;
@@ -103,6 +107,8 @@ export default function SamplerWaveform({
   onRegionChange,
   sectionAutomation,
   onSectionAutomationChange,
+  spectralEdits,
+  onSpectralEditsChange,
   onDrawAudio,
   scrubCardId,
   onDragRegion,
@@ -138,6 +144,7 @@ export default function SamplerWaveform({
   const scrubber = useRef<ReturnType<typeof createScrubber> | null>(null);
   useEffect(() => () => { scrubber.current?.dispose(); scrubber.current = null; }, []);
   const [automationOpen, setAutomationOpen] = useState(false);
+  const [spectralOpen, setSpectralOpen] = useState(false);
   const [automationDraft, setAutomationDraft] = useState<SectionAutomation | null>(null);
   const automationDrag = useRef<{
     kind: "move" | "start" | "end" | "create" | "level" | "pitch";
@@ -1058,6 +1065,10 @@ export default function SamplerWaveform({
           })}
         </div>
       )}
+      {spectralOpen && onSpectralEditsChange && !slices && audio && (
+        <SpectralEditor audio={audio} sampleStart={region.sampleStart} sampleEnd={region.sampleEnd}
+          edits={spectralEdits} onChange={onSpectralEditsChange} />
+      )}
       <div className="waveform-ruler" aria-label="Visible waveform time range">
         <span>{timeLabel(viewStart)}</span>
         {zoomed && (
@@ -1094,6 +1105,9 @@ export default function SamplerWaveform({
               setAutomationDraft(defaultSectionAutomation(sampleStart, sampleEnd, duration));
             }
           }}>Automation</button>}
+        {onSpectralEditsChange && !slices && <button type="button" aria-pressed={spectralOpen} disabled={!audio || readOnly}
+          title="Spectral: draw/erase/freeze time-frequency energy, tonal/noisy split"
+          onClick={() => setSpectralOpen((value) => !value)}>Spectral{spectralEdits?.length ? ` · ${spectralEdits.length}` : ""}</button>}
         {scrubCardId && <button type="button" aria-pressed={scrubMode} disabled={!audio}
           title="Scrub: drag across the waveform to hear it like tape, forwards or backwards"
           onClick={() => setScrubMode((value) => !value)}>Scrub</button>}

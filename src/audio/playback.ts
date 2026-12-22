@@ -41,6 +41,8 @@ import type { ExtraPlayhead } from "./playheads";
 export type { ExtraPlayhead } from "./playheads";
 import type { SectionAutomation } from "./sectionAutomation";
 export type { SectionAutomation } from "./sectionAutomation";
+import type { SpectralEdit } from "./spectralEdit";
+export type { SpectralEdit } from "./spectralEdit";
 
 export type PlaybackSettings = SampleFades & {
   /** Extra playheads (heads 2-4); head 1 is the region above. */
@@ -59,6 +61,8 @@ export type PlaybackSettings = SampleFades & {
   playheadStart?: number;
   /** Non-destructive reverse: selection plays End -> Start, source untouched. */
   reversePlayback?: boolean;
+  /** Non-destructive spectral edits (erase/draw/freeze/tonal-noisy). */
+  spectralEdits?: SpectralEdit[];
 };
 
 export function normalizeSampleFades({ fadeIn, fadeOut, fadeInCurve, fadeOutCurve }: SampleFades): SampleFades {

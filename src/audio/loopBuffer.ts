@@ -1,10 +1,11 @@
 import { fadeGain, fitSampleFades, type FadeCurve, type SampleFades } from "./playback";
 import { normalizeSectionAutomation, sectionAutomationValue, type SectionAutomation } from "./sectionAutomation";
+import { applySpectralEdits, normalizeSpectralEdits, type SpectralEdit } from "./spectralEdit";
 
 export type LoopBuffer = { audio: AudioBuffer; sourceOffset: number };
 
 export function prepareLoopBuffer(source: AudioBuffer, start: number, end: number,
-  settings: SampleFades & { loop: boolean; loopCrossfadeMs?: number; sectionAutomation?: SectionAutomation; reversePlayback?: boolean } = { loop: true }): LoopBuffer | undefined {
+  settings: SampleFades & { loop: boolean; loopCrossfadeMs?: number; sectionAutomation?: SectionAutomation; reversePlayback?: boolean; spectralEdits?: SpectralEdit[] } = { loop: true }): LoopBuffer | undefined {
   const firstFrame = Math.round(start * source.sampleRate);
   const endFrame = Math.min(source.length, Math.round(end * source.sampleRate));
   const lastFrame = endFrame - 1;
@@ -18,7 +19,8 @@ export function prepareLoopBuffer(source: AudioBuffer, start: number, end: numbe
     ? Math.min(Math.round(source.sampleRate * settings.loopCrossfadeMs / 1000), Math.floor(frameCount / 2)) : 0;
   const automation = normalizeSectionAutomation(settings.sectionAutomation, source.duration);
   const automationOverlaps = automation !== undefined && automation.end > start && automation.start < end;
-  if (!settings.reversePlayback && !automationOverlaps && inFrames < 2 && outFrames < 2 && seamFrames < 2 && crossfade < 2) return undefined;
+  const spectralEdits = normalizeSpectralEdits(settings.spectralEdits, source.duration);
+  if (!settings.reversePlayback && !automationOverlaps && !spectralEdits && inFrames < 2 && outFrames < 2 && seamFrames < 2 && crossfade < 2) return undefined;
 
   const channels = Array.from({ length: source.numberOfChannels }, (_, index) => source.getChannelData(index));
   const hasSharpWrap = seamFrames >= 2 && channels.some((samples) => {
@@ -31,7 +33,7 @@ export function prepareLoopBuffer(source: AudioBuffer, start: number, end: numbe
   });
   const fadeInFrames = hasSharpWrap ? Math.max(inFrames, seamFrames) : inFrames;
   const fadeOutFrames = hasSharpWrap ? Math.max(outFrames, seamFrames) : outFrames;
-  if (!settings.reversePlayback && !automationOverlaps && fadeInFrames < 2 && fadeOutFrames < 2 && crossfade < 2) return undefined;
+  if (!settings.reversePlayback && !automationOverlaps && !spectralEdits && fadeInFrames < 2 && fadeOutFrames < 2 && crossfade < 2) return undefined;
 
   // Shape a private copy so fades can repeat on loop wraps and shared source audio stays intact.
   const audio = new AudioBuffer({ length: frameCount, numberOfChannels: channels.length, sampleRate: source.sampleRate });
@@ -39,6 +41,12 @@ export function prepareLoopBuffer(source: AudioBuffer, start: number, end: numbe
     const target = audio.getChannelData(channel);
     target.set(samples.subarray(firstFrame, endFrame));
     if (automationOverlaps && automation) applySectionAutomation(target, source.sampleRate, start, automation);
+    if (spectralEdits) {
+      // STFT rendering is the expensive part; cache per source buffer
+      // + region + edits so play/stop doesn't re-render every time.
+      const rendered = spectralCache(source, channel, start, end, spectralEdits, target);
+      target.set(rendered);
+    }
     // Non-destructive reverse: flip the private copy only. Fades below
     // then taper the playback start/end (source End/Start).
     if (settings.reversePlayback) target.reverse();
@@ -138,4 +146,19 @@ function granularPitchShift(original: Float32Array, sampleRate: number, regionSt
     output[frame] = weights[frame] > 0.001 ? output[frame] / weights[frame] : original[frame];
   }
   return output;
+}
+
+const spectralRenderCache = new WeakMap<AudioBuffer, Map<string, Float32Array>>();
+
+function spectralCache(source: AudioBuffer, channel: number, start: number, end: number,
+  edits: SpectralEdit[], target: Float32Array): Float32Array {
+  let cache = spectralRenderCache.get(source);
+  if (!cache) { cache = new Map(); spectralRenderCache.set(source, cache); }
+  const key = `${channel}|${start}|${end}|${JSON.stringify(edits)}`;
+  const hit = cache.get(key);
+  if (hit && hit.length === target.length) return hit;
+  const rendered = applySpectralEdits(target.slice(), source.sampleRate, start, edits);
+  if (cache.size > 24) cache.clear();
+  cache.set(key, rendered);
+  return rendered;
 }

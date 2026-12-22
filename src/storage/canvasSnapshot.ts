@@ -146,6 +146,7 @@ export function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.sectionAutomation && !node.data.rack && { sectionAutomation: node.data.sectionAutomation }),
     ...(node.data.playheadStart !== undefined && !node.data.rack && { playheadStart: node.data.playheadStart }),
     ...(node.data.reversePlayback && !node.data.rack && { reversePlayback: true }),
+    ...(node.data.spectralEdits?.length && !node.data.rack && { spectralEdits: node.data.spectralEdits }),
     ...(node.data.samplePitch && !node.data.rack && !node.data.pattern && !node.data.sequencer && { samplePitch: node.data.samplePitch }),
     ...(node.data.muted && { muted: true }),
     ...(node.data.solo && { solo: true }),

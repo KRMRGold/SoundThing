@@ -3,6 +3,7 @@ import { normalizePlayheads, type ExtraPlayhead } from "./playheads";
 import { createSamplePitch } from "./samplePitch";
 import { normalizeSampleFades, type SampleFades } from "./playback";
 import type { SectionAutomation } from "./sectionAutomation";
+import type { SpectralEdit } from "./spectralEdit";
 
 export type NoteVoiceOptions = SampleFades & {
   rootNote?: number;
@@ -23,6 +24,7 @@ export type NoteVoiceOptions = SampleFades & {
   gateLength?: number;
   sectionAutomation?: SectionAutomation;
   reversePlayback?: boolean;
+  spectralEdits?: SpectralEdit[];
   // Extra playheads: a note triggers every head too, each retriggered
   // from its phase at note pitch x head speed, own pan/direction.
   playheads?: ExtraPlayhead[];
@@ -121,7 +123,7 @@ export class NoteVoiceBank {
     }
 
     // Reuse the existing seam repair once per bank, never once per note.
-    const repaired = prepareLoopBuffer(audio, sampleStart, sampleEnd, { ...normalizeSampleFades(options), loop, sectionAutomation: options.sectionAutomation, reversePlayback: options.reversePlayback });
+    const repaired = prepareLoopBuffer(audio, sampleStart, sampleEnd, { ...normalizeSampleFades(options), loop, sectionAutomation: options.sectionAutomation, reversePlayback: options.reversePlayback, spectralEdits: options.spectralEdits });
     const offset = repaired?.sourceOffset ?? 0;
     this.playable = repaired?.audio ?? audio;
     this.sourceOffset = offset;
