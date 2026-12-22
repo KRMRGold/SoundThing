@@ -1952,3 +1952,64 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .sound-map-dot { fill: var(--accent); cursor: pointer; }
 .sound-map-folder { fill: none; stroke: var(--muted); stroke-width: .7; }
 .sound-map-selected { stroke: #eee8df; stroke-width: .8; }
+
+/* Section automation lanes under the waveform (option A): time-aligned
+   Level/Pitch envelopes for one movable section, faint preview lines
+   on the waveform itself. */
+.waveform-automation-section {
+  position: absolute; top: 0; bottom: 0; pointer-events: none; z-index: 2;
+  background: color-mix(in srgb, var(--design-accent, #c99a75) 14%, transparent);
+  border-left: 2px solid var(--design-accent, #c99a75);
+  border-right: 2px solid var(--design-accent, #c99a75);
+}
+.waveform-automation-section span {
+  position: absolute; top: 2px; left: 4px; font-size: 9px; letter-spacing: .04em;
+  color: var(--design-text, #edeff2); opacity: .85; text-transform: uppercase;
+}
+.waveform-automation-preview {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 2; opacity: .4;
+}
+.waveform-automation-preview .level { stroke: var(--design-accent, #ffb454); stroke-width: 1.5; }
+.waveform-automation-preview .pitch { stroke: var(--design-modulation, #c4acf0); stroke-width: 1.5; }
+.section-automation {
+  margin-top: 4px; padding: 5px 6px; border: 1px solid var(--design-border, #51453a);
+  background: var(--design-panel, #25211e); color: var(--design-text, #dec4ac);
+}
+.section-automation-head {
+  display: flex; align-items: center; gap: 8px; font-size: 10px; margin-bottom: 4px;
+}
+.section-automation-hint { opacity: .65; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.section-automation-head button {
+  min-height: var(--card-control-height); padding: 2px 6px; border: 1px solid var(--design-border, #51453a);
+  border-radius: 4px; background: transparent; color: inherit; font-size: 10px; cursor: pointer;
+}
+.section-automation-row {
+  display: grid; grid-template-columns: 34px 1fr 74px 44px; align-items: center; gap: 6px;
+}
+.section-automation-row + .section-automation-row { margin-top: 4px; }
+.section-automation-label { font-size: 10px; }
+.section-automation-lane {
+  position: relative; height: 34px; overflow: hidden; cursor: crosshair; touch-action: none;
+  background: var(--design-waveformBackground, #171513);
+  border: 1px solid var(--design-border, #51453a);
+}
+.section-automation-lane svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.section-automation-lane .zero { stroke: var(--design-border, #51453a); stroke-width: 1; }
+.section-automation-lane.level polyline { stroke: var(--design-accent, #ffb454); stroke-width: 1.5; }
+.section-automation-lane.pitch polyline { stroke: var(--design-modulation, #c4acf0); stroke-width: 1.5; }
+.section-automation-band {
+  position: absolute; top: 0; bottom: 0; pointer-events: none;
+  background: color-mix(in srgb, var(--design-accent, #c99a75) 10%, transparent);
+  border-left: 1px solid var(--design-accent, #c99a75);
+  border-right: 1px solid var(--design-accent, #c99a75);
+}
+.section-automation-point {
+  position: absolute; width: 11px; height: 11px; padding: 0; border-radius: 50%;
+  transform: translate(-50%, -50%); cursor: pointer; z-index: 2;
+  border: 1px solid #151515; background: var(--design-text, #edeff2);
+}
+.section-automation-lane.level .section-automation-point { background: var(--design-accent, #ffb454); }
+.section-automation-lane.pitch .section-automation-point { background: var(--design-modulation, #c4acf0); }
+.section-automation-row input[type="range"] { width: 74px; min-width: 0; accent-color: var(--accent); }
+.section-automation-value { font-size: 10px; font-variant-numeric: tabular-nums; }

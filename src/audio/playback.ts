@@ -39,6 +39,8 @@ export function validLoopCrossfade(value: unknown): value is number {
 
 import type { ExtraPlayhead } from "./playheads";
 export type { ExtraPlayhead } from "./playheads";
+import type { SectionAutomation } from "./sectionAutomation";
+export type { SectionAutomation } from "./sectionAutomation";
 
 export type PlaybackSettings = SampleFades & {
   /** Extra playheads (heads 2-4); head 1 is the region above. */
@@ -51,6 +53,8 @@ export type PlaybackSettings = SampleFades & {
   loopStart: number;
   loopEnd: number;
   loopCrossfadeMs?: number;
+  /** Level/pitch automation over one movable section of the source. */
+  sectionAutomation?: SectionAutomation;
 };
 
 export function normalizeSampleFades({ fadeIn, fadeOut, fadeInCurve, fadeOutCurve }: SampleFades): SampleFades {

@@ -1,5 +1,6 @@
 import { prepareLoopBuffer } from "./loopBuffer";
 import { normalizeSampleFades, type SampleFades } from "./playback";
+import type { SectionAutomation } from "./sectionAutomation";
 
 export type NoteVoiceOptions = SampleFades & {
   rootNote?: number;
@@ -18,6 +19,7 @@ export type NoteVoiceOptions = SampleFades & {
   tempoRate?: number;
   // Gate length % of the region; <100 auto-releases into the release stage.
   gateLength?: number;
+  sectionAutomation?: SectionAutomation;
 };
 
 type Voice = {
@@ -87,7 +89,7 @@ export class NoteVoiceBank {
     }
 
     // Reuse the existing seam repair once per bank, never once per note.
-    const repaired = prepareLoopBuffer(audio, sampleStart, sampleEnd, { ...normalizeSampleFades(options), loop });
+    const repaired = prepareLoopBuffer(audio, sampleStart, sampleEnd, { ...normalizeSampleFades(options), loop, sectionAutomation: options.sectionAutomation });
     const offset = repaired?.sourceOffset ?? 0;
     this.playable = repaired?.audio ?? audio;
     this.sourceOffset = offset;

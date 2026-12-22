@@ -1,9 +1,10 @@
 import { fadeGain, fitSampleFades, type FadeCurve, type SampleFades } from "./playback";
+import { normalizeSectionAutomation, sectionAutomationValue, type SectionAutomation } from "./sectionAutomation";
 
 export type LoopBuffer = { audio: AudioBuffer; sourceOffset: number };
 
 export function prepareLoopBuffer(source: AudioBuffer, start: number, end: number,
-  settings: SampleFades & { loop: boolean; loopCrossfadeMs?: number } = { loop: true }): LoopBuffer | undefined {
+  settings: SampleFades & { loop: boolean; loopCrossfadeMs?: number; sectionAutomation?: SectionAutomation } = { loop: true }): LoopBuffer | undefined {
   const firstFrame = Math.round(start * source.sampleRate);
   const endFrame = Math.min(source.length, Math.round(end * source.sampleRate));
   const lastFrame = endFrame - 1;
@@ -15,7 +16,9 @@ export function prepareLoopBuffer(source: AudioBuffer, start: number, end: numbe
     ? Math.min(Math.round(source.sampleRate * 0.003), Math.floor(frameCount / 8)) : 0;
   const crossfade = settings.loop && settings.loopCrossfadeMs
     ? Math.min(Math.round(source.sampleRate * settings.loopCrossfadeMs / 1000), Math.floor(frameCount / 2)) : 0;
-  if (inFrames < 2 && outFrames < 2 && seamFrames < 2 && crossfade < 2) return undefined;
+  const automation = normalizeSectionAutomation(settings.sectionAutomation, source.duration);
+  const automationOverlaps = automation !== undefined && automation.end > start && automation.start < end;
+  if (!automationOverlaps && inFrames < 2 && outFrames < 2 && seamFrames < 2 && crossfade < 2) return undefined;
 
   const channels = Array.from({ length: source.numberOfChannels }, (_, index) => source.getChannelData(index));
   const hasSharpWrap = seamFrames >= 2 && channels.some((samples) => {
@@ -28,13 +31,14 @@ export function prepareLoopBuffer(source: AudioBuffer, start: number, end: numbe
   });
   const fadeInFrames = hasSharpWrap ? Math.max(inFrames, seamFrames) : inFrames;
   const fadeOutFrames = hasSharpWrap ? Math.max(outFrames, seamFrames) : outFrames;
-  if (fadeInFrames < 2 && fadeOutFrames < 2 && crossfade < 2) return undefined;
+  if (!automationOverlaps && fadeInFrames < 2 && fadeOutFrames < 2 && crossfade < 2) return undefined;
 
   // Shape a private copy so fades can repeat on loop wraps and shared source audio stays intact.
   const audio = new AudioBuffer({ length: frameCount, numberOfChannels: channels.length, sampleRate: source.sampleRate });
   channels.forEach((samples, channel) => {
     const target = audio.getChannelData(channel);
     target.set(samples.subarray(firstFrame, endFrame));
+    if (automationOverlaps && automation) applySectionAutomation(target, source.sampleRate, start, automation);
     blendLoopSeam(target, crossfade);
     taper(target, fadeInFrames, 0, 1, inFrames >= 2 ? settings.fadeInCurve : undefined);
     taper(target, fadeOutFrames, frameCount - 1, -1, outFrames >= 2 ? settings.fadeOutCurve : undefined);
@@ -63,4 +67,72 @@ function taper(samples: Float32Array, frames: number, start: number, direction: 
     const gain = fadeGain(frame / (frames - 1), curve);
     samples[start + frame * direction] *= gain;
   }
+}
+
+/**
+ * Bake section automation into the private playback copy: the level
+ * envelope multiplies gain, the pitch envelope granular-shifts pitch
+ * while preserving duration, so loop period, playhead position and
+ * beat alignment are unchanged. A short mask ramp at the section
+ * edges keeps non-zero endpoints from clicking.
+ */
+function applySectionAutomation(target: Float32Array, sampleRate: number, regionStart: number, automation: SectionAutomation) {
+  const sectionStart = Math.max(0, Math.round((automation.start - regionStart) * sampleRate));
+  const sectionEnd = Math.min(target.length, Math.round((automation.end - regionStart) * sampleRate));
+  if (sectionEnd <= sectionStart) return;
+  const original = target.slice();
+  const edgeFrames = Math.min(Math.round(sampleRate * 0.003), Math.floor((sectionEnd - sectionStart) / 2));
+  const mask = (frame: number) => {
+    if (frame < sectionStart || frame >= sectionEnd) return 0;
+    if (edgeFrames < 2) return 1;
+    return Math.min(1, (frame - sectionStart) / edgeFrames, (sectionEnd - frame) / edgeFrames);
+  };
+  const timeAt = (frame: number) => regionStart + frame / sampleRate;
+
+  if (automation.pitch.some((point) => point.value !== 0)) {
+    const shifted = granularPitchShift(original, sampleRate, regionStart, automation, sectionStart, sectionEnd);
+    for (let frame = sectionStart; frame < sectionEnd; frame++) {
+      const blend = mask(frame);
+      target[frame] = original[frame] + (shifted[frame] - original[frame]) * blend;
+    }
+  }
+  if (automation.level.some((point) => point.value !== 0)) {
+    for (let frame = sectionStart; frame < sectionEnd; frame++) {
+      const db = sectionAutomationValue(automation.level, automation, timeAt(frame)) * mask(frame);
+      target[frame] *= 10 ** (db / 20);
+    }
+  }
+}
+
+function granularPitchShift(original: Float32Array, sampleRate: number, regionStart: number,
+  automation: SectionAutomation, sectionStart: number, sectionEnd: number) {
+  const sectionLength = sectionEnd - sectionStart;
+  const grain = Math.max(64, Math.min(2048, sectionLength));
+  const hop = Math.max(16, Math.floor(grain / 2));
+  const output = new Float32Array(original.length);
+  const weights = new Float32Array(original.length);
+  const sampleAt = (frame: number) => {
+    // Wrap reads inside the section so a shifted grain never pulls in
+    // audio from outside the part Alex selected.
+    const wrapped = sectionStart + ((frame - sectionStart) % sectionLength + sectionLength) % sectionLength;
+    const left = Math.floor(wrapped);
+    const fraction = wrapped - left;
+    const right = left + 1 < sectionEnd ? left + 1 : sectionStart;
+    return original[left] + (original[right] - original[left]) * fraction;
+  };
+  for (let center = sectionStart; center < sectionEnd; center += hop) {
+    const semitones = sectionAutomationValue(automation.pitch, automation, regionStart + center / sampleRate);
+    const rate = 2 ** (semitones / 12);
+    for (let index = 0; index < grain; index++) {
+      const frame = center - Math.floor(grain / 2) + index;
+      if (frame < sectionStart || frame >= sectionEnd) continue;
+      const window = 0.5 - 0.5 * Math.cos(2 * Math.PI * index / grain);
+      output[frame] += sampleAt(center + (index - grain / 2) * rate) * window;
+      weights[frame] += window;
+    }
+  }
+  for (let frame = sectionStart; frame < sectionEnd; frame++) {
+    output[frame] = weights[frame] > 0.001 ? output[frame] / weights[frame] : original[frame];
+  }
+  return output;
 }

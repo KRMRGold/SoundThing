@@ -90,6 +90,7 @@ import { largeAudioSize } from "./audio/importSize";
 import { maxCardRate, maxLoopCrossfadeMs, maxPlaybackRate, minCardRate, minPlaybackRate, normalizeSampleFades, type SampleFades } from "./audio/playback";
 import { prepareLoopBuffer } from "./audio/loopBuffer";
 import { defaultPlayhead, maxExtraPlayheads, playheadColors, type ExtraPlayhead } from "./audio/playheads";
+import { reverseSectionAutomation, shiftSectionAutomation } from "./audio/sectionAutomation";
 import { extractLayerDifference, maxOverdubs, renderOverdub, type OverdubMode, type OverdubSource } from "./audio/overdub";
 import { allLoopMidiActions, loopMidiActions, midiTriggerKey, recordMidiActions, type LoopMidiAction, type MidiTrigger } from "./audio/loopMidi";
 import { defaultBlankLoop, type BlankLoopSettings } from "./audio/loopRecordingSettings";
@@ -223,7 +224,7 @@ import { referencedSourceIds, remapRoutingSources, remapSources } from "./storag
 type CanvasEdit = { nodes: SoundThingNode[]; bpm: number };
 
 const playbackFields = ["playbackRate", "volumeDb", "loop", "sampleStart", "sampleEnd", "loopStart", "loopEnd",
-  "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "loopCrossfadeMs", "playheads"] as const;
+  "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "loopCrossfadeMs", "playheads", "sectionAutomation"] as const;
 
 function changedPlayback(current: PlaybackSettings, next: PlaybackSettings): Partial<PlaybackSettings> {
   return Object.fromEntries(playbackFields.filter((key) => current[key] !== next[key]).map((key) => [key, next[key]]));
@@ -518,6 +519,8 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           playheads={data.playheads}
           readPlayheads={readPlayheads}
           onRegionChange={updateRegion}
+          sectionAutomation={data.sectionAutomation}
+          onSectionAutomationChange={(sectionAutomation) => data.onSettingsChange(id, { sectionAutomation })}
           onDrawAudio={(points) => data.onAudioEdit(id, { drawPoints: points })}
           scrubCardId={id}
           beatOrigin={loopTempo && {
@@ -684,7 +687,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           commitOnRelease onChange={value => data.onSettingsChange(id, { loopCrossfadeMs: value < 0 ? undefined : value })} />}
       </div>}
       {!rack && instrument && <InstrumentControls previewOnly={data.previewOnly} target={{ id, sourceId: data.sourceId, instrument, volumeDb: data.volumeDb,
-        sampleStart: data.sampleStart, sampleEnd: data.sampleEnd, fadeIn: data.fadeIn, fadeOut: data.fadeOut, fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve,
+        sampleStart: data.sampleStart, sampleEnd: data.sampleEnd, fadeIn: data.fadeIn, fadeOut: data.fadeOut, fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, sectionAutomation: data.sectionAutomation,
         tempoRate: cardTempoRate(data, masterBpm) }}
         onError={data.onPianoError} onChange={(changes) => data.onInstrumentChange(id, changes)}
         onNoteWire={(note, on) => playNoteWire(id, note, on)}
@@ -1523,7 +1526,7 @@ function Canvas() {
     if (!target.instrument) return undefined;
     const voiceTarget = { id, sourceId: target.sourceId, instrument: target.instrument,
       volumeDb: target.volumeDb, sampleStart: target.sampleStart, sampleEnd: target.sampleEnd,
-      fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve,
+      fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve, sectionAutomation: target.sectionAutomation,
       tempoRate: cardTempoRate(target, masterBpmRef.current) };
     const bank = openInstrumentBank(voiceTarget);
     applyModulatedVoice(bank, voiceTarget);
@@ -1864,7 +1867,7 @@ function Canvas() {
       if (data.rack) return [{ id, sourceId: data.sourceId, sampleEnd: data.sampleEnd, volumeDb: data.volumeDb, rack: data.rack, echo, fx }];
       if (data.instrument) return [{ id, sourceId: data.sourceId, sampleStart: data.sampleStart, sampleEnd: data.sampleEnd,
         volumeDb: data.volumeDb, instrument: data.instrument, fadeIn: data.fadeIn, fadeOut: data.fadeOut,
-        fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, tempoRate: cardTempoRate(data, masterBpm), echo, fx }];
+        fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, sectionAutomation: data.sectionAutomation, tempoRate: cardTempoRate(data, masterBpm), echo, fx }];
       return [];
     });
   }, [receiver, cardContents, masterBpm]);
@@ -2584,7 +2587,7 @@ function Canvas() {
             if (!target.instrument) return undefined;
             const voiceTarget = { id, sourceId: target.sourceId, instrument: target.instrument,
               volumeDb: target.volumeDb, sampleStart: target.sampleStart, sampleEnd: target.sampleEnd,
-              fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve,
+              fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve, sectionAutomation: target.sectionAutomation,
               tempoRate: cardTempoRate(target, masterBpmRef.current) };
             const bank = openInstrumentBank(voiceTarget);
             applyModulatedVoice(bank, voiceTarget);
@@ -4292,7 +4295,7 @@ function Canvas() {
       id: crypto.randomUUID(), type: "soundThing", selected: true,
       position: { x: original.position.x + (original.measured?.width ?? wideCardWidth) + 40, y: original.position.y + 45 },
       data: { ...original.data, ...range, duration: audio.duration, volumeDb: original.data.volumeDb, tempo: undefined, instrument: undefined, samplePitch: undefined,
-        fadeIn: undefined, fadeOut: undefined, fadeInCurve: undefined, fadeOutCurve: undefined, loopCrossfadeMs: undefined,
+        fadeIn: undefined, fadeOut: undefined, fadeInCurve: undefined, fadeOutCurve: undefined, loopCrossfadeMs: undefined, sectionAutomation: undefined,
         parts: undefined, overdubs: undefined, midiBindings: undefined,
         overdubSource: undefined, rack, playing: false, paused: false },
     };
@@ -4600,6 +4603,7 @@ function Canvas() {
         applyAudio(audio, parts, normalizePlaybackSettings({
           ...data, sampleStart: 0, sampleEnd: audio.duration,
           loopStart: Math.max(0, data.loopStart - trimmed.start), loopEnd: Math.min(audio.duration, data.loopEnd - trimmed.start),
+          sectionAutomation: shiftSectionAutomation(data.sectionAutomation, -trimmed.start, audio.duration),
         }, audio.duration), origin === undefined ? undefined : Math.max(0, origin - trimmed.start));
         return;
       }
@@ -4632,7 +4636,9 @@ function Canvas() {
         const origin = data.tempo?.beatOrigin;
         const nextOrigin = origin === undefined ? undefined
           : reverse ? Math.max(0, audio.duration - origin - 1 / original.sampleRate) : origin - range.start;
-        applyAudio(audio, parts, normalizePlaybackSettings({ ...data, ...region }, audio.duration), nextOrigin);
+        applyAudio(audio, parts, normalizePlaybackSettings({ ...data, ...region,
+          sectionAutomation: reverse ? reverseSectionAutomation(data.sectionAutomation, audio.duration)
+            : shiftSectionAutomation(data.sectionAutomation, -range.start, audio.duration) }, audio.duration), nextOrigin);
         return;
       }
 
@@ -4686,6 +4692,10 @@ function Canvas() {
       applyAudio(audio, keepParts ? parts : undefined, normalizePlaybackSettings({
         ...data, sampleStart: selection.start, sampleEnd: selection.end,
         loopStart: loopRange.start, loopEnd: loopRange.end,
+        sectionAutomation: data.sectionAutomation && (() => {
+          const section = rangeAfterGap(data.sectionAutomation.start, data.sectionAutomation.end, gapStart, gap.end, rate);
+          return { ...data.sectionAutomation, start: section.start, end: section.end };
+        })(),
       }, audio.duration), nextOrigin);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not edit the audio.");

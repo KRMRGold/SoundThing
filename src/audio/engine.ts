@@ -11,6 +11,7 @@ import { defaultPadEnvelope } from "./instrumentSettings";
 import { ClickMonitor } from "./metronome";
 import { planLoopStart } from "./tempo";
 import { normalizePlayheads, playheadPositionAt, samePlayheads, type ExtraPlayhead } from "./playheads";
+import { normalizeSectionAutomation, sameSectionAutomation } from "./sectionAutomation";
 
 export type { PlaybackSettings } from "./playback";
 export type { NoteVoiceOptions } from "./noteVoices";
@@ -104,6 +105,7 @@ export function normalizePlaybackSettings(
     loopEnd,
     ...(validLoopCrossfade(settings.loopCrossfadeMs) && { loopCrossfadeMs: settings.loopCrossfadeMs }),
     ...(normalizePlayheads(settings.playheads) && { playheads: normalizePlayheads(settings.playheads) }),
+    ...(normalizeSectionAutomation(settings.sectionAutomation, duration) && { sectionAutomation: normalizeSectionAutomation(settings.sectionAutomation, duration) }),
     ...normalizeSampleFades(settings),
   };
 }
@@ -905,7 +907,8 @@ export function fadeOutSoundThing(soundThingId: string, seconds: number): void {
 }
 
 function playbackAudioChanged(previous: SyncedLoop["region"], next: SyncedLoop["region"]) {
-  return previous.sampleStart !== next.sampleStart || previous.sampleEnd !== next.sampleEnd
+  return !sameSectionAutomation(previous.sectionAutomation, next.sectionAutomation)
+    || previous.sampleStart !== next.sampleStart || previous.sampleEnd !== next.sampleEnd
     || previous.fadeIn !== next.fadeIn || previous.fadeOut !== next.fadeOut
     || previous.fadeInCurve !== next.fadeInCurve || previous.fadeOutCurve !== next.fadeOutCurve
     || previous.loopCrossfadeMs !== next.loopCrossfadeMs;

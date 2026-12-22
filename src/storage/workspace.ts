@@ -21,6 +21,7 @@ import { normalizeCreationState, type CreationState } from "../audio/creationSta
 import { normalizeImageSound, type ImageSoundSettings } from "../audio/imageSound";
 import { normalizeDevice, type DeviceSettings } from "../audio/device";
 import { parsePortableTheme, type PortableTheme } from "../themes";
+import { normalizeSectionAutomation, type SectionAutomation } from "../audio/sectionAutomation";
 
 const DATABASE_NAME = "soundthing-workspace";
 const DATABASE_VERSION = 1;
@@ -53,6 +54,7 @@ export type StoredSoundThing = SampleFades & CardPresentation & CardMix & {
   loopStart: number;
   loopEnd: number;
   loopCrossfadeMs?: number;
+  sectionAutomation?: SectionAutomation;
   playheads?: ExtraPlayhead[];
   mode?: "sample" | "instrument" | "sound" | "drumRack" | "empty" | "pattern" | "sequencer" | "device";
   device?: DeviceSettings;
@@ -111,7 +113,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
   const sampleEnd = Math.min(Math.max(Number.isFinite(value.sampleEnd) ? value.sampleEnd : duration, sampleStart + minimumRegion), duration);
   const loopStart = Math.min(Math.max(Number.isFinite(value.loopStart) ? value.loopStart : sampleStart, sampleStart), sampleEnd - minimumRegion);
   const loopEnd = Math.min(Math.max(Number.isFinite(value.loopEnd) ? value.loopEnd : sampleEnd, loopStart + minimumRegion), sampleEnd);
-  const { crossfader, morph, stretch, playheads, rack, parts, overdubs, overdubSource, overdubMode, midiBindings, loopRecording, pattern, sequencer, creation, imageSound, device, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
+  const { crossfader, morph, stretch, playheads, sectionAutomation, rack, parts, overdubs, overdubSource, overdubMode, midiBindings, loopRecording, pattern, sequencer, creation, imageSound, device, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
   const blank = value.mode === "empty";
   const patternCard = value.mode === "pattern";
   const sequencerCard = value.mode === "sequencer";
@@ -142,7 +144,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     || (isOverdubSource(overdubSource) && overdubSource !== "otherCards")
     || (isOverdubMode(overdubMode) && overdubMode !== "add")
     || (isLoopMidiBindings(midiBindings, loopMidiActions) && Object.keys(midiBindings).length)
-    || validLoopCrossfade(value.loopCrossfadeMs));
+    || validLoopCrossfade(value.loopCrossfadeMs) || normalizeSectionAutomation(sectionAutomation, duration));
   const storedMode = !sound ? value.mode
     : instrumentIsDefault ? (value.mode === "sample" ? "sample" as const : undefined)
     : hasSampleOnlyState ? "sound" as const : "instrument" as const;
@@ -171,6 +173,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     loopEnd,
     loopCrossfadeMs: sample && validLoopCrossfade(value.loopCrossfadeMs) ? value.loopCrossfadeMs : undefined,
     ...(sample && normalizePlayheads(playheads) && { playheads: normalizePlayheads(playheads) }),
+    ...(sample && normalizeSectionAutomation(sectionAutomation, duration) && { sectionAutomation: normalizeSectionAutomation(sectionAutomation, duration) }),
     ...(sample && normalizeSampleFades({ fadeIn, fadeOut, fadeInCurve, fadeOutCurve })),
     mode: storedMode,
     instrument,

@@ -139,6 +139,7 @@ export function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.morph && { morph: node.data.morph }),
     ...(node.data.stretch && { stretch: true }),
     ...(node.data.playheads?.length && { playheads: node.data.playheads }),
+    ...(node.data.sectionAutomation && !node.data.rack && { sectionAutomation: node.data.sectionAutomation }),
     ...(node.data.samplePitch && !node.data.rack && !node.data.pattern && !node.data.sequencer && { samplePitch: node.data.samplePitch }),
     ...(node.data.muted && { muted: true }),
     ...(node.data.solo && { solo: true }),

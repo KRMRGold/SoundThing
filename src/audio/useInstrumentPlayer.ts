@@ -5,6 +5,7 @@ import { instrumentRanges, type InstrumentSettings } from "./instrumentSettings"
 import type { MidiNote } from "./midiMessages";
 import { instrumentKeys, pitchBendRange, updateNoteInput } from "./noteInputFeedback";
 import type { SampleFades } from "./playback";
+import { sameSectionAutomation, type SectionAutomation } from "./sectionAutomation";
 import { modulationTargetKey } from "./modulation";
 import { readModulationFeedback } from "./modulationEngine";
 import type { NoteEchoSpec } from "./noteEcho";
@@ -27,6 +28,7 @@ export type InstrumentTarget = SampleFades & EchoTarget & {
   instrument: InstrumentSettings;
   // Effective card BPM ratio (manual rate, or master/original under SYNC).
   tempoRate?: number;
+  sectionAutomation?: SectionAutomation;
 };
 
 // Undefined slots (WASD, reserved for panning) map to "" — never a code.
@@ -40,6 +42,7 @@ export function canRetuneInstrument(previous: InstrumentTarget | DrumTarget | nu
     && previous.sampleStart === next.sampleStart && previous.sampleEnd === next.sampleEnd
     && previous.fadeIn === next.fadeIn && previous.fadeOut === next.fadeOut
     && previous.fadeInCurve === next.fadeInCurve && previous.fadeOutCurve === next.fadeOutCurve
+    && sameSectionAutomation(previous.sectionAutomation, next.sectionAutomation)
     && instrumentVoiceFields.every((key) => previous.instrument[key] === next.instrument[key]));
 }
 
@@ -63,9 +66,9 @@ export function applyModulatedVoice(bank: Bank, target: InstrumentTarget) {
   });
 }
 
-export function openInstrumentBank({ id, sourceId, instrument, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb, tempoRate }: InstrumentTarget) {
+export function openInstrumentBank({ id, sourceId, instrument, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb, tempoRate, sectionAutomation }: InstrumentTarget) {
   return createInstrumentVoiceBank(id, sourceId, {
-    ...instrument, loop: instrument.hold === "loop", fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb, tempoRate,
+    ...instrument, loop: instrument.hold === "loop", fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb, tempoRate, sectionAutomation,
   });
 }
 

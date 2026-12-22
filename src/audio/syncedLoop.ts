@@ -2,7 +2,7 @@ import { prepareLoopBuffer, type LoopBuffer } from "./loopBuffer";
 import type { PlaybackSettings } from "./playback";
 import { beatOffset, resolveBeatOrigin, type SampleTempo, type TempoClock } from "./tempo";
 
-type Region = Pick<PlaybackSettings, "sampleStart" | "sampleEnd" | "volumeDb" | "fadeIn" | "fadeOut" | "fadeInCurve" | "fadeOutCurve" | "loopCrossfadeMs">;
+type Region = Pick<PlaybackSettings, "sampleStart" | "sampleEnd" | "volumeDb" | "fadeIn" | "fadeOut" | "fadeInCurve" | "fadeOutCurve" | "loopCrossfadeMs" | "sectionAutomation">;
 
 export class SyncedLoop {
   readonly output: GainNode;

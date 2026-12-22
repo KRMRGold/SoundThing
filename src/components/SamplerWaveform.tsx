@@ -9,6 +9,11 @@ import { createScrubber } from "../audio/scrub";
 import { drawWaveform, observeWaveformAppearance, type WaveformEnvelope } from "../audio/waveform";
 import { watchVisual } from "../visualScheduler";
 import { fadeCurves, fadeGain, fitSampleFades, type FadeCurve, type SampleFades } from "../audio/playback";
+import {
+  defaultSectionAutomation, moveSectionAutomation, normalizeSectionAutomation, resizeSectionAutomation,
+  sectionLevelRange, sectionPitchRange, setSectionAutomationPoint,
+  type SectionAutomation, type SectionAutomationPoint,
+} from "../audio/sectionAutomation";
 
 type Region = { sampleStart: number; sampleEnd: number };
 type View = { start: number; length: number };
@@ -53,6 +58,8 @@ type SamplerWaveformProps = {
   playheads?: readonly { start: number; end: number }[];
   readPlayheads?: () => number[];
   onRegionChange: (region: Region) => void;
+  sectionAutomation?: SectionAutomation;
+  onSectionAutomationChange?: (automation: SectionAutomation | undefined) => void;
   onDrawAudio?: (points: { time: number; value: number }[]) => void;
   /** Card whose input scrub audio plays through; enables tape scrubbing. */
   scrubCardId?: string;
@@ -94,6 +101,8 @@ export default function SamplerWaveform({
   playheads,
   readPlayheads,
   onRegionChange,
+  sectionAutomation,
+  onSectionAutomationChange,
   onDrawAudio,
   scrubCardId,
   onDragRegion,
@@ -128,6 +137,32 @@ export default function SamplerWaveform({
   const scrubDrag = useRef<{ pointer: number; lastPos: number; lastTime: number; velocity: number } | null>(null);
   const scrubber = useRef<ReturnType<typeof createScrubber> | null>(null);
   useEffect(() => () => { scrubber.current?.dispose(); scrubber.current = null; }, []);
+  const [automationOpen, setAutomationOpen] = useState(false);
+  const [automationDraft, setAutomationDraft] = useState<SectionAutomation | null>(null);
+  const automationDrag = useRef<{
+    kind: "move" | "start" | "end" | "create" | "level" | "pitch";
+    pointer: number; anchor: number; original: SectionAutomation;
+  } | null>(null);
+  const automation = automationDraft ?? sectionAutomation
+    ?? defaultSectionAutomation(sampleStart, sampleEnd, duration);
+  // Follow external changes (undo/redo, audio edits) without losing a
+  // flat section's position: commits record what they stored, and only
+  // a prop that differs from that is treated as external.
+  const committedAutomation = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const stored = JSON.stringify(sectionAutomation ?? null);
+    if (committedAutomation.current === undefined) { committedAutomation.current = stored; return; }
+    if (stored !== committedAutomation.current && !automationDrag.current) {
+      committedAutomation.current = stored;
+      setAutomationDraft(sectionAutomation ?? null);
+    }
+  }, [sectionAutomation]);
+  const commitAutomation = (next: SectionAutomation) => {
+    setAutomationDraft(next);
+    const normalized = normalizeSectionAutomation(next, duration);
+    committedAutomation.current = JSON.stringify(normalized ?? null);
+    onSectionAutomationChange?.(normalized);
+  };
   const region = draft ?? {
     sampleStart: sliceDraft && sliceDraft.index === slices?.active ? sliceDraft.time : sampleStart,
     sampleEnd,
@@ -368,6 +403,60 @@ export default function SamplerWaveform({
     setScrubPos(null);
   }
 
+
+  // Section automation: while the lanes are open, dragging on the
+  // waveform moves/resizes/creates the automation section instead of
+  // changing the playback region. Points travel with the section.
+  function beginAutomationDrag(event: PointerEvent<HTMLDivElement>) {
+    if (!automationOpen || !onSectionAutomationChange || slices || readOnly || duration <= 0) return false;
+    if ((event.target as Element).closest("button")) return false;
+    const time = positionAt(event.clientX);
+    const edge = viewLength * 0.025;
+    const kind = Math.abs(time - automation.start) <= edge ? "start"
+      : Math.abs(time - automation.end) <= edge ? "end"
+      : time > automation.start && time < automation.end ? "move" : "create";
+    automationDrag.current = { kind, pointer: event.pointerId, anchor: time, original: automation };
+    if (kind === "create") {
+      setAutomationDraft({ ...automation, start: time, end: Math.min(duration, time + Math.min(0.01, duration)) });
+    }
+    waveformRef.current?.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  }
+  function automationAt(event: PointerEvent<HTMLElement>): SectionAutomation | null {
+    const dragState = automationDrag.current;
+    if (!dragState) return null;
+    const { kind, anchor, original } = dragState;
+    if (kind === "level" || kind === "pitch") return null;
+    const time = positionAt(event.clientX);
+    if (kind === "move") return moveSectionAutomation(original, original.start + time - anchor, duration);
+    if (kind === "start" || kind === "end") return resizeSectionAutomation(original, kind, time, duration);
+    const start = Math.min(anchor, time);
+    const end = Math.max(anchor, time, start + Math.min(0.01, duration));
+    return { ...original, start, end: Math.min(duration, end) };
+  }
+  function laneAutomationAt(event: PointerEvent<HTMLElement>, kind: "level" | "pitch"): SectionAutomation {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const time = positionAt(event.clientX);
+    const x = Math.max(0, Math.min(1, (time - automation.start) / (automation.end - automation.start)));
+    const range = kind === "level" ? sectionLevelRange : sectionPitchRange;
+    const ratio = bounds.height ? Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height)) : 0.5;
+    const raw = range.max - ratio * (range.max - range.min);
+    const value = kind === "pitch" ? Math.round(raw) : Math.round(raw * 2) / 2;
+    return { ...automation, [kind]: setSectionAutomationPoint(automation[kind], x, value, range) };
+  }
+  function beginLaneDrag(event: PointerEvent<HTMLDivElement>, kind: "level" | "pitch") {
+    if (event.button !== 0 || readOnly) return;
+    const time = positionAt(event.clientX);
+    if (time < automation.start || time > automation.end) return;
+    automationDrag.current = { kind, pointer: event.pointerId, anchor: time, original: automation };
+    setAutomationDraft(laneAutomationAt(event, kind));
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
   function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
     if (beatDrag.current || fadeDrag.current) return;
     if (event.button === 1) {
@@ -386,6 +475,7 @@ export default function SamplerWaveform({
     if ((event.target as Element).closest(".waveform-region-grip")) return;
     const target = (event.target as HTMLElement).closest<HTMLElement>("[data-edge]");
     if (scrubMode && !target && beginScrub(event)) return;
+    if (beginAutomationDrag(event)) return;
     if (readOnly) return;
     if (slices && target?.dataset.edge === "start" && slices.active >= 0) {
       const range = slices.ranges.find((entry) => entry.index === slices.active);
@@ -418,6 +508,12 @@ export default function SamplerWaveform({
   }
 
   function handlePointerMove(event: PointerEvent<HTMLDivElement>) {
+    if (automationDrag.current?.pointer === event.pointerId
+      && automationDrag.current.kind !== "level" && automationDrag.current.kind !== "pitch") {
+      const next = automationAt(event);
+      if (next) setAutomationDraft(next);
+      return;
+    }
     if (scrubDrag.current?.pointer === event.pointerId) { scrubAt(event); return; }
     const drawing = drawDrag.current;
     if (drawing?.pointer === event.pointerId) {
@@ -453,6 +549,13 @@ export default function SamplerWaveform({
   }
 
   function finishPointer(event: PointerEvent<HTMLDivElement>) {
+    if (automationDrag.current?.pointer === event.pointerId
+      && automationDrag.current.kind !== "level" && automationDrag.current.kind !== "pitch") {
+      const next = automationAt(event);
+      automationDrag.current = null;
+      if (next) commitAutomation(next);
+      return;
+    }
     if (scrubDrag.current?.pointer === event.pointerId) { scrubAt(event); endScrub(); return; }
     const drawing = drawDrag.current;
     if (drawing?.pointer === event.pointerId) {
@@ -499,6 +602,7 @@ export default function SamplerWaveform({
   }
 
   function cancelPointer() {
+    automationDrag.current = null;
     endScrub();
     drawDrag.current = null;
     setDrawDraft(null);
@@ -758,6 +862,28 @@ export default function SamplerWaveform({
             style={{ left: `${startPercent}%`, width: `${Math.max(0, endPercent - startPercent)}%` }} />
           <div className="waveform-outside right" style={{ left: `${endPercent}%` }} />
         </>}
+
+        {automationOpen && onSectionAutomationChange && !slices && (() => {
+          const left = Math.max(0, percent(automation.start));
+          const right = Math.min(100, percent(automation.end));
+          if (right <= left) return null;
+          const preview = (points: SectionAutomationPoint[], range: { min: number; max: number }) =>
+            points.map((point) => {
+              const time = automation.start + point.x * (automation.end - automation.start);
+              const y = 100 - (point.value - range.min) / (range.max - range.min) * 100;
+              return `${percent(time)},${y}`;
+            }).join(" ");
+          return <>
+            <div className="waveform-automation-section" aria-hidden="true" data-automation-section
+              style={{ left: `${left}%`, width: `${right - left}%` }}>
+              <span>Section</span>
+            </div>
+            <svg className="waveform-automation-preview" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <polyline className="level" points={preview(automation.level, sectionLevelRange)} fill="none" vectorEffect="non-scaling-stroke" />
+              <polyline className="pitch" points={preview(automation.pitch, sectionPitchRange)} fill="none" vectorEffect="non-scaling-stroke" />
+            </svg>
+          </>;
+        })()}
         {activity.map(({ index, sampleStart, sampleEnd }) => {
           const left = Math.max(0, percent(sampleStart));
           const right = Math.min(100, percent(sampleEnd));
@@ -850,6 +976,88 @@ export default function SamplerWaveform({
         </span>}
         {fadeContexts.flatMap((ctx) => [curveHandle(ctx, "fadeIn"), curveHandle(ctx, "fadeOut")])}
       </div>
+
+      {automationOpen && onSectionAutomationChange && !slices && (
+        <div className="section-automation nodrag nopan nowheel" role="group" aria-label="Section automation">
+          <div className="section-automation-head">
+            <span>Section {timeLabel(automation.start)}–{timeLabel(automation.end)}</span>
+            <span className="section-automation-hint">Drag section on waveform to move · edges resize · click lanes for points</span>
+            <button type="button" onClick={() => {
+              setAutomationDraft(defaultSectionAutomation(sampleStart, sampleEnd, duration));
+              committedAutomation.current = "null";
+              onSectionAutomationChange(undefined);
+            }}>Clear</button>
+          </div>
+          {(["level", "pitch"] as const).map((kind) => {
+            const range = kind === "level" ? sectionLevelRange : sectionPitchRange;
+            const points = automation[kind];
+            const flat = points.every((point) => point.value === points[0].value) ? points[0].value : undefined;
+            const label = kind === "level" ? "Level" : "Pitch";
+            const unit = kind === "level" ? "dB" : "st";
+            const line = points.map((point) => {
+              const time = automation.start + point.x * (automation.end - automation.start);
+              const y = 100 - (point.value - range.min) / (range.max - range.min) * 100;
+              return `${percent(time)},${y}`;
+            }).join(" ");
+            const zeroY = 100 - (0 - range.min) / (range.max - range.min) * 100;
+            return <div key={kind} className="section-automation-row">
+              <span className="section-automation-label">{label}</span>
+              <div className={`section-automation-lane ${kind}`} role="group"
+                aria-label={`${label} automation lane`}
+                title={`${label}: click or drag inside the section to set points`}
+                onPointerDown={(event) => beginLaneDrag(event, kind)}
+                onPointerMove={(event) => {
+                  if (automationDrag.current?.pointer === event.pointerId && automationDrag.current.kind === kind) {
+                    setAutomationDraft(laneAutomationAt(event, kind));
+                  }
+                }}
+                onPointerUp={(event) => {
+                  if (automationDrag.current?.pointer !== event.pointerId) return;
+                  automationDrag.current = null;
+                  commitAutomation(laneAutomationAt(event, kind));
+                }}
+                onPointerCancel={() => { automationDrag.current = null; }}>
+                <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+                  <line className="zero" x1="0" x2="100" y1={zeroY} y2={zeroY} vectorEffect="non-scaling-stroke" />
+                  <polyline points={line} fill="none" vectorEffect="non-scaling-stroke" />
+                </svg>
+                <div className="section-automation-band" aria-hidden="true"
+                  style={{ left: `${Math.max(0, percent(automation.start))}%`,
+                    width: `${Math.max(0, Math.min(100, percent(automation.end)) - Math.max(0, percent(automation.start)))}%` }} />
+                {points.map((point, index) => {
+                  const time = automation.start + point.x * (automation.end - automation.start);
+                  const top = 100 - (point.value - range.min) / (range.max - range.min) * 100;
+                  return <button key={index} type="button" className="section-automation-point"
+                    aria-label={`${label} point ${index + 1}: ${point.value} ${unit}`}
+                    title={`${label} ${point.value} ${unit} · Arrow keys adjust${index > 0 && index < points.length - 1 ? " · Delete removes" : ""}`}
+                    style={{ left: `${percent(time)}%`, top: `${top}%` }}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onKeyDown={(event) => {
+                      const step = kind === "pitch" ? 1 : 0.5;
+                      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                        event.preventDefault(); event.stopPropagation();
+                        const value = Math.max(range.min, Math.min(range.max,
+                          point.value + (event.key === "ArrowUp" ? step : -step)));
+                        commitAutomation({ ...automation, [kind]: points.map((entry, i) =>
+                          i === index ? { ...entry, value } : entry) });
+                      } else if ((event.key === "Delete" || event.key === "Backspace")
+                        && index > 0 && index < points.length - 1) {
+                        event.preventDefault(); event.stopPropagation();
+                        commitAutomation({ ...automation, [kind]: points.filter((_, i) => i !== index) });
+                      }
+                    }} />;
+                })}
+              </div>
+              <input type="range" aria-label={`Section ${label.toLowerCase()}`}
+                min={range.min} max={range.max} step={kind === "pitch" ? 1 : 0.5}
+                value={flat ?? 0} title={`Set the whole section ${label.toLowerCase()} flat`}
+                onChange={(event) => commitAutomation({ ...automation,
+                  [kind]: [{ x: 0, value: event.target.valueAsNumber }, { x: 1, value: event.target.valueAsNumber }] })} />
+              <span className="section-automation-value">{flat === undefined ? "curve" : `${flat > 0 ? "+" : ""}${flat} ${unit}`}</span>
+            </div>;
+          })}
+        </div>
+      )}
       <div className="waveform-ruler" aria-label="Visible waveform time range">
         <span>{timeLabel(viewStart)}</span>
         {zoomed && (
@@ -878,6 +1086,14 @@ export default function SamplerWaveform({
       </div>
       <div className="waveform-tools" role="group" aria-label="Waveform view">
         {viewSwitch && <button type="button" className="waveform-switch" onClick={viewSwitch.onClick}>{viewSwitch.label}</button>}
+        {onSectionAutomationChange && !slices && <button type="button" aria-pressed={automationOpen} disabled={!audio || readOnly}
+          title="Section automation: Level and Pitch lanes for one movable section of the waveform"
+          onClick={() => {
+            setAutomationOpen((value) => !value);
+            if (!automationDraft && !sectionAutomation) {
+              setAutomationDraft(defaultSectionAutomation(sampleStart, sampleEnd, duration));
+            }
+          }}>Automation</button>}
         {scrubCardId && <button type="button" aria-pressed={scrubMode} disabled={!audio}
           title="Scrub: drag across the waveform to hear it like tape, forwards or backwards"
           onClick={() => setScrubMode((value) => !value)}>Scrub</button>}
