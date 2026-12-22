@@ -41,7 +41,7 @@ function PatternNumberInput({ label, value, min, max, step, onCommit }: {
     onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />;
 }
 
-export default function PatternCard({ id, name, settings, playing, currentCells, currentCycles, progress, bpm, onChange, onPlay, onStop, onDuplicate, onDjNudge, onDjBend }: {
+export default function PatternCard({ id, name, settings, playing, currentCells, currentCycles, progress, bpm, cueState, onCueExit, onChange, onPlay, onStop, onDuplicate, onDjNudge, onDjBend }: {
   id: string;
   name: string;
   settings: PatternSettings;
@@ -51,6 +51,8 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
   currentCells?: readonly (number | undefined)[];
   currentCycles?: readonly number[];
   bpm: number;
+  cueState?: "waiting" | "exiting";
+  onCueExit?: () => void;
   onChange: (settings: PatternSettings) => void;
   onPlay: (startCell?: number) => void;
   onStop: () => void;
@@ -171,6 +173,13 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
           disabled={!settings.columns.length && !playing} onClick={() => playing ? onStop() : onPlay()}>
           {playing ? "Stop" : "Play"}
         </button>
+        {playing && settings.cue && (
+          <button type="button" className="transport-button" aria-pressed={cueState === "exiting"}
+            title={cueState === "exiting"
+              ? "Leaving the section at its end — click to cancel and keep looping"
+              : "Loop this section until you press Exit cue, then play past it and stop"}
+            onClick={onCueExit}>{cueState === "exiting" ? "Exiting…" : "Exit cue"}</button>
+        )}
         <label className="pattern-bpm">BPM
           <BpmInput label="Chain BPM" value={patternBpm(settings, bpm)}
             onChange={(next) => { if (next !== undefined) onChange({ ...settings, bpm: next, sync: false }); }} />
@@ -235,6 +244,9 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
           <button type="button" className="card-action" aria-pressed={settings.loop !== false}
             title="Loop the Chain, or play once and stop"
             onClick={() => onChange({ ...settings, loop: settings.loop === false ? undefined : false })}>Loop</button>
+          <button type="button" className="card-action" aria-pressed={Boolean(settings.cue)}
+            title="Wait for cue: loop the Start-End section until Exit cue, then play past it and stop"
+            onClick={() => onChange({ ...settings, cue: settings.cue ? undefined : true })}>Wait cue</button>
           <button type="button" className="card-action" title="Roll a new Chance seed"
             onClick={() => onChange({ ...settings, seed: 1 + Math.floor(Math.random() * 999) })}>New seed</button>
         </div>
@@ -340,6 +352,7 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                       </span>
                       {(cell.chance !== undefined || cell.every !== undefined || cell.gate !== undefined
                         || cell.regionStart !== undefined || settings.playheadStep === cellIndex
+                        || cell.lockPitch !== undefined || cell.lockLevel !== undefined || cell.lockPan !== undefined
                         || (playing && cell.every !== undefined)) &&
                         <span className="pattern-cell-badges">
                           {settings.playheadStep === cellIndex && <span>▶ start</span>}
@@ -348,6 +361,9 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                           {cell.every !== undefined && <span>1:{cell.every}</span>}
                           {playing && cell.every !== undefined && <span>pass {currentCycles?.[columnIndex] ?? 1}</span>}
                           {cell.gate !== undefined && <span>gate {cell.gate}%</span>}
+                          {cell.lockPitch !== undefined && <span>{cell.lockPitch > 0 ? "+" : ""}{cell.lockPitch}st</span>}
+                          {cell.lockLevel !== undefined && <span>{cell.lockLevel > 0 ? "+" : ""}{cell.lockLevel}dB</span>}
+                          {cell.lockPan !== undefined && <span>pan {cell.lockPan > 0 ? `R${cell.lockPan}` : `L${-cell.lockPan}`}</span>}
                         </span>}
                       <span className="pattern-cell-controls">
                         <button type="button" className="card-action pattern-cell-launch"
@@ -441,6 +457,18 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
             <CardKnob label="Region end" min={5} max={100} step={5} resetValue={100} value={cell.regionEnd ?? 100}
               display={(v) => `${v}%`} title="Slice of the card this step plays, to"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "regionEnd", v))} />
+            <CardKnob label="Lock pitch" min={-24} max={24} step={1} resetValue={0} value={cell.lockPitch ?? 0}
+              display={(v) => v === 0 ? "off" : `${v > 0 ? "+" : ""}${v} st`}
+              title="P-lock: pitch offset only while this step sounds, then restored"
+              onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "lockPitch", v))} />
+            <CardKnob label="Lock level" min={-24} max={12} step={1} resetValue={0} value={cell.lockLevel ?? 0}
+              display={(v) => v === 0 ? "off" : `${v > 0 ? "+" : ""}${v} dB`}
+              title="P-lock: level offset only while this step sounds, then restored"
+              onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "lockLevel", v))} />
+            <CardKnob label="Lock pan" min={-100} max={100} step={5} resetValue={0} value={cell.lockPan ?? 0}
+              display={(v) => v === 0 ? "off" : v > 0 ? `R${v}` : `L${-v}`}
+              title="P-lock: pan offset only while this step sounds, then restored"
+              onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "lockPan", v))} />
           </div>
           <div className="pattern-region-presets">
             {([["Whole", 0, 100], ["½ A", 0, 50], ["½ B", 50, 100], ["¼ A", 0, 25], ["¼ D", 75, 100]] as const).map(([label, lo, hi]) => (

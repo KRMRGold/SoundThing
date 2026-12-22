@@ -710,6 +710,9 @@ class CardMixer {
   // Send-gate owners: route key -> owner -> open(1)/closed(0). The
   // route is open only when every owner leaves it open.
   private readonly routeGates = new Map<string, Map<string, number>>();
+  // Chain p-locks: cardId -> owner -> offsets. Latest owner wins;
+  // clearing an owner restores the card's own pitch/pan/level.
+  private readonly parameterLocks = new Map<string, Map<string, { pitch?: number; level?: number; pan?: number }>>();
   private readonly levelTaps = new Map<string, { analyser: AnalyserNode; samples: Float32Array }>();
 
   private routeGateLevel(sourceId: string, destination: string) {
@@ -743,6 +746,51 @@ class CardMixer {
       const [sourceId, destination] = JSON.parse(key) as [string, string];
       this.setRouteGate(owner, sourceId, destination, null);
     }
+  }
+
+  /** Apply/release one Chain step's p-lock offsets on a card. */
+  setParameterLock(owner: string, cardId: string,
+    lock: { pitch?: number; level?: number; pan?: number } | null) {
+    let owners = this.parameterLocks.get(cardId);
+    if (lock === null) {
+      owners?.delete(owner);
+      if (owners && !owners.size) this.parameterLocks.delete(cardId);
+    } else {
+      owners ??= new Map();
+      owners.delete(owner);
+      owners.set(owner, lock);
+      this.parameterLocks.set(cardId, owners);
+    }
+    this.applyParameterLock(cardId);
+  }
+
+  clearParameterLocks(ownerPrefix: string) {
+    for (const [cardId, owners] of [...this.parameterLocks]) {
+      let changed = false;
+      for (const owner of [...owners.keys()]) {
+        if (owner.startsWith(ownerPrefix)) { owners.delete(owner); changed = true; }
+      }
+      if (!owners.size) this.parameterLocks.delete(cardId);
+      if (changed) this.applyParameterLock(cardId);
+    }
+  }
+
+  private activeLock(cardId: string) {
+    const owners = this.parameterLocks.get(cardId);
+    return owners?.size ? [...owners.values()][owners.size - 1] : undefined;
+  }
+
+  private applyParameterLock(cardId: string) {
+    const channel = this.channels.get(cardId);
+    if (!channel) return;
+    const mix = this.mix.get(cardId);
+    const lock = this.activeLock(cardId);
+    this.setSamplePitch(channel, (mix?.samplePitch ?? 0) + (lock?.pitch ?? 0));
+    channel.pan.pan.setTargetAtTime(
+      Math.max(-1, Math.min(1, (mix?.pan ?? 0) + (lock?.pan ?? 0) / 100)),
+      this.context.currentTime, 0.01);
+    channel.level.gain.setTargetAtTime(10 ** ((lock?.level ?? 0) / 20),
+      this.context.currentTime, 0.01);
   }
 
   /** Live RMS level of a sound card's send (event level triggers). */
@@ -895,11 +943,12 @@ class CardMixer {
     channel.pan.channelCountMode = "explicit";
     channel.input.connect(channel.level).connect(channel.pan).connect(channel.gate).connect(channel.send);
     const mix = this.mix.get(id);
-    this.setSamplePitch(channel, mix?.samplePitch ?? 0);
+    this.setSamplePitch(channel, (mix?.samplePitch ?? 0) + (this.activeLock(id)?.pitch ?? 0));
     if (mix?.width !== undefined && mix.width !== defaultStereoWidth) {
       channel.width = connectStereoWidth(this.context, channel.level, channel.pan, mix.width);
     }
-    channel.pan.pan.value = mix?.pan ?? 0;
+    channel.pan.pan.value = Math.max(-1, Math.min(1, (mix?.pan ?? 0) + (this.activeLock(id)?.pan ?? 0) / 100));
+    channel.level.gain.value = 10 ** ((this.activeLock(id)?.level ?? 0) / 20);
     channel.gate.gain.value = this.gateLevel(id);
     for (const [capture, includes] of this.captures) {
       if (includes(id)) channel.level.connect(capture);
@@ -1066,13 +1115,18 @@ class CardMixer {
       if (!channel) continue;
       const value = mix.get(id);
       this.correctRate(channel, value?.stretchSemitones ?? 0);
-      this.setSamplePitch(channel, value?.samplePitch ?? 0);
+      const lock = this.activeLock(id);
+      this.setSamplePitch(channel, (value?.samplePitch ?? 0) + (lock?.pitch ?? 0));
       const width = value?.width ?? defaultStereoWidth;
       if (width !== (previousMix.get(id)?.width ?? defaultStereoWidth)) {
         if (channel.width) channel.width.adjust(width);
         else if (width !== defaultStereoWidth) channel.width = connectStereoWidth(this.context, channel.level, channel.pan, width);
       }
-      channel.pan.pan.setTargetAtTime(value?.pan ?? 0, this.context.currentTime, 0.01);
+      channel.pan.pan.setTargetAtTime(
+        Math.max(-1, Math.min(1, (value?.pan ?? 0) + (lock?.pan ?? 0) / 100)),
+        this.context.currentTime, 0.01);
+      channel.level.gain.setTargetAtTime(10 ** ((lock?.level ?? 0) / 20),
+        this.context.currentTime, 0.01);
       channel.gate.gain.setTargetAtTime(this.gateLevel(id), this.context.currentTime, 0.01);
     }
     this.masterSends = new Set(masterSends);
@@ -1270,4 +1324,12 @@ export function clearRouteSendGates(owner: string) {
 }
 export function readCardLevel(id: string) {
   return mixers.get(Tone.getContext().rawContext as BaseAudioContext)?.readSourceLevel(id) ?? 0;
+}
+
+export function setCardParameterLock(owner: string, cardId: string,
+  lock: { pitch?: number; level?: number; pan?: number } | null) {
+  mixers.get(Tone.getContext().rawContext as BaseAudioContext)?.setParameterLock(owner, cardId, lock);
+}
+export function clearCardParameterLocks(ownerPrefix: string) {
+  mixers.get(Tone.getContext().rawContext as BaseAudioContext)?.clearParameterLocks(ownerPrefix);
 }

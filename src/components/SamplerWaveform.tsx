@@ -64,6 +64,7 @@ type SamplerWaveformProps = {
   onSectionAutomationChange?: (automation: SectionAutomation | undefined) => void;
   spectralEdits?: SpectralEdit[];
   onSpectralEditsChange?: (edits: SpectralEdit[] | undefined) => void;
+  onMakeSynth?: () => void;
   onDrawAudio?: (points: { time: number; value: number }[]) => void;
   /** Card whose input scrub audio plays through; enables tape scrubbing. */
   scrubCardId?: string;
@@ -111,6 +112,7 @@ export default function SamplerWaveform({
   onSectionAutomationChange,
   spectralEdits,
   onSpectralEditsChange,
+  onMakeSynth,
   onDrawAudio,
   scrubCardId,
   onDragRegion,
@@ -1084,7 +1086,7 @@ export default function SamplerWaveform({
       )}
       {spectralOpen && onSpectralEditsChange && !slices && audio && (
         <SpectralEditor audio={audio} sampleStart={region.sampleStart} sampleEnd={region.sampleEnd}
-          edits={spectralEdits} onChange={onSpectralEditsChange} />
+          edits={spectralEdits} onChange={onSpectralEditsChange} onMakeSynth={onMakeSynth} />
       )}
       <div className="waveform-ruler" aria-label="Visible waveform time range">
         <span>{timeLabel(viewStart)}</span>

@@ -6,7 +6,7 @@ import {
   patternBpm, patternCellAtBeat, patternEntryCount, patternSettingsForProject,
   patternStepSeconds, patternTotalBeats, removePatternCell, removePatternColumn,
   softMaxPatternColumns, togglePatternCellMuted, togglePatternColumnStopped,
-  updatePatternCellBeats, updatePatternCellControl, updatePatternColumnLength, patternUsesControls, patternUsesChainV2, seededChanceRoll, chainRange, type PatternSettings,
+  updatePatternCellBeats, updatePatternCellControl, updatePatternColumnLength, patternUsesControls, patternUsesChainV2, patternUsesLocksCue, seededChanceRoll, chainRange, type PatternSettings,
 } from "../../src/audio/patternCard";
 import { createProjectFile, readProjectFile } from "../../src/storage/projectFile";
 import { normalizeStoredSoundThing, type AudioSourceRecord, type StoredSoundThing } from "../../src/storage/workspace";
@@ -367,4 +367,32 @@ test("chain region/range/playhead/seed: segments, seeded rolls, format 96", asyn
   const { zipSync, strToU8 } = await import("fflate");
   const rebuilt = zipSync({ ...files, "manifest.json": strToU8(JSON.stringify(manifest)) });
   await expect(readProjectFile(new File([rebuilt], "old.soundthing"))).rejects.toThrow("format 96");
+});
+
+test("chain p-locks and wait cue: segments, normalize, format 101", async () => {
+  const locked: PatternSettings = { cue: true, rangeStart: 0, rangeEnd: 0, columns: [
+    { cells: [{ cardId: "a", beats: 1, lockPitch: 12, lockLevel: -6, lockPan: 50 },
+      { cardId: "b", beats: 1 }], lengthBeats: 2 }] };
+  expect(normalizePatternSettings(locked)).toEqual(locked);
+  expect(isPatternSettings(locked)).toBe(true);
+  expect(patternUsesLocksCue(locked)).toBe(true);
+  expect(patternUsesLocksCue(settings)).toBe(false);
+  expect(expandPatternColumn(locked.columns[0], false)[0])
+    .toMatchObject({ lockPitch: 12, lockLevel: -6, lockPan: 50 });
+  // Zero clears a lock; out-of-range clamps.
+  expect(updatePatternCellControl(locked, 0, 0, "lockPitch", 0).columns[0].cells[0].lockPitch).toBeUndefined();
+  expect(updatePatternCellControl(locked, 0, 0, "lockPan", 500).columns[0].cells[0].lockPan).toBe(100);
+  const archive = await createProjectFile([sound, { ...pattern, pattern: { ...locked, columns: [
+    { cells: [{ cardId: "sound", beats: 1, lockPitch: 7 }, { cardId: null, beats: 1 }], lengthBeats: 2 }] } }],
+    [source], 120);
+  const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(files["manifest.json"]));
+  expect(manifest.version).toBe(101);
+  const imported = await readProjectFile(new File([archive], "locks.soundthing"));
+  expect(imported.soundThings[1].pattern).toMatchObject({ cue: true });
+  expect(imported.soundThings[1].pattern?.columns[0].cells[0].lockPitch).toBe(7);
+  manifest.version = 100;
+  const { zipSync, strToU8 } = await import("fflate");
+  const rebuilt = zipSync({ ...files, "manifest.json": strToU8(JSON.stringify(manifest)) });
+  await expect(readProjectFile(new File([rebuilt], "old.soundthing"))).rejects.toThrow("format 101");
 });

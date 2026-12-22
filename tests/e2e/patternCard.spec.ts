@@ -551,3 +551,35 @@ test("Chain step region plays its slice, Playhead starts mid-selection, seed set
   await expectTone(page, 220);
   await pattern.getByRole("button", { name: "Stop", exact: true }).click();
 });
+
+test("Chain p-lock pitch applies per step and wait cue exits section", async ({ page }) => {
+  test.setTimeout(90_000);
+  await dropAudio(page, { name: "tone.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })) });
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
+  const pattern = page.locator(".pattern-card");
+  await pattern.getByLabel("Add column").selectOption({ label: "Sound · tone.wav" });
+  await pattern.getByLabel("Add cell to column 1").selectOption({ label: "Sound · tone.wav" });
+  // Step 1 p-lock +12st; selection = step 1 only; wait-for-cue on.
+  await pattern.locator(".pattern-cell-name").first().click();
+  const lockPitch = pattern.getByLabel("Selected step controls").getByRole("slider", { name: /Lock pitch/ });
+  await lockPitch.focus();
+  for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowRight");
+  await expect(pattern.locator(".pattern-cell-badges").first()).toContainText("+12st");
+  const end = pattern.getByLabel("Chain selection controls").getByRole("slider", { name: /^End/ });
+  await end.focus();
+  await page.keyboard.press("ArrowLeft");
+  await pattern.getByRole("button", { name: "Wait cue" }).click();
+  await expect(pattern.getByRole("button", { name: "Wait cue" })).toHaveAttribute("aria-pressed", "true");
+  await pattern.screenshot({ path: "../../your_files/soundthing-chain-locks-cue.png" });
+  await pattern.getByRole("button", { name: "Play", exact: true }).click();
+  // Section loops step 1 at locked pitch.
+  await expectTone(page, 880);
+  await page.waitForTimeout(1200);
+  await expectTone(page, 880);
+  // Exit cue: plays step 2 at the card's own pitch, then stops.
+  await pattern.getByRole("button", { name: "Exit cue" }).click();
+  await expect(pattern.getByRole("button", { name: "Exiting…" })).toBeVisible();
+  await expectTone(page, 440, 9000);
+  await expect(pattern.getByRole("button", { name: "Play", exact: true })).toBeVisible({ timeout: 9000 });
+});

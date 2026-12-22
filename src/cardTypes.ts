@@ -51,6 +51,8 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   stepProgress?: (id: string, lane: number) => number;
   patternCells?: (number | undefined)[];
   patternCycles?: number[];
+  /** Wait-for-cue live state while a Chain plays (transient). */
+  patternCue?: "waiting" | "exiting";
   sequencer?: SequencerSettings;
   /** Rack groove or Sequencer card currently stepping, and its step. */
   sequencePlaying?: boolean;
@@ -102,6 +104,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onPatternChange: (id: string, settings: PatternSettings) => void;
   onPatternPlay: (id: string, startCell?: number) => void;
   onPatternStop: (id: string) => void;
+  onPatternCue?: (id: string) => void;
   onSequencerChange: (id: string, settings: SequencerSettings) => void;
   onSequencerPlay: (id: string) => void;
   onSequencerStop: (id: string) => void;

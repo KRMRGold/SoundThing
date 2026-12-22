@@ -14,7 +14,12 @@ export type SpectralEdit =
   | { kind: "erase"; points: SpectralPoint[]; radiusTime: number; radiusOctaves: number }
   | { kind: "draw"; points: SpectralPoint[]; radiusTime: number; radiusOctaves: number }
   | { kind: "freeze"; start: number; end: number; y0: number; y1: number }
-  | { kind: "split"; mode: "tonal" | "noisy"; amount: number; start: number; end: number };
+  | { kind: "split"; mode: "tonal" | "noisy"; amount: number; start: number; end: number }
+  /** Harmonic stretch: shift spectral content by semitones, same duration. */
+  | { kind: "stretch"; semitones: number; start: number; end: number }
+  /** Spectral morph: blend each frame toward the spectrum interpolated
+   * between the region's first and last frames. */
+  | { kind: "morph"; amount: number; start: number; end: number };
 
 export const maxSpectralEdits = 64;
 export const maxSpectralPoints = 512;
@@ -59,6 +64,18 @@ function normalizeEdit(value: unknown, duration?: number): SpectralEdit | undefi
     if (!finite(start) || !finite(end) || !inRange(start) || !inRange(end) || end <= start) return undefined;
     if (!finite(y0) || !finite(y1) || y0 < 0 || y1 > 1 || y1 <= y0) return undefined;
     return { kind: "freeze", start, end, y0, y1 };
+  }
+  if (edit.kind === "stretch") {
+    const { semitones, start, end } = edit as Partial<Extract<SpectralEdit, { kind: "stretch" }>>;
+    if (!finite(semitones) || semitones === 0 || semitones < -12 || semitones > 12) return undefined;
+    if (!finite(start) || !finite(end) || !inRange(start) || !inRange(end) || end <= start) return undefined;
+    return { kind: "stretch", semitones, start, end };
+  }
+  if (edit.kind === "morph") {
+    const { amount, start, end } = edit as Partial<Extract<SpectralEdit, { kind: "morph" }>>;
+    if (!finite(amount) || amount <= 0 || amount > 1) return undefined;
+    if (!finite(start) || !finite(end) || !inRange(start) || !inRange(end) || end <= start) return undefined;
+    return { kind: "morph", amount, start, end };
   }
   if (edit.kind === "split") {
     const { mode, amount, start, end } = edit as Partial<Extract<SpectralEdit, { kind: "split" }>>;
@@ -349,6 +366,10 @@ export function applySpectralEdits(
           spectrum.im[frame][bin] += (frozenIm - spectrum.im[frame][bin]) * alpha;
         }
       }
+    } else if (edit.kind === "stretch") {
+      applyStretch(spectrum, edit, regionStart, sampleRate);
+    } else if (edit.kind === "morph") {
+      applyMorph(spectrum, edit, regionStart, sampleRate);
     } else {
       applySplit(spectrum, edit, regionStart, sampleRate);
     }
@@ -453,4 +474,89 @@ export function spectrogramGrid(
       : 0;
   }
   return grid;
+}
+
+  /** Harmonic stretch: scatter each frame's spectrum along frequency by
+ * 2^(semitones/12) inside the region (duration unchanged), edge-faded.
+ * Phase-vocoder propagation: destination phase advances by the source
+ * bin's true-frequency advance times the stretch factor, so shifted
+ * tones stay steady instead of beating against the bin grid. */
+function applyStretch(
+  spectrum: Spectrum,
+  edit: Extract<SpectralEdit, { kind: "stretch" }>,
+  regionStart: number,
+  sampleRate: number,
+) {
+  const { hop, frames, bins, size } = spectrum;
+  const factor = 2 ** (edit.semitones / 12);
+  const firstFrame = clamp(Math.round((edit.start - regionStart) * sampleRate / hop), 0, frames - 1);
+  const lastFrame = clamp(Math.round((edit.end - regionStart) * sampleRate / hop), 0, frames - 1);
+  const prevSourcePhase = new Float64Array(bins);
+  const destPhase = new Float64Array(bins);
+  for (let frame = firstFrame; frame <= lastFrame; frame++) {
+    const edge = Math.min(1, (frame - firstFrame + 1) / 3, (lastFrame - frame + 1) / 3);
+    const sourceRe = spectrum.re[frame].slice();
+    const sourceIm = spectrum.im[frame].slice();
+    const stretchedRe = new Float64Array(bins);
+    const stretchedIm = new Float64Array(bins);
+    const stretchedMag = new Float64Array(bins);
+    for (let bin = 0; bin < bins; bin++) {
+      const dest = Math.round(bin * factor);
+      if (dest >= bins) break;
+      const mag = Math.hypot(sourceRe[bin], sourceIm[bin]);
+      const sourcePhase = Math.atan2(sourceIm[bin], sourceRe[bin]);
+      if (frame === firstFrame) {
+        destPhase[dest] = sourcePhase * factor;
+      } else {
+        const expected = 2 * Math.PI * hop * bin / size;
+        let deviation = sourcePhase - prevSourcePhase[dest] - expected;
+        deviation -= 2 * Math.PI * Math.round(deviation / (2 * Math.PI));
+        destPhase[dest] += factor * (expected + deviation);
+      }
+      prevSourcePhase[dest] = sourcePhase;
+      if (mag > stretchedMag[dest]) {
+        stretchedMag[dest] = mag;
+        stretchedRe[dest] = mag * Math.cos(destPhase[dest]);
+        stretchedIm[dest] = mag * Math.sin(destPhase[dest]);
+      }
+    }
+    for (let bin = 0; bin < bins; bin++) {
+      spectrum.re[frame][bin] += (stretchedRe[bin] - spectrum.re[frame][bin]) * edge;
+      spectrum.im[frame][bin] += (stretchedIm[bin] - spectrum.im[frame][bin]) * edge;
+    }
+  }
+}
+
+/** Spectral morph: blend magnitudes toward the spectrum interpolated
+ * between the region's first and last frames, keeping each bin's phase. */
+function applyMorph(
+  spectrum: Spectrum,
+  edit: Extract<SpectralEdit, { kind: "morph" }>,
+  regionStart: number,
+  sampleRate: number,
+) {
+  const { hop, frames, bins } = spectrum;
+  const firstFrame = clamp(Math.round((edit.start - regionStart) * sampleRate / hop), 0, frames - 1);
+  const lastFrame = clamp(Math.round((edit.end - regionStart) * sampleRate / hop), 0, frames - 1);
+  if (lastFrame <= firstFrame) return;
+  const from = new Float64Array(bins);
+  const to = new Float64Array(bins);
+  for (let bin = 0; bin < bins; bin++) {
+    from[bin] = magnitude(spectrum, firstFrame, bin);
+    to[bin] = magnitude(spectrum, lastFrame, bin);
+  }
+  for (let frame = firstFrame; frame <= lastFrame; frame++) {
+    const t = (frame - firstFrame) / (lastFrame - firstFrame);
+    for (let bin = 0; bin < bins; bin++) {
+      const target = from[bin] * (1 - t) + to[bin] * t;
+      const current = magnitude(spectrum, frame, bin);
+      const blended = current * (1 - edit.amount) + target * edit.amount;
+      if (current > 1e-9) scaleBin(spectrum, frame, bin, blended / current);
+      else if (blended > 0) {
+        const phase = 2 * Math.PI * bin * hop / spectrum.size * frame;
+        spectrum.re[frame][bin] = blended * Math.cos(phase);
+        spectrum.im[frame][bin] = blended * Math.sin(phase);
+      }
+    }
+  }
 }

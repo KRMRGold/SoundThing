@@ -89,3 +89,21 @@ test("spectral editor erases a band audibly; freeze/tonal/undo/clear work", asyn
   await editor.getByRole("button", { name: "Clear", exact: true }).click();
   await expect(editor.locator("[data-spectral-edit-count]")).toHaveAttribute("data-spectral-edit-count", "0");
 });
+
+test("spectral stretch, morph and to-synth controls work", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/");
+  await readyCanvas(page);
+  await dropAudio(page, { name: "tones.wav", mimeType: "audio/wav", buffer: Buffer.from(await tones.arrayBuffer()) });
+  const card = page.getByRole("article", { name: "tones.wav", exact: true });
+  await card.getByRole("button", { name: "Spectral", exact: true }).click();
+  const editor = card.getByRole("group", { name: "Spectral editor" });
+  await expect(editor.getByRole("button", { name: "Stretch", exact: true })).toBeVisible();
+  await editor.getByRole("button", { name: "Stretch", exact: true }).click();
+  await expect(editor.locator("[data-spectral-edit-count]")).toHaveAttribute("data-spectral-edit-count", "1");
+  await editor.getByRole("button", { name: "Morph", exact: true }).click();
+  await expect(editor.locator("[data-spectral-edit-count]")).toHaveAttribute("data-spectral-edit-count", "2");
+  await card.screenshot({ path: "../../your_files/soundthing-spectral-stretch-morph.png" });
+  await editor.getByRole("button", { name: "To synth", exact: true }).click();
+  await expect(page.locator(".synth-card, [aria-label*='Synth']").first()).toBeVisible({ timeout: 10000 });
+});

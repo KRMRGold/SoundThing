@@ -12,6 +12,8 @@ type SpectralEditorProps = {
   sampleEnd: number;
   edits?: SpectralEdit[];
   onChange: (edits: SpectralEdit[] | undefined) => void;
+  /** Spawn a playable Synth from this selection (Make synth). */
+  onMakeSynth?: () => void;
 };
 
 const cols = 240;
@@ -24,10 +26,11 @@ const freqLabels = [16000, 4000, 1000, 250, 40];
  * hold, Tonal/Noisy apply a harmonic/percussive split to the whole
  * selection. Every action is one non-destructive op on the card.
  */
-export default function SpectralEditor({ audio, sampleStart, sampleEnd, edits, onChange }: SpectralEditorProps) {
+export default function SpectralEditor({ audio, sampleStart, sampleEnd, edits, onChange, onMakeSynth }: SpectralEditorProps) {
   const [tool, setTool] = useState<Tool>("erase");
   const [brush, setBrush] = useState(40); // 10..100
   const [splitAmount, setSplitAmount] = useState(80);
+  const [stretch, setStretch] = useState(12);
   const [draft, setDraft] = useState<SpectralPoint[]>([]);
   const [freezeDraft, setFreezeDraft] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const drag = useRef<{ pointer: number; points: SpectralPoint[]; startX: number; startY: number } | null>(null);
@@ -167,6 +170,23 @@ export default function SpectralEditor({ audio, sampleStart, sampleEnd, edits, o
           <input type="range" aria-label="Tonal noisy split amount" min={10} max={100} value={splitAmount}
             onChange={(event) => setSplitAmount(event.target.valueAsNumber)} />
         </label>
+        <button type="button" title="Harmonic stretch: shift the selection's spectral content by the Stretch amount, same duration"
+          onClick={() => { if (stretch !== 0) commit({ kind: "stretch", semitones: stretch, start: sampleStart, end: sampleEnd }); }}>
+          Stretch
+        </button>
+        <label className="spectral-editor-slider" title="Harmonic stretch amount in semitones">
+          {stretch > 0 ? `+${stretch}` : stretch}st
+          <input type="range" aria-label="Spectral stretch semitones" min={-12} max={12} step={1} value={stretch}
+            onChange={(event) => setStretch(event.target.valueAsNumber)} />
+        </label>
+        <button type="button" title="Spectral morph: blend the selection toward the spectrum interpolated between its first and last frames (Split slider = amount)"
+          onClick={() => commit({ kind: "morph", amount: splitAmount / 100, start: sampleStart, end: sampleEnd })}>
+          Morph
+        </button>
+        {onMakeSynth && (
+          <button type="button" title="Turn this spectral selection into a playable Synth card (Make synth); this card stays untouched"
+            onClick={onMakeSynth}>To synth</button>
+        )}
         <span className="spectral-editor-count" data-spectral-edit-count={editCount}>
           {editCount ? `${editCount} edit${editCount === 1 ? "" : "s"}` : "no edits"}
         </span>

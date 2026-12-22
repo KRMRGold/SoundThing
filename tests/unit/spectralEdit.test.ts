@@ -144,3 +144,27 @@ test("spectral edit projects save at format 94 and reject below it", async () =>
   const downgraded = new File([zipSync(archive)], "spectral.soundthing");
   await expect(readProjectFile(downgraded)).rejects.toThrow(/format 94/);
 });
+
+test("harmonic stretch shifts tone an octave; morph blends toward end spectrum", () => {
+  const samples = tone(440, 2, 0.4);
+  const stretched = applySpectralEdits(samples, rate, 0, [
+    { kind: "stretch", semitones: 12, start: 0, end: 2 },
+  ]);
+  const span = [Math.round(0.5 * rate), Math.round(1.5 * rate)] as const;
+  expect(amplitudeAt(stretched, 880, ...span)).toBeGreaterThan(0.15);
+  expect(amplitudeAt(stretched, 440, ...span)).toBeLessThan(amplitudeAt(samples, 440, ...span) * 0.6);
+  // Morph: 440 first half, 880 second half; middle should carry both.
+  const two = new Float32Array(rate * 2);
+  for (let i = 0; i < two.length; i++) {
+    two[i] = 0.4 * Math.sin(2 * Math.PI * (i < rate ? 440 : 880) * i / rate);
+  }
+  const morphed = applySpectralEdits(two, rate, 0, [
+    { kind: "morph", amount: 1, start: 0, end: 2 },
+  ]);
+  const mid = [Math.round(0.8 * rate), Math.round(1.2 * rate)] as const;
+  expect(amplitudeAt(morphed, 440, ...mid)).toBeGreaterThan(0.03);
+  expect(amplitudeAt(morphed, 880, ...mid)).toBeGreaterThan(0.03);
+  expect(validSpectralEdits([{ kind: "stretch", semitones: 12, start: 0, end: 2 }])).toBe(true);
+  expect(validSpectralEdits([{ kind: "stretch", semitones: 0, start: 0, end: 2 }])).toBe(false);
+  expect(validSpectralEdits([{ kind: "morph", amount: 0.5, start: 0, end: 2 }])).toBe(true);
+});
