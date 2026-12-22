@@ -47,6 +47,8 @@ type SamplerWaveformProps = {
   activeSlices?: (Region & { index: number })[];
   viewSwitch?: { label: string; onClick: () => void };
   readPlayhead: () => number | null;
+  /** Stopped playhead position (seconds) so the line is always visible. */
+  fallbackPlayhead?: number;
   /** Extra playheads 2-4: colored region bands + moving markers. */
   playheads?: readonly { start: number; end: number }[];
   readPlayheads?: () => number[];
@@ -88,6 +90,7 @@ export default function SamplerWaveform({
   activeSlices,
   viewSwitch,
   readPlayhead,
+  fallbackPlayhead,
   playheads,
   readPlayheads,
   onRegionChange,
@@ -232,7 +235,7 @@ export default function SamplerWaveform({
     let previousX: number | undefined;
 
     const draw = () => {
-      const position = readPlayhead();
+      const position = readPlayhead() ?? fallbackPlayhead ?? sampleStart;
       const outsideRegion = position !== null && (position < sampleStart || position >= sampleEnd);
       const visiblePosition = paused && outsideRegion ? sampleStart : position;
       const hidden = visiblePosition === null || visiblePosition < viewStart || visiblePosition > viewEnd;
@@ -272,7 +275,7 @@ export default function SamplerWaveform({
       resize.disconnect();
       stop?.();
     };
-  }, [overview, duration, playing, paused, readPlayhead, readPlayheads, sampleStart, sampleEnd, viewEnd, viewLength, viewStart]);
+  }, [overview, duration, playing, paused, readPlayhead, fallbackPlayhead, readPlayheads, sampleStart, sampleEnd, viewEnd, viewLength, viewStart]);
 
   function positionAt(clientX: number, snapSourceEdges = false): number {
     const editor = waveformRef.current;
@@ -785,7 +788,7 @@ export default function SamplerWaveform({
             style={{ left: `${left}%`, width: `${right - left}%`,
               background: playheadColors[index], borderColor: playheadColors[index] }} />;
         })}
-        {(playing || paused) && <div ref={playheadRef} className="waveform-playhead" aria-hidden="true" />}
+        {duration > 0 && <div ref={playheadRef} className="waveform-playhead" data-playhead-line aria-hidden="true" />}
         {(playing || paused) && playheads?.map((_, index) =>
           <div key={index} ref={(el) => { headRefs.current[index] = el; }}
             className="waveform-playhead waveform-head-marker" aria-hidden="true"

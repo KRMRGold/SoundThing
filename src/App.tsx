@@ -154,7 +154,7 @@ import { BitcrushCard, MultitapCard, NoisifyCard } from "./components/BespokeEff
 import NoteEchoCard from "./components/NoteEchoCard";
 import { combineNoteEcho, defaultNoteEcho, noteEchoSpec, type NoteEchoSpec } from "./audio/noteEcho";
 import NoteFxCard from "./components/NoteFxCard";
-import { noteFxPresets, noteFxSpec, playTransformedNote, type NoteFxSpec } from "./audio/noteFx";
+import { defaultPlayerNote, noteFxPresets, noteFxSpec, playTransformedNote, type NoteFxSpec } from "./audio/noteFx";
 import VocoderCard from "./components/VocoderCard";
 import { defaultVocoder } from "./audio/vocoder";
 import { RepeaterCard, SpectralCard, WavefolderCard } from "./components/ExperimentalEffectCards";
@@ -237,9 +237,11 @@ export const instrumentRouting = createContext<{ armedId: string | null; receive
   setSynthHeld: (id: string, notes: number[], changed: SynthHeldChange) => void;
   // A sound card's own piano keys also play whatever its note wires
   // reach (Synth/Resonator, through NoteEcho/devices), like keys/MIDI.
-  playNoteWire: (sourceId: string, note: number, on: boolean) => void }>({
+  playNoteWire: (sourceId: string, note: number, on: boolean) => void;
+  notePlayers: ReadonlySet<string>; toggleNotePlayer: (id: string) => void }>({
   armedId: null, midiInput: false, resonatorHeld: new Map(), setResonatorHeld: () => {},
   synthHeld: new Map(), setSynthHeld: () => {}, playNoteWire: () => {}, captureEvent: () => {},
+  notePlayers: new Set(), toggleNotePlayer: () => {},
 });
 const tempoPanel = createContext<{ masterBpm: number; references: readonly BeatReference[]; labels: ReadonlyMap<string, string>;
   followerCounts: ReadonlyMap<string, number>; align: (targetId: string, referenceId: string) => void;
@@ -512,6 +514,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           paused={data.paused}
           active={data.playing || instrumentPlaying}
           readPlayhead={readPlayhead}
+          fallbackPlayhead={seekPosition ?? data.sampleStart}
           playheads={data.playheads}
           readPlayheads={readPlayheads}
           onRegionChange={updateRegion}
@@ -747,7 +750,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   const { id, data } = props;
   const { effects, outputs, bpm, signalSources, hasModulators, hasEnvelope, destinations, mapped, pending, noteDestinations, setNoteOutputs,
     setOutputs, setControlSource, mapParameter, unmapParameter, updateMapping, updateModulator, cancelMapping } = useContext(routingControls);
-  const { armedId, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld } = useContext(instrumentRouting);
+  const { armedId, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld, notePlayers, toggleNotePlayer } = useContext(instrumentRouting);
   const device = useContext(deviceControls);
   if (data.device) return <DeviceCard id={id} name={data.sourceName} device={data.device}
     ports={{ audioIn: data.device.audioInputs.length > 0, audioOut: data.device.audioOutputs.length > 0,
@@ -801,7 +804,8 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
       onTargets={(ids) => setNoteOutputs(id, ids)} />
   </NoteEchoCard>;
   if (data.effect.type === "noteFx") return <NoteFxCard id={id} name={data.sourceName} settings={data.effect} bpm={bpm}
-    armed={armedId === id} onArm={() => data.onArm(id)}
+    armed={armedId === id} playing={notePlayers.has(id)} onArm={() => data.onArm(id)}
+    onTogglePlay={() => toggleNotePlayer(id)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "noteFx" ? { ...current, ...changes } : current)}>
     <NotePicker selfId={id} destinations={noteDestinations} targetIds={data.noteOutputIds}
       onTargets={(ids) => setNoteOutputs(id, ids)} />
@@ -1471,9 +1475,67 @@ function Canvas() {
     for (const id of sourceIds) walk(id, undefined, [], 0);
     return targets;
   }, []);
+  // Every playable card reachable through note wires (sound cards,
+  // racks, Synth/Resonator), carrying echo + arp specs on the way.
+  const playableNoteTargets = useCallback((sourceIds: string[]) => {
+    const targets: { id: string; echo?: NoteEchoSpec; fx?: NoteFxSpec[] }[] = [];
+    const seen = new Set<string>();
+    const walk = (id: string, echo: NoteEchoSpec | undefined, fx: NoteFxSpec[], depth: number) => {
+      if (depth > 8) return;
+      const visit = id + JSON.stringify(echo ?? null) + JSON.stringify(fx);
+      if (seen.has(visit)) return;
+      seen.add(visit);
+      const data = nodesRef.current.find((node) => node.id === id)?.data;
+      if (!data) return;
+      if (data.device) {
+        for (const targetId of data.device.noteInputs) walk(targetId, echo, fx, depth + 1);
+        return;
+      }
+      if (data.effect?.type === "noteEcho") {
+        const spec = noteEchoSpec(data.effect, masterBpmRef.current);
+        const combined = echo ? combineNoteEcho(echo, spec) : spec;
+        for (const targetId of data.noteOutputIds ?? []) walk(targetId, combined, fx, depth + 1);
+        return;
+      }
+      if (data.effect?.type === "noteFx") {
+        const spec = noteFxSpec(data.effect, masterBpmRef.current);
+        const nextFx = spec ? [...fx, spec] : fx;
+        for (const targetId of data.noteOutputIds ?? []) walk(targetId, echo, nextFx, depth + 1);
+        return;
+      }
+      if (data.effect?.type === "synth" || data.effect?.type === "resonator"
+        || (data.sourceId && (data.instrument || data.rack)))
+        targets.push({ id, echo, fx: fx.length ? fx : undefined });
+      for (const targetId of data.noteOutputIds ?? []) walk(targetId, echo, fx, depth + 1);
+    };
+    for (const id of sourceIds) walk(id, undefined, [], 0);
+    return targets;
+  }, []);
+  const firePlayableNote = useCallback((id: string, note: number, velocity: number) => {
+    const target = nodesRef.current.find((node) => node.id === id)?.data;
+    if (!target) return undefined;
+    if (target.effect?.type === "synth" || target.effect?.type === "resonator")
+      return fireEffectNote(id, target.effect.type, note, velocity);
+    if (!target.sourceId) return undefined;
+    if (target.rack)
+      return triggerDrumPad({ id, sourceId: target.sourceId, sampleEnd: target.sampleEnd,
+        volumeDb: target.volumeDb, rack: target.rack }, Math.max(0, note - 36), velocity);
+    if (!target.instrument) return undefined;
+    const voiceTarget = { id, sourceId: target.sourceId, instrument: target.instrument,
+      volumeDb: target.volumeDb, sampleStart: target.sampleStart, sampleEnd: target.sampleEnd,
+      fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve,
+      tempoRate: cardTempoRate(target, masterBpmRef.current) };
+    const bank = openInstrumentBank(voiceTarget);
+    applyModulatedVoice(bank, voiceTarget);
+    const voice = bank.noteOn(note, velocity);
+    return () => {
+      try { voice.release(); } catch { /* Voice may already be gone. */ }
+      try { bank.dispose(); } catch { /* Bank may already be disposed. */ }
+    };
+  }, [fireEffectNote]);
   // Piano keys on a sound card play its note-wire targets too, not just
-  // the card itself: walk the wires (through NoteEcho repeats, Note FX
-  // transforms and device note inputs) to every Synth/Resonator.
+  // the card itself: walk the wires (through NoteEcho repeats, arp
+  // transforms and device note inputs) to every playable card.
   // Note-off runs the press's cleanups.
   const noteWireCleanups = useRef(new Map<string, (() => void)[]>());
   const playNoteWire = useCallback((sourceId: string, note: number, on: boolean) => {
@@ -1484,15 +1546,46 @@ function Canvas() {
       return;
     }
     const source = nodesRef.current.find((node) => node.id === sourceId)?.data;
-    const targets = effectNoteTargets(source?.noteOutputIds ?? []);
+    const targets = playableNoteTargets(source?.noteOutputIds ?? []);
     if (!targets.length) return;
     void resumeAudioEngine().catch(() => {});
     const cleanups = targets.flatMap((target) =>
       scheduleNoteChain(target.echo, target.fx, note, 0.9,
-        (atNote, velocity) => fireEffectNote(target.id, target.kind, atNote, velocity)));
+        (atNote, velocity) => firePlayableNote(target.id, atNote, velocity)));
     noteWireCleanups.current.set(key,
       [...(noteWireCleanups.current.get(key) ?? []), ...cleanups]);
-  }, [effectNoteTargets, fireEffectNote, scheduleNoteChain]);
+  }, [playableNoteTargets, firePlayableNote, scheduleNoteChain]);
+  // Note Player: Play on an Arpeggiator card holds its root note and
+  // arpeggiates it into every card wired from its Notes out. Stop (or
+  // Panic) releases it. Changing root/rate while playing applies on
+  // the next Play.
+  const [notePlayers, setNotePlayers] = useState<ReadonlySet<string>>(new Set());
+  const notePlayerCleanups = useRef(new Map<string, (() => void)[]>());
+  const stopNotePlayer = useCallback((id: string) => {
+    for (const cleanup of notePlayerCleanups.current.get(id) ?? []) cleanup();
+    notePlayerCleanups.current.delete(id);
+    setNotePlayers((current) => {
+      if (!current.has(id)) return current;
+      const next = new Set(current); next.delete(id); return next;
+    });
+  }, []);
+  const toggleNotePlayer = useCallback((id: string) => {
+    if (notePlayerCleanups.current.has(id)) { stopNotePlayer(id); return; }
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    if (node?.data.effect?.type !== "noteFx") return;
+    const targets = playableNoteTargets([id]);
+    if (!targets.length) {
+      setMessage("Wire this card's Notes out to a sound card, Synth or rack first, then press Play.");
+      return;
+    }
+    void resumeAudioEngine().catch(() => {});
+    const rootNote = node.data.effect.note ?? defaultPlayerNote;
+    const cleanups = targets.flatMap((target) =>
+      scheduleNoteChain(target.echo, target.fx, rootNote, 0.9,
+        (atNote, velocity) => firePlayableNote(target.id, atNote, velocity)));
+    notePlayerCleanups.current.set(id, cleanups);
+    setNotePlayers((current) => new Set(current).add(id));
+  }, [playableNoteTargets, firePlayableNote, scheduleNoteChain, stopNotePlayer]);
   const [masterBpm, setMasterBpm] = useState(defaultBpm);
   const tapSeries = useRef<{ times: number[]; group: symbol; timer: number }>({ times: [], group: Symbol(), timer: 0 });
   const [tapCount, setTapCount] = useState(0);
@@ -3283,6 +3376,7 @@ function Canvas() {
   // metronome stops. Card playing flags reset so UI matches silence.
   const panic = useCallback(() => {
     cancelScene();
+    for (const id of [...notePlayerCleanups.current.keys()]) stopNotePlayer(id);
     // A take finishing after Panic would save and start playing again;
     // same for tempo-audition clicks. Cancel both, and drop child
     // transport holds so a late release cannot restart a groove.
@@ -3301,7 +3395,7 @@ function Canvas() {
       ? { ...node, data: { ...node.data, playing: false, paused: false, patternCells: undefined,
           sequencePlaying: undefined, sequenceStep: undefined } } : node));
     setMessage("Panic — all sound stopped.");
-  }, [cancelLoopCapture, cancelScene, releaseAll, setNodes, stopPattern, stopRackSequence, stopSequencer, stopTempoAudition]);
+  }, [cancelLoopCapture, cancelScene, releaseAll, setNodes, stopNotePlayer, stopPattern, stopRackSequence, stopSequencer, stopTempoAudition]);
 
   // Bottom transport Play/Stop: start/stop every loop, Pattern,
   // Sequencer and rack groove (cards a Pattern/Sequencer drives are
@@ -3742,8 +3836,9 @@ function Canvas() {
     && (node.data.sequencer || node.data.effect?.type === "resonator" || node.data.effect?.type === "synth"
       || isNoteProcessor(node.data.effect?.type))) ? armedId : null);
   const instrumentRoutingValue = useMemo(() => ({ armedId: activeArmedId, receiverId, midiInput: midiAvailable,
-    resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld, playNoteWire, captureEvent }),
-    [activeArmedId, receiverId, midiAvailable, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld, playNoteWire, captureEvent]);
+    resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld, playNoteWire, captureEvent,
+    notePlayers, toggleNotePlayer }),
+    [activeArmedId, receiverId, midiAvailable, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld, playNoteWire, captureEvent, notePlayers, toggleNotePlayer]);
   useEffect(() => {
     if (!midiAvailable || capturing) {
       cancelMidiLearning();
@@ -5460,15 +5555,16 @@ function Canvas() {
     }
   }, [beginOperation, editNodes, finishOperation, makeNode, placeCard, revealCard, updateSequencer]);
 
-  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Synth" | "Shuffler" | "Granulator" | "Multitap" | "Bitcrush" | "Noisify" | "NoteEcho" | "Arpeggiator" | "Chord" | "Scale" | "Vocoder" | "Spectral" | "Wavefolder" | "Repeater") => {
+  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Synth" | "Shuffler" | "Granulator" | "Multitap" | "Bitcrush" | "Noisify" | "NoteEcho" | "Arpeggiator" | "NotePlayer" | "Vocoder" | "Spectral" | "Wavefolder" | "Repeater") => {
     if (operationInProgress.current) return;
     const names = new Set(nodesRef.current.filter((node) => node.data.effect).map((node) => node.data.sourceName));
+    const displayKind = kind === "NotePlayer" ? "Note Player" : kind;
     let index = 1;
-    while (names.has(`${kind} ${index}`)) index += 1;
+    while (names.has(`${displayKind} ${index}`)) index += 1;
     const settings = { Filter: defaultFilter, EQ: defaultEq, Delay: defaultDelay, Reverb: defaultReverb, Ducker: defaultDucker,
       Distortion: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter, Resonator: defaultResonator, Tape: defaultTape, Synth: defaultSynth, Shuffler: defaultShuffler, Granulator: defaultGranulator, Multitap: defaultMultitap, Bitcrush: defaultBitcrush, Noisify: defaultNoisify, NoteEcho: defaultNoteEcho,
-      Arpeggiator: noteFxPresets.Arpeggiator, Chord: noteFxPresets.Chord, Scale: noteFxPresets.Scale, Vocoder: defaultVocoder, Spectral: defaultSpectral, Wavefolder: defaultWavefolder, Repeater: defaultRepeater };
-    const card = makeEffect({ id: crypto.randomUUID(), name: `${kind} ${index}`, position: placeCard(), settings: settings[kind] });
+      Arpeggiator: noteFxPresets.Arpeggiator, NotePlayer: noteFxPresets.NotePlayer, Vocoder: defaultVocoder, Spectral: defaultSpectral, Wavefolder: defaultWavefolder, Repeater: defaultRepeater };
+    const card = makeEffect({ id: crypto.randomUUID(), name: `${displayKind} ${index}`, position: placeCard(), settings: settings[kind] });
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), { ...card, selected: true }));
     revealCard(card.id);
     return card.id;
@@ -6513,7 +6609,7 @@ function Canvas() {
                 if (type === "Crossfader") return addCrossfader();
                 if (type === "Morph") return addMorph();
                 if (type === "Filter" || type === "EQ" || type === "Delay" || type === "Reverb" || type === "Ducker"
-                  || type === "Distortion" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Shuffler" || type === "Granulator" || type === "Multitap" || type === "Bitcrush" || type === "Noisify" || type === "NoteEcho" || type === "Arpeggiator" || type === "Chord" || type === "Scale" || type === "Vocoder" || type === "Spectral" || type === "Wavefolder" || type === "Repeater") addEffect(type);
+                  || type === "Distortion" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Shuffler" || type === "Granulator" || type === "Multitap" || type === "Bitcrush" || type === "Noisify" || type === "NoteEcho" || type === "Arpeggiator" || type === "NotePlayer" || type === "Vocoder" || type === "Spectral" || type === "Wavefolder" || type === "Repeater") addEffect(type);
               }}>
               <option value="" disabled hidden>Effect</option>
               <optgroup label="Tone">
@@ -6531,7 +6627,7 @@ function Canvas() {
                 <option value="Synth">Synth</option><option value="Resonator">Resonator</option>
                 <option value="Vocoder">Vocoder</option>
                 <option value="NoteEcho">NoteEcho</option><option value="Arpeggiator">Arpeggiator</option>
-                <option value="Chord">Chord</option><option value="Scale">Scale snap</option>
+                <option value="NotePlayer">Note Player</option>
               </optgroup>
               <optgroup label="Dynamics &amp; mix">
                 <option value="Ducker">Ducker</option><option value="Compressor">Compressor</option>
@@ -6675,9 +6771,14 @@ function Canvas() {
                   onClick={() => goToDeviceLevel(index + 1)}>{entry?.data.sourceName ?? "Device"}</button></span>;
             })}
           </nav>
-          {openDevice?.data.device && <div className="device-macro-panel" aria-label={`${openDevice.data.sourceName} macros`}>
+          {openDevice?.data.device && <div className="device-macro-panel" aria-label={`${openDevice.data.sourceName} macros`} title="Rename macros here, add targets, or right-click any knob inside to assign it. Add-menu cards land inside.">
             {openDevice.data.device.macros.map((macro, index) => <div className="device-macro-row" key={index}>
-              <strong>{macro.name}</strong>
+              <input className="device-macro-name nodrag nopan nowheel" aria-label={`Macro ${index + 1} name`}
+                defaultValue={macro.name} key={macro.name} maxLength={32} title="Rename this macro"
+                onBlur={(event) => { const next = event.currentTarget.value.trim();
+                  if (next && next !== macro.name) renameMacro(openDevice.id, index, next);
+                  else event.currentTarget.value = macro.name; }}
+                onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
               <select aria-label={`Control for ${macro.name}`}
                 value={panelSlots(openDevice.data.device!).find(slot => slot.index === index)?.kind}
                 onChange={event => editPanel(openDevice.id, index, event.target.value as PanelSlot["kind"])}>

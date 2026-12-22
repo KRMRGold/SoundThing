@@ -26,22 +26,17 @@ test("scale snap, chord tones and arp sequences", () => {
   expect(arpSequence(57, "major", 1, "updown")).toEqual([57, 61, 64, 61]);
 });
 
-test("playTransformedNote: chord fires all, scale snaps, arp steps and stops", () => {
+test("playTransformedNote: legacy chord/scale load as arp, arp steps and stops", () => {
   vi.useFakeTimers();
   try {
     const fired: number[] = [];
     const released: number[] = [];
     const fire = (note: number) => { fired.push(note); return () => released.push(note); };
 
-    const chordCleanup = playTransformedNote(
-      [noteFxSpec(noteFxPresets.Chord, 120)!], 57, 1, fire);
-    expect(fired).toEqual([57, 60, 64]);
-    chordCleanup();
-    expect(released).toEqual([57, 60, 64]);
-
-    fired.length = 0;
-    playTransformedNote([noteFxSpec(noteFxPresets.Scale, 120)!], 61, 1, fire)();
-    expect(fired).toEqual([60]);
+    // Chord/Scale cards were removed: legacy settings arpeggiate.
+    expect(noteFxSpec({ ...defaultNoteFx, mode: "chord" }, 120)!.mode).toBe("arp");
+    expect(noteFxSpec({ ...defaultNoteFx, mode: "scale" }, 120)!.mode).toBe("arp");
+    expect(noteFxPresets.NotePlayer.note).toBe(57);
 
     fired.length = 0; released.length = 0;
     const arpCleanup = playTransformedNote(
@@ -71,6 +66,8 @@ test("noteFx/vocoder/sea settings validate, modulate, lock, randomize", () => {
   expect(isNoteFxSettings(defaultNoteFx)).toBe(true);
   expect(isNoteFxSettings({ ...defaultNoteFx, mode: "strum" })).toBe(false);
   expect(isNoteFxSettings({ ...defaultNoteFx, root: 12 })).toBe(false);
+  expect(isNoteFxSettings({ ...defaultNoteFx, note: 57 })).toBe(true);
+  expect(isNoteFxSettings({ ...defaultNoteFx, note: 128 })).toBe(false);
   expect(isVocoderSettings(defaultVocoder)).toBe(true);
   expect(isVocoderSettings({ ...defaultVocoder, bands: 10 })).toBe(false);
   expect(isGranulatorSettings({ ...defaultGranulator, sea: true, swell: 60 })).toBe(true);

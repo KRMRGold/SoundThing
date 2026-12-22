@@ -49,7 +49,7 @@ test("create device from patch, macro is audible, inside edit, duplicate, Files 
   await expect.poll(() => rms(page), { timeout: 10_000 }).toBeGreaterThan(openRms * 0.6);
 
   // Open inside: internal cards + macro panel, breadcrumb back.
-  await device.getByRole("button", { name: /Open Dream/ }).click();
+  await device.getByRole("button", { name: /Edit inside Dream/ }).click();
   await expect(page.getByRole("article", { name: "tone.wav", exact: true })).toBeVisible();
   await expect(page.getByLabel(/macros$/)).toBeVisible();
   await expect(page.getByLabel("Add target to Brightness")).toBeVisible();
@@ -88,7 +88,7 @@ test("create device from patch, macro is audible, inside edit, duplicate, Files 
   await page.getByRole("button", { name: "Create Device", exact: true }).click();
   await expect(page.locator(".device-card")).toHaveCount(1);
   await expect(page.locator(".device-card").getByText("3 cards inside")).toBeVisible();
-  await page.locator(".device-card").getByRole("button", { name: /Open Dream/ }).click();
+  await page.locator(".device-card").getByRole("button", { name: /Edit inside Dream/ }).click();
   await expect(page.locator(".device-card")).toHaveCount(3);
 });
 
@@ -108,7 +108,7 @@ test("group inside a device, print live audio and reopen the custom panel", asyn
     await page.getByRole("button", { name: "Create Device", exact: true }).click();
     await expect(device).toHaveCount(1);
   };
-  const inside = () => device.getByRole("button", { name: /Open Dream/ }).click();
+  const inside = () => device.getByRole("button", { name: /Edit inside Dream/ }).click();
   await group();
   await inside();
   const controls = page.locator(".device-macro-panel select[aria-label^='Control for']");

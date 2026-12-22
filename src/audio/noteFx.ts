@@ -1,10 +1,10 @@
-// Note FX: arp / chord / scale note-wire processors. Like NoteEcho
-// they sit in the note graph (no audio DSP): notes in from an armed or
-// linked instrument, transformed notes out to downstream cards.
-// - Arp: each held note arpeggiates its chord tones across octaves at
-//   a tempo-synced rate until release (one full cycle for one-shots).
-// - Chord: each note sounds its whole chord at once.
-// - Scale: each note snaps to the nearest note of a chosen scale.
+// Arpeggiator / Note Player: a note-wire processor. Like NoteEcho it
+// sits in the note graph (no audio DSP). Each held note arpeggiates
+// its chord tones across octaves at a tempo-synced rate until release
+// (one full cycle for one-shots). Pressing Play on the card holds the
+// chosen root note itself, so wiring it to a card and pressing Play
+// plays that card — no input note needed. (Chord/Scale modes were
+// removed 0.238; old projects carrying them load as an arp.)
 import { validEffectGainDb } from "./effectGain";
 
 export const noteFxModes = ["arp", "chord", "scale"] as const;
@@ -44,6 +44,8 @@ export type NoteFxSettings = {
   octaves: number;
   /** Arp gate length, percent of the step. */
   gate: number;
+  /** Note Player root note (MIDI) held while Play is on. Format 87. */
+  note?: number;
   outputGainDb?: number;
   bypass: boolean;
 };
@@ -51,10 +53,10 @@ export const defaultNoteFx: NoteFxSettings = {
   type: "noteFx", mode: "arp", beats: 0.25, pattern: "up", chord: "minor",
   scale: "minor", root: 9, octaves: 2, gate: 80, bypass: false,
 };
-export const noteFxPresets: Record<"Arpeggiator" | "Chord" | "Scale", NoteFxSettings> = {
+export const defaultPlayerNote = 57; // A3
+export const noteFxPresets: Record<"Arpeggiator" | "NotePlayer", NoteFxSettings> = {
   Arpeggiator: defaultNoteFx,
-  Chord: { ...defaultNoteFx, mode: "chord", octaves: 1 },
-  Scale: { ...defaultNoteFx, mode: "scale" },
+  NotePlayer: { ...defaultNoteFx, note: defaultPlayerNote },
 };
 
 const bounded = (v: unknown, min: number, max: number): v is number =>
@@ -68,6 +70,7 @@ export function isNoteFxSettings(value: unknown): value is NoteFxSettings {
     && typeof s.chord === "string" && s.chord in chordTypes
     && typeof s.scale === "string" && s.scale in scaleTypes
     && bounded(s.root, 0, 11) && bounded(s.octaves, 1, 3) && bounded(s.gate, 10, 100)
+    && (s.note === undefined || bounded(s.note, 0, 127))
     && validEffectGainDb(s.outputGainDb) && typeof s.bypass === "boolean";
 }
 
@@ -117,7 +120,8 @@ export type NoteFxSpec = {
 export function noteFxSpec(settings: NoteFxSettings, bpm: number): NoteFxSpec | undefined {
   if (settings.bypass) return undefined;
   return {
-    mode: settings.mode,
+    // Chord/Scale were removed: any legacy mode plays as an arp.
+    mode: "arp",
     intervalMs: settings.beats * 60_000 / Math.max(20, bpm),
     pattern: settings.pattern, chord: settings.chord, scale: settings.scale,
     root: Math.round(settings.root), octaves: Math.round(settings.octaves),
@@ -142,14 +146,6 @@ export function playTransformedNote(
     return () => { release?.(); };
   }
   const [spec, ...rest] = specs;
-  if (spec.mode === "scale") {
-    return playTransformedNote(rest, snapToScale(note, spec.root, spec.scale), velocity, fire, sustain);
-  }
-  if (spec.mode === "chord") {
-    const cleanups = chordNotes(note, spec.chord, spec.octaves).map((chordNote, index) =>
-      playTransformedNote(rest, chordNote, velocity * (index === 0 ? 1 : 0.8), fire, sustain));
-    return () => { for (const cleanup of cleanups) cleanup(); };
-  }
   // Arp: step through the sequence while held.
   const sequence = arpSequence(note, spec.chord, spec.octaves, spec.pattern);
   let stopped = false;

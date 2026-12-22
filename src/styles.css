@@ -1066,7 +1066,22 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
   left: 0;
   width: 2px;
   background: #fff3df;
-  box-shadow: 0 0 0 1px #171513;
+  box-shadow: 0 0 0 1px #171513, 0 0 6px rgb(255 243 223 / 0.55);
+  pointer-events: none;
+  z-index: 3;
+}
+.waveform-playhead::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -4px;
+  border: 5px solid transparent;
+  border-top: 7px solid #fff3df;
+  filter: drop-shadow(0 0 1px #171513);
+}
+.device-macro-targets { font-size: 11px; padding: 1px 6px; }
+.device-macro-hint { margin: 2px 0 6px; font-size: 12px; opacity: 0.8; }
+.waveform-playhead-legacy {
   pointer-events: none;
   z-index: 1;
 }
@@ -1871,6 +1886,8 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .device-macro-panel { justify-self: start; max-width: min(880px, 100%); display: grid; gap: 5px; padding: 8px 10px; border: 1px solid #51453a; border-radius: 6px; background: rgb(32 26 21 / .94); color: #eee8df; font-size: 12px; box-shadow: 0 8px 24px rgb(0 0 0 / .45); }
 .device-macro-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .device-macro-row > strong { min-width: 76px; color: #d6bda6; }
+.device-macro-panel .device-macro-name { width: 76px; background: transparent; border: 1px solid transparent; border-radius: 4px; color: #d6bda6; font: inherit; font-weight: 700; padding: 2px 4px; }
+.device-macro-panel .device-macro-name:hover, .device-macro-panel .device-macro-name:focus { border-color: #51453a; background: #231e1a; }
 .device-macro-row select { max-width: 230px; background: #231e1a; border: 1px solid #51453a; border-radius: 5px; color: #eee8df; padding: 3px 5px; font: inherit; }
 .device-macro-target { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: 1px solid #51453a; border-radius: 999px; background: #2a231d; }
 .device-macro-target input[type="number"] { width: 44px; background: #1b1713; border: 1px solid #51453a; border-radius: 4px; color: #eee8df; font: inherit; padding: 1px 3px; }
