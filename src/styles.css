@@ -892,7 +892,11 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .blend-groups { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; max-height: 210px; overflow: auto; }
 .blend-groups fieldset { min-width: 0; margin: 0; padding: 6px; border: 1px solid var(--design-border); border-radius: 6px; }
 .blend-groups label { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
-.morph-card { width: min(340px, 100%); }
+/* Fixed card width like Device (460px), not min(340px, 100%): the %
+   made the shell size to the default 530px card width while the card
+   rendered 340px, so zoomed out the overview tile spanned the wider
+   shell and the full card frame stuck out behind it (Alex, 0.252.2). */
+.morph-card { --card-width: 340px; }
 .morph-card input { accent-color: var(--design-accent); vertical-align: middle; }
 .morph-pad {
   position: relative; height: 190px; margin: 10px 0 8px; border: 1px solid var(--design-border);
@@ -1008,7 +1012,10 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .app-shell.picker-open .react-flow__minimap { z-index: 3 !important; }
 .react-flow__selection { background: rgba(201, 154, 117, .16); border: 1px solid rgba(217, 173, 137, .9); }
 .react-flow__node { border-radius: 11px; }
-/* Keep measurements and wire anchors stable while switching detail levels. */
+/* Keep measurements and wire anchors stable while switching detail levels.
+   The shell shrink-wraps the card and anchors the tile, so the tile's
+   inset is always inside its own card — never wider than it. */
+.card-shell { position: relative; width: fit-content; }
 .card-shell.has-overview .sound-thing > :not(.react-flow__handle) { visibility: hidden; }
 .card-overview {
   position: absolute; inset: 4% 5%; display: flex; flex-direction: column; align-items: center;

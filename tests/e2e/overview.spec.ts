@@ -148,6 +148,26 @@ test("overview Morph tile has a draggable XY pad and Mutate, not just a label", 
   // Pad fills most of the tile width, corners labelled.
   const tileBox = await tile.boundingBox();
   const padBox = await pad.boundingBox();
+  // No full card sticks out behind its tile, for Morph or any demo
+  // card: the card fills its node exactly and the tile insets inside
+  // the card. Morph's old %-width sized its shell to the default
+  // 530px card width while rendering 340px, so the tile spanned the
+  // wider shell with the card frame poking out (Alex, 0.252.2).
+  const stickingOut = await page.evaluate(() => [...document.querySelectorAll(".react-flow__node")]
+    .flatMap(node => {
+      const card = node.querySelector(".sound-thing")?.getBoundingClientRect();
+      const tile = node.querySelector(".card-overview")?.getBoundingClientRect();
+      const box = node.getBoundingClientRect();
+      if (!card || !tile) return [`${node.getAttribute("data-id")}: missing card/tile`];
+      const bad: string[] = [];
+      if (Math.abs(card.width - box.width) > 1 || Math.abs(card.height - box.height) > 1)
+        bad.push(`${node.getAttribute("data-id")}: card ${Math.round(card.width)}x${Math.round(card.height)} != node ${Math.round(box.width)}x${Math.round(box.height)}`);
+      if (tile.left < card.left - 1 || tile.right > card.right + 1
+        || tile.top < card.top - 1 || tile.bottom > card.bottom + 1)
+        bad.push(`${node.getAttribute("data-id")}: tile outside card`);
+      return bad;
+    }));
+  expect(stickingOut).toEqual([]);
   expect(padBox!.width).toBeGreaterThan(tileBox!.width * 0.58);
   // Nothing in the tile hides behind the demo banner: pad and Mutate
   // sit fully above it (0.252.1 shipped with Mutate covered).
