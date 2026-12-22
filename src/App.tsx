@@ -672,31 +672,31 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             <div key={index} className="playhead-row" role="group" aria-label={`Playhead ${index + 2}`}>
               <span className="playhead-dot" style={{ background: playheadColors[index] }} aria-hidden="true" />
               <span className="playhead-name">H{index + 2}</span>
-              <CardKnob label={`H${index + 2} start`} modulationParameter={`head${index + 2}Start`} min={0} max={99} step={1} resetValue={50}
+              <CardKnob label="Start" ariaLabel={`H${index + 2} start`} modulationParameter={`head${index + 2}Start`} min={0} max={99} step={1} resetValue={50}
                 value={Math.round(head.start * 100)} display={value => `${Math.round(value)}%`}
                 title="Head region start (% of source)"
                 onChange={(value) => patchHead(index, { start: Math.min(value / 100, head.end - 0.01) })} />
-              <CardKnob label={`H${index + 2} end`} modulationParameter={`head${index + 2}End`} min={1} max={100} step={1} resetValue={100}
+              <CardKnob label="End" ariaLabel={`H${index + 2} end`} modulationParameter={`head${index + 2}End`} min={1} max={100} step={1} resetValue={100}
                 value={Math.round(head.end * 100)} display={value => `${Math.round(value)}%`}
                 title="Head region end (% of source)"
                 onChange={(value) => patchHead(index, { end: Math.max(value / 100, head.start + 0.01) })} />
-              <CardKnob label={`H${index + 2} playhead`} modulationParameter={`head${index + 2}Phase`} min={0} max={99} step={1} resetValue={0}
+              <CardKnob label="Head" ariaLabel={`H${index + 2} playhead`} modulationParameter={`head${index + 2}Phase`} min={0} max={99} step={1} resetValue={0}
                 value={Math.round((head.phase ?? 0) * 100)} display={value => `${Math.round(value)}%`}
                 title="Head playhead position (% through its region)"
                 onChange={(value) => patchHead(index, { phase: value > 0 ? value / 100 : undefined })} />
-              <CardKnob label={`H${index + 2} speed`} modulationParameter={`head${index + 2}Speed`} min={0.25} max={2} step={0.01} resetValue={0.5}
+              <CardKnob label="Speed" ariaLabel={`H${index + 2} speed`} modulationParameter={`head${index + 2}Speed`} min={0.25} max={2} step={0.01} resetValue={0.5}
                 value={head.speed} display={value => `${value.toFixed(2)}×`}
                 title="Head speed on top of the card tempo"
                 onChange={(speed) => patchHead(index, { speed })} />
-              <CardKnob label={`H${index + 2} pan`} modulationParameter={`head${index + 2}Pan`} min={-100} max={100} step={1} resetValue={0}
+              <CardKnob label="Pan" ariaLabel={`H${index + 2} pan`} modulationParameter={`head${index + 2}Pan`} min={-100} max={100} step={1} resetValue={0}
                 value={head.pan} display={value => value === 0 ? "C" : `${Math.abs(Math.round(value))}${value < 0 ? "L" : "R"}`}
                 title="Head stereo pan"
                 onChange={(pan) => patchHead(index, { pan })} />
-              <CardKnob label={`H${index + 2} pitch`} modulationParameter={`head${index + 2}Pitch`} min={-24} max={24} step={1} resetValue={0}
+              <CardKnob label="Pitch" ariaLabel={`H${index + 2} pitch`} modulationParameter={`head${index + 2}Pitch`} min={-24} max={24} step={1} resetValue={0}
                 value={head.pitch ?? 0} display={value => `${value > 0 ? "+" : ""}${Math.round(value)} st`}
                 title="Head pitch shift in semitones, independent of speed"
                 onChange={(pitch) => patchHead(index, { pitch: Math.round(pitch) || undefined })} />
-              <CardKnob label={`H${index + 2} speed end`} modulationParameter={`head${index + 2}SpeedEnd`} min={0.25} max={2} step={0.01} resetValue={head.speed}
+              <CardKnob label="→Speed" ariaLabel={`H${index + 2} speed end`} modulationParameter={`head${index + 2}SpeedEnd`} min={0.25} max={2} step={0.01} resetValue={head.speed}
                 value={head.speedEnd ?? head.speed} display={value => `${value.toFixed(2)}×`}
                 title="Speed envelope: head speed ramps to this over each cycle"
                 onChange={(speedEnd) => patchHead(index, { speedEnd: Math.abs(speedEnd - head.speed) < 0.005 ? undefined : speedEnd })} />

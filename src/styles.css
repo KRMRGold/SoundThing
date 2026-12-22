@@ -1918,9 +1918,11 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .playheads { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; }
 .heads-tools { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; }
 .playheads[hidden], .card-compact .playheads, [data-performance-mode] .playheads { display: none; }
-.playheads .playhead-row { width: 100%; justify-content: space-between; gap: 6px; border-top: 1px solid var(--line); padding-top: 4px; }
-.playhead-row .card-knob { min-width: 64px; }
-.playhead-row .card-action { flex: none; }
+.playheads .playhead-row { width: 100%; min-width: 0; box-sizing: border-box; justify-content: space-between; gap: 4px; border-top: 1px solid var(--line); padding-top: 4px; }
+.playhead-row .card-knob { flex: 1 1 0; min-width: 0; }
+.playhead-row .card-knob-label { max-width: 100%; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.playhead-row .card-knob output { font-size: 11px; white-space: nowrap; }
+.playhead-row .card-action { flex: none; padding: 0 5px; }
 .playheads-label { font-size: 11px; opacity: .75; }
 .playhead-row { display: flex; align-items: center; gap: 2px; }
 .playhead-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }

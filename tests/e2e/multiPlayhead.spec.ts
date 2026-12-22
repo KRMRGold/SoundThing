@@ -40,6 +40,18 @@ test("extra playhead loops its own region panned right, reverse toggles", async 
       oneRow: Math.max(...boxes.map((b) => b.top)) - Math.min(...boxes.map((b) => b.top)) < 60 };
   });
   expect(headFit).toEqual({ overlaps: false, inside: true, oneRow: true });
+  // Narrower design width (Alex: Hold/Rev/× went off the card): the head
+  // row must stay contained — knobs shrink, buttons never stick out.
+  const narrowFit = await head2.evaluate((row) => {
+    const cardEl = row.closest(".sound-thing") as HTMLElement;
+    cardEl.style.setProperty("--design-width", "420px");
+    const cardBox = cardEl.getBoundingClientRect();
+    const boxes = [...row.children].map((el) => el.getBoundingClientRect());
+    const inside = boxes.every((b) => b.left >= cardBox.left - 1 && b.right <= cardBox.right + 1);
+    cardEl.style.removeProperty("--design-width");
+    return inside;
+  });
+  expect(narrowFit).toBe(true);
 
   await card.getByLabel("Mode", { exact: true }).selectOption("loop");
   await card.getByRole("button", { name: "Play", exact: true }).click();
