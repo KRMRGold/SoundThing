@@ -2146,3 +2146,16 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .files-export { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; padding: 8px 0 2px; }
 .files-export label { display: grid; gap: 4px; font-size: 12px; }
 .files-export .export-stems { display: flex; align-items: center; gap: 5px; padding-bottom: 5px; }
+
+/* Segmented effect modes: active mode fills with the accent (Alex: clicked button must read highlighted). */
+.mode-segmented button[aria-pressed="true"],
+.app-shell .mode-segmented button[aria-pressed="true"],
+.appearance-playground .mode-segmented button[aria-pressed="true"] {
+  background: var(--pg-accent, var(--design-accent, var(--accent, #c99a75)));
+  color: var(--pg-canvas, var(--design-canvas, #211710));
+  font-weight: 700;
+}
+.mode-segmented button[aria-pressed="true"]:hover {
+  background: var(--pg-accent, var(--design-accent, var(--accent, #c99a75)));
+  color: var(--pg-canvas, var(--design-canvas, #211710));
+}

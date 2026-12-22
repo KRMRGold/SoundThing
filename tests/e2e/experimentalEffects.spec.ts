@@ -32,6 +32,28 @@ async function knobNames(card: Locator) {
     .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
 }
 
+test("segmented mode buttons highlight the active mode", async ({ page }) => {
+  await page.goto("/");
+  await readyCanvas(page);
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Delay");
+  const modes = page.locator(".delay-card").getByLabel("Delay mode");
+  const echo = modes.getByRole("button", { name: "Echo" });
+  const spectral = modes.getByRole("button", { name: "Spectral" });
+  const bg = (button: Locator) => button.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await expect(echo).toHaveAttribute("aria-pressed", "true");
+  // Active fills with the accent; inactive stays the dark toolbar surface.
+  expect(await bg(echo)).not.toBe(await bg(spectral));
+  expect(await echo.evaluate((el) => getComputedStyle(el).fontWeight)).toBe("700");
+  await spectral.click();
+  const spectralCard = page.locator(".spectral-card");
+  await expect(spectralCard).toBeVisible();
+  const modesAfter = spectralCard.getByLabel("Delay mode");
+  await expect(modesAfter.getByRole("button", { name: "Spectral" })).toHaveAttribute("aria-pressed", "true");
+  expect(await bg(modesAfter.getByRole("button", { name: "Spectral" })))
+    .not.toBe(await bg(modesAfter.getByRole("button", { name: "Echo" })));
+  await spectralCard.screenshot({ path: "../../your_files/soundthing-segmented-highlighted.png" });
+});
+
 test("spectral delay bands keep ringing after the source stops", async ({ page }) => {
   test.setTimeout(90_000);
   const card = await toneCard(page);
