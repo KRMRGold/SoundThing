@@ -40,6 +40,34 @@ export function bpmFromLoopLength(seconds: number, count: number, unit: LoopLeng
   return isBpm(bpm) ? bpm : undefined;
 }
 
+/** Derive a loop's original BPM from its selection length: assume the
+ * selection is a whole number of beats (musical counts preferred) and
+ * pick the count whose BPM lands closest to the master tempo, so a
+ * dropped-in 97 BPM loop syncs as 97 instead of seeding original =
+ * master (rate 1x, SYNC audibly doing nothing). */
+export const loopBeatCounts = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64] as const;
+export function deriveLoopTempo(seconds: number, masterBpm: number): { beats: number; originalBpm: number } | undefined {
+  if (!Number.isFinite(seconds) || seconds <= 0 || !isBpm(masterBpm)) return;
+  let best: { beats: number; originalBpm: number } | undefined;
+  for (const beats of loopBeatCounts) {
+    const originalBpm = bpmFromLoopLength(seconds, beats, "beats");
+    if (!originalBpm) continue;
+    // Prefer whole bars: a 4-beat 97 BPM loop beats a 6-beat 145 BPM
+    // reading of the same audio unless the latter is much closer.
+    const score = (bpm: number, count: number) =>
+      Math.abs(Math.log(bpm / masterBpm)) + (count % 4 === 0 ? 0 : 0.08);
+    if (!best || score(originalBpm, beats) < score(best.originalBpm, best.beats)) {
+      best = { beats, originalBpm };
+    }
+  }
+  return best;
+}
+/** Whole beats a selection spans at a known original BPM (for the
+ * beats stepper readout). */
+export function loopBeatsFor(seconds: number, originalBpm: number) {
+  return Math.max(1, Math.round(seconds * originalBpm / 60));
+}
+
 export function isBeatOffset(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= maxBeatOffset;
 }

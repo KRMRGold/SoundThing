@@ -7,7 +7,7 @@ async function fillBpm(control: Locator, bpm: string) {
   await control.press("Enter");
 }
 
-/** Seed a loop's original BPM through SYNC (original = master at click), then free it unless sync. */
+/** Seed a loop's original BPM through SYNC (derived from loop length at the set master), then free it unless sync. */
 async function seedTempo(page: Page, card: Locator, bpm: string, sync = false) {
   const master = page.getByRole("spinbutton", { name: "Master BPM", exact: true });
   if (bpm !== "120") await fillBpm(master, bpm);
@@ -112,8 +112,9 @@ test("Link Sync tracks a reference's tempo and phase, restores a saved pair, and
   await expect(follower.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await expect.poll(async () => (await state()).rate).toBeCloseTo(1.1, 6);
 
+  // Live SYNC toggle: the playing lead keeps playing, no re-Play needed.
   await lead.getByRole("button", { name: "SYNC", exact: true }).press("Enter");
-  await lead.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expect(lead.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await linkWire(page, lead, "lead-loop.wav", follower, "linked-loop.wav");
   await expectLinked(120);
   await fillBpm(page.getByRole("spinbutton", { name: "Master BPM", exact: true }), "90");

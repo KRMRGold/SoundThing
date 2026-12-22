@@ -71,6 +71,63 @@ export function setLoopBend(id: string, factor: number) {
   const context = Tone.getContext().rawContext as AudioContext;
   voice.setBend(Math.max(0.9, Math.min(1.1, factor)), context.currentTime);
 }
+/** Live SYNC toggle: hand a playing loop between free and synced
+ * playback in place — never stop it. Sync on keeps the current
+ * position and changes rate to master/original; sync off keeps the
+ * current rate and position and runs free. Returns the free rate
+ * when leaving sync so the card BPM knob matches what is sounding. */
+export function transitionLoopSync(id: string, settings: PlaybackSettings, tempo: SampleTempo | undefined): number | undefined {
+  const now = Tone.immediate();
+  const time = now + trimLead;
+  const synced = syncedLoops.get(id);
+  if (tempo?.sync === "repitch") {
+    if (synced) {
+      handoffSyncedLoop(id, synced, synced.voice.audio, { ...synced.voice.region }, tempo);
+      return undefined;
+    }
+    const active = players.get(id);
+    if (!active?.settings.loop) return undefined;
+    const position = currentPosition(active, time);
+    const voice = startSyncedLoop(id, active.buffer.get()!, settings, tempo, active.loopBuffer ?? null,
+      { time, beat: tempoClock.beatAt(time), position, fadeIn: trimFade });
+    const heads = startHeadVoices(id, active.buffer.get()!, settings, voice.playbackRate, time, trimFade);
+    syncedLoops.set(id, { voice, heads, onStop: active.onStop });
+    players.delete(id);
+    stopHeadVoices(active.heads, time);
+    active.player.onstop = () => { if (!active.player.context.isOffline) active.player.dispose(); };
+    active.player.volume.setValueAtTime(active.settings.volumeDb, time);
+    active.player.volume.linearRampToValueAtTime(-Infinity, time + trimFade);
+    active.player.stop(time + trimFade);
+    return undefined;
+  }
+  if (!synced) return undefined;
+  const originalBpm = tempo?.originalBpm ?? synced.voice.tempo.originalBpm;
+  const rate = Math.min(maxPlaybackRate, Math.max(minPlaybackRate, tempoClock.bpm / originalBpm));
+  const position = synced.voice.getPosition(time);
+  const buffer = new Tone.ToneAudioBuffer(synced.voice.audio);
+  syncedLoops.delete(id);
+  createActivePlayer(id, buffer, { ...settings, playbackRate: rate }, position, synced.onStop,
+    synced.voice.repaired ?? null, { time, fadeIn: trimFade });
+  stopHeadVoices(synced.heads, time);
+  synced.voice.fadeOut(time, trimFade);
+  return rate;
+}
+/** Phase error (beats, -0.5..0.5) of a playing loop against the
+ * master beat grid, for the sync phase meter and Align. */
+export function readSyncPhase(id: string, tempo: SampleTempo): number | undefined {
+  const now = Tone.immediate();
+  const synced = syncedLoops.get(id)?.voice;
+  const active = players.get(id);
+  const position = synced ? synced.getPosition(now)
+    : active?.settings.loop ? currentPosition(active, now) : undefined;
+  const region = synced?.region ?? active?.settings;
+  if (position === undefined || !region) return undefined;
+  const loopBeat = (position - resolveBeatOrigin(tempo, region)) * tempo.originalBpm / 60
+    + (tempo.offsetBeats ?? 0);
+  const error = loopBeat - tempoClock.beatAt(now);
+  return error - Math.floor(error + 0.5);
+}
+
 export async function startMetronome() { await resumeAudioEngine(); monitorClicks().start(); }
 export function stopMetronome() { clickMonitor?.stop(); }
 export function monitorCountIn(times: readonly number[], end: number) { return monitorClicks().countIn(times, end); }
@@ -873,9 +930,15 @@ export async function playSoundThing(
 
   if (config.loop && activeTempo?.sync === "repitch") {
     const now = Tone.now() + 0.02;
+    // A playhead/pause offset still launches quantized to the beat/bar;
+    // only an explicit startAt (print/rewrite capture) is immediate.
+    const launch = startAt ? undefined : tempoClock.launch(now, activeTempo.quantize);
     const voice = startSyncedLoop(soundThingId, buffer.get()!, config, activeTempo, undefined,
-      startAt || offset !== undefined
-        ? { time: now, beat: tempoClock.beatAt(now), position: startAt?.offset ?? offset, fadeIn: startAt?.fadeIn } : undefined);
+      startAt
+        ? { time: now, beat: tempoClock.beatAt(now), position: startAt.offset, fadeIn: startAt.fadeIn }
+        : offset !== undefined && launch
+          ? { time: launch.time, beat: launch.beat, position: offset }
+          : undefined);
     const heads = startHeadVoices(soundThingId, buffer.get()!, config, voice.playbackRate, voice.startedAt, startAt?.fadeIn ?? 0);
     syncedLoops.set(soundThingId, { voice, heads, onStop });
     return true;

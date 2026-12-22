@@ -2,7 +2,7 @@
   "name": "soundthing",
   "private": true,
   "license": "GPL-3.0-or-later",
-  "version": "0.250.0",
+  "version": "0.251.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,11 +13,12 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
     "@xyflow/react": "^12.12.0",
+    "fflate": "^0.8.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "tone": "^15.1.22",
-    "fflate": "^0.8.2"
+    "tone": "^15.1.22"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",

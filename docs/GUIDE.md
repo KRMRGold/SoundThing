@@ -74,14 +74,15 @@ SoundThing reconnects MIDI automatically when the browser has saved permission f
 ## Sync a loop to master tempo
 
 1. Set master **BPM** in the footer (type it, or press **Tap** in time — taps are averaged, a pause resets) and choose **Loop** on the sound card.
-2. Press **SYNC** (in the transport strip: Play/Stop/Mode/**● Rec**/**From**/SYNC) to beatmatch to master BPM; pick **Beat** or **Bar** launch quantize, hold **− / +** to bend tempo temporarily.
-3. Press **Play**. Trim rhythmic regions to whole beats for consistent repeats.
+2. Check the sync row under the transport: it reads the selection as whole beats — e.g. **4 beats · 97 BPM → master 120** — deriving the loop's original BPM from its length. Fix the reading with the beats **−/+** stepper, **½×/2×**, or type the **Original BPM** directly.
+3. Press **SYNC** (in the transport strip: Play/Stop/Mode/**● Rec**/**From**/SYNC) to beatmatch to master BPM; pick **Beat** or **Bar** launch quantize, hold **− / +** to bend tempo temporarily. SYNC toggles live: pressing it (or turning it off) while the loop plays hands off in place without stopping — off keeps the current rate and runs free.
+4. Press **Play**. Beat ticks on the waveform (stronger every bar) show the grid from the beat origin; the phase meter in the sync row shows loop-vs-master beat error (centered = locked) and **Align** snaps the loop's beat onto the master grid. Trim rhythmic regions to whole beats for consistent repeats.
 
 Repitch changes the loop's speed and pitch together, and instrument notes on the same card follow the same ratio. The card's **BPM** knob (or exact playback BPM field) is always visible; turning it while SYNC is on frees the loop, and it sets speed manually, keeping position while pitch follows speed.
 
 **BPM** and **Beat Offset** apply live while you drag them — the loop speeds up/slows down and shifts phase under your hand, and the whole drag is one undo step. Turn **Beat Offset** up to move a loop later or down to move it earlier by up to half a beat. Hold **Ctrl** while dragging for finer adjustments. Double-click the knob or press **0** while focused to reset it.
 
-Once a loop has tempo (SYNC pressed, or BPM/Beat Offset adjusted), a dashed beat line shows on the waveform (no Beat 1 box/flag to drag); **Beat Offset** shifts phase against the master/linked grid.
+Beat ticks show on the waveform in Loop mode (stronger every bar, from the dashed beat-origin line); **Beat Offset** shifts phase against the master/linked grid, and **Align** in the sync row zeroes the phase error in one click.
 
 For an ongoing link, drag the purple **Sync** output on a reference loop to the purple input on a follower loop (SYNC off on the follower). Followers match its BPM and phase; remove the wire to unlink at the current BPM. Projects save the group.
 
@@ -243,6 +244,8 @@ Choose **Delay** and raise **Taps** past 1 for tempo-synced multi-tap delay head
 Stop a tape recording before saving. Save waits for the final audio block and track storage.
 
 The standalone **Recorder** card was retired in 0.232.0. Old projects, autosaves, snapshots and device patches that contain one open with each recorded tape track converted to an ordinary sound card (loop region, level, pan, mute and outgoing wires kept; empty decks removed). Use a sound card's **● Rec**/overdub, **Print to Sound**, or **Record → Recent audio** to capture instead.
+
+**Export** (footer, beside Panic) captures the mix — post master limiter — as **WAV**, **MP3** (320 kbps) or **FLAC** for 1/2/4/8/16 bars plus effect tail, date-suffixed filename. Tick **Stems** to also capture each playable card's processed output (downstream effects included; shared effects appear in each stem that feeds them) and download mix + stems as one zip. If nothing is playing, Export starts the transport and stops it again after; what you hear is what exports, so mute/solo/scene state at capture time is baked in.
 
 Right-click a card and choose **Print to Sound** to capture its processed output into a new sound card — direct resampling with the effects baked in. The print follows the card's audio wires downstream, so a loop wired through delay and reverb prints wet; a parallel Master send keeps the dry signal in the print too. Loops, Chains, Sequencers and rack grooves print one cycle (after a warmup cycle, so tails are in steady state) plus the effect tail past the loop end; one-shots print their region plus tail; an effect card prints four bars of whatever feeds it. If the card was stopped, Print starts it and stops it again afterwards; the original is untouched. Silent prints (muted, or nothing feeding an effect) report instead of spawning an empty card.
 

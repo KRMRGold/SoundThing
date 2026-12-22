@@ -78,8 +78,9 @@ const modules = new WeakMap<AudioContext, Promise<void>>();
 
 /** Capture the summed terminal sends for `seconds`, starting after
  * `warmupSeconds` (so effect tails reach steady state first). */
-export async function capturePrintedOutput(terminalIds: readonly string[],
-  warmupSeconds: number, seconds: number, peakCap?: number): Promise<{ blob: Blob; peak: number }> {
+export async function capturePrintedOutput(terminalIds: readonly string[] | "master",
+  warmupSeconds: number, seconds: number, peakCap?: number):
+  Promise<{ blob: Blob; peak: number; channels: Float32Array[]; sampleRate: number }> {
   const tone = Tone.getContext();
   const context = tone.rawContext as AudioContext;
   if (!context.audioWorklet) throw new Error("Print to Sound needs a browser with AudioWorklet support.");
@@ -93,7 +94,11 @@ export async function capturePrintedOutput(terminalIds: readonly string[],
     modules.set(context, module);
   }
   await module;
-  const tap = captureCardOutputs(terminalIds);
+  const tap = terminalIds === "master"
+    ? (() => { const input = context.createGain();
+        Tone.connect(Tone.getDestination(), input as never);
+        return { input, dispose: () => { Tone.disconnect(Tone.getDestination(), input as never); input.disconnect(); } }; })()
+    : captureCardOutputs(terminalIds);
   const start = Math.ceil((context.currentTime + 0.05 + warmupSeconds) * context.sampleRate);
   const end = start + Math.round(seconds * context.sampleRate);
   const recorder = tone.createAudioWorkletNode("soundthing-loop-capture", {
@@ -129,7 +134,7 @@ export async function capturePrintedOutput(terminalIds: readonly string[],
           for (const channel of audio) for (let i = 0; i < channel.length; i++) channel[i] *= scale;
           peak = peakCap;
         }
-        resolve({ blob: encodeWave(audio, context.sampleRate, true), peak });
+        resolve({ blob: encodeWave(audio, context.sampleRate, true), peak, channels: audio, sampleRate: context.sampleRate });
       };
       tap.input.connect(recorder);
       recorder.connect(context.destination);

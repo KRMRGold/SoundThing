@@ -420,14 +420,17 @@ test("reverses sample audio with its trim and preserves a reversed instrument ac
   const start = source.getByRole("slider", { name: "Start", exact: true });
   const end = source.getByRole("slider", { name: "End", exact: true });
   const before = [Number(await start.inputValue()), Number(await end.inputValue())];
+  // Reverse is a non-destructive toggle (0.247): region and source
+  // stay put, playback runs End to Start.
   await source.getByRole("button", { name: "Reverse", exact: true }).press("Enter");
-  await expect.poll(async () => Number(await start.inputValue())).toBeCloseTo(4 - before[1], 2);
-  await expect.poll(async () => Number(await end.inputValue())).toBeCloseTo(4 - before[0], 2);
+  await expect(source.getByRole("button", { name: "Reverse", exact: true })).toHaveAttribute("aria-pressed", "true");
+  expect(Number(await start.inputValue())).toBeCloseTo(before[0], 2);
+  expect(Number(await end.inputValue())).toBeCloseTo(before[1], 2);
   await source.getByRole("button", { name: "Play", exact: true }).press("Enter");
   await hear(page, 880);
   await source.getByRole("button", { name: "Stop", exact: true }).press("Enter");
-  await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
-  await expect.poll(async () => Number(await start.inputValue())).toBeCloseTo(before[0], 2);
+  await source.getByRole("button", { name: "Reverse", exact: true }).press("Enter");
+  await expect(source.getByRole("button", { name: "Reverse", exact: true })).toHaveAttribute("aria-pressed", "false");
 
   await source.getByRole("button", { name: "Duplicate with settings", exact: true }).press("Enter");
   await fit(page);
@@ -440,10 +443,13 @@ test("reverses sample audio with its trim and preserves a reversed instrument ac
   expect(Number(await instrumentEnd.inputValue())).toBeCloseTo(before[1] + 0.05, 4);
   expect(Number(await instrument.getByRole("slider", { name: "Start", exact: true }).inputValue())).toBeCloseTo(before[0], 4);
   // Merged card keeps clips: the gap silence is its own source, plus the render.
-  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().sources.length)).toBe(4);
+  // (Reverse above rendered nothing — non-destructive toggle.)
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().sources.length)).toBe(3);
 
   await instrument.getByRole("button", { name: "Reverse", exact: true }).press("Enter");
-  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().sources.length)).toBe(5);
+  await expect(instrument.getByRole("button", { name: "Reverse", exact: true })).toHaveAttribute("aria-pressed", "true");
+  // Non-destructive: no new source is rendered for the toggle.
+  expect(await page.evaluate(() => window.__soundthingTest!.inspectEngine().sources.length)).toBe(3);
   await readyCanvas(page);
   await instrument.getByRole("button", { name: "Arm", exact: true }).press("Enter");
   await page.keyboard.press("k");

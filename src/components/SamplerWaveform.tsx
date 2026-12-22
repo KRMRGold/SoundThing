@@ -72,6 +72,8 @@ type SamplerWaveformProps = {
   regionLabel?: string;
   minimumRegion?: number;
   beatOrigin?: { time: number; onMove: (time: number | undefined) => void };
+  /** Beat grid ticks from the beat origin at the loop original BPM. */
+  beatGrid?: { origin: number; bpm: number };
   slices?: {
     ranges: (Region & { index: number })[];
     active: number;
@@ -116,6 +118,7 @@ export default function SamplerWaveform({
   regionLabel,
   minimumRegion,
   beatOrigin,
+  beatGrid,
   slices,
 }: SamplerWaveformProps) {
   const [draft, setDraft] = useState<Region | null>(null);
@@ -926,6 +929,20 @@ export default function SamplerWaveform({
           <div key={index} ref={(el) => { headRefs.current[index] = el; }}
             className="waveform-playhead waveform-head-marker" aria-hidden="true"
             data-playhead-marker={index + 2} style={{ background: playheadColors[index] }} />)}
+        {beatGrid && beatGrid.bpm > 0 && (() => {
+          const step = 60 / beatGrid.bpm;
+          const first = Math.ceil((region.sampleStart - beatGrid.origin) / step - 1e-9);
+          const count = Math.floor((region.sampleEnd - beatGrid.origin) / step + 1e-9) - first + 1;
+          if (!(count > 1) || count > 129) return null;
+          return Array.from({ length: count }, (_, i) => {
+            const beat = first + i;
+            const time = beatGrid.origin + beat * step;
+            if (time < viewStart || time > viewEnd) return null;
+            return <div key={`beat-${beat}`} aria-hidden="true" data-beat-tick={beat}
+              className={`beat-tick${beat % 4 === 0 ? " beat-tick-bar" : ""}`}
+              style={{ left: `${percent(time)}%` }} />;
+          });
+        })()}
         {beatOrigin && beatTime !== undefined && beatTime >= viewStart && beatTime <= viewEnd &&
           <div className="beat-origin-line" aria-hidden="true" data-beat-origin={beatTime}
             style={{ left: `${percent(beatTime)}%` }} />}

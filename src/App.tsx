@@ -79,6 +79,8 @@ import {
   subscribeToNoteActivity,
   swapLoopAudio,
   synchronizeLinkedLoop,
+  transitionLoopSync,
+  readSyncPhase,
   triggerDrumPad,
   updateSoundThingBeatTiming,
   updateSoundThingSettings,
@@ -113,11 +115,11 @@ import { createSilence, encodeWave, generateWave, joinWithSilence, maxParts, reb
 import { applyModulatedVoice, openInstrumentBank, useInstrumentPlayer, type PlayTarget } from "./audio/useInstrumentPlayer";
 import { readModulationFeedback } from "./audio/modulationEngine";
 import { useMidiInput } from "./audio/useMidiInput";
-import { defaultBpm, isBeatOrigin, linkRatios, playbackBpmsMatch, resolveBeatOrigin, tapTempoBpm, tapTempoResetMs, type SampleTempo } from "./audio/tempo";
+import { bpmFromLoopLength, defaultBpm, deriveLoopTempo, isBeatOrigin, linkRatios, loopBeatsFor, playbackBpmsMatch, resolveBeatOrigin, tapTempoBpm, tapTempoResetMs, type SampleTempo } from "./audio/tempo";
 import InstrumentControls from "./components/InstrumentControls";
 import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
-import DjSyncStrip from "./components/DjSyncStrip";
+import DjSyncStrip, { SyncPhaseMeter } from "./components/DjSyncStrip";
 import SequencerCard from "./components/SequencerCard";
 import { normalizeSequencerSettings, stepSeconds, timingStepDelayMs, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
 import { extractGroove } from "./audio/groove";
@@ -125,6 +127,8 @@ import { analyzeSound, type SoundFeatures } from "./audio/similarSounds";
 import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer";
 import { addPatternColumn, updatePatternCellBeats, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, patternStructure, patternTotalBeats, chainRange, seededChanceRoll, type PatternSettings } from "./audio/patternCard";
 import { capturePrintedOutput, printChainIds, printTailSeconds, printTerminalIds } from "./audio/printToSound";
+import { encodeExport, exportFileName, exportFormats, type ExportFormat } from "./audio/exportAudio";
+import { zipSync } from "fflate";
 import EmptySound from "./components/EmptySound";
 import { buildDemoWorkspace } from "./demoProject";
 import { defaultCreationState, normalizeCreationState, type CreationState } from "./audio/creationState";
@@ -384,9 +388,10 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const loopTempo = data.loop ? data.tempo : undefined;
   const referenceId = loopTempo?.linkReferenceId;
   const followsTempo = loopTempo?.sync === "repitch";
-  const bpmOriginal = data.tempo?.originalBpm ?? masterBpm;
+  const derivedTempo = data.loop ? deriveLoopTempo(data.sampleEnd - data.sampleStart, masterBpm) : undefined;
+  const bpmOriginal = data.tempo?.originalBpm ?? derivedTempo?.originalBpm ?? masterBpm;
   const changePlaybackRate = (playbackRate: number) => {
-    if (!data.tempo) data.onTempoChange(id, { originalBpm: masterBpm, sync: "off", quantize: "none" });
+    if (!data.tempo) data.onTempoChange(id, { originalBpm: bpmOriginal, sync: "off", quantize: "none" });
     else if (followsTempo) data.onTempoChange(id, { ...data.tempo, sync: "off", quantize: "none" });
     data.onSettingsChange(id, { playbackRate });
   };
@@ -536,6 +541,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             time: resolveBeatOrigin(loopTempo, data),
             onMove: (time) => data.onTempoChange(id, { ...loopTempo, beatOrigin: time === data.sampleStart ? undefined : time }),
           }}
+          beatGrid={data.loop ? { origin: loopTempo ? resolveBeatOrigin(loopTempo, data) : data.sampleStart, bpm: bpmOriginal } : undefined}
         />
 
         {data.imageSound && <div className="image-sound-row nodrag nopan nowheel">
@@ -572,12 +578,50 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           <DjSyncStrip sync={data.tempo?.sync === "repitch" ? { quantize: data.tempo.quantize === "beat" ? "beat" : "bar" } : undefined}
             disabled={!data.loop} title={data.loop ? undefined : "Set Mode to Loop for DJ sync"}
             onChange={(djSync) => data.onTempoChange(id, djSync
-              ? { originalBpm: data.tempo?.originalBpm ?? masterBpm, sync: "repitch", quantize: djSync.quantize, beatOrigin: data.tempo?.beatOrigin, offsetBeats: data.tempo?.offsetBeats }
+              ? { originalBpm: bpmOriginal, sync: "repitch", quantize: djSync.quantize, beatOrigin: data.tempo?.beatOrigin, offsetBeats: data.tempo?.offsetBeats }
               : data.tempo ? { ...data.tempo, sync: "off", quantize: "none" } : undefined)}
             onNudge={(dir) => { if (data.tempo) data.onTempoChange(id, { ...data.tempo,
               offsetBeats: Math.max(-0.5, Math.min(0.5, (data.tempo.offsetBeats ?? 0) + dir * 0.01)) || undefined }); }}
             onBend={(factor) => setLoopBend(id, factor)} />
         </div>
+
+        {data.loop && (() => {
+          const length = data.sampleEnd - data.sampleStart;
+          const beats = loopBeatsFor(length, bpmOriginal);
+          const setOriginal = (originalBpm: number | undefined) => {
+            if (!originalBpm || originalBpm < 20 || originalBpm > 400) return;
+            data.onTempoChange(id, { ...(data.tempo ?? { sync: "off" as const, quantize: "none" as const }), originalBpm });
+          };
+          const fmt = (bpm: number) => Number(bpm.toFixed(1));
+          return <div className="sync-info nodrag nopan nowheel" role="group" aria-label="Sync tempo">
+            <output className="sync-readout" aria-label="Loop tempo">
+              {beats} beats · {fmt(bpmOriginal)} BPM → master {fmt(masterBpm)}
+            </output>
+            <button type="button" className="card-action" aria-label="Fewer loop beats" title="Selection is fewer beats (original BPM down)"
+              onClick={() => setOriginal(bpmFromLoopLength(length, Math.max(1, beats - 1), "beats"))}>−</button>
+            <button type="button" className="card-action" aria-label="More loop beats" title="Selection is more beats (original BPM up)"
+              onClick={() => setOriginal(bpmFromLoopLength(length, beats + 1, "beats"))}>+</button>
+            <button type="button" className="card-action" title="Original BPM half (double-time feel)"
+              onClick={() => setOriginal(bpmOriginal / 2)}>½×</button>
+            <button type="button" className="card-action" title="Original BPM double (half-time feel)"
+              onClick={() => setOriginal(bpmOriginal * 2)}>2×</button>
+            <input className="sync-original" type="number" min={20} max={400} step={0.1} aria-label="Original BPM"
+              title="Loop original BPM" key={fmt(bpmOriginal)} defaultValue={fmt(bpmOriginal)}
+              onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+              onBlur={(event) => setOriginal(Number(event.currentTarget.value))} />
+            <SyncPhaseMeter read={() => data.playing && data.tempo ? readSyncPhase(id, data.tempo) : undefined} />
+            <button type="button" className="card-action" disabled={!data.playing || !data.tempo}
+              title="Align this loop's beat to the master beat grid"
+              onClick={() => {
+                if (!data.tempo) return;
+                const error = readSyncPhase(id, data.tempo);
+                if (error === undefined) return;
+                const offset = (data.tempo.offsetBeats ?? 0) + error;
+                const centered = offset - Math.floor(offset + 0.5);
+                data.onTempoChange(id, { ...data.tempo, offsetBeats: Math.abs(centered) < 1e-6 ? undefined : Number(centered.toFixed(6)) });
+              }}>Align</button>
+          </div>;
+        })()}
 
         <div className="card-source-actions source-edits nodrag nopan nowheel">
           <button type="button" className="card-action" aria-pressed={Boolean(data.reversePlayback)}
@@ -1661,6 +1705,10 @@ function Canvas() {
   }, []);
   useEffect(() => { setMasterLimiter(masterLimiterRef.current, masterEqRef.current); }, []);
   const [metronome, setMetronome] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<ExportFormat>("wav");
+  const [exportBars, setExportBars] = useState(4);
+  const [exportStems, setExportStems] = useState(false);
   const [countIn, setCountIn] = useState(() => {
     try { return localStorage.getItem("soundthing-count-in") === "1"; } catch { return false; }
   });
@@ -2192,6 +2240,10 @@ function Canvas() {
           ? [...kept, { parameter: learning.parameter, channel: control.channel, number: control.number }]
           : kept.length ? kept : undefined } };
       }));
+      // The learn move itself catches soft takeover: the knob the user
+      // just moved controls the parameter from here, no crossing needed.
+      ccTakeover.current.set(`${control.channel}:${control.number}`,
+        { caught: true, lastCc: control.value / 127 * 100, lastApplied: control.value / 127 * 100 });
       setMessage(`MIDI Learn: Ch ${control.channel} CC ${control.number} → ${parameterRegistry[learning.parameter].label}.`);
       return true;
     }
@@ -3385,16 +3437,23 @@ function Canvas() {
     const ratioChanged = Boolean(current.tempo?.linkReferenceId)
       && current.tempo?.linkReferenceId === tempo?.linkReferenceId
       && (current.tempo?.linkRatio ?? 1) !== (tempo?.linkRatio ?? 1);
-    const keepsPlaying = sameClock || ratioChanged
-      || (!current.tempo && tempo?.sync === "off")
-      || (current.tempo?.sync === "off" && !tempo);
     const changedPlacement = changedBeatPlacement(current.tempo, tempo);
     const changedLink = current.tempo?.linkReferenceId !== tempo?.linkReferenceId;
+    // Live SYNC: toggling sync, quantize, or original BPM on a playing
+    // loop hands off in place (transitionLoopSync) instead of stopping
+    // the card; a paused loop keeps its resume point.
+    const liveLoop = Boolean(current.loop && (current.playing || current.paused) && !changedLink);
+    const keepsPlaying = sameClock || ratioChanged || liveLoop
+      || (!current.tempo && tempo?.sync === "off")
+      || (current.tempo?.sync === "off" && !tempo);
     if (sameClock && !changedPlacement && !changedLink) return;
     cancelOverdub(id);
-    if (keepsPlaying && tempo && changedPlacement && !changedLink) updateSoundThingBeatTiming(id, current, current.tempo, tempo);
+    let transitionRate: number | undefined;
+    if (keepsPlaying && tempo && changedPlacement && !changedLink && sameClock) updateSoundThingBeatTiming(id, current, current.tempo, tempo);
+    else if (liveLoop && current.playing) transitionRate = transitionLoopSync(id, current, tempo);
     if (!keepsPlaying) stopSoundThing(id);
-    const playbackRate = changedLink && !tempo?.linkReferenceId ? getFreeLoopPlaybackRate(id) ?? current.playbackRate : current.playbackRate;
+    const playbackRate = transitionRate
+      ?? (changedLink && !tempo?.linkReferenceId ? getFreeLoopPlaybackRate(id) ?? current.playbackRate : current.playbackRate);
     editNodes((current) => current.map((node) => node.id === id
       ? { ...node, data: { ...node.data, tempo, playbackRate, ...(!keepsPlaying && { playing: false, paused: false }) } } : node));
   }, [cancelOverdub, editNodes]);
@@ -3820,6 +3879,64 @@ function Canvas() {
     releaseAll();
     for (const node of nodesRef.current) if (node.data.playing && node.data.sourceId && !node.data.pattern) stop(node.id);
   }, [cancelScene, releaseAll, stop, stopPattern, stopRackSequence, stopSequencer]);
+
+  // Export mix/stems: realtime capture of the master (post limiter)
+  // and optionally each playable card's processed output as stems,
+  // for a chosen number of bars plus effect tail. Starts transport
+  // if nothing is playing and stops it again after.
+  const exporting = useRef(false);
+  const exportAudio = useCallback(async () => {
+    if (exporting.current || operationInProgress.current) return;
+    const bpm = masterBpmRef.current;
+    const seconds = exportBars * 4 * 60 / bpm;
+    const routeNodes = nodesRef.current.map((entry) => ({ id: entry.id,
+      outputEffectIds: entry.data.outputEffectIds, masterOutput: entry.data.masterOutput }));
+    const stemCards = exportStems ? nodesRef.current.filter(({ data }) =>
+      !data.effect && !data.modulator && (data.sourceId || data.pattern || data.sequencer || data.device)) : [];
+    const chainEffects = nodesRef.current.flatMap(({ data }) => data.effect ? [data.effect] : []);
+    const tail = Math.min(4, printTailSeconds(chainEffects, bpm));
+    const wasPlaying = nodesRef.current.some(({ data }) => data.playing || data.sequencePlaying);
+    exporting.current = true;
+    setBusy(`Exporting ${exportBars} bars…`);
+    try {
+      if (!wasPlaying) { transportPlay(); await new Promise((resolve) => setTimeout(resolve, 350)); }
+      const captures = await Promise.all([
+        capturePrintedOutput("master", 0, seconds + tail),
+        ...stemCards.map((node) => {
+          const roots = node.data.device?.audioOutputs ?? [node.id];
+          const terminals = [...new Set(roots.flatMap((root) => printTerminalIds(routeNodes, root)))];
+          return capturePrintedOutput(terminals, 0, seconds + tail);
+        }),
+      ]);
+      const [mix, ...stems] = captures;
+      if (mix.peak < 0.0005) { setMessage("Export captured silence — play something first, then export."); return; }
+      const mixBlob = await encodeExport(mix.channels, mix.sampleRate, exportFormat);
+      if (!exportStems || !stemCards.length) {
+        downloadFile(mixBlob, exportFileName("soundthing mix", exportFormat));
+        setMessage(`Exported mix (${exportBars} bars, ${exportFormat.toUpperCase()}).`);
+      } else {
+        const files: Record<string, Uint8Array> = {
+          [exportFileName("mix", exportFormat)]: new Uint8Array(await mixBlob.arrayBuffer()),
+        };
+        for (let i = 0; i < stemCards.length; i++) {
+          const base = stemCards[i].data.sourceName.replace(/\.[^.]+$/, "");
+          const blob = await encodeExport(stems[i].channels, stems[i].sampleRate, exportFormat);
+          files[exportFileName(base, exportFormat)] = new Uint8Array(await blob.arrayBuffer());
+        }
+        const zipped = zipSync(files, { level: 0 });
+        downloadFile(new Blob([zipped as BlobPart], { type: "application/zip" }),
+          exportFileName("soundthing stems", "wav").replace(/\.wav$/, ".zip"));
+        setMessage(`Exported mix + ${stemCards.length} stems (${exportBars} bars, ${exportFormat.toUpperCase()}).`);
+      }
+      setExportOpen(false);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not export audio.");
+    } finally {
+      if (!wasPlaying) transportStop();
+      exporting.current = false;
+      setBusy(null);
+    }
+  }, [exportBars, exportFormat, exportStems, transportPlay, transportStop]);
 
   const sceneMembers = () => nodesRef.current.filter(({ id, data }) => {
     if (data.scenePinned || childRuns.current.has(id)) return false;
@@ -8075,6 +8192,31 @@ function Canvas() {
           <RecordingControl onHistory={() => setHistoryView(captureMix())} onEvents={refreshEventView} disabled={busy !== null} onRecorded={addRecording} onError={setMessage} />
           <button type="button" className="toolbar-button panic-button" title="Stop everything now: patterns, loops, held notes and effect tails"
             onClick={panic}>Panic</button>
+          <span className="export-wrap">
+            <button type="button" className="toolbar-button" aria-expanded={exportOpen} disabled={busy !== null}
+              title="Export the mix (and optionally stems) as WAV, MP3 or FLAC"
+              onClick={() => setExportOpen((open) => !open)}>Export</button>
+            {exportOpen && <span className="export-panel" role="group" aria-label="Export audio">
+              <label>Format
+                <select aria-label="Export format" value={exportFormat}
+                  onChange={(event) => setExportFormat(event.currentTarget.value as ExportFormat)}>
+                  {exportFormats.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+              <label>Bars
+                <select aria-label="Export bars" value={exportBars}
+                  onChange={(event) => setExportBars(Number(event.currentTarget.value))}>
+                  {[1, 2, 4, 8, 16].map((bars) => <option key={bars} value={bars}>{bars}</option>)}
+                </select>
+              </label>
+              <label className="export-stems">
+                <input type="checkbox" checked={exportStems}
+                  onChange={(event) => setExportStems(event.currentTarget.checked)} /> Stems
+              </label>
+              <button type="button" className="toolbar-button primary" disabled={busy !== null}
+                onClick={() => void exportAudio()}>Export {exportStems ? "mix + stems" : "mix"}</button>
+            </span>}
+          </span>
         </div>
         <span className="master-tempo"><label>BPM <BpmInput label="Master BPM" value={masterBpm} disabled={busy !== null || Boolean(loopCapture.status?.fixed || loopCapture.status?.countIn)} onChange={(bpm) => applyMasterBpm(bpm)} /></label>
           <button type="button" className="tap-tempo" aria-label="Tap tempo" data-taps={tapCount}
