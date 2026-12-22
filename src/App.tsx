@@ -374,7 +374,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const frame = Math.min(1 / sampleRate, data.duration);
   const frameTime = (time: number) => Math.round(time * sampleRate) / sampleRate;
   const hasAudioOutput = !empty && effects.length > 0;
-  const hasControlOutput = !empty && (effects.some(({ settings }) => settings.type === "ducker") || hasEnvelope);
+  const hasControlOutput = !empty && (effects.some(({ settings }) => settings.type === "ducker" || settings.type === "vocoder") || hasEnvelope);
   const hasModulationInput = !empty && hasModulators;
   const hasModulationOutput = !empty && !rack;
   const playable = Boolean(instrument || rack);
@@ -882,7 +882,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
       onTargets={(ids) => setNoteOutputs(id, ids)} />
   </NoteFxCard>;
   const ports = { id, name: data.sourceName, outputIds: data.outputEffectIds, masterOutput: data.masterOutput,
-    controlOutput: effects.some((effect) => effect.id !== id && effect.settings.type === "ducker") || hasEnvelope,
+    controlOutput: effects.some((effect) => effect.id !== id && (effect.settings.type === "ducker" || effect.settings.type === "vocoder")) || hasEnvelope,
     modulationInput: hasModulators,
     destinations: effects.filter((effect) => !isNoteProcessor(effect.settings.type)),
     onOutputs: (effectIds: string[], master: boolean | undefined) => setOutputs(id, effectIds, master) };
@@ -933,6 +933,9 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     onMode={() => data.onEffectChange(id, (current) => current.type === "noisify" ? degradeToCrush(current) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "noisify" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "vocoder") return <VocoderCard {...ports} settings={data.effect}
+    carrierId={data.controlSourceId}
+    carriers={signalSources.filter((source) => source.id !== id && canConnectSignal(outputs, source.id, id))}
+    onCarrier={(sourceId) => setControlSource(id, sourceId)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "vocoder" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "spectral") return <SpectralCard {...ports} settings={data.effect}
     onMode={(mode) => data.onEffectChange(id, (current) => current.type === "spectral" ? convertDelayMode(current, mode) : current)}
@@ -2115,7 +2118,7 @@ function Canvas() {
   const validControl = useCallback((targetId: string, sourceId: string | undefined) => {
     const cards = nodesRef.current;
     if (!cards.some(({ id, data }) => id === targetId
-      && (data.effect?.type === "ducker" || data.modulator?.type === "envelope"))) return false;
+      && (data.effect?.type === "ducker" || data.effect?.type === "vocoder" || data.modulator?.type === "envelope"))) return false;
     if (!sourceId) return true;
     if (!cards.some(({ id, data }) => id === sourceId && (data.sourceId || data.effect))) return false;
     return canConnectSignal(signalOutputs(canvasRouting(cards)), sourceId, targetId);

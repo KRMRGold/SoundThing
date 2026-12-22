@@ -79,3 +79,27 @@ test("self-modulation stays bounded and finite", () => {
     }
   }
 });
+
+test("envelope follower drives LFO rate and depth from loudness", async () => {
+  const { defaultEnvelope } = await import("../../src/audio/modulation");
+  const sources = new Map<string, never>([
+    ["env1", { ...defaultEnvelope } as never],
+    ["lfo1", { ...defaultLfo, rateMode: "hz", hz: 1, depth: 10 } as never],
+  ]);
+  const links: ModulationRoute[] = [
+    { sourceId: "env1", targetId: "lfo1", parameter: "lfoRate" },
+    { sourceId: "env1", targetId: "lfo1", parameter: "lfoDepth" },
+  ];
+  const quiet = effectiveModulators(sources, links, clock, 0, new Map([["env1", 0]])).get("lfo1");
+  const loud = effectiveModulators(sources, links, clock, 0, new Map([["env1", 1]])).get("lfo1");
+  if (quiet?.type !== "lfo" || loud?.type !== "lfo") throw new Error("expected LFO");
+  expect(loud.hz).toBeGreaterThan(quiet.hz);
+  expect(loud.depth).toBeGreaterThan(quiet.depth);
+  expect(loud.depth).toBeLessThanOrEqual(100);
+  // Bypassed envelope leaves the LFO at its saved values.
+  const bypassed = new Map(sources);
+  bypassed.set("env1", { ...defaultEnvelope, bypass: true } as never);
+  const held = effectiveModulators(bypassed, links, clock, 0, new Map([["env1", 1]])).get("lfo1");
+  if (held?.type !== "lfo") throw new Error("expected LFO");
+  expect(held.depth).toBe(10);
+});

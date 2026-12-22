@@ -463,6 +463,7 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
     seenNoteLinks.add(routeKey(entry.sourceId, entry.targetId));
   }
   const duckerIds = new Set(duckers?.map(({ id }) => id));
+  const vocoderIds = new Set(vocoders?.map(({ id }) => id));
   const envelopeIds = new Set((modulators ?? [])
     .filter(({ settings }) => settings.type === "envelope").map(({ id }) => id));
   if (!allowEventEnvelope && envelopeIds.size) {
@@ -471,7 +472,7 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
   const keyed = new Set<string>();
   for (const entry of controls ?? []) {
     if (!entry || typeof entry !== "object" || (!soundIds.has(entry.sourceId) && !effectIds.has(entry.sourceId))
-      || (!duckerIds.has(entry.targetId) && !envelopeIds.has(entry.targetId)) || keyed.has(entry.targetId)) {
+      || (!duckerIds.has(entry.targetId) && !vocoderIds.has(entry.targetId) && !envelopeIds.has(entry.targetId)) || keyed.has(entry.targetId)) {
       throw new Error("This project has an invalid control connection.");
     }
     keyed.add(entry.targetId);

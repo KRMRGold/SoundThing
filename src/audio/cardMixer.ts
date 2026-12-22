@@ -364,7 +364,11 @@ class EffectChannel implements MixerOutput {
   }
 
   get controlInput() {
-    return this.ducker?.key;
+    return this.ducker?.key ?? this.vocoder?.carrierInput;
+  }
+
+  setCarrierConnected(active: boolean) {
+    this.vocoder?.setExternalCarrier(active);
   }
 
   // Panic: kill tails still ringing inside this effect. Delay feedback
@@ -1107,6 +1111,7 @@ class CardMixer {
       if (sourceId === controlSources.get(id)) continue;
       output.disconnect(input);
       this.controlConnections.delete(id);
+      this.effects.get(id)?.setCarrierConnected(false);
     }
     for (const [id, channel] of this.channels) {
       if (!soundIds.has(id)) {
@@ -1161,6 +1166,7 @@ class CardMixer {
       if (!output || !input) continue;
       output.connect(input);
       this.controlConnections.set(targetId, { sourceId, output, input });
+      this.effects.get(targetId)?.setCarrierConnected(true);
     }
     this.modulationPlan = modulation;
     this.refreshModulation();

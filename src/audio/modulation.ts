@@ -388,7 +388,8 @@ export function phaseModulationValue(route: ModulationRoute, phase: number, base
 // clamped to minLfoHz..maxLfoHz and depth to 0..100 on every pass, so a
 // feedback loop between modulators cannot run away or produce NaN.
 export function effectiveModulators(sources: ReadonlyMap<string, ModulationSourceSettings>,
-  links: readonly ModulationRoute[], clock: ModulationClock, time: number): Map<string, ModulationSourceSettings> {
+  links: readonly ModulationRoute[], clock: ModulationClock, time: number,
+  envelopeValues?: ReadonlyMap<string, number>): Map<string, ModulationSourceSettings> {
   const effective = new Map(sources);
   const modulatorLinks = links.filter(({ parameter }) => parameter === "lfoRate" || parameter === "lfoDepth");
   if (!modulatorLinks.length) return effective;
@@ -402,11 +403,17 @@ export function effectiveModulators(sources: ReadonlyMap<string, ModulationSourc
         if (route.targetId !== id) continue;
         const source = effective.get(route.sourceId);
         if (!source) continue;
+        // Envelope followers drive Rate/Depth from live loudness, mapped
+        // absolutely across the range like their other targets.
+        const valueAt = (baseValue: number) => source.type === "envelope"
+          ? source.bypass ? baseValue
+            : phaseModulationValue(route, envelopeValues?.get(route.sourceId) ?? 0, baseValue)
+          : modulationValueAt(route, source, baseValue, clock, time);
         if (route.parameter === "lfoRate") {
           rateTouched = true;
-          rate += modulationValueAt(route, source, lfoBaseRate(base, clock.bpm), clock, time) - lfoBaseRate(base, clock.bpm);
+          rate += valueAt(lfoBaseRate(base, clock.bpm)) - lfoBaseRate(base, clock.bpm);
         } else {
-          depth += modulationValueAt(route, source, base.depth, clock, time) - base.depth;
+          depth += valueAt(base.depth) - base.depth;
         }
       }
       const hz = Math.max(minLfoHz, Math.min(maxLfoHz, Number.isFinite(rate) ? rate : base.hz));

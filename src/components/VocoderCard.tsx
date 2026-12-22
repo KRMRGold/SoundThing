@@ -6,9 +6,12 @@ const waveLabels = { sawtooth: "Saw", square: "Square", noise: "Noise" } as cons
 
 // Vocoder: input is the modulator; an internal carrier speaks with
 // its spectrum through a filterbank.
-export default function VocoderCard({ settings, onChange, ...ports }: EffectCardPorts & {
+export default function VocoderCard({ settings, onChange, carrierId, carriers, onCarrier, ...ports }: EffectCardPorts & {
   settings: VocoderSettings;
   onChange: (changes: Partial<VocoderSettings>) => void;
+  carrierId?: string;
+  carriers?: readonly { id: string; name: string }[];
+  onCarrier?: (sourceId: string | undefined) => void;
 }) {
   return <EffectCard {...ports} kind="vocoder" bypass={settings.bypass} gainDb={settings.outputGainDb}
     onGainChange={outputGainDb => onChange({ outputGainDb })}
@@ -28,8 +31,17 @@ export default function VocoderCard({ settings, onChange, ...ports }: EffectCard
           {vocoderBandCounts.map((count) => <option value={count} key={count}>{count}</option>)}
         </select>
       </label>
+      {onCarrier && <label className="effect-option">External
+        <select aria-label="Vocoder external carrier" value={carrierId ?? ""}
+          onChange={(event) => onCarrier(event.currentTarget.value || undefined)}>
+          <option value="">Internal</option>
+          {(carriers ?? []).map(({ id, name }) => <option value={id} key={id}>{name}</option>)}
+        </select>
+      </label>}
       <output aria-label="Vocoder state">
-        {settings.bypass ? "bypassed" : `${noteNamesForPitch(settings.pitch)} carrier · ${settings.bands} bands`}
+        {settings.bypass ? "bypassed" : carrierId
+          ? `external carrier · ${settings.bands} bands`
+          : `${noteNamesForPitch(settings.pitch)} carrier · ${settings.bands} bands`}
       </output>
     </div>
     <EffectKnobs>

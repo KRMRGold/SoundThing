@@ -191,7 +191,11 @@ export class ModulationEngine {
     if (!clock) return;
     const time = this.context.currentTime;
     const links = this.desired.map(({ route }) => route);
-    const effective = effectiveModulators(this.sources, links, clock, time);
+    const envelopeValues = new Map<string, number>();
+    for (const { route, settings, phase } of this.desired) {
+      if (settings.type === "envelope" && phase) envelopeValues.set(route.sourceId, phase());
+    }
+    const effective = effectiveModulators(this.sources, links, clock, time, envelopeValues);
     // Effective settings only move when a modulator modulates another
     // (or itself); plain JS targets need no per-tick signature/reconcile.
     if (links.some(({ parameter }) => parameter === "lfoRate" || parameter === "lfoDepth")) {
@@ -241,8 +245,12 @@ export class ModulationEngine {
     if (unavailable.has(this.context) || !this.ready) return;
     const clock = this.desired[0]?.clock;
     const links = this.desired.map(({ route }) => route);
+    const envelopeValues = new Map<string, number>();
+    for (const { route, settings, phase } of this.desired) {
+      if (settings.type === "envelope" && phase) envelopeValues.set(route.sourceId, phase());
+    }
     const settingsBySource = effective ?? (clock
-      ? effectiveModulators(this.sources, links, clock, this.context.currentTime)
+      ? effectiveModulators(this.sources, links, clock, this.context.currentTime, envelopeValues)
       : this.sources);
     const active = new Set<string>();
     try {

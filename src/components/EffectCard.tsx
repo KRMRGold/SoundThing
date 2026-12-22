@@ -104,6 +104,8 @@ export default function EffectCard({ id, name, outputIds, masterOutput, destinat
       aria-label={`Audio output for ${name}`} title={`Audio output for ${name}`} />
     {kind === "ducker" && <Handle type="target" position={Position.Left} id="control-in" className="control-port"
       aria-label={`Sidechain input for ${name}`} title="Sidechain trigger input" />}
+    {kind === "vocoder" && <Handle type="target" position={Position.Left} id="control-in" className="control-port"
+      aria-label={`Carrier input for ${name}`} title="Carrier input: wire any card in to replace the internal carrier" />}
     {controlOutput && <Handle type="source" position={Position.Right} id="control-out" className="control-port"
       aria-label={`Control output for ${name}`} title="Send this output as a sidechain trigger" />}
     <Handle type="target" position={Position.Left} id="event-in" className="event-port"

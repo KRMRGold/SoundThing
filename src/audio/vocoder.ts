@@ -1,7 +1,9 @@
 import { validEffectGainDb } from "./effectGain";
 
 // Vocoder: the audio input is the modulator (voice, drums, a loop);
-// its per-band envelopes shape an internal carrier oscillator/noise
+// its per-band envelopes shape a carrier — internal oscillator/noise,
+// or any card wired into the carrier (control) input, which replaces
+// the internal carrier while connected.
 // through a matching filterbank, so the carrier "speaks" with the
 // input's spectrum. Formant shifts the synthesis bank against the
 // analysis bank (chipmunk <-> monster), Drive pushes the envelopes.
@@ -58,6 +60,13 @@ export function createVocoder(context: BaseAudioContext, initial: VocoderSetting
   const output = context.createGain();
   const carrierGain = context.createGain();
   carrierGain.gain.value = 0.9;
+  const internalGain = context.createGain();
+  const carrierInput = context.createGain();
+  const externalGain = context.createGain();
+  externalGain.gain.value = 0;
+  internalGain.connect(carrierGain);
+  carrierInput.connect(externalGain).connect(carrierGain);
+  let externalCarrier = false;
   let settings = initial;
   let carrier: OscillatorNode | AudioBufferSourceNode | undefined;
   let bandNodes: AudioNode[] = [];
@@ -86,7 +95,7 @@ export function createVocoder(context: BaseAudioContext, initial: VocoderSetting
       osc.frequency.value = midiFrequency(settings.pitch);
       carrier = osc;
     }
-    carrier.connect(carrierGain);
+    carrier.connect(internalGain);
     carrier.start();
   }
   function buildBands() {
@@ -137,7 +146,16 @@ export function createVocoder(context: BaseAudioContext, initial: VocoderSetting
   startCarrier();
   buildBands();
   return {
-    input, output, update,
+    input, output, update, carrierInput,
+    // A wired carrier replaces the internal one (crossfaded, no click);
+    // unwiring brings the internal saw/square/noise back.
+    setExternalCarrier: (active: boolean) => {
+      if (active === externalCarrier) return;
+      externalCarrier = active;
+      const time = context.currentTime;
+      internalGain.gain.setTargetAtTime(active ? 0 : 1, time, 0.01);
+      externalGain.gain.setTargetAtTime(active ? 1 : 0, time, 0.01);
+    },
     // Panic: envelopes ring briefly; muting the carrier kills the tail
     // instantly and it returns once the wet mute has passed.
     flush: () => {
@@ -150,7 +168,8 @@ export function createVocoder(context: BaseAudioContext, initial: VocoderSetting
       disposed = true;
       stopCarrier();
       for (const node of bandNodes) node.disconnect();
-      carrierGain.disconnect(); input.disconnect(); output.disconnect();
+      carrierGain.disconnect(); internalGain.disconnect(); carrierInput.disconnect();
+      externalGain.disconnect(); input.disconnect(); output.disconnect();
     },
   };
 }
