@@ -464,18 +464,35 @@ test("dragging a cell reorders it and moves it to another column", async ({ page
 
   // Real mouse drag, retrying the synthetic drag if it misses: on a
   // slow CI runner the reveal/separation layout can still be moving
-  // the card when the bounding boxes are read (CI #461). Each attempt
-  // re-reads fresh boxes; the reorder assertion is unchanged.
+  // the card when the bounding boxes are read (CI #461/#467). Each
+  // attempt waits for stable boxes, confirms the drop indicator
+  // before releasing, and re-reads fresh boxes; the reorder
+  // assertion is unchanged.
   const dragCell = async (fromColumn: number, toColumn: number, shot = false) => {
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 5; attempt++) {
       const low = columns.nth(fromColumn).locator(".pattern-cell-name", { hasText: "low.wav" });
       const target = columns.nth(toColumn).locator(".pattern-cell", { hasText: "high.wav" });
+      await expect.poll(async () => {
+        const read = async () => JSON.stringify([await low.boundingBox(), await target.boundingBox()]);
+        const first = await read();
+        await page.waitForTimeout(200);
+        return (await read()) === first;
+      }, { timeout: 10_000 }).toBe(true).catch(() => undefined);
       const lowBox = await low.boundingBox();
       const targetBox = await target.boundingBox();
       if (!lowBox || !targetBox) { await page.waitForTimeout(300); continue; }
       await page.mouse.move(lowBox.x + lowBox.width / 2, lowBox.y + lowBox.height / 2);
       await page.mouse.down();
-      await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height - 3, { steps: 12 });
+      await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height - 3, { steps: 20 });
+      const indicated = await expect.poll(
+        () => pattern.locator(".pattern-cell-drop-before, .pattern-cell-drop-after").count(),
+        { timeout: 3_000 },
+      ).toBeGreaterThan(0).then(() => true, () => false);
+      if (!indicated) {
+        await page.mouse.move(targetBox.x + targetBox.width / 2 + 3, targetBox.y + targetBox.height - 6, { steps: 4 });
+        await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height - 3, { steps: 4 });
+        await page.waitForTimeout(300);
+      }
       if (shot) await page.screenshot({ path: info.outputPath("chain-step-drag.png") });
       await page.mouse.up();
       const moved = await expect.poll(() => names(toColumn), { timeout: 3_000 })

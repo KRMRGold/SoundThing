@@ -120,7 +120,10 @@ test("group inside a device, print live audio and reopen the custom panel", asyn
   await controls.nth(1).selectOption("Pad");
   await controls.nth(2).selectOption("Display");
   await page.locator(".device-macro-panel select[aria-label^='Position of']").first().selectOption("3");
-  await sound.locator(".sound-thing-top").click();
+  // No header click here: inside a device the sound header can sit
+  // under the macro panel / off-viewport on a loaded CI runner, and
+  // the click hung the whole test (CI #467). group() blurs focus and
+  // Ctrl+A selects everything regardless of the prior selection.
   await group();
   await page.getByRole("navigation", { name: "Device path" }).getByRole("button", { name: "Canvas", exact: true }).click();
   await expect(device.getByRole("switch")).toBeVisible({ timeout: 15_000 });

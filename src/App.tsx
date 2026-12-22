@@ -1457,6 +1457,9 @@ function Canvas() {
   // would accept it (dropping anywhere on the card connects, not just
   // on its exact port).
   const [wireDrag, setWireDrag] = useState<{ nodeId: string; handleId: string; handleType: "source" | "target"; overId: string | null } | null>(null);
+  // Mirror for onConnectEnd: the drop should land where the highlight
+  // showed, even if layout shifted between the last move and release.
+  const wireDragRef = useRef<typeof wireDrag>(null);
   const [selectedWireId, setSelectedWireId] = useState<string | null>(null);
   const [portMenu, setPortMenu] = useState<{ x: number; y: number; nodeId: string; handleId: string } | null>(null);
   const [wireContextMenu, setWireContextMenu] = useState<{ x: number; y: number; edgeId: string } | null>(null);
@@ -3842,7 +3845,9 @@ function Canvas() {
       const accepts = overId && (!overHandle || overHandle === matching) &&
         wireDropConnection(current.nodeId, current.handleId, current.handleType, overId)
         ? overId : null;
-      return accepts === current.overId ? current : { ...current, overId: accepts };
+      const next = accepts === current.overId ? current : { ...current, overId: accepts };
+      wireDragRef.current = next;
+      return next;
     });
   }, [cardIdAtPoint, handleIdAtPoint, wireDropConnection]);
 
@@ -7747,10 +7752,14 @@ function Canvas() {
               isValidConnection={validConnection}
               onConnect={connectWire}
               onConnectStart={(_event, { nodeId, handleId, handleType }) => {
-                if (nodeId && handleId && handleType)
-                  setWireDrag({ nodeId, handleId, handleType, overId: null });
+                if (nodeId && handleId && handleType) {
+                  wireDragRef.current = { nodeId, handleId, handleType, overId: null };
+                  setWireDrag(wireDragRef.current);
+                }
               }}
               onConnectEnd={(event, state) => {
+                const highlighted = wireDragRef.current;
+                wireDragRef.current = null;
                 setWireDrag(null);
                 // A drop on the exact port already connected via onConnect.
                 if (state.isValid || !state.fromNode || !state.fromHandle) return;
@@ -7762,10 +7771,18 @@ function Canvas() {
                 // it to the matching port instead.
                 if (handleIdAtPoint(point.clientX, point.clientY)) return;
                 const overId = cardIdAtPoint(point.clientX, point.clientY);
-                if (!overId) return;
-                const wire = wireDropConnection(state.fromNode.id, state.fromHandle.id ?? "",
-                  state.fromHandle.type, overId);
-                if (wire) connectWire(wire);
+                const wire = overId
+                  ? wireDropConnection(state.fromNode.id, state.fromHandle.id ?? "",
+                    state.fromHandle.type, overId)
+                  : null;
+                if (wire) { connectWire(wire); return; }
+                // Fall back to the highlighted card: it is what the user
+                // saw as the drop target while dragging.
+                if (highlighted?.overId) {
+                  const fallback = wireDropConnection(highlighted.nodeId, highlighted.handleId,
+                    highlighted.handleType, highlighted.overId);
+                  if (fallback) connectWire(fallback);
+                }
               }}
               onReconnect={() => { /* Dropping on a port leaves the old connection intact. */ }}
               onReconnectEnd={(event, edge, _handle, state) => {

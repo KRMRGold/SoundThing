@@ -85,6 +85,7 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
     const startX = event.clientX; const startY = event.clientY;
     const target = event.currentTarget as HTMLElement;
     let active = false;
+    let lastAt: { column: number; index: number } | null = null;
     const locate = (x: number, y: number) => {
       const el = document.elementFromPoint(x, y) as HTMLElement | null;
       const li = el?.closest<HTMLElement>("[data-pattern-cell]");
@@ -102,13 +103,16 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
     const move = (e: PointerEvent) => {
       if (!active && Math.hypot(e.clientX - startX, e.clientY - startY) < 4) return;
       if (!active) { active = true; setCellDrag({ column, cell }); }
-      setDropAt(locate(e.clientX, e.clientY));
+      lastAt = locate(e.clientX, e.clientY);
+      setDropAt(lastAt);
     };
     const up = (e: PointerEvent) => {
       window.removeEventListener("pointermove", move, true);
       window.removeEventListener("pointerup", up, true);
       window.removeEventListener("pointercancel", up, true);
-      const at = active ? locate(e.clientX, e.clientY) : null;
+      // Drop where the indicator showed if the release point no longer
+      // resolves (layout shifted under load between move and release).
+      const at = active ? locate(e.clientX, e.clientY) ?? lastAt : null;
       setCellDrag(null); setDropAt(null);
       if (at) onChange(movePatternCellTo(settings, column, cell, at.column, at.index));
     };

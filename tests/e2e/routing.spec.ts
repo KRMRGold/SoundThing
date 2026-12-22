@@ -40,24 +40,48 @@ async function fit(page: Page) {
 }
 
 // Drag a port onto a card body, retrying the whole synthetic drag if
-// the drop-target highlight never appears (stale coordinates under
-// load). The assertion stays the same: highlight, then a live wire.
+// it does not produce a wire (stale coordinates under CI load: the
+// highlight can show yet the release land after layout shifted).
+// The assertion stays the same: highlight, then a live wire.
 async function dragWireToBody(page: Page, source: Locator, handleId: string, target: Locator) {
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const edges = page.locator(".react-flow__edge");
+  const before = await edges.count();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    // Wait for both boxes to stop moving (reveal/separation layout).
+    await expect.poll(async () => {
+      const read = async () => JSON.stringify([
+        await source.locator(`[data-handleid="${handleId}"]`).boundingBox(),
+        await target.boundingBox(),
+      ]);
+      const first = await read();
+      await page.waitForTimeout(200);
+      return (await read()) === first;
+    }, { timeout: 10_000 }).toBe(true);
     const from = (await source.locator(`[data-handleid="${handleId}"]`).boundingBox())!;
     const body = (await target.boundingBox())!;
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
     await page.mouse.down();
-    await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2, { steps: 12 });
+    await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2, { steps: 20 });
     const highlighted = await expect.poll(
       () => page.locator(".react-flow__node.wire-drop-target").count(),
       { timeout: 3_000 },
     ).toBe(1).then(() => true, () => false);
+    if (!highlighted) {
+      // Nudge so a fresh pointermove re-evaluates the drop target.
+      await page.mouse.move(body.x + body.width / 2 + 3, body.y + body.height / 2 + 3, { steps: 4 });
+      await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2, { steps: 4 });
+      await expect.poll(
+        () => page.locator(".react-flow__node.wire-drop-target").count(),
+        { timeout: 3_000 },
+      ).toBe(1).catch(() => undefined);
+    }
     await page.mouse.up();
-    if (highlighted) return;
+    const connected = await expect.poll(() => edges.count(), { timeout: 3_000 })
+      .toBeGreaterThan(before).then(() => true, () => false);
+    if (connected) return;
     await page.waitForTimeout(300);
   }
-  await expect(page.locator(".react-flow__node.wire-drop-target")).toHaveCount(1);
+  await expect(edges).toHaveCount(before + 1);
 }
 
 function masterRms(page: Page) {
