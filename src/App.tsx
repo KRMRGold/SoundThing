@@ -342,10 +342,13 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const readPlayhead = useCallback(() => getSoundThingPlayhead(id), [id]);
   const readPlayheads = useCallback(() => getSoundThingPlayheads(id), [id]);
   const [foldHeads, setFoldHeads] = useState(false);
-  // Playhead knob: editable seek position inside Start..End. Distinct
-  // from the running waveform marker; turning it jumps playback (or
-  // sets where the next Play starts) without moving the boundaries.
+  // Playhead knob: where the sample starts, inside the Start..End
+  // selection. Start/End only bound the selection/loop; turning
+  // Playhead jumps running playback there and Stop returns to it,
+  // without moving the selection boundaries.
   const [seekPosition, setSeekPosition] = useState<number>();
+  const effectivePlayhead = Math.max(data.sampleStart,
+    Math.min(Math.max(data.sampleStart, data.sampleEnd - 0.01), seekPosition ?? data.sampleStart));
   const setPlayheads = (playheads: ExtraPlayhead[]) =>
     data.onSettingsChange(id, { playheads: playheads.length ? playheads : undefined });
   const patchHead = (index: number, change: Partial<ExtraPlayhead>) =>
@@ -515,7 +518,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           paused={data.paused}
           active={data.playing || instrumentPlaying}
           readPlayhead={readPlayhead}
-          fallbackPlayhead={seekPosition ?? data.sampleStart}
+          fallbackPlayhead={effectivePlayhead}
           playheads={data.playheads}
           readPlayheads={readPlayheads}
           onRegionChange={updateRegion}
@@ -539,8 +542,8 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           </label>
         </div>}
         <div className="sampler-readout nodrag">
-          <span>IN {formatSampleTime(data.sampleStart)}</span>
-          <span>OUT {formatSampleTime(data.sampleEnd)}</span>
+          <span title="Start and End bound the selection and loop">SELECTION {formatSampleTime(data.sampleStart)}–{formatSampleTime(data.sampleEnd)}</span>
+          <span title="Where the sample starts when you press Play">PLAYHEAD {formatSampleTime(effectivePlayhead)}</span>
           <span>LENGTH {formatSampleTime(data.sampleEnd - data.sampleStart)}</span>
         </div>
 
@@ -591,13 +594,13 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
               aria-label="Playhead controls" onClick={() => setFoldHeads(value => !value)}>{foldHeads ? "▸" : "▾"}</button>}
           </span>
         </div>
-        <div className="sample-trim has-fades" role="group" aria-label="Selection boundaries">
-          <CardKnob id={`start-${id}`} label="Start" modulationParameter="sampleStart" resetValue={0} min={0} max={data.duration} step={0.01} fineStep={frame} fineStepPerPixel title="Ctrl + arrow or Ctrl-drag for single frames" value={data.sampleStart} exactValue
+        <div className="sample-trim has-fades" role="group" aria-label="Selection and playhead">
+          <CardKnob id={`start-${id}`} label="Start" modulationParameter="sampleStart" resetValue={0} min={0} max={data.duration} step={0.01} fineStep={frame} fineStepPerPixel title="Selection start. Ctrl + arrow or Ctrl-drag for single frames" value={data.sampleStart} exactValue
             display={formatSampleTime} valueText={`${Number(data.sampleStart.toFixed(6))} seconds`}
             onChange={(start) => updateRegion({
               sampleStart: Math.max(0, Math.min(frameTime(start), frameTime(data.sampleEnd - frame))), sampleEnd: data.sampleEnd,
             })} />
-          <CardKnob id={`end-${id}`} label="End" modulationParameter="sampleEnd" resetValue={data.duration} min={0} max={data.duration} step={0.01} fineStep={frame} fineStepPerPixel title="Ctrl + arrow or Ctrl-drag for single frames" value={data.sampleEnd} exactValue
+          <CardKnob id={`end-${id}`} label="End" modulationParameter="sampleEnd" resetValue={data.duration} min={0} max={data.duration} step={0.01} fineStep={frame} fineStepPerPixel title="Selection end. Ctrl + arrow or Ctrl-drag for single frames" value={data.sampleEnd} exactValue
             display={formatSampleTime} valueText={`${Number(data.sampleEnd.toFixed(6))} seconds`}
             onChange={(end) => updateRegion({
               sampleStart: data.sampleStart, sampleEnd: Math.min(data.duration, Math.max(frameTime(end), frameTime(data.sampleStart + frame))),
@@ -605,10 +608,10 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           <CardKnob id={`playhead-${id}`} label="Playhead" resetValue={data.sampleStart}
             min={data.sampleStart} max={Math.max(data.sampleStart, data.sampleEnd - frame)} step={0.01}
             fineStep={frame} fineStepPerPixel exactValue commitOnRelease
-            title="Seek within the Start–End region. Dragging jumps playback there; stopped, the next Play starts there. Double-click returns to Start."
-            value={Math.max(data.sampleStart, Math.min(data.sampleEnd, seekPosition ?? data.sampleStart))}
+            title="Where the sample starts, inside the Start–End selection. Dragging jumps playback there; Stop returns here and the next Play starts here. Double-click returns to the selection Start."
+            value={effectivePlayhead}
             display={formatSampleTime}
-            valueText={`${Number((seekPosition ?? data.sampleStart).toFixed(6))} seconds`}
+            valueText={`${Number(effectivePlayhead.toFixed(6))} seconds`}
             onChange={(position) => { setSeekPosition(position); seekSoundThing(id, position); }} />
           <FadeControls fades={data} length={data.sampleEnd - data.sampleStart} onChange={(fades) => data.onSettingsChange(id, fades)} />
         </div>

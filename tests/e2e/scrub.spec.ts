@@ -48,6 +48,15 @@ test("Scrub toggle drags tape across the waveform without changing the region", 
   const scrub = card.getByRole("button", { name: "Scrub", exact: true });
   await scrub.click();
   await expect(scrub).toHaveAttribute("aria-pressed", "true");
+  // Highlighted while on: filled accent background, not just a border.
+  const scrubStyle = await scrub.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { background: style.backgroundColor, weight: style.fontWeight };
+  });
+  const [r, g, b] = scrubStyle.background.match(/\d+/g)!.map(Number);
+  expect(r + g + b).toBeGreaterThan(350); // filled accent, not dark panel
+  expect(Number(scrubStyle.weight)).toBeGreaterThanOrEqual(700);
+  await card.screenshot({ path: "../../your_files/soundthing-scrub-highlighted.png" });
 
   const listening = maxRms(page, 1600);
   await page.mouse.move(box.x + box.width * 0.15, box.y + box.height / 2);
@@ -77,4 +86,6 @@ test("Scrub toggle drags tape across the waveform without changing the region", 
   await page.mouse.up();
   expect(await backwards).toBeGreaterThan(0.03);
   expect(await readout.textContent()).toBe(before);
+  await scrub.click();
+  await expect(scrub).toHaveAttribute("aria-pressed", "false");
 });

@@ -1035,9 +1035,10 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
   min-width: var(--card-control-height); min-height: var(--card-control-height); padding: 2px 5px; border: 1px solid #51453a; border-radius: 4px;
   background: #25211e; color: #dec4ac; font-size: 10px;
 }
-.waveform-tools button:hover:not(:disabled), .waveform-tools button[aria-pressed="true"] { border-color: var(--accent); }
+.waveform-tools button:hover:not(:disabled) { border-color: var(--accent); }
+.waveform-tools button[aria-pressed="true"] { border-color: var(--accent); background: var(--design-accent, var(--accent)); color: var(--design-canvas, #211710); font-weight: 700; }
 .waveform-tools button:disabled { opacity: .48; cursor: default; }
-.waveform-tools button[aria-pressed="true"]:disabled { opacity: 1; background: #392e25; }
+.waveform-tools button[aria-pressed="true"]:disabled { opacity: 1; }
 .waveform-outside {
   position: absolute;
   top: 0;
@@ -1561,7 +1562,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .playground-canvas .sound-thing-heading strong { font-size:calc(var(--pg-font) + 2px); }
 .playground-canvas .sound-thing :is(small,.card-knob output,.duration) { color:var(--pg-muted); font-size:calc(var(--pg-font) - 1px); }
 .playground-canvas .sound-thing :is(select,input[type=number],input[type=text],.card-action,.icon-button,.transport-button,.stop-button,.waveform-tools button,.pad-overview button) { background:var(--pg-panel); border-color:var(--pg-border); color:var(--pg-text); }
-.playground-canvas .sound-thing :is(.card-action,.transport-button)[aria-pressed=true] { background:var(--pg-accent); color:var(--pg-canvas); }
+.playground-canvas .sound-thing :is(.card-action,.transport-button)[aria-pressed=true],.playground-canvas .sound-thing .waveform-tools button[aria-pressed=true] { background:var(--pg-accent); color:var(--pg-canvas); font-weight:700; }
 .playground-canvas .sound-thing :is(.effect-knobs,.modulation-knobs,.modulation-graph-panel,.automation-steps,.loop-overdub,.waveform-editor) { background:var(--pg-panel); border-color:var(--pg-border); border-radius:min(8px,var(--pg-radius)); }
 .playground-canvas .effect-card .effect-knobs { grid-template-columns:repeat(min(var(--pg-knobColumns),var(--knob-cols,5)),minmax(0,92px)); }
 .playground-canvas .card-knob-body { width:var(--pg-knob); height:var(--pg-knob); }
@@ -1646,7 +1647,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .app-shell .sound-thing :is(.card-knob,.card-action,.effect-option,.card-output,.sampler-readout,.waveform-ruler,.card-details,.drum-settings,.note-readout,.modulation-graph-header,.modulation-maps,.modulation-empty,.instrument-options label,.source-options,.sample-tempo,.loop-midi) { color:var(--design-text); }
 .app-shell .sound-thing :is(small,.card-knob output,.duration) { color:var(--design-muted); }
 .app-shell .sound-thing :is(select,input[type=number],input[type=text],.card-action,.icon-button,.transport-button,.stop-button,.waveform-tools button,.pad-overview button) { background:var(--design-panel); border-color:var(--design-border); color:var(--design-text); }
-.app-shell .sound-thing :is(.card-action,.transport-button)[aria-pressed=true],.app-shell .sound-thing .transport-button.active { background:var(--design-accent); color:var(--design-canvas); }
+.app-shell .sound-thing :is(.card-action,.transport-button)[aria-pressed=true],.app-shell .sound-thing .waveform-tools button[aria-pressed=true],.app-shell .sound-thing .transport-button.active { background:var(--design-accent); color:var(--design-canvas); }
 .app-shell .sound-thing :is(.effect-knobs,.modulation-knobs,.modulation-graph-panel,.automation-steps,.loop-overdub) { background:var(--design-panel); border-color:var(--design-border); }
 .app-shell .impulse-drop { background:var(--design-waveformBackground); }
 .app-shell .waveform-selection { background:color-mix(in srgb,var(--design-accent) 15%,transparent); border-color:var(--design-accent); }

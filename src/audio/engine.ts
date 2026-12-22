@@ -72,6 +72,16 @@ export async function startMetronome() { await resumeAudioEngine(); monitorClick
 export function stopMetronome() { clickMonitor?.stop(); }
 export function monitorCountIn(times: readonly number[], end: number) { return monitorClicks().countIn(times, end); }
 const pausedOffsets = new Map<string, number>();
+// Playhead knob: where the sample starts, inside the Start..End
+// selection. Stop / natural end return here instead of erasing it,
+// so the next Play starts at the Playhead again. Pause keeps its own
+// resume offset above and does not move this start point.
+const startOffsets = new Map<string, number>();
+// Stop / natural end clear any pause resume; the Playhead start point
+// in startOffsets is what the next Play (and the stopped line) uses.
+function restoreStartOffset(id: string) {
+  pausedOffsets.delete(id);
+}
 const pendingStarts = new Map<string, { settings: PlaybackSettings; tempo?: SampleTempo }>();
 const noteBanks = new Map<NoteVoiceBank, string>();
 const rackBanks = new Map<string, Map<number, { sourceId: string; bank: NoteVoiceBank }>>();
@@ -443,6 +453,7 @@ export function releaseAllNoteVoices() {
 export function panicAudioEngine() {
   for (const id of [...players.keys(), ...syncedLoops.keys()]) stopSoundThing(id);
   pendingStarts.clear();
+  // Paused resumes are dropped; Playhead start points survive Panic.
   pausedOffsets.clear();
   for (const bank of noteBanks.keys()) bank.choke();
   for (const id of [...rackBanks.keys()]) stopDrumRack(id);
@@ -478,7 +489,7 @@ export function getSoundThingPlayhead(soundThingId: string): number | null {
   const synced = syncedLoops.get(soundThingId)?.voice;
   if (synced) return Tone.immediate() < synced.startedAt && synced.fadeIn === 0 ? null : synced.getPosition();
   const active = players.get(soundThingId);
-  return active ? currentPosition(active) : pausedOffsets.get(soundThingId) ?? null;
+  return active ? currentPosition(active) : pausedOffsets.get(soundThingId) ?? startOffsets.get(soundThingId) ?? null;
 }
 
 /** Positions (seconds) of extra heads 2-4, for waveform markers. */
@@ -491,10 +502,12 @@ export function getSoundThingPlayheads(soundThingId: string): number[] {
     playheadPositionAt(head, duration, now - startedAt, baseRate));
 }
 
-/** Playhead knob seek: jump the running loop/one-shot to `position`
- * seconds (inside its region) without changing Start/End. Paused or
- * stopped cards remember the position, so the next Play starts there. */
+/** Playhead knob: `position` seconds is where the sample starts,
+ * inside the Start..End selection (Start/End only bound the selection
+ * and loop). Turning it jumps running playback there, moves a paused
+ * resume there, and Stop / natural end return to it for the next Play. */
 export function seekSoundThing(soundThingId: string, position: number): void {
+  startOffsets.set(soundThingId, position);
   const synced = syncedLoops.get(soundThingId);
   if (synced) {
     handoffSyncedLoop(soundThingId, synced, synced.voice.audio,
@@ -507,7 +520,7 @@ export function seekSoundThing(soundThingId: string, position: number): void {
       active.loopBuffer ?? null, () => position);
     return;
   }
-  pausedOffsets.set(soundThingId, position);
+  if (pausedOffsets.has(soundThingId)) pausedOffsets.set(soundThingId, position);
 }
 
 export function getFreeLoopPlaybackRate(id: string): number | undefined {
@@ -662,7 +675,7 @@ function createActivePlayer(
     if (players.get(soundThingId)?.player !== player) return;
     players.delete(soundThingId);
     stopHeadVoices(active.heads);
-    pausedOffsets.delete(soundThingId);
+    restoreStartOffset(soundThingId);
     // Tone advances its offline clock before rendering samples; disconnecting here would erase the render.
     if (!player.context.isOffline) player.dispose();
     onStop?.();
@@ -772,6 +785,8 @@ export function updateSoundThingBeatTiming(id: string, settings: PlaybackSetting
   } else {
     const paused = pausedOffsets.get(id);
     if (paused !== undefined) pausedOffsets.set(id, shift(paused));
+    const start = startOffsets.get(id);
+    if (start !== undefined) startOffsets.set(id, shift(start));
   }
 }
 
@@ -808,14 +823,15 @@ export async function playSoundThing(
   const buffer = buffers.get(sourceId);
   if (!buffer) throw new Error("This sound thing's audio source is not loaded.");
   const config = normalizePlaybackSettings(start.settings, buffer.duration);
-  const offset = pausedOffsets.get(soundThingId);
+  const offset = pausedOffsets.get(soundThingId) ?? startOffsets.get(soundThingId);
   const activeTempo = start.tempo;
   stopSoundThing(soundThingId);
 
   if (config.loop && activeTempo?.sync === "repitch") {
     const now = Tone.now() + 0.02;
     const voice = startSyncedLoop(soundThingId, buffer.get()!, config, activeTempo, undefined,
-      startAt ? { time: now, beat: tempoClock.beatAt(now), position: startAt.offset, fadeIn: startAt.fadeIn } : undefined);
+      startAt || offset !== undefined
+        ? { time: now, beat: tempoClock.beatAt(now), position: startAt?.offset ?? offset, fadeIn: startAt?.fadeIn } : undefined);
     const heads = startHeadVoices(soundThingId, buffer.get()!, config, voice.playbackRate, voice.startedAt, startAt?.fadeIn ?? 0);
     syncedLoops.set(soundThingId, { voice, heads, onStop });
     return true;
@@ -865,7 +881,7 @@ export function stopSoundThing(soundThingId: string): void {
     synced.voice.dispose();
   }
   const active = players.get(soundThingId);
-  pausedOffsets.delete(soundThingId);
+  restoreStartOffset(soundThingId);
   if (!active) return;
   players.delete(soundThingId);
   stopHeadVoices(active.heads);
@@ -879,7 +895,7 @@ export function stopSoundThing(soundThingId: string): void {
  * starts a fresh voice because the maps are cleared here. */
 export function fadeOutSoundThing(soundThingId: string, seconds: number): void {
   pendingStarts.delete(soundThingId);
-  pausedOffsets.delete(soundThingId);
+  restoreStartOffset(soundThingId);
   const now = Tone.now();
   const fadeHeads = (heads: HeadVoice[]) => {
     for (const { player } of heads) {
@@ -996,6 +1012,7 @@ export function disposeAudioEngine(masterBpm = defaultBpm): void {
   tempoClock = new TempoClock(masterBpm);
   releaseAudioSources([...buffers.keys(), ...lazySources.keys()]);
   pausedOffsets.clear();
+  startOffsets.clear();
 }
 
 export function inspectAudioEngine() {
