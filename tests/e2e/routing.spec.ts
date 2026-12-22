@@ -27,6 +27,37 @@ async function chooseOutput(card: Locator, label: string) {
 
 async function fit(page: Page) {
   await page.getByRole("button", { name: "Fit View" }).click();
+  // Wait for the viewport to stop moving: on a slow CI runner the fit
+  // animation outlasts the click, and bounding boxes taken mid-flight
+  // make the following synthetic drag miss its port/body (CI #461).
+  await expect.poll(async () => {
+    const read = () => page.locator(".react-flow__viewport")
+      .evaluate((el: HTMLElement) => el.style.transform);
+    const first = await read();
+    await page.waitForTimeout(150);
+    return (await read()) === first;
+  }, { timeout: 10_000 }).toBe(true);
+}
+
+// Drag a port onto a card body, retrying the whole synthetic drag if
+// the drop-target highlight never appears (stale coordinates under
+// load). The assertion stays the same: highlight, then a live wire.
+async function dragWireToBody(page: Page, source: Locator, handleId: string, target: Locator) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const from = (await source.locator(`[data-handleid="${handleId}"]`).boundingBox())!;
+    const body = (await target.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2, { steps: 12 });
+    const highlighted = await expect.poll(
+      () => page.locator(".react-flow__node.wire-drop-target").count(),
+      { timeout: 3_000 },
+    ).toBe(1).then(() => true, () => false);
+    await page.mouse.up();
+    if (highlighted) return;
+    await page.waitForTimeout(300);
+  }
+  await expect(page.locator(".react-flow__node.wire-drop-target")).toHaveCount(1);
 }
 
 function masterRms(page: Page) {
@@ -326,13 +357,7 @@ test("dropping a wire on a card body connects it, with a drop-target highlight",
 
   // Drag the audio output onto the middle of the effect card body,
   // nowhere near its input port.
-  const from = (await sound.locator('[data-handleid="audio-out"]').boundingBox())!;
-  const body = (await effect.boundingBox())!;
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2, { steps: 12 });
-  await expect(page.locator(".react-flow__node.wire-drop-target")).toHaveCount(1);
-  await page.mouse.up();
+  await dragWireToBody(page, sound, "audio-out", effect);
   await expect(page.locator(".react-flow__edge.audio-wire")).toHaveCount(1);
   await expect(sound.locator("details.card-output summary[aria-label='Audio output']")).toContainText("Filter 1");
   // The wire is live: the 20 Hz filter swallows the playing tone.
@@ -344,13 +369,7 @@ test("dropping a note wire on another card body connects it", async ({ page }) =
   const first = await importTone(page, "note-one.wav");
   const second = await importTone(page, "note-two.wav");
   await fit(page);
-  const from = (await first.locator('[data-handleid="note-out"]').boundingBox())!;
-  const body = (await second.boundingBox())!;
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2, { steps: 12 });
-  await expect(page.locator(".react-flow__node.wire-drop-target")).toHaveCount(1);
-  await page.mouse.up();
+  await dragWireToBody(page, first, "note-out", second);
   await expect(page.locator(".react-flow__edge.note-wire")).toHaveCount(1);
 });
 

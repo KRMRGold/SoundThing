@@ -101,12 +101,16 @@ test("group inside a device, print live audio and reopen the custom panel", asyn
   const sound = page.getByRole("article", { name: "bell.wav", exact: true });
   await sound.getByLabel("Mode", { exact: true }).selectOption("loop");
   await sound.getByRole("button", { name: "Play", exact: true }).click();
-  await expect.poll(() => rms(page)).toBeGreaterThan(.001);
+  await expect.poll(() => rms(page), { timeout: 15_000 }).toBeGreaterThan(.001);
   const device = page.locator(".device-card");
   const group = async () => {
+    // Blur first: Ctrl+A is (correctly) ignored while focus sits in a
+    // select/input, which is where the macro-panel edits leave it;
+    // under CI load the preceding header click may not move focus.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press("Control+a");
     await page.getByRole("button", { name: "Create Device", exact: true }).click();
-    await expect(device).toHaveCount(1);
+    await expect(device).toHaveCount(1, { timeout: 15_000 });
   };
   const inside = () => device.getByRole("button", { name: /Edit inside Dream/ }).click();
   await group();
@@ -119,22 +123,23 @@ test("group inside a device, print live audio and reopen the custom panel", asyn
   await sound.locator(".sound-thing-top").click();
   await group();
   await page.getByRole("navigation", { name: "Device path" }).getByRole("button", { name: "Canvas", exact: true }).click();
-  await expect(device.getByRole("switch")).toBeVisible();
+  await expect(device.getByRole("switch")).toBeVisible({ timeout: 15_000 });
   await device.click({ button: "right", position: { x: 70, y: 18 } });
   await page.getByRole("button", { name: "Print to Sound", exact: true }).click();
   await expect(page.getByRole("article", { name: /Dream bell print.wav/ })).toBeVisible({ timeout: 30000 });
-  const saved = page.waitForEvent("download", { timeout: 15000 });
+  const saved = page.waitForEvent("download", { timeout: 30000 });
   await projectAction(page, "Save");
   const path = await (await saved).path();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("Control+a");
   await page.keyboard.press("Delete");
-  await expect(device).toHaveCount(0);
+  await expect(device).toHaveCount(0, { timeout: 15_000 });
   const picker = page.waitForEvent("filechooser");
   await projectAction(page, "Open project");
   page.once("dialog", dialog => dialog.accept());
   await (await picker).setFiles(path!);
-  await expect(device.locator(".device-macro").last().getByRole("switch")).toBeVisible();
-  await expect(device.locator(".device-pad")).toBeVisible();
+  await expect(device.locator(".device-macro").last().getByRole("switch")).toBeVisible({ timeout: 20_000 });
+  await expect(device.locator(".device-pad")).toBeVisible({ timeout: 15_000 });
   await expect(device.locator(".device-macro > output")).toHaveCount(1);
   const toggle = device.getByRole("switch");
   const initial = await toggle.getAttribute("aria-checked");

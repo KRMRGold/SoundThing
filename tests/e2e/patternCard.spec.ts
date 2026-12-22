@@ -462,27 +462,35 @@ test("dragging a cell reorders it and moves it to another column", async ({ page
     columns.nth(column).locator(".pattern-cell-name").allTextContents();
   expect(await names(0)).toEqual(["low.wav", "high.wav"]);
 
-  // Real mouse drag: low.wav below high.wav in column 1.
-  const low = columns.nth(0).locator(".pattern-cell-name", { hasText: "low.wav" });
-  const high = columns.nth(0).locator(".pattern-cell", { hasText: "high.wav" });
-  const lowBox = await low.boundingBox();
-  const highBox = await high.boundingBox();
-  await page.mouse.move(lowBox!.x + lowBox!.width / 2, lowBox!.y + lowBox!.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(highBox!.x + highBox!.width / 2, highBox!.y + highBox!.height - 3, { steps: 12 });
-  await page.screenshot({ path: info.outputPath("chain-step-drag.png") });
-  await page.mouse.up();
+  // Real mouse drag, retrying the synthetic drag if it misses: on a
+  // slow CI runner the reveal/separation layout can still be moving
+  // the card when the bounding boxes are read (CI #461). Each attempt
+  // re-reads fresh boxes; the reorder assertion is unchanged.
+  const dragCell = async (fromColumn: number, toColumn: number, shot = false) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const low = columns.nth(fromColumn).locator(".pattern-cell-name", { hasText: "low.wav" });
+      const target = columns.nth(toColumn).locator(".pattern-cell", { hasText: "high.wav" });
+      const lowBox = await low.boundingBox();
+      const targetBox = await target.boundingBox();
+      if (!lowBox || !targetBox) { await page.waitForTimeout(300); continue; }
+      await page.mouse.move(lowBox.x + lowBox.width / 2, lowBox.y + lowBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height - 3, { steps: 12 });
+      if (shot) await page.screenshot({ path: info.outputPath("chain-step-drag.png") });
+      await page.mouse.up();
+      const moved = await expect.poll(() => names(toColumn), { timeout: 3_000 })
+        .toEqual(["high.wav", "low.wav"]).then(() => true, () => false);
+      if (moved) return;
+      await page.waitForTimeout(300);
+    }
+  };
+
+  // low.wav below high.wav in column 1.
+  await dragCell(0, 0, true);
   await expect.poll(() => names(0)).toEqual(["high.wav", "low.wav"]);
 
   // Drag low.wav into column 2, below its cell.
-  const lowAgain = columns.nth(0).locator(".pattern-cell-name", { hasText: "low.wav" });
-  const target = columns.nth(1).locator(".pattern-cell", { hasText: "high.wav" });
-  const lowAgainBox = await lowAgain.boundingBox();
-  const targetBox = await target.boundingBox();
-  await page.mouse.move(lowAgainBox!.x + lowAgainBox!.width / 2, lowAgainBox!.y + lowAgainBox!.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height - 3, { steps: 12 });
-  await page.mouse.up();
+  await dragCell(0, 1);
   await expect.poll(() => names(0)).toEqual(["high.wav"]);
   await expect.poll(() => names(1)).toEqual(["high.wav", "low.wav"]);
 });

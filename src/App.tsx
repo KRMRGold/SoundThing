@@ -4374,6 +4374,10 @@ function Canvas() {
 
   const layoutFrame = useRef<number | null>(null);
   const resizedCards = useRef(new Set<string>());
+  // Last full-card (non-overview) measured size per card. Arrange needs
+  // real heights even when zoomed out to tiles, or pole rows land a
+  // fixed-estimate error away from the pole (CI #462 canvas poles).
+  const fullCardSizes = useRef(new Map<string, { width: number; height: number }>());
   // Restoring an existing layout must not reflow it merely because default card sizes changed.
   const restoredUnmeasured = useRef(new Set<string>());
   const cancelLayout = useCallback(() => {
@@ -4394,6 +4398,9 @@ function Canvas() {
     const measured = new Set<string>();
     for (const change of changes) {
       if (change.type !== "dimensions" || !change.dimensions) continue;
+      // Above the overview band the measured size is the full card;
+      // remember it for Arrange while zoomed out to tiles.
+      if (getZoom() > 0.42) fullCardSizes.current.set(change.id, change.dimensions);
       const prior = current.find(node => node.id === change.id)?.measured;
       if (restoredUnmeasured.current.delete(change.id) || workspaceNeedsFit) continue;
       if (prior?.width !== change.dimensions.width || prior?.height !== change.dimensions.height) measured.add(change.id);
@@ -6823,12 +6830,23 @@ function Canvas() {
     const openId = openDevicePathRef.current.at(-1);
     const all = nodesRef.current.filter(node => (node.data.deviceParentId ?? undefined) === openId);
     if (!all.length) return;
-    // Measured width is the overview tile when zoomed out; arrange
-    // math needs the full card width or zones overlap (CI #460).
-    const widthOf = (node: SoundThingNode) => Math.max(node.measured?.width ?? 0,
-      node.data.rack ? rackCardWidth : node.data.effect || node.data.modulator || node.data.pattern || node.data.sequencer || node.data.device ? defaultCardWidth : wideCardWidth);
-    const heightOf = (node: SoundThingNode) => Math.max(node.measured?.height ?? 0,
-      node.data.rack ? 640 : node.data.effect || node.data.modulator ? 340 : node.data.pattern || node.data.sequencer ? 420 : node.data.device ? 240 : 820);
+    // Measured size is the overview tile when zoomed out; arrange math
+    // needs the full card size or zones overlap (CI #460). Height must
+    // be the real full height, not a fixed estimate: in Poles mode the
+    // estimate error put card bottoms off the pole (CI #462). Use the
+    // measured height when the card is full-size, else the last
+    // full-size measurement, else a per-kind estimate.
+    const fullWidthOf = (node: SoundThingNode) => node.data.rack ? rackCardWidth
+      : node.data.effect || node.data.modulator || node.data.pattern || node.data.sequencer || node.data.device
+        ? defaultCardWidth : wideCardWidth;
+    const widthOf = (node: SoundThingNode) => Math.max(node.measured?.width ?? 0, fullWidthOf(node));
+    const heightOf = (node: SoundThingNode) => {
+      const measured = node.measured;
+      if (measured?.height && (measured.width ?? 0) >= fullWidthOf(node) * 0.85) return measured.height;
+      return fullCardSizes.current.get(node.id)?.height
+        ?? (node.data.rack ? 640 : node.data.effect || node.data.modulator ? 340
+          : node.data.pattern || node.data.sequencer ? 420 : node.data.device ? 240 : 780);
+    };
     const gap = 56, zoneGap = 140;
     const sounds = all.filter(node => !node.data.effect && !node.data.modulator);
     const modulators = all.filter(node => node.data.modulator);
