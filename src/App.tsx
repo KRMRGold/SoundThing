@@ -4888,7 +4888,25 @@ function Canvas() {
       // cards (Sequencer steps) underneath it.
       const bottomLimit = window.innerHeight
         - ((document.querySelector(".statusbar")?.getBoundingClientRect().height ?? 32) + 12);
-      if (top.x >= 0 && top.y >= 0 && bottom.x <= window.innerWidth && bottom.y <= bottomLimit) return;
+      const visible = top.x >= 0 && top.y >= 0 && bottom.x <= window.innerWidth && bottom.y <= bottomLimit;
+      // Wider sample cards (740px) mean a second card no longer fits
+      // beside the first at zoom 1: panning to the new card culls the
+      // one the user was working with (CI #460, 24 failures). On a
+      // small canvas, fit everything instead of panning — zooming out
+      // a little keeps every card rendered and reachable.
+      const smallCanvas = nodesRef.current.filter((n) => !n.data.deviceParentId).length <= 8;
+      const anyCulled = nodesRef.current.some((n) => {
+        if (n.data.deviceParentId) return false;
+        const t = flowToScreenPosition(n.position);
+        const b = flowToScreenPosition({ x: n.position.x + (n.measured?.width ?? defaultCardWidth),
+          y: n.position.y + (n.measured?.height ?? 460) });
+        return b.x <= 0 || t.x >= window.innerWidth || b.y <= 0 || t.y >= window.innerHeight;
+      });
+      if (smallCanvas && (!visible || anyCulled)) {
+        void fitView({ padding: 0.06, maxZoom: 1, duration: 0 });
+        return;
+      }
+      if (visible) return;
       if (onlyIfCulled && bottom.x > 0 && top.x < window.innerWidth
         && bottom.y > 0 && top.y < window.innerHeight) return;
       // Pan the minimum needed to bring the card on screen. Centering it
@@ -4903,7 +4921,7 @@ function Canvas() {
         void setViewport({ x: viewport.x + shiftX, y: viewport.y + shiftY, zoom: viewport.zoom }, { duration: 0 });
       }
     }));
-  }, [flowToScreenPosition, getViewport, setViewport]);
+  }, [fitView, flowToScreenPosition, getViewport, setViewport]);
 
   // Make sample card spawns a separate sample card beside the creation
   // card, which stays put (drawing/tool/knobs intact) so Alex can keep
@@ -6804,8 +6822,12 @@ function Canvas() {
     const openId = openDevicePathRef.current.at(-1);
     const all = nodesRef.current.filter(node => (node.data.deviceParentId ?? undefined) === openId);
     if (!all.length) return;
-    const widthOf = (node: SoundThingNode) => node.measured?.width ?? defaultCardWidth;
-    const heightOf = (node: SoundThingNode) => node.measured?.height ?? 460;
+    // Measured width is the overview tile when zoomed out; arrange
+    // math needs the full card width or zones overlap (CI #460).
+    const widthOf = (node: SoundThingNode) => Math.max(node.measured?.width ?? 0,
+      node.data.rack ? rackCardWidth : node.data.effect || node.data.modulator || node.data.pattern || node.data.sequencer || node.data.device ? defaultCardWidth : wideCardWidth);
+    const heightOf = (node: SoundThingNode) => Math.max(node.measured?.height ?? 0,
+      node.data.rack ? 640 : node.data.effect || node.data.modulator ? 340 : node.data.pattern || node.data.sequencer ? 420 : node.data.device ? 240 : 820);
     const gap = 56, zoneGap = 140;
     const sounds = all.filter(node => !node.data.effect && !node.data.modulator);
     const modulators = all.filter(node => node.data.modulator);

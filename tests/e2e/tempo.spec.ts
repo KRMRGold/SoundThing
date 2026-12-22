@@ -7,13 +7,15 @@ async function fillBpm(control: Locator, bpm: string) {
   await control.press("Enter");
 }
 
-/** Seed a loop's original BPM through SYNC (derived from loop length at the set master), then free it unless sync. */
+/** Seed a loop's original BPM: SYNC on (derive), set Original BPM
+ *  directly (derive guesses whole bars, so master-seeding no longer
+ *  round-trips), then free it unless sync. */
 async function seedTempo(page: Page, card: Locator, bpm: string, sync = false) {
-  const master = page.getByRole("spinbutton", { name: "Master BPM", exact: true });
-  if (bpm !== "120") await fillBpm(master, bpm);
   await card.getByRole("button", { name: "SYNC", exact: true }).press("Enter");
+  const original = card.getByRole("spinbutton", { name: "Original BPM", exact: true });
+  await original.fill(bpm);
+  await original.press("Enter");
   if (!sync) await card.getByRole("button", { name: "SYNC", exact: true }).press("Enter");
-  if (bpm !== "120") await fillBpm(master, "120");
 }
 async function linkWire(page: Page, from: Locator, fromName: string, to: Locator, toName: string) {
   const out = (await from.getByLabel(`Sync output for ${fromName}`, { exact: true }).boundingBox())!;

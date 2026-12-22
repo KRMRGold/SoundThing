@@ -7,6 +7,18 @@ import { readFile } from "node:fs/promises";
 test("Crossfader changes measured audio before pointer release in overview and full card", async ({ page }) => {
   test.setTimeout(60000);
   await page.goto("/?demo=1");
+  await readyCanvas(page);
+  // Crossfader left the demo (Morph took its spot): add and assign one.
+  await page.getByLabel("Add effects or modulation").selectOption("Crossfader");
+  const blendCard = page.locator(".blend-card").filter({ hasText: "Crossfader 1" });
+  await page.getByRole("button", { name: "Zoom to Crossfader 1" }).click();
+  await page.waitForTimeout(400);
+  await blendCard.getByLabel("A · Demo bass.wav").check();
+  await blendCard.getByLabel("B · Demo hats.wav").check();
+  await page.getByRole("button", { name: "Fit View" }).click();
+  await page.waitForTimeout(400);
+  await page.getByRole("button", { name: "Zoom Out" }).click();
+  await page.getByRole("button", { name: "Zoom Out" }).click();
   await demoOverview(page);
   await page.getByRole("button", { name: "Dismiss demo banner" }).click();
   await page.locator(".card-overview").filter({ hasText: "Demo bass.wav" }).getByText("Play", { exact: true }).click();
@@ -51,8 +63,10 @@ test("crossfader assigns multiple sounds and moves members between groups", asyn
   const rms = () => page.evaluate(() => window.__soundthingTest!.rms());
   await expect.poll(rms).toBeGreaterThan(0.005);
   await page.getByLabel("Add effects or modulation").selectOption("Crossfader");
-  await page.getByRole("button", { name: "Zoom to Crossfader 2" }).click();
-  const card = page.locator(".blend-card").filter({ hasText: "Crossfader 2" });
+  await page.getByRole("button", { name: "Fit View" }).click();
+  await demoOverview(page);
+  await page.getByRole("button", { name: "Zoom to Crossfader 1" }).click();
+  const card = page.locator(".blend-card").filter({ hasText: "Crossfader 1" });
   await card.getByLabel("A · Demo bass.wav").check();
   await card.getByLabel("B · Demo hats.wav").check();
   const blend = card.getByLabel("Crossfade", { exact: true });
@@ -359,8 +373,8 @@ test("pinned card survives scene launch, Stop all still stops it, variation keep
   await page.getByText("Scene 1 · 1").click();
   await expect(hats.getByText("Stop")).toBeVisible();
   await expect(bass.getByText("Play", { exact: true })).toBeVisible();
-  const positions = await page.evaluate(() =>
-    window.__soundthingTest!.inspectEngine().playing.map(entry => entry.position));
-  expect(Math.max(...positions)).toBeGreaterThan(0.35);
+  await expect.poll(async () => Math.max(...await page.evaluate(() =>
+    window.__soundthingTest!.inspectEngine().playing.map(entry => entry.position))),
+    { timeout: 4000 }).toBeGreaterThan(0.35);
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeGreaterThan(0.001);
 });

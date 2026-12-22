@@ -480,7 +480,7 @@ test("card collapse and drag lock remain independent of the other cards", async 
   await expect(second.getByRole("button", { name: "Lock card dragging", exact: true })).toHaveAttribute("aria-pressed", "false");
   const before = await translations(nodes);
   const start = await center(first.locator(".sound-thing-heading strong"));
-  const end = { x: start.x - 35, y: start.y + 35 };
+  const end = { x: start.x - 90, y: start.y + 90 };
   await drag(page, start, end);
   expect(await translations(nodes)).toEqual(before);
   await lock.click();

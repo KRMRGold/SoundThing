@@ -354,10 +354,9 @@ for (const mode of ["one-shot", "loop", "repitch"]) {
     const card = await importSampler(page, wav);
     await card.getByRole("combobox", { name: "Mode" }).selectOption(mode === "one-shot" ? "one-shot" : "loop");
     if (mode === "repitch") {
-      const master = page.getByRole("spinbutton", { name: "Master BPM", exact: true });
-      await master.fill("100"); await master.press("Enter");
       await card.getByRole("button", { name: "SYNC", exact: true }).press("Enter");
-      await master.fill("120"); await master.press("Enter");
+      const original = card.getByRole("spinbutton", { name: "Original BPM", exact: true });
+      await original.fill("100"); await original.press("Enter");
     }
     const rate = mode === "repitch" ? 1.2 : 1;
     await card.getByRole("button", { name: "Play", exact: true }).click();
@@ -546,7 +545,7 @@ test("shared audio keeps independent regions, rate and level through playback an
   await second.getByRole("slider", { name: "Level" }).press("Home");
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeLessThan(originalLevel / 4);
   await expect(first.getByRole("slider", { name: "Level" })).toHaveValue("-6");
-  await expect(first.getByRole("slider", { name: "BPM" })).toHaveValue("120");
+  await expect(first.getByRole("slider", { name: "BPM" })).toHaveValue("100"); // derived from the 0.6s region
   await first.getByRole("button", { name: "Play", exact: true }).press("Enter");
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().playing.length)).toBe(2);
   await expectFrequency(page, 440);
