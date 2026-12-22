@@ -8109,6 +8109,58 @@ function Canvas() {
         <button type="button" className="toolbar-button"
           onClick={() => { stopTempoAudition(); setTempoOffer(null); }}>Keep {masterBpm} BPM</button>
       </div>}
+      {performanceMode && (() => {
+        const playable = nodes.filter(node => !node.data.effect && !node.data.modulator
+          && (node.data.sourceId || node.data.pattern || node.data.sequencer) && !node.data.deviceParentId);
+        const xf = nodes.find(node => node.data.crossfader);
+        const inGroup = (ids?: string[]) => playable.filter(node => ids?.includes(node.id));
+        const grouped = new Set([...(xf?.data.crossfader?.a ?? []), ...(xf?.data.crossfader?.b ?? [])]);
+        const rest = playable.filter(node => !grouped.has(node.id));
+        const deckCards = (list: typeof playable) => list.map(node => ({
+          id: node.id, name: node.data.sourceName,
+          playing: Boolean(node.data.playing || node.data.sequencePlaying),
+          waveform: node.data.waveform?.filter((_, i, all) => i % Math.max(1, Math.floor(all.length / 48)) === 0).slice(0, 48),
+        }));
+        const morphNode = nodes.find(node => node.data.morph);
+        return <PerformancePage
+          scenes={scenes} activeScene={activeScene}
+          launchScene={scene => void launchScene(scene)}
+          morph={morphNode?.data.morph ? { id: morphNode.id, name: morphNode.data.sourceName, value: morphNode.data.morph } : undefined}
+          onMorph={handleMorph}
+          crossfader={xf?.data.crossfader ? { id: xf.id, position: xf.data.crossfader.position } : undefined}
+          onCrossfade={(id, position) => editNodes(current => current.map(node =>
+            node.id === id && node.data.crossfader
+              ? { ...node, data: { ...node.data, crossfader: { ...node.data.crossfader, position } } } : node))}
+          deckA={deckCards([...inGroup(xf?.data.crossfader?.a), ...rest.filter((_, i) => i % 2 === 0)])}
+          deckB={deckCards([...inGroup(xf?.data.crossfader?.b), ...rest.filter((_, i) => i % 2 === 1)])}
+          toggleCard={id => {
+            const node = nodesRef.current.find(entry => entry.id === id);
+            if (!node) return;
+            const playing = node.data.playing || node.data.sequencePlaying;
+            if (node.data.pattern) playing ? stopPattern(id) : void playPattern(id);
+            else if (node.data.sequencer) playing ? stopSequencer(id) : void playSequencer(id);
+            else if (node.data.rack?.sequence) playing ? stopRackSequence(id) : void playRackSequence(id);
+            else if (node.data.sourceId) playing ? stop(id) : void play(id, node.data.sourceId, node.data, node.data.tempo);
+          }}
+          anyPlaying={nodes.some(node => node.data.playing || node.data.sequencePlaying)}
+          transportPlay={transportPlay} transportStop={transportStop}
+          nextScene={() => {
+            if (!scenes.length) return;
+            const index = activeScene ? scenes.indexOf(activeScene) : -1;
+            void launchScene(scenes[(index + 1) % scenes.length]);
+          }}
+          recording={capturing}
+          recordLoop={() => {
+            if (capturing) { stopLoopCapture(); return; }
+            const loop = nodesRef.current.find(node => node.data.playing && node.data.loop && node.data.sourceId && !node.data.rack);
+            if (loop) void overdub(loop.id);
+            else setMessage("Play a loop first — Record loop overdubs onto it.");
+          }}
+          undo={() => applyHistory("undo")}
+          canUndo={historyControls === "undo" || historyControls === "both"}
+          panic={panic} bpm={masterBpm} onBpm={bpm => applyMasterBpm(bpm)}
+          close={() => setPerformanceMode(false)} />;
+      })()}
       </div>
       {downloadSuggestion !== undefined && <ProjectDownloadDialog suggestion={downloadSuggestion}
         onCancel={() => setDownloadSuggestion(undefined)} onDownload={(filename) => {
@@ -8215,58 +8267,6 @@ function Canvas() {
       {historyView !== null && <MixHistoryPanel snapshot={historyView} refresh={() => setHistoryView(captureMix())}
         close={() => setHistoryView(null)} disabled={busy !== null} onRecorded={addRecording}
         onDragFile={startFileDrag} onDragEnd={() => { folderDrag.current = null; }} />}
-      {performanceMode && (() => {
-        const playable = nodes.filter(node => !node.data.effect && !node.data.modulator
-          && (node.data.sourceId || node.data.pattern || node.data.sequencer) && !node.data.deviceParentId);
-        const xf = nodes.find(node => node.data.crossfader);
-        const inGroup = (ids?: string[]) => playable.filter(node => ids?.includes(node.id));
-        const grouped = new Set([...(xf?.data.crossfader?.a ?? []), ...(xf?.data.crossfader?.b ?? [])]);
-        const rest = playable.filter(node => !grouped.has(node.id));
-        const deckCards = (list: typeof playable) => list.map(node => ({
-          id: node.id, name: node.data.sourceName,
-          playing: Boolean(node.data.playing || node.data.sequencePlaying),
-          waveform: node.data.waveform?.filter((_, i, all) => i % Math.max(1, Math.floor(all.length / 48)) === 0).slice(0, 48),
-        }));
-        const morphNode = nodes.find(node => node.data.morph);
-        return <PerformancePage
-          scenes={scenes} activeScene={activeScene}
-          launchScene={scene => void launchScene(scene)}
-          morph={morphNode?.data.morph ? { id: morphNode.id, name: morphNode.data.sourceName, value: morphNode.data.morph } : undefined}
-          onMorph={handleMorph}
-          crossfader={xf?.data.crossfader ? { id: xf.id, position: xf.data.crossfader.position } : undefined}
-          onCrossfade={(id, position) => editNodes(current => current.map(node =>
-            node.id === id && node.data.crossfader
-              ? { ...node, data: { ...node.data, crossfader: { ...node.data.crossfader, position } } } : node))}
-          deckA={deckCards([...inGroup(xf?.data.crossfader?.a), ...rest.filter((_, i) => i % 2 === 0)])}
-          deckB={deckCards([...inGroup(xf?.data.crossfader?.b), ...rest.filter((_, i) => i % 2 === 1)])}
-          toggleCard={id => {
-            const node = nodesRef.current.find(entry => entry.id === id);
-            if (!node) return;
-            const playing = node.data.playing || node.data.sequencePlaying;
-            if (node.data.pattern) playing ? stopPattern(id) : void playPattern(id);
-            else if (node.data.sequencer) playing ? stopSequencer(id) : void playSequencer(id);
-            else if (node.data.rack?.sequence) playing ? stopRackSequence(id) : void playRackSequence(id);
-            else if (node.data.sourceId) playing ? stop(id) : void play(id, node.data.sourceId, node.data, node.data.tempo);
-          }}
-          anyPlaying={nodes.some(node => node.data.playing || node.data.sequencePlaying)}
-          transportPlay={transportPlay} transportStop={transportStop}
-          nextScene={() => {
-            if (!scenes.length) return;
-            const index = activeScene ? scenes.indexOf(activeScene) : -1;
-            void launchScene(scenes[(index + 1) % scenes.length]);
-          }}
-          recording={capturing}
-          recordLoop={() => {
-            if (capturing) { stopLoopCapture(); return; }
-            const loop = nodesRef.current.find(node => node.data.playing && node.data.loop && node.data.sourceId && !node.data.rack);
-            if (loop) void overdub(loop.id);
-            else setMessage("Play a loop first — Record loop overdubs onto it.");
-          }}
-          undo={() => applyHistory("undo")}
-          canUndo={historyControls === "undo" || historyControls === "both"}
-          panic={panic} bpm={masterBpm} onBpm={bpm => applyMasterBpm(bpm)}
-          close={() => setPerformanceMode(false)} />;
-      })()}
       <div id="scene-strip-host" />
       <footer className="statusbar">
         <div className="transport-group" role="group" aria-label="Transport">

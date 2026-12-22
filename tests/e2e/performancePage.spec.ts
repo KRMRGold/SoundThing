@@ -38,4 +38,12 @@ test("performance page scenes, decks and footswitch work", async ({ page }) => {
 
   await page.keyboard.press("Escape");
   await expect(perf).toBeHidden();
+
+  // The transport Perform button stays reachable while the page is open
+  // (the overlay covers the canvas only, not the footer), so it toggles
+  // the page closed too — modulation.spec.ts relies on this.
+  await transport.getByRole("button", { name: "Perform", exact: true }).click();
+  await expect(perf).toBeVisible();
+  await transport.getByRole("button", { name: "Perform", exact: true }).click();
+  await expect(perf).toBeHidden();
 });

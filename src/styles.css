@@ -2166,7 +2166,7 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 
 /* Performance page: overlay over the canvas, three views (scenes /
    decks / footswitch) on the same live engines. */
-.performance-page { position: fixed; inset: 48px 0 52px; z-index: 60; overflow: auto;
+.performance-page { position: absolute; inset: 0; z-index: 60; overflow: auto;
   background: color-mix(in srgb, var(--design-canvas, #171512) 94%, transparent);
   color: var(--design-text, #eee); padding: 14px 18px 20px; box-sizing: border-box; }
 .perf-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
