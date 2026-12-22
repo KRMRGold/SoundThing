@@ -7039,6 +7039,7 @@ function Canvas() {
                 ["Ctrl/⌘ + Shift + Z or Ctrl + Y", "Redo"],
                 ["Ctrl/⌘ + A", "Select all cards"],
                 ["Ctrl/⌘ + D", "Duplicate selected card(s) with settings"],
+                ["Ctrl/⌘ + .", "Emergency mute (final output)"],
                 ["Delete / Backspace", "Delete selected card(s) or selected wire"],
                 ["Click wire / port", "Select wire (× removes) / list port wires to remove"],
                 ["Right-click wire", "Wire menu with Delete"],

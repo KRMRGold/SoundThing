@@ -189,7 +189,7 @@ test("master limiter toggle does not shift the footer; volume dB readable", asyn
   };
   expect(pairBefore.reduction!.x - (pairBefore.ceiling!.x + pairBefore.ceiling!.width)).toBeLessThanOrEqual(4);
   await footer.getByLabel("Master limiter ceiling").fill("-12");
-  await expect(ceilingOutput).toHaveText("-12 dB");
+  await expect(ceilingOutput).toHaveText("-12 dBTP");
   const pairAfter = {
     ceiling: await ceilingOutput.boundingBox(),
     reduction: await reduction.boundingBox(),

@@ -1,5 +1,6 @@
 import * as Tone from "tone";
 import { isBpm } from "./tempo";
+import { masterSafetyInput } from "./masterLimiter";
 
 // Idea 2: first take sets tempo. Infer a pulse from a free recording's
 // onset envelope (autocorrelation), then snap the beat count to a musical
@@ -116,7 +117,7 @@ export function startTempoAudition(bpm: number, loopSeconds: number, positionSec
   const context = Tone.getContext().rawContext as AudioContext;
   const output = context.createGain();
   output.gain.value = 0.9;
-  output.connect(context.destination);
+  output.connect(masterSafetyInput());
   const period = 60 / bpm;
   const beatsPerLoop = Math.max(1, Math.round(loopSeconds / period));
   const startAt = context.currentTime + 0.06;

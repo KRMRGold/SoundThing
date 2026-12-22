@@ -740,12 +740,23 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .clip-indicator { border: 1px solid #59473c; background: #2f2520; color: #c4ada0; padding: 1px 4px; border-radius: 4px; }
 .clip-indicator[data-clipped="true"] { background: #8e3c2d; border-color: #ec927e; color: #fff1e8; }
 .clip-indicator:disabled { cursor: default; }
+.master-meters-wrap { position: relative; display: inline-flex; flex-shrink: 0; }
+.master-meters-readout { width: 23ch; text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; border: 1px solid #453b32; background: #221e1a; color: #c9b7a6; padding: 1px 5px; border-radius: 4px; }
+.master-meters-panel { position: absolute; bottom: calc(100% + 10px); left: 0; width: 240px; padding: 10px 12px; background: var(--design-panel, #211c17); border: 1px solid var(--design-border, #423a30); border-radius: 10px; box-shadow: 0 18px 48px rgba(0,0,0,.55); z-index: 60; font-size: 11px; }
+.master-meters-panel dl { margin: 8px 0; display: grid; gap: 4px; }
+.master-meters-panel dl div { display: flex; justify-content: space-between; gap: 12px; }
+.master-meters-panel dt { color: #a99d91; }
+.master-meters-panel dd { margin: 0; font-variant-numeric: tabular-nums; }
+.master-meters-panel p { margin: 0; color: #a99d91; line-height: 1.4; }
+.emergency-mute { min-width: 52px; flex-shrink: 0; border: 1px solid #8e4a42; background: #2f2520; color: #f0c9c0; padding: 2px 7px; border-radius: 4px; font-weight: 700; white-space: nowrap; }
+.emergency-mute:hover { background: #bc4b51; color: #fff; }
+.emergency-mute[aria-pressed="true"] { background: #bc4b51; border-color: #ec927e; color: #fff; }
 .master-limiter-ceiling { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
 /* The two limiter dB readouts sit right beside each other: ceiling is
    right-aligned and reduction left-aligned in boxes exactly as wide as
    their widest values ("-12 dB" / "-99.9 dB"), so numbers grow into
    reserved room and nothing in the footer shifts. */
-.master-limiter-ceiling output { width: 6ch; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.master-limiter-ceiling output { width: 8ch; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .master-limiter-toggle { min-width: 58px; flex-shrink: 0; }
 .master-limiter-toggle[aria-pressed="true"] { color: #c3e2cc; border-color: #66826d; background: #25342a; }
 .master-limiter-ceiling .range-slider { width: 54px; }

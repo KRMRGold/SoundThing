@@ -1,8 +1,11 @@
 import type { TempoClock } from "./tempo";
+import { masterSafetyInput } from "./masterLimiter";
 
 type Click = { time: number; cancel: () => void };
 
-// Monitor-only clicks bypass the routed mix. Acoustic microphone bleed remains possible.
+// Monitor-only clicks bypass the routed mix and mix recording, but
+// feed the master safety stage so the ceiling and emergency mute
+// cover them. Acoustic microphone bleed remains possible.
 export class ClickMonitor {
   private timer?: number;
   private nextBeat?: number;
@@ -13,7 +16,7 @@ export class ClickMonitor {
   constructor(readonly context: AudioContext, private readonly clock: () => TempoClock, volume = 100) {
     this.output = context.createGain();
     this.output.gain.value = volume / 100;
-    this.output.connect(context.destination);
+    this.output.connect(masterSafetyInput());
   }
   setVolume(volume: number) {
     this.output.gain.setTargetAtTime(Math.max(0, Math.min(100, volume)) / 100, this.context.currentTime, 0.01);
