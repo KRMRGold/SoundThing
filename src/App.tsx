@@ -2,10 +2,12 @@ import { useCardMeasurement } from "./components/useCardMeasurement";
 import { applyDeviceMacro, changeMacroTarget, changePanel, editDeviceMacro, withMacroTarget, type TargetEdit } from "./deviceControls";
 import { useCanvasMixer } from "./useCanvasMixer";
 import type { SoundThingData, SoundThingNode } from "./cardTypes";
-import { parameterTarget, availableTargetParameters, applyParameterPositionToData, currentParameterPosition } from "./cardParameters";
+import { parameterTarget, availableTargetParameters, applyParameterPositionToData, currentParameterPosition, captureMorphState, morphCaptureCard, applyMorphCardState } from "./cardParameters";
 import { sameTempoClock, changedBeatPlacement, sampleLoopTempo, runningLoopTempo, loopPlaybackBpm,
   cardTempoRate, proposedSyncLink, reconcileLinkedLoops } from "./audio/loopTiming";
 import { CrossfaderCard } from "./components/CrossfaderCard";
+import { MorphCard } from "./components/MorphCard";
+import { blendMorphStates, defaultMorph, morphStateStats, mutateMorphState, remapMorph, type MorphAction, type MorphSettings, type MorphState } from "./audio/morph";
 import DeviceCard from "./components/DeviceCard";
 import { canvasRouting, snapshotKey, storedSoundThings } from "./storage/canvasSnapshot";
 import { migrateRecorderCards } from "./storage/recorderMigration";
@@ -726,7 +728,7 @@ export const CanvasCard = memo(function CanvasCard(props: NodeProps<SoundThingNo
     scenePinned: data.scenePinned,
     toggleScenePin: (data.pattern || data.sequencer || data.rack || (data.sourceId && data.loop))
       ? () => data.onCardChange(id, { scenePinned: !data.scenePinned }) : undefined,
-    randomize: data.rack || !data.onRandomize ? undefined : () => data.onRandomize!(id),
+    randomize: data.rack || data.morph || !data.onRandomize ? undefined : () => data.onRandomize!(id),
     setBookmarks: bookmarks => data.onCardChange(id, { bookmarks: Object.keys(bookmarks).length ? bookmarks : undefined }),
     rename: sourceName => data.onCardChange(id, { sourceName }),
     recolor: color => data.onCardChange(id, { color }) }}>
@@ -756,6 +758,8 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     onOpen={() => device.open(id)} onUngroup={() => device.ungroup(id)}
     onMacro={(index, value) => device.macro(id, index, value)}
     onMacroName={(index, name) => device.macroName(id, index, name)} />;
+  if (data.morph) return <MorphCard id={id} name={data.sourceName} value={data.morph}
+    onMorph={action => data.onMorph?.(id, action)} />;
   if (data.crossfader) return <CrossfaderCard id={id} name={data.sourceName} value={data.crossfader}
     sources={signalSources.filter(source => !effects.some(effect => effect.id === source.id))}
     change={crossfader => data.onCardChange(id, { crossfader })} />;
@@ -1594,6 +1598,67 @@ function Canvas() {
     setMessage(mode === "pads" ? `Shuffled pads on ${node.data.sourceName} — Ctrl+Z to undo.`
       : mode === "knobs" ? `Randomized knobs on ${node.data.sourceName} — Ctrl+Z to undo.`
       : `Randomized ${node.data.sourceName} — Ctrl+Z to undo.`);
+  }, [editNodes]);
+  // Preset morph + seeded mutation. Capture reads the selected cards
+  // (or every card on this level when none are selected); XY blends the
+  // captured knob positions live as one undo group per drag; Mutate
+  // steps deterministically away from the stored original.
+  const handleMorph = useCallback((id: string, action: MorphAction) => {
+    if (operationInProgress.current) return;
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    if (!node?.data.morph) return;
+    const morph = node.data.morph;
+    const applyState = (current: SoundThingNode[], state: MorphState, withSteps = false) =>
+      current.map((entry) => state[entry.id]
+        ? { ...entry, data: applyMorphCardState(entry.data, state[entry.id], withSteps) } : entry);
+    const withMorph = (current: SoundThingNode[], next: MorphSettings) =>
+      current.map((entry) => entry.id === id ? { ...entry, data: { ...entry.data, morph: next } } : entry);
+    const captureTargets = () => {
+      const eligible = nodesRef.current.filter((entry) => entry.id !== id
+        && (entry.data.deviceParentId ?? undefined) === (node.data.deviceParentId ?? undefined)
+        && morphCaptureCard(entry.data));
+      const selected = eligible.filter((entry) => entry.selected);
+      return captureMorphState(selected.length ? selected : eligible);
+    };
+    if (action.kind === "settings") {
+      editNodes((current) => withMorph(current, { ...morph,
+        ...(action.mutationAmount !== undefined && { mutationAmount: action.mutationAmount }),
+        ...(action.mutationSeed !== undefined && { mutationSeed: action.mutationSeed }) }));
+      return;
+    }
+    if (action.kind === "xy") {
+      const next = { ...morph, x: action.x, y: action.y };
+      const blended = blendMorphStates(morph.states, action.x, action.y);
+      editNodes((current) => withMorph(applyState(current, blended), next), action.group);
+      return;
+    }
+    if (action.kind === "capture") {
+      const state = captureTargets();
+      const stats = morphStateStats(state);
+      if (!stats.cards) { setMessage("Nothing to capture yet — add a sound, effect or Sequencer first."); return; }
+      const states = [...morph.states] as MorphSettings["states"];
+      states[action.corner] = state;
+      editNodes((current) => withMorph(current,
+        { ...morph, states, original: morph.mutationGeneration === 0 ? state : morph.original }));
+      setMessage(`Captured morph ${"ABCD"[action.corner]} — ${stats.cards} ${stats.cards === 1 ? "card" : "cards"}, ${stats.params} knobs.`);
+      return;
+    }
+    if (action.kind === "mutate") {
+      const original = morph.original ?? captureTargets();
+      if (!morphStateStats(original).cards) {
+        setMessage("Nothing to mutate yet — add a sound, effect or Sequencer first."); return;
+      }
+      const generation = morph.mutationGeneration + 1;
+      const mutated = mutateMorphState(original, morph.mutationAmount, morph.mutationSeed, generation);
+      editNodes((current) => withMorph(applyState(current, mutated, true),
+        { ...morph, original, mutationGeneration: generation }));
+      setMessage(`Mutated — generation ${generation}, seed ${morph.mutationSeed}. Return original restores it.`);
+      return;
+    }
+    if (!morph.original) return;
+    editNodes((current) => withMorph(applyState(current, morph.original!, true),
+      { ...morph, mutationGeneration: 0 }));
+    setMessage("Back to the original state.");
   }, [editNodes]);
   const workspaceAccess = useRef<ReturnType<typeof openWorkspaceAccess> | null>(null);
   const lastSavedWorkspace = useRef<string | null>(snapshotKey({ soundThings: [] }));
@@ -3990,6 +4055,7 @@ function Canvas() {
           ? `card:${remap(original.data.overdubSource.slice(5))}` as OverdubSource : original.data.overdubSource,
         crossfader: original.data.crossfader && { ...original.data.crossfader,
           a: original.data.crossfader.a.map(remap), b: original.data.crossfader.b.map(remap) },
+        morph: original.data.morph && remapMorph(original.data.morph, remap),
         creation: clone(original.data.creation),
         effect: clone(original.data.effect),
         modulator: clone(original.data.modulator),
@@ -4560,7 +4626,7 @@ function Canvas() {
         sourceName: normalized.sourceName,
         color: normalized.color, bookmarks: normalized.bookmarks, pan: normalized.pan, width: normalized.width,
         muted: normalized.muted, solo: normalized.solo, scenePinned: normalized.scenePinned,
-        crossfader: normalized.crossfader, stretch: normalized.stretch,
+        crossfader: normalized.crossfader, morph: normalized.morph, stretch: normalized.stretch,
         samplePitch: normalized.samplePitch ?? (normalized.instrument?.tune || undefined),
         onCardChange: changeCard,
         duration: normalized.duration,
@@ -4632,10 +4698,11 @@ function Canvas() {
         onDjBend: djBend,
         onImageModeChange: (id: string, mode: ImageSoundMode) => void changeImageMode(id, mode),
         onRandomize: randomizeCard,
+        onMorph: handleMorph,
       },
     };
   }, [appendOrEditParts, changeCard, changeLoopRecording, changePadPage, createInstrument, createRack, dropOnCard, duplicate, editSoundAudio, generateCardAudio,
-    loadImpulse, overdub, pause, play, playPad, randomizeCard, playPattern, playRackSequence, playSequencer, setOverdubSource, stageCardFile, makeStaged, changeCreation, changeImageMode, stop, stopPattern, stopRackSequence, stopSequencer, djNudge, djBend, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSequencer, updateSettings, updateTempo]);
+    loadImpulse, overdub, pause, play, playPad, randomizeCard, handleMorph, playPattern, playRackSequence, playSequencer, setOverdubSource, stageCardFile, makeStaged, changeCreation, changeImageMode, stop, stopPattern, stopRackSequence, stopSequencer, djNudge, djBend, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSequencer, updateSettings, updateTempo]);
 
 
   // Render every audible pad in order into one editable waveform card.
@@ -5073,6 +5140,7 @@ function Canvas() {
       crossfader: card.crossfader ? { ...card.crossfader,
         a: card.crossfader.a.filter((id) => ids.has(id)).map(remap),
         b: card.crossfader.b.filter((id) => ids.has(id)).map(remap) } : undefined,
+      morph: card.morph ? remapMorph(card.morph, remap, new Set(ids.keys())) : undefined,
       tempo: card.tempo ? { ...card.tempo,
         linkReferenceId: card.tempo.linkReferenceId && ids.has(card.tempo.linkReferenceId)
           ? ids.get(card.tempo.linkReferenceId) : undefined,
@@ -5291,6 +5359,18 @@ function Canvas() {
     const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: "Crossfader " + index, duration: 0,
       waveform: [], ...normalizePlaybackSettings({}, 0), mode: "empty", crossfader: { a: [], b: [], position: 50 }, position: placeCard() });
     editNodes(current => appendCard(current, node));
+    revealCard(node.id);
+  };
+
+  const addMorph = () => {
+    if (operationInProgress.current) return;
+    const names = new Set(nodesRef.current.map(node => node.data.sourceName));
+    let index = 1;
+    while (names.has("Morph " + index)) index++;
+    const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: "Morph " + index, duration: 0,
+      waveform: [], ...normalizePlaybackSettings({}, 0), mode: "empty", morph: structuredClone(defaultMorph), position: placeCard() });
+    editNodes(current => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card),
+      { ...node, selected: true }));
     revealCard(node.id);
   };
 
@@ -6431,6 +6511,7 @@ function Canvas() {
               onChange={(event) => {
                 const type = event.currentTarget.value;
                 if (type === "Crossfader") return addCrossfader();
+                if (type === "Morph") return addMorph();
                 if (type === "Filter" || type === "EQ" || type === "Delay" || type === "Reverb" || type === "Ducker"
                   || type === "Distortion" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Shuffler" || type === "Granulator" || type === "Multitap" || type === "Bitcrush" || type === "Noisify" || type === "NoteEcho" || type === "Arpeggiator" || type === "Chord" || type === "Scale" || type === "Vocoder" || type === "Spectral" || type === "Wavefolder" || type === "Repeater") addEffect(type);
               }}>
@@ -6454,7 +6535,7 @@ function Canvas() {
               </optgroup>
               <optgroup label="Dynamics &amp; mix">
                 <option value="Ducker">Ducker</option><option value="Compressor">Compressor</option>
-                <option value="Limiter">Limiter</option><option value="Crossfader">Crossfader</option>
+                <option value="Limiter">Limiter</option><option value="Crossfader">Crossfader</option><option value="Morph">Morph</option>
               </optgroup>
             </select>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addPattern}>Chain</button>

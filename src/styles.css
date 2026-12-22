@@ -862,6 +862,48 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .blend-groups { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; max-height: 210px; overflow: auto; }
 .blend-groups fieldset { min-width: 0; margin: 0; padding: 6px; border: 1px solid var(--design-border); border-radius: 6px; }
 .blend-groups label { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+.morph-card { width: min(340px, 100%); }
+.morph-card input { accent-color: var(--design-accent); vertical-align: middle; }
+.morph-pad {
+  position: relative; height: 190px; margin: 10px 0 8px; border: 1px solid var(--design-border);
+  border-radius: 8px; cursor: crosshair; touch-action: none; overflow: hidden;
+  background:
+    linear-gradient(90deg, transparent calc(50% - .5px), var(--design-border) 50%, transparent calc(50% + .5px)),
+    linear-gradient(transparent calc(50% - .5px), var(--design-border) 50%, transparent calc(50% + .5px)),
+    radial-gradient(circle at 0 0, color-mix(in srgb, var(--design-accent) 26%, transparent), transparent 55%),
+    radial-gradient(circle at 100% 0, color-mix(in srgb, var(--design-effect, var(--design-accent)) 24%, transparent), transparent 55%),
+    radial-gradient(circle at 0 100%, color-mix(in srgb, var(--design-modulation, var(--design-accent)) 24%, transparent), transparent 55%),
+    radial-gradient(circle at 100% 100%, color-mix(in srgb, var(--design-accent) 14%, transparent), transparent 60%),
+    var(--design-panel, transparent);
+}
+.morph-corner { position: absolute; font-weight: 800; font-size: 13px; opacity: .45; pointer-events: none; }
+.morph-corner[data-captured] { opacity: 1; color: var(--design-accent); }
+.morph-corner-a { left: 8px; top: 6px; }
+.morph-corner-b { right: 8px; top: 6px; }
+.morph-corner-c { left: 8px; bottom: 6px; }
+.morph-corner-d { right: 8px; bottom: 6px; }
+.morph-crosshair { position: absolute; width: 1px; height: 100%; top: 0 !important; background: color-mix(in srgb, var(--design-accent) 45%, transparent); transform: translateX(-.5px); pointer-events: none; }
+.morph-puck {
+  position: absolute; width: 18px; height: 18px; border-radius: 50%; pointer-events: none;
+  transform: translate(-50%, -50%); border: 2px solid var(--design-accent);
+  background: color-mix(in srgb, var(--design-accent) 35%, transparent);
+  box-shadow: 0 1px 5px #0009;
+}
+.morph-xy { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 8px; }
+.morph-xy label, .morph-mutation label { display: flex; align-items: center; gap: 6px; font-weight: 700; }
+.morph-xy input { flex: 1; min-width: 0; }
+.morph-capture { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 6px 0; }
+.morph-hint { display: block; opacity: .8; margin: 4px 0 10px; }
+.morph-mutation {
+  display: grid; grid-template-columns: 1fr auto; gap: 8px 10px; align-items: center;
+  border-top: 1px solid var(--design-border); padding-top: 10px;
+}
+.morph-mutation label { min-width: 0; }
+.morph-mutation label:first-child { grid-column: 1 / -1; }
+.morph-mutation label:first-child span { min-width: 38px; text-align: right; }
+.morph-mutation label:first-child input { flex: 1; min-width: 0; }
+.morph-mutation input[type="number"] { width: 76px; }
+.morph-mutation small { opacity: .8; text-align: right; }
 .status-toasts {
   position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 70;
   display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;

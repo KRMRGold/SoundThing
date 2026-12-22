@@ -17,6 +17,7 @@ import type { CreationState } from "./audio/creationState";
 import type { RandomizeMode } from "./audio/randomize";
 import type { ImageSoundMode, ImageSoundSettings } from "./audio/imageSound";
 import type { MidiCcBinding } from "./audio/performanceControls";
+import type { MorphAction } from "./audio/morph";
 
 export type SoundThingData = PlaybackSettings & CardMix & {
   narrowLayout?: boolean;
@@ -105,6 +106,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onLoadImpulse: (id: string, file: File) => void;
   onImageModeChange: (id: string, mode: ImageSoundMode) => void;
   onRandomize?: (id: string, mode?: RandomizeMode) => void;
+  onMorph?: (id: string, action: MorphAction) => void;
 };
 
 export type SoundThingNode = Node<SoundThingData, "soundThing">;

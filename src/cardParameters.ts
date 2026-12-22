@@ -5,6 +5,7 @@ import { effectParameterTarget, filterUsesGain, filterUsesResonance } from "./au
 import { parameterRegistry, targetParameters, type ParameterId } from "./audio/modulation";
 import { applyEffectParameter } from "./audio/effectSequencer";
 import { parameterPosition } from "./audio/performanceControls";
+import type { MorphCardState, MorphState } from "./audio/morph";
 
 export function parameterTarget(data?: SoundThingData) {
   if (data?.effect) return effectParameterTarget(data.effect);
@@ -152,4 +153,69 @@ export function macroRangeFor(current: number, value: number): { min: number; ma
   const width = Math.min(100, p * 100 / v, (100 - p) * 100 / (100 - v));
   const min = p - width * v / 100;
   return { min, max: min + width };
+}
+
+// --- Preset morph capture / apply ---
+
+/** A card can join a morph capture when it exposes continuous knob
+ * positions or mutable steps. Morph/Crossfader/Device/Chain cards and
+ * pattern/envelope modulators have neither and are skipped. */
+export function morphCaptureCard(data: SoundThingData): MorphCardState | undefined {
+  if (data.morph || data.crossfader || data.device || data.pattern) return undefined;
+  const params: MorphCardState["params"] = {};
+  for (const parameter of availableTargetParameters(data)) {
+    params[parameter] = Math.round(currentParameterPosition(data, parameter) * 100) / 100;
+  }
+  const steps = data.sequencer?.rows.map((row) => [...row.steps]);
+  const rackSteps = data.rack?.sequence?.steps.map((pads) => [...pads]);
+  if (!Object.keys(params).length && !steps?.length && !rackSteps?.length) return undefined;
+  return { params, ...(steps?.length && { steps }), ...(rackSteps?.length && { rackSteps }) };
+}
+
+export function captureMorphState(
+  cards: readonly { id: string; data: SoundThingData }[],
+): MorphState {
+  const state: MorphState = {};
+  for (const card of cards) {
+    const captured = morphCaptureCard(card.data);
+    if (captured) state[card.id] = captured;
+  }
+  return state;
+}
+
+/** Apply one captured/blended/mutated card state. Start+End move
+ * together (applying either alone clamps against the other's old
+ * position); steps only apply when `withSteps` (mutation / return),
+ * never while XY-blending. */
+export function applyMorphCardState(
+  data: SoundThingData, card: MorphCardState, withSteps = false,
+): SoundThingData {
+  let next = data;
+  const { sampleStart, sampleEnd, ...rest } = card.params;
+  if (sampleStart !== undefined && sampleEnd !== undefined && next.sourceId && next.duration > 0) {
+    const start = Math.max(0, Math.min(sampleStart, sampleEnd - 0.1)) / 100 * next.duration;
+    const end = Math.max(sampleEnd, sampleStart + 0.1) / 100 * next.duration;
+    const fullLoop = next.loopStart === next.sampleStart && next.loopEnd === next.sampleEnd;
+    next = { ...next, sampleStart: start, sampleEnd: Math.min(next.duration, end),
+      ...(fullLoop && { loopStart: start, loopEnd: Math.min(next.duration, end) }) };
+  } else {
+    if (sampleStart !== undefined) next = applyParameterPositionToData(next, "sampleStart", sampleStart);
+    if (sampleEnd !== undefined) next = applyParameterPositionToData(next, "sampleEnd", sampleEnd);
+  }
+  for (const [parameter, position] of Object.entries(rest) as [ParameterId, number][]) {
+    next = applyParameterPositionToData(next, parameter, position);
+  }
+  if (withSteps && card.steps?.length && next.sequencer) {
+    const length = Math.max(1, Math.min(64, card.steps[0].length));
+    next = { ...next, sequencer: { ...next.sequencer, length,
+      rows: next.sequencer.rows.map((row, index) => card.steps![index]
+        ? { ...row, steps: Array.from({ length }, (_, step) => card.steps![index][step] ?? false) }
+        : row) } };
+  }
+  if (withSteps && card.rackSteps?.length && next.rack?.sequence) {
+    next = { ...next, rack: { ...next.rack, sequence: { ...next.rack.sequence,
+      length: card.rackSteps.length,
+      steps: card.rackSteps.map((pads) => [...pads]) } } };
+  }
+  return next;
 }

@@ -105,7 +105,7 @@ export default function CardOverview({ id, data, armed }: { id: string; data: So
     : rack ? (running ? data.onRackSequenceStop : data.onRackSequencePlay)
     : sample ? (running ? data.onStop : () => data.onPlay(id, sourceId, data, data.tempo))
     : undefined;
-  const kind = data.device ? "Device" : data.crossfader ? "Crossfader" : pattern ? "Chain" : sequencer ? "Sequencer" : rack ? "Drum rack"
+  const kind = data.device ? "Device" : data.morph ? "Morph" : data.crossfader ? "Crossfader" : pattern ? "Chain" : sequencer ? "Sequencer" : rack ? "Drum rack"
      : effect ? "Effect" : modulator ? (modulator.type === "lfo" ? "LFO" : "Automation")
     : sample ? (data.loop ? "Loop" : "Sample") : "Sound";
   return <div className="card-overview" role="group" aria-label={sourceName} data-running={running || undefined}

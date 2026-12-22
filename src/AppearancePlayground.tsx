@@ -20,6 +20,7 @@ import { defaultNoteEcho } from "./audio/noteEcho";
 import { defaultNoteFx } from "./audio/noteFx";
 import { defaultVocoder } from "./audio/vocoder";
 import { defaultRepeater, defaultSpectral, defaultWavefolder } from "./audio/experimentalEffects";
+import { defaultMorph } from "./audio/morph";
 import { defaultEnvelope, defaultLfo, defaultPattern, modulationTargetKey, type ModulationTarget } from "./audio/modulation";
 import { appendCard, canvasDotSize, separateMeasuredCards } from "./cardLayout";
 import CanvasPoles from "./components/CanvasPoles";
@@ -136,6 +137,7 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
     {cardId:"preview-rack",steps:Array.from({length:16},(_,i)=>[0,4,7,10,13].includes(i)),euclid:{hits:5,rotation:0,probability:100,seed:1}},
     {cardId:"preview-instrument",steps:Array.from({length:16},(_,i)=>i%8===4)},
     {cardId:"preview-delay",steps:Array.from({length:16},(_,i)=>i%4===2),effect:{mode:"gate",parameter:"mix"}}]}}},
+  {id:"preview-morph",name:"Morph",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],morph:{...defaultMorph,x:35,y:60,states:[{"preview-filter":{params:{cutoff:20}}},{"preview-filter":{params:{cutoff:85}}},null,null],original:{"preview-filter":{params:{cutoff:20}}}}}},
   {id:"preview-pattern",name:"Chain 1",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],pattern:{columns:[{cells:[{cardId:"preview-sample",beats:4},{cardId:"preview-rack",beats:2}],lengthBeats:6},{cells:[{cardId:"preview-instrument",beats:3},{cardId:null,beats:1}],lengthBeats:4}]}}}
 ];
 const noop = () => {};
@@ -156,6 +158,7 @@ function estimatedSize(data:Partial<SoundThingData>, appearance:Appearance): {wi
     height = 470 + 8*appearance.padHeight + appearance.waveform/2;
   } else if (data.pattern) height = 540;
   else if (data.sequencer) height = 400;
+  else if (data.morph) { width = 340; height = 560; }
   else if (data.modulator) height = 580;
   else if (data.effect) height = "cutoff" in data.effect
     ? 280 + appearance.filterGraphHeight + appearance.filterGraphPadding + appearance.filterGraphOffset
@@ -280,6 +283,12 @@ function Playground() {
       onCreateRack:id=>patch(id,{rack:rack(),instrument:undefined}),
       onRackChange:(id,rack)=>patch(id,{rack}),onPadPage:(id,padPage)=>patch(id,{padPage}),
       onPadPlay:async()=>undefined,onArm:id=>setArmedId(current=>current===id?null:id),onAudioDrop:noop,onStageFile:noop,onMakeStaged:noop,onCreationChange:(id,changes)=>patch(id,d=>({creation:{tool:"draw",toneShape:"Sine",noiseShape:"White noise",seconds:1,frequency:261.63,drawing:[],...d.creation,...changes}})),onLoadImpulse:noop,onImageModeChange:noop,onRandomize:(id,mode)=>patch(id,d=>randomizedCard(d,Math.random,mode)),
+      onMorph:(id,action)=>patch(id,d=>{const morph=d.morph??defaultMorph;
+        if(action.kind==="xy")return{morph:{...morph,x:action.x,y:action.y}};
+        if(action.kind==="settings")return{morph:{...morph,...(action.mutationAmount!==undefined&&{mutationAmount:action.mutationAmount}),...(action.mutationSeed!==undefined&&{mutationSeed:action.mutationSeed})}};
+        if(action.kind==="capture"){const states=[...morph.states] as typeof morph.states;states[action.corner]={"preview-filter":{params:{cutoff:50}}};return{morph:{...morph,states,original:morph.original??states[action.corner]??undefined}};}
+        if(action.kind==="mutate")return{morph:{...morph,mutationGeneration:morph.mutationGeneration+1}};
+        return{morph:{...morph,mutationGeneration:0}};}),
       onPatternChange:(id,pattern)=>patch(id,{pattern}),onPatternPlay:id=>patch(id,{playing:true,patternCells:[0,0]}),onPatternStop:id=>patch(id,{playing:false,patternCells:undefined}),
       onSequencerChange:(id,sequencer)=>patch(id,{sequencer}),onSequencerPlay:id=>patch(id,{sequencePlaying:true,sequenceStep:0}),onSequencerStop:id=>patch(id,{sequencePlaying:undefined,sequenceStep:undefined}),
       onRackSequencePlay:id=>patch(id,{sequencePlaying:true,sequenceStep:0}),onRackSequenceStop:id=>patch(id,{sequencePlaying:undefined,sequenceStep:undefined}),
