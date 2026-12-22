@@ -103,6 +103,27 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
 
       <DjSyncStrip sync={settings.djSync} onNudge={onDjNudge} onBend={onDjBend}
         onChange={(djSync) => onChange({ ...settings, djSync })} />
+      {settings.groove && <div className="groove-strip nodrag nopan nowheel" aria-label="Extracted groove">
+        <span title="Timing offsets extracted from audio: bars right of center play late, left early">
+          Groove{settings.groove.name ? ` · ${settings.groove.name}` : ""}</span>
+        <span className="groove-offsets" aria-hidden="true">
+          {settings.groove.offsets.map((offset, step) => <span key={step} className="groove-offset"
+            style={{ transform: `translateX(${offset * 14}px)`,
+              opacity: 0.35 + Math.min(0.65, Math.abs(offset) * 1.6) }} />)}
+        </span>
+        <label>Amount
+          <input type="range" min={0} max={150} step={5}
+            value={Math.round(settings.groove.amount * 100)}
+            aria-label="Groove amount"
+            title="0% = straight grid, 100% = as extracted, 150% = exaggerated"
+            onChange={(event) => onChange({ ...settings, groove: {
+              ...settings.groove!, amount: Number(event.currentTarget.value) / 100 } })} />
+          <span>{Math.round(settings.groove.amount * 100)}%</span>
+        </label>
+        <button type="button" className="card-action" aria-label="Clear groove"
+          title="Remove the extracted timing offsets (steps and velocities stay)"
+          onClick={() => onChange({ ...settings, groove: undefined })}>×</button>
+      </div>}
       <div className="sequencer-rows nodrag nopan nowheel">
         {settings.rows.map((row, rowIndex) => {
           const source = names.get(row.cardId);
@@ -167,7 +188,10 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                     aria-label={`${label} step ${step + 1}`} aria-pressed={on}
                     title={lock !== null
                       ? `${label} · step ${step + 1} · ${lockParameter ? parameterRegistry[lockParameter].label : "Lock"} ${lock}% · click-drag to paint`
-                      : `${label} · step ${step + 1} · click-drag to paint`}
+                      : `${label} · step ${step + 1}${row.velocities?.[step] != null
+                        ? ` · velocity ${Math.round(row.velocities[step]! * 100)}%` : ""}${
+                        settings.groove?.offsets[step]
+                          ? ` · ${settings.groove.offsets[step] > 0 ? "late" : "early"}` : ""} · click-drag to paint`}
                     onPointerDown={(event) => {
                       if (event.button !== 0) return;
                       const next = !on;

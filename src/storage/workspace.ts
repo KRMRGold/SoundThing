@@ -19,7 +19,7 @@ import { isEqSettings, type EqSettings } from "../audio/eq";
 import { normalizeCreationState, type CreationState } from "../audio/creationState";
 import { normalizeImageSound, type ImageSoundSettings } from "../audio/imageSound";
 import { normalizeDevice, type DeviceSettings } from "../audio/device";
-import type { PortableTheme } from "../themes";
+import { parsePortableTheme, type PortableTheme } from "../themes";
 
 const DATABASE_NAME = "soundthing-workspace";
 const DATABASE_VERSION = 1;
@@ -86,7 +86,21 @@ export type WorkspaceSnapshot = {
   projectTheme?: PortableTheme;
 };
 
-type WorkspaceRecord = WorkspaceSnapshot & { id: "current" | "previous"; savedAt: string };
+type WorkspaceRecord = WorkspaceSnapshot & { id: string; savedAt: string;
+  snapshotMeta?: { name: string; parentId?: string; auto?: boolean } };
+
+/** A named project snapshot (save-point) with branching lineage.
+ * Stored as its own record in the workspaces store so the unused-audio
+ * cleanup automatically preserves every source a snapshot references. */
+export type ProjectSnapshot = {
+  id: string;
+  name: string;
+  createdAt: string;
+  parentId?: string;
+  auto?: boolean;
+  snapshot: WorkspaceSnapshot;
+};
+export const maxProjectSnapshots = 60;
 
 export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundThing {
   const duration = Number.isFinite(value.duration) && value.duration > 0 ? value.duration : 0.01;
@@ -376,6 +390,29 @@ export function replaceWorkspace(next: WorkspaceSnapshot, previous: WorkspaceSna
   });
 }
 
+function normalizeWorkspaceRecord(record: WorkspaceRecord): WorkspaceSnapshot {
+  let projectTheme: PortableTheme | undefined;
+  try { projectTheme = record.projectTheme ? parsePortableTheme(record.projectTheme) : undefined; }
+  catch { projectTheme = undefined; }
+  return ({
+    soundThings: (record.soundThings ?? []).map(normalizeStoredSoundThing),
+    hasUnsavedChanges: record.hasUnsavedChanges === true,
+    projectHandle: record.projectHandle?.kind === "file" ? record.projectHandle : undefined,
+    downloadName: typeof record.downloadName === "string" ? record.downloadName : undefined,
+    colorGroups: normalizeColorGroups(record.colorGroups),
+    scenes: readScenes(record.scenes, record.soundThings ?? []),
+    masterBpm: isBpm(record.masterBpm) ? record.masterBpm : undefined,
+    ...(isMasterLimiterSettings(record.masterLimiter) && { masterLimiter: record.masterLimiter }),
+    ...(isEqSettings(record.masterEq) && { masterEq: record.masterEq }),
+    ...(record.routing && {
+      routing: validateRouting(record.routing, new Set(record.soundThings.filter((card) => card.sourceId).map((card) => card.id)),
+        new Set(record.soundThings.map((card) => card.id)), true, true, true, true, true, true, true, true, true,
+        new Set(record.soundThings.filter((card) => card.sourceId).map((card) => card.id))),
+    }),
+    ...(projectTheme && { projectTheme }),
+  });
+}
+
 export function loadWorkspaces() {
   return transact(WORKSPACE_STORE, "readonly", async (transaction) => {
     const store = transaction.objectStore(WORKSPACE_STORE);
@@ -383,28 +420,55 @@ export function loadWorkspaces() {
       readRequest<WorkspaceRecord | undefined>(store.get("current")),
       readRequest<WorkspaceRecord | undefined>(store.get("previous")),
     ]);
-    const normalize = (record: WorkspaceRecord): WorkspaceSnapshot => ({
-      soundThings: (record.soundThings ?? []).map(normalizeStoredSoundThing),
-      hasUnsavedChanges: record.hasUnsavedChanges === true,
-      projectHandle: record.projectHandle?.kind === "file" ? record.projectHandle : undefined,
-      downloadName: typeof record.downloadName === "string" ? record.downloadName : undefined,
-      colorGroups: normalizeColorGroups(record.colorGroups),
-      scenes: readScenes(record.scenes, record.soundThings ?? []),
-      masterBpm: isBpm(record.masterBpm) ? record.masterBpm : undefined,
-      ...(isMasterLimiterSettings(record.masterLimiter) && { masterLimiter: record.masterLimiter }),
-      ...(isEqSettings(record.masterEq) && { masterEq: record.masterEq }),
-      ...(record.routing && {
-        routing: validateRouting(record.routing, new Set(record.soundThings.filter((card) => card.sourceId).map((card) => card.id)),
-          new Set(record.soundThings.map((card) => card.id)), true, true, true, true, true, true, true, true, true,
-          new Set(record.soundThings.filter((card) => card.sourceId).map((card) => card.id))),
-      }),
-    });
     return {
       // Distinguishes first run (no record at all) from a saved empty
       // canvas, so the demo project only appears for new visitors.
       currentExists: current !== undefined,
-      current: current ? normalize(current) : { soundThings: [], hasUnsavedChanges: false },
-      previous: previous ? normalize(previous) : null,
+      current: current ? normalizeWorkspaceRecord(current) : { soundThings: [], hasUnsavedChanges: false },
+      previous: previous ? normalizeWorkspaceRecord(previous) : null,
     };
+  });
+}
+
+const snapshotRecordId = (id: string) => `snapshot:${id}`;
+
+export function listProjectSnapshots(): Promise<ProjectSnapshot[]> {
+  return transact(WORKSPACE_STORE, "readonly", async (transaction) => {
+    const records = await readRequest<WorkspaceRecord[]>(
+      transaction.objectStore(WORKSPACE_STORE).getAll());
+    return records
+      .filter((record) => record.id.startsWith("snapshot:") && record.snapshotMeta)
+      .map((record) => ({
+        id: record.id.slice("snapshot:".length),
+        name: record.snapshotMeta!.name,
+        createdAt: record.savedAt,
+        parentId: record.snapshotMeta!.parentId,
+        auto: record.snapshotMeta!.auto,
+        snapshot: normalizeWorkspaceRecord(record),
+      }))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  });
+}
+
+export function saveProjectSnapshot(entry: ProjectSnapshot): Promise<void> {
+  return transact(WORKSPACE_STORE, "readwrite", async (transaction) => {
+    const store = transaction.objectStore(WORKSPACE_STORE);
+    const { projectHandle: _handle, ...snapshot } = entry.snapshot;
+    store.put({
+      ...snapshot, id: snapshotRecordId(entry.id), savedAt: entry.createdAt,
+      snapshotMeta: { name: entry.name, parentId: entry.parentId, auto: entry.auto },
+    } satisfies WorkspaceRecord);
+    // Cap the timeline: prune oldest snapshots past the limit.
+    const records = await readRequest<WorkspaceRecord[]>(store.getAll());
+    const snapshots = records.filter((record) => record.id.startsWith("snapshot:"))
+      .sort((a, b) => a.savedAt.localeCompare(b.savedAt));
+    for (const stale of snapshots.slice(0, Math.max(0, snapshots.length - maxProjectSnapshots)))
+      store.delete(stale.id);
+  });
+}
+
+export function deleteProjectSnapshot(id: string): Promise<void> {
+  return transact(WORKSPACE_STORE, "readwrite", (transaction) => {
+    transaction.objectStore(WORKSPACE_STORE).delete(snapshotRecordId(id));
   });
 }

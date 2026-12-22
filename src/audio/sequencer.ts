@@ -24,6 +24,7 @@ export type RackSequence = {
   djSync?: DjSync;
   /** Euclidean generator settings per pad, kept for re-fill/live tweak. */
   euclid?: Record<number, EuclideanSettings>;
+  groove?: GrooveSettings;
 };
 
 /**
@@ -41,9 +42,20 @@ export type SequencerEffectRow = {
   locks?: (number | null)[];
 };
 
+/** Extracted groove: per-step timing offsets (fraction of a step,
+ * -0.45..0.45; positive = late) scaled by amount (0 = straight grid,
+ * 1 = as extracted, up to 1.5 exaggerated). */
+export type GrooveSettings = {
+  name?: string;
+  amount: number;
+  offsets: number[];
+};
+
 export type SequencerRow = {
   cardId: string;
   steps: boolean[];
+  /** Per-step velocity 0..1 from groove extraction (null = full). */
+  velocities?: (number | null)[];
   muted?: boolean;
   /** Captured-event rows: trigger this MIDI note (instrument/Synth/
    * Resonator) or this pad (drum rack) instead of root/groove. */
@@ -58,7 +70,38 @@ export type SequencerSettings = {
   rows: SequencerRow[];
   length: number;
   djSync?: DjSync;
+  groove?: GrooveSettings;
 };
+
+const grooveOffset = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value) ? Math.max(-0.45, Math.min(0.45, value)) : 0;
+const stepVelocity = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? Math.max(0.05, Math.min(1, value)) : null;
+
+export function normalizeGroove(value: unknown, length: number): GrooveSettings | undefined {
+  if (!isRecord(value) || !Array.isArray(value.offsets)) return undefined;
+  const raw = value.offsets as unknown[];
+  const offsets = Array.from({ length }, (_, step) => grooveOffset(raw[step]));
+  if (!offsets.some((offset) => offset !== 0)) return undefined;
+  const amount = typeof value.amount === "number" && Number.isFinite(value.amount)
+    ? Math.max(0, Math.min(1.5, value.amount)) : 1;
+  return { ...(typeof value.name === "string" && value.name && { name: value.name.slice(0, 80) }),
+    amount, offsets };
+}
+
+export function isGroove(value: unknown, length: number): value is GrooveSettings {
+  return isRecord(value) && Array.isArray(value.offsets) && value.offsets.length === length
+    && value.offsets.every((offset) => typeof offset === "number" && offset >= -0.45 && offset <= 0.45)
+    && typeof value.amount === "number" && value.amount >= 0 && value.amount <= 1.5
+    && (value.name === undefined || typeof value.name === "string");
+}
+
+/** Milliseconds a step triggers after its grid time (negative = early). */
+export function grooveStepDelayMs(groove: GrooveSettings | undefined, step: number, bpm: number): number {
+  if (!groove) return 0;
+  return (groove.offsets[step % groove.offsets.length] ?? 0) * groove.amount
+    * stepSeconds(bpm) * 1000;
+}
 
 export const defaultSequencerSettings: SequencerSettings = { rows: [], length: defaultStepLength };
 
@@ -87,11 +130,12 @@ export function normalizeRackSequence(value: unknown): RackSequence | undefined 
   });
   const djSync = normalizeDjSync(value.djSync);
   const euclid = normalizeRackEuclid(value.euclid, length);
+  const groove = normalizeGroove(value.groove, length);
   // An empty groove is no groove (unless DJ sync is armed on it, or a
   // non-default length was chosen — that choice must survive painting
   // every step off).
-  return steps.some((pads) => pads.length) || djSync || euclid || length !== defaultStepLength
-    ? { length, steps, ...(djSync && { djSync }), ...(euclid && { euclid }) } : undefined;
+  return steps.some((pads) => pads.length) || djSync || euclid || groove || length !== defaultStepLength
+    ? { length, steps, ...(djSync && { djSync }), ...(euclid && { euclid }), ...(groove && { groove }) } : undefined;
 }
 
 function normalizeRackEuclid(value: unknown, length: number): Record<number, EuclideanSettings> | undefined {
@@ -110,6 +154,7 @@ export function isRackSequence(value: unknown): value is RackSequence {
   if (!(stepLengths as readonly number[]).includes(value.length as number)) return false;
   if (value.steps.length !== value.length) return false;
   if (value.djSync !== undefined && !isDjSync(value.djSync)) return false;
+  if (value.groove !== undefined && !isGroove(value.groove, value.length as number)) return false;
   if (value.euclid !== undefined && (!isRecord(value.euclid)
     || !Object.entries(value.euclid).every(([pad, settings]) =>
       Number.isInteger(Number(pad)) && Number(pad) >= 0 && Number(pad) < 512
@@ -129,14 +174,16 @@ export function toggleRackStep(sequence: RackSequence | undefined, step: number,
   if (step < 0 || step >= current.length || pad < 0) return sequence;
   const steps = current.steps.map((pads, index) => index !== step ? pads
     : pads.includes(pad) ? pads.filter((entry) => entry !== pad) : [...pads, pad].sort((a, b) => a - b));
-  return normalizeRackSequence({ length: current.length, steps, djSync: current.djSync, euclid: current.euclid });
+  return normalizeRackSequence({ length: current.length, steps, djSync: current.djSync, euclid: current.euclid, groove: current.groove });
 }
 
 export function resizeRackSequence(sequence: RackSequence | undefined, length: number): RackSequence | undefined {
   const current = sequence ?? emptyRackSequence(length);
   const next = normalizeStepLength(length);
   const steps = Array.from({ length: next }, (_, step) => current.steps[step % current.length] ?? []);
-  return normalizeRackSequence({ length: next, steps, djSync: current.djSync, euclid: current.euclid });
+  const groove = current.groove && normalizeGroove({ ...current.groove,
+    offsets: Array.from({ length: next }, (_, step) => current.groove!.offsets[step % current.length] ?? 0) }, next);
+  return normalizeRackSequence({ length: next, steps, djSync: current.djSync, euclid: current.euclid, groove });
 }
 
 /** Pad slots swapped (pad move): the groove follows the sounds. */
@@ -150,6 +197,7 @@ export function swapRackSequencePads(sequence: RackSequence | undefined, from: n
     steps: sequence.steps.map((pads) => pads.map(swap)),
     djSync: sequence.djSync,
     euclid,
+    groove: sequence.groove,
   });
 }
 
@@ -195,9 +243,12 @@ export function normalizeSequencerSettings(value: unknown): SequencerSettings {
       ? row.note : undefined;
     const pad = typeof row.pad === "number" && Number.isInteger(row.pad) && row.pad >= 0 && row.pad < 512
       ? row.pad : undefined;
+    const velocities = Array.isArray(row.velocities)
+      ? Array.from({ length }, (_, step) => stepVelocity((row.velocities as unknown[])[step])) : undefined;
     return [{
       cardId: row.cardId,
       steps: Array.from({ length }, (_, step) => rawSteps[step] === true),
+      ...(velocities?.some((velocity) => velocity !== null) && { velocities }),
       ...(row.muted === true && { muted: true }),
       ...(note !== undefined && pad === undefined && { note }),
       ...(pad !== undefined && { pad }),
@@ -206,7 +257,8 @@ export function normalizeSequencerSettings(value: unknown): SequencerSettings {
     }];
   }).slice(0, maxSequencerRows);
   const djSync = normalizeDjSync(value.djSync);
-  return { rows, length, ...(djSync && { djSync }) };
+  const groove = normalizeGroove(value.groove, length);
+  return { rows, length, ...(djSync && { djSync }), ...(groove && { groove }) };
 }
 
 export function isSequencerSettings(value: unknown): value is SequencerSettings {
@@ -214,6 +266,7 @@ export function isSequencerSettings(value: unknown): value is SequencerSettings 
   if (!(stepLengths as readonly number[]).includes(value.length as number)) return false;
   if (value.rows.length > maxSequencerRows) return false;
   if (value.djSync !== undefined && !isDjSync(value.djSync)) return false;
+  if (value.groove !== undefined && !isGroove(value.groove, value.length as number)) return false;
   return value.rows.every((row) => isRecord(row)
     && typeof row.cardId === "string" && row.cardId.length > 0
     && Array.isArray(row.steps) && row.steps.length === value.length
@@ -222,6 +275,9 @@ export function isSequencerSettings(value: unknown): value is SequencerSettings 
     && (row.note === undefined || (typeof row.note === "number" && Number.isInteger(row.note) && row.note >= 0 && row.note <= 127))
     && (row.pad === undefined || (typeof row.pad === "number" && Number.isInteger(row.pad) && row.pad >= 0 && row.pad < 512))
     && !(row.note !== undefined && row.pad !== undefined)
+    && (row.velocities === undefined || (Array.isArray(row.velocities) && row.velocities.length === value.length
+      && row.velocities.every((velocity) => velocity === null
+        || (typeof velocity === "number" && velocity >= 0.05 && velocity <= 1))))
     && (row.effect === undefined || isSequencerEffectRow(row.effect, value.length as number))
     && (row.euclid === undefined || isEuclidean(row.euclid, value.length as number)));
 }
@@ -272,9 +328,14 @@ export function resizeSequencer(settings: SequencerSettings, length: number): Se
   return {
     ...settings,
     length: next,
+    ...(settings.groove && { groove: normalizeGroove({ ...settings.groove,
+      offsets: Array.from({ length: next }, (_, step) =>
+        settings.groove!.offsets[step % settings.length] ?? 0) }, next) }),
     rows: settings.rows.map((row) => ({
       ...row,
       steps: Array.from({ length: next }, (_, step) => row.steps[step % settings.length] ?? false),
+      ...(row.velocities && { velocities: Array.from({ length: next }, (_, step) =>
+        row.velocities![step % settings.length] ?? null) }),
       ...(row.effect && { effect: normalizeSequencerEffectRow({
         ...row.effect,
         locks: Array.from({ length: next }, (_, step) => row.effect?.locks?.[step % settings.length] ?? null),

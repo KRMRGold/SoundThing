@@ -113,7 +113,9 @@ import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
 import DjSyncStrip from "./components/DjSyncStrip";
 import SequencerCard from "./components/SequencerCard";
-import { normalizeSequencerSettings, stepSeconds, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
+import { grooveStepDelayMs, normalizeSequencerSettings, stepSeconds, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
+import { extractGroove } from "./audio/groove";
+import { analyzeSound, type SoundFeatures } from "./audio/similarSounds";
 import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer";
 import { addPatternColumn, updatePatternCellBeats, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, patternStructure, patternTotalBeats, type PatternSettings } from "./audio/patternCard";
 import { capturePrintedOutput, printChainIds, printTailSeconds, printTerminalIds } from "./audio/printToSound";
@@ -172,6 +174,7 @@ import WireEdge, { wireActions } from "./components/WireEdge";
 import MixHistoryPanel, { captureMix } from "./components/MixHistoryPanel";
 import { mixHistory } from "./audio/mixHistory";
 import EventHistoryPanel from "./components/EventHistoryPanel";
+import SnapshotPanel from "./components/SnapshotPanel";
 import { clearPlayedEvents, eventsToSequencer, playedEvents, recordPlayedEvent } from "./audio/eventHistory";
 import RecordingControl from "./components/RecordingControl";
 import AudioInputsPanel from "./components/AudioInputsPanel";
@@ -186,8 +189,11 @@ import {
   backfillSourceHashes,
   findAudioSourceByHash,
   listAudioSourceIds,
+  deleteProjectSnapshot,
   deleteUnusedAudioSources,
   hashAudioBytes,
+  listProjectSnapshots,
+  saveProjectSnapshot,
   listUnusedAudioSources,
   loadAudioSources,
   loadWorkspaces,
@@ -198,6 +204,7 @@ import {
   summarizeAudioStorage,
   type AudioStorageSummary,
   type AudioSourceRecord,
+  type ProjectSnapshot,
   type StoredSoundThing,
   type WorkspaceSnapshot,
 } from "./storage/workspace";
@@ -1191,6 +1198,24 @@ function Canvas() {
   const projectThemeRef = useRef<PortableTheme | undefined>(undefined);
   const [pendingProjectTheme, setPendingProjectTheme] = useState<PortableTheme | undefined>(undefined);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [snapshotsOpen, setSnapshotsOpen] = useState(false);
+  const [projectSnapshots, setProjectSnapshots] = useState<ProjectSnapshot[]>([]);
+  const [activeSnapshotId, setActiveSnapshotId] = useState<string | undefined>(
+    () => localStorage.getItem("soundthing-active-snapshot") ?? undefined);
+  const activeSnapshotRef = useRef(activeSnapshotId);
+  const setActiveSnapshot = useCallback((id: string | undefined) => {
+    activeSnapshotRef.current = id;
+    setActiveSnapshotId(id);
+    if (id) localStorage.setItem("soundthing-active-snapshot", id);
+    else localStorage.removeItem("soundthing-active-snapshot");
+  }, []);
+  useEffect(() => {
+    if (!snapshotsOpen) return;
+    let active = true;
+    void listProjectSnapshots().then((entries) => { if (active) setProjectSnapshots(entries); })
+      .catch(() => { if (active) setMessage("Couldn't load snapshots."); });
+    return () => { active = false; };
+  }, [snapshotsOpen]);
   const [recentProjects, setRecentProjects] = useState<RecentProject[]>([]);
   useEffect(() => {
     if (!filesOpen && !settingsOpen) return;
@@ -2245,7 +2270,7 @@ function Canvas() {
       ? { ...node, data: { ...node.data, playing: false, patternCells: undefined } } : node));
   }, [setNodes]);
 
-  const triggerPatternEntry = useCallback((patternId: string, cardId: string, forceRoot = false, atNote?: number): (() => void) | undefined => {
+  const triggerPatternEntry = useCallback((patternId: string, cardId: string, forceRoot = false, atNote?: number, velocity = 1): (() => void) | undefined => {
     const target = nodesRef.current.find((node) => node.id === cardId);
     if (target?.data.device) {
       const releases = target.data.device.noteInputs
@@ -2339,7 +2364,7 @@ function Canvas() {
           };
           if (target.effect?.type === "synth" || target.effect?.type === "resonator"
             || (target.sourceId && (target.instrument || target.rack)))
-            releases.push(...scheduleNoteChain(echo, fx.length ? fx : undefined, note, 1, fire));
+            releases.push(...scheduleNoteChain(echo, fx.length ? fx : undefined, note, velocity, fire));
           for (const targetId of target.noteOutputIds ?? []) walk(targetId, echo, fx, depth + 1);
         };
         walk(cardId, undefined, [], 0);
@@ -2566,7 +2591,8 @@ function Canvas() {
       setSequenceState(id, true, step);
       run.step = step + 1;
       run.nextAt += stepSeconds(masterBpmRef.current) * 1000;
-      run.timer = window.setTimeout(tick, Math.max(0, run.nextAt - performance.now()));
+      const delay = grooveStepDelayMs(sequence.groove, run.step % sequence.length, masterBpmRef.current);
+      run.timer = window.setTimeout(tick, Math.max(0, run.nextAt + delay - performance.now()));
     };
     tick();
   }, [setSequenceState, stopRackSequence]);
@@ -2587,7 +2613,7 @@ function Canvas() {
   }, [setEffectOverrides, setSequenceState, stopRackSequence]);
 
   const midiEffectToggles = useRef(new Map<string, boolean>());
-  const triggerSequencerTarget = useCallback((sequencerId: string, cardId: string, row?: SequencerRow): (() => void) | undefined => {
+  const triggerSequencerTarget = useCallback((sequencerId: string, cardId: string, row?: SequencerRow, velocity = 1): (() => void) | undefined => {
     const target = nodesRef.current.find((node) => node.id === cardId);
     if (target?.data.effect && row?.effect) {
       // MIDI-triggered effect row: Gate/Lock apply while held, Toggle flips.
@@ -2617,7 +2643,7 @@ function Canvas() {
       if (target.data.effect.type === "synth") {
         setSynthHeldState((current) => new Map(current).set(cardId,
           [...new Set([...(current.get(cardId) ?? []), note])].slice(-16)));
-        void resumeAudioEngine().then(() => synthNote(cardId, note, 0.9, true)).catch(() => {});
+        void resumeAudioEngine().then(() => synthNote(cardId, note, 0.9 * velocity, true)).catch(() => {});
         return () => {
           setSynthHeldState((current) => new Map(current).set(cardId,
             (current.get(cardId) ?? []).filter((entry) => entry !== note)));
@@ -2638,13 +2664,13 @@ function Canvas() {
     if (!target?.data.sourceId) return undefined;
     if (target.data.rack) {
       if (row?.pad !== undefined) {
-        try { return triggerDrumPad({ ...target.data, id: cardId, rack: target.data.rack }, row.pad, 1); }
+        try { return triggerDrumPad({ ...target.data, id: cardId, rack: target.data.rack }, row.pad, velocity); }
         catch { return undefined; }
       }
       if (target.data.rack.sequence) void playRackSequence(cardId, sequencerId);
       return undefined;
     }
-    if (target.data.instrument) return triggerPatternEntry(sequencerId, cardId, true, row?.note);
+    if (target.data.instrument) return triggerPatternEntry(sequencerId, cardId, true, row?.note, velocity);
     return undefined;
   }, [playRackSequence, setEffectOverrides, triggerPatternEntry]);
 
@@ -2674,7 +2700,8 @@ function Canvas() {
         if (row.muted) return;
         if (!row.effect) {
           if (!row.steps[step]) return;
-          const release = triggerSequencerTarget(id, row.cardId, row);
+          const release = triggerSequencerTarget(id, row.cardId, row,
+            row.velocities?.[step] ?? 1);
           if (release) run.releases.push(release);
           return;
         }
@@ -2699,7 +2726,8 @@ function Canvas() {
       setSequenceState(id, true, step);
       run.step = step + 1;
       run.nextAt += stepSeconds(masterBpmRef.current) * 1000;
-      run.timer = window.setTimeout(tick, Math.max(0, run.nextAt - performance.now()));
+      const delay = grooveStepDelayMs(settings.groove, run.step % settings.length, masterBpmRef.current);
+      run.timer = window.setTimeout(tick, Math.max(0, run.nextAt + delay - performance.now()));
     };
     tick();
   }, [setEffectOverrides, setSequenceState, stopSequencer, triggerSequencerTarget]);
@@ -4832,6 +4860,62 @@ function Canvas() {
     setWorkspaceNeedsFit(nextNodes.length > 0);
   }, [applyMasterEq, applyMasterLimiter, cancelLayout, cancelMapping, cancelMidiLearning, history, makeEffect, makeModulator, makeNode, refreshHistoryControls, setNodes, setTarget, stopPattern, stopRackSequence, stopSequencer]);
 
+
+  // Project snapshots: named save-points with branching lineage, stored
+  // beside the workspace (their audio sources stay protected from the
+  // unused-audio cleanup). Restore/Branch auto-snapshot the current
+  // canvas first, so going back never loses the present.
+  const refreshSnapshots = useCallback(async () => {
+    setProjectSnapshots(await listProjectSnapshots());
+  }, []);
+  const takeSnapshot = useCallback(async (name: string, auto = false) => {
+    const entry: ProjectSnapshot = {
+      id: crypto.randomUUID(),
+      name: name || `Snapshot ${projectSnapshots.length + 1}`,
+      createdAt: new Date().toISOString(),
+      parentId: activeSnapshotRef.current,
+      ...(auto && { auto: true }),
+      snapshot: { ...readWorkspace(), projectHandle: undefined },
+    };
+    await saveProjectSnapshot(entry);
+    setActiveSnapshot(entry.id);
+    await refreshSnapshots();
+    return entry;
+  }, [projectSnapshots.length, readWorkspace, refreshSnapshots, setActiveSnapshot]);
+  const restoreSnapshot = useCallback(async (entry: ProjectSnapshot, branch: boolean) => {
+    if (!beginOperation(branch ? "Branching…" : "Restoring snapshot…")) return;
+    try {
+      const now = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      await takeSnapshot(`Before ${branch ? "branch" : "restore"} · ${now}`, true);
+      const snapshot = { ...entry.snapshot, hasUnsavedChanges: true };
+      applyWorkspace(snapshot, new Map(), await lazyWorkspaceAudio(snapshot));
+      await saveWorkspace(snapshot);
+      if (branch) {
+        const fork: ProjectSnapshot = {
+          id: crypto.randomUUID(), name: `Branch of ${entry.name}`,
+          createdAt: new Date().toISOString(), parentId: entry.id, snapshot,
+        };
+        await saveProjectSnapshot(fork);
+        setActiveSnapshot(fork.id);
+        setMessage(`Branched from “${entry.name}” — new snapshots grow this branch.`);
+      } else {
+        setActiveSnapshot(entry.id);
+        setMessage(`Restored “${entry.name}”. The canvas you left is auto-snapshotted.`);
+      }
+      await refreshSnapshots();
+    } catch {
+      setMessage("Couldn't restore that snapshot — its audio may be missing.");
+    } finally {
+      finishOperation();
+    }
+  }, [applyWorkspace, beginOperation, finishOperation, refreshSnapshots, setActiveSnapshot, takeSnapshot]);
+  const deleteSnapshot = useCallback(async (entry: ProjectSnapshot) => {
+    await deleteProjectSnapshot(entry.id).catch(() => undefined);
+    if (activeSnapshotRef.current === entry.id) setActiveSnapshot(undefined);
+    await refreshSnapshots();
+    setMessage(`Deleted snapshot “${entry.name}”.`);
+  }, [refreshSnapshots, setActiveSnapshot]);
+
   // Instantiate a stored patch (one card, or a device + descendants) as
   // fresh nodes with new IDs. The root lands at `position` with no parent,
   // so editNodes nests it into the open device when there is one;
@@ -5107,6 +5191,64 @@ function Canvas() {
     revealCard(node.id);
     setMessage(`Captured ${captured.eventCount} played ${captured.eventCount === 1 ? "event" : "events"} into a Sequencer — press Play on it, paint steps to edit.`);
   }, [makeNode, placeCard, editNodes, revealCard]);
+
+
+  // Groove extraction: onset-detect a sound card's region, quantize hits
+  // to 16ths keeping their early/late offsets + velocities, and land
+  // them in a Sequencer (new, or applied to an existing one) whose
+  // steps then trigger with that feel. Amount scales it back to grid.
+  const extractGrooveFromCard = useCallback(async (sourceId: string, targetSequencerId?: string) => {
+    const source = nodesRef.current.find((node) => node.id === sourceId);
+    if (!source?.data.sourceId || operationInProgress.current) return;
+    if (!beginOperation("Extracting groove…")) return;
+    try {
+      const audio = await ensureAudioSource(source.data.sourceId);
+      if (!audio) { setMessage("That card's audio could not be loaded."); return; }
+      const start = source.data.sampleStart;
+      const end = source.data.sampleEnd;
+      const from = Math.floor(start * audio.sampleRate);
+      const to = Math.min(audio.length, Math.ceil(end * audio.sampleRate));
+      const mono = new Float32Array(Math.max(0, to - from));
+      for (let channel = 0; channel < audio.numberOfChannels; channel++) {
+        const data = audio.getChannelData(channel);
+        for (let i = 0; i < mono.length; i++) mono[i] += data[from + i] / audio.numberOfChannels;
+      }
+      const bpm = source.data.tempo?.originalBpm ?? masterBpmRef.current;
+      const extracted = extractGroove(mono, audio.sampleRate,
+        { start: 0, end: mono.length / audio.sampleRate, bpm, name: source.data.sourceName });
+      if (!extracted) { setMessage("No clear hits found in that region to extract a groove from."); return; }
+      const row = { cardId: sourceId, steps: extracted.steps, velocities: extracted.velocities };
+      if (targetSequencerId) {
+        const target = nodesRef.current.find((node) => node.id === targetSequencerId);
+        if (!target?.data.sequencer) return;
+        updateSequencer(targetSequencerId, {
+          rows: [...target.data.sequencer.rows.filter((entry) => entry.cardId !== sourceId), row]
+            .slice(0, 16),
+          length: extracted.length, groove: extracted.groove,
+          djSync: target.data.sequencer.djSync,
+        });
+        setMessage(`Groove from “${source.data.sourceName}” applied — ${extracted.onsetCount} hits, offsets kept.`);
+        return;
+      }
+      const names = new Set(nodesRef.current.map((node) => node.data.sourceName));
+      let name = `${source.data.sourceName} groove`;
+      let index = 2;
+      while (names.has(name)) name = `${source.data.sourceName} groove ${index++}`;
+      const node = makeNode({ id: crypto.randomUUID(), sourceId: "", duration: 0,
+        sourceName: name, waveform: [], ...normalizePlaybackSettings({}, 0),
+        mode: "sequencer", position: placeCard(),
+        sequencer: { rows: [row], length: extracted.length, groove: extracted.groove } });
+      editNodes((current) => appendCard(
+        current.map((card) => card.selected ? { ...card, selected: false } : card),
+        { ...node, selected: true }));
+      revealCard(node.id);
+      setMessage(`Extracted ${extracted.onsetCount} hits from “${source.data.sourceName}” — press Play, Amount dials the feel.`);
+    } catch {
+      setMessage("Couldn't extract a groove from that card.");
+    } finally {
+      finishOperation();
+    }
+  }, [beginOperation, editNodes, finishOperation, makeNode, placeCard, revealCard, updateSequencer]);
 
   const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Recorder" | "Synth" | "Shuffler" | "Granulator" | "Multitap" | "Bitcrush" | "Noisify" | "NoteEcho" | "Arpeggiator" | "Chord" | "Scale" | "Vocoder") => {
     if (operationInProgress.current) return;
@@ -6151,6 +6293,9 @@ function Canvas() {
               onClick={() => canOpenProjectFile ? void openProject() : projectInput.current?.click()}>Open</button>
             <button type="button" ref={filesButton} className="toolbar-button" aria-expanded={filesOpen}
               aria-controls="files-panel" onClick={() => setFilesOpen((open) => !open)}>Files</button>
+            <button type="button" className="toolbar-button" aria-expanded={snapshotsOpen}
+              title="Project snapshots: named save-points you can restore or branch from"
+              aria-controls="snapshots-panel" onClick={() => setSnapshotsOpen((open) => !open)}>Snapshots</button>
             <div className="history-controls" role="group" aria-label="Edit history">
               <button type="button" className="toolbar-button" title="Undo (Ctrl or Command + Z)" aria-label="Undo"
                 disabled={busy !== null || capturing || (historyControls !== "undo" && historyControls !== "both")} onClick={() => applyHistory("undo")}>↶</button>
@@ -6258,6 +6403,27 @@ function Canvas() {
           .map((node) => ({ id: node.id, name: node.data.sourceName,
             color: node.data.color ? cardColorHex[node.data.color] : undefined, selected: node.selected }))}
         onSelectCanvasSound={selectCanvasSound}
+        onAnalyzeCanvasSounds={async () => {
+          const found: Record<string, SoundFeatures> = {};
+          const seen = new Map<string, SoundFeatures>();
+          for (const node of nodesRef.current) {
+            if (!node.data.sourceId || node.data.effect || node.data.modulator
+              || node.data.pattern || node.data.sequencer) continue;
+            const cached = seen.get(node.data.sourceId);
+            if (cached) { found[node.id] = cached; continue; }
+            const audio = await ensureAudioSource(node.data.sourceId).catch(() => undefined);
+            if (!audio) continue;
+            const mono = new Float32Array(audio.length);
+            for (let channel = 0; channel < audio.numberOfChannels; channel++) {
+              const data = audio.getChannelData(channel);
+              for (let i = 0; i < mono.length; i++) mono[i] += data[i] / audio.numberOfChannels;
+            }
+            const features = analyzeSound(mono, audio.sampleRate);
+            seen.set(node.data.sourceId, features);
+            found[node.id] = features;
+          }
+          return found;
+        }}
         recentProjects={recentProjects}
         onOpenRecent={(entry) => void openRecentProject(entry)}
         onClearRecent={clearRecent}
@@ -6265,6 +6431,17 @@ function Canvas() {
         onImport={(read) => void addFiles(read, placeCard())}
         onDragFile={startFileDrag}
         onDragEnd={() => { folderDrag.current = null; }} />
+      <SnapshotPanel open={snapshotsOpen} disabled={busy !== null}
+        snapshots={projectSnapshots} activeId={activeSnapshotId}
+        currentNames={visibleNodes.filter((node) => !node.data.effect && !node.data.modulator)
+          .map((node) => node.data.sourceName)}
+        onClose={() => setSnapshotsOpen(false)}
+        onTake={(name) => void takeSnapshot(name)
+          .then((entry) => setMessage(`Snapshot “${entry.name}” saved.`))
+          .catch(() => setMessage("Couldn't save that snapshot — storage may be full."))}
+        onRestore={(entry) => void restoreSnapshot(entry, false)}
+        onBranch={(entry) => void restoreSnapshot(entry, true)}
+        onDelete={(entry) => void deleteSnapshot(entry)} />
       <section className="canvas-wrap" data-performance-mode={performanceMode || undefined} data-fitting-workspace={workspaceNeedsFit} onDrop={onDrop} onDragOver={onDragOver} onWheelCapture={onCanvasWheel}
         onPointerDownCapture={(event) => {
           const port = event.button === 0 ? portAt(event.target) : undefined;
@@ -6590,6 +6767,19 @@ function Canvas() {
                   <button type="button" onClick={() => { setCardContextMenu(null); ungroupDevice(card.id); }}>Ungroup</button>
                   <button type="button" onClick={() => { setCardContextMenu(null); saveDeviceToLibrary(card.id); }}>Save to Devices</button>
                 </>}
+                {card.data.sourceId && !card.data.pattern && <button type="button"
+                  title="Detect this card's hits and build a Sequencer that plays with its timing feel"
+                  onClick={() => { setCardContextMenu(null); void extractGrooveFromCard(card.id); }}>
+                  Extract groove to Sequencer</button>}
+                {card.data.sequencer && (() => {
+                  const selectedSound = nodes.find((node) => node.selected && node.data.sourceId
+                    && node.id !== card.id && !node.data.pattern && !node.data.sequencer);
+                  return selectedSound ? <button type="button"
+                    title={`Apply the timing feel of ${selectedSound.data.sourceName} to this Sequencer`}
+                    onClick={() => { setCardContextMenu(null);
+                      void extractGrooveFromCard(selectedSound.id, card.id); }}>
+                    Apply groove from {selectedSound.data.sourceName}</button> : null;
+                })()}
                 {(card.data.sourceId || card.data.effect || card.data.pattern || card.data.sequencer || !!card.data.device?.audioOutputs.length) && <button type="button" className="card-context-print"
                   title={card.data.device ? "Capture four bars of live device output including downstream effects. Start playback first." : "Capture this card's processed output, downstream effects included, into a new sound card"}
                   onClick={() => { setCardContextMenu(null); void printToSound(card.id); }}>Print to Sound</button>}

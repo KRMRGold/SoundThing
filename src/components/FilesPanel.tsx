@@ -5,6 +5,7 @@ import { canChooseExportFile, chooseExportFile, downloadFile, isCardPreset, writ
 import { allowFolderWrites, canChooseSampleFolder, canWriteFolder, chooseSampleFolder, readChosenFolder, readDroppedFolder,
   writeFolderExport, type FolderEntry, type SampleFolder } from "../storage/sampleFolders";
 import type { RecentProject } from "../storage/recentProjects";
+import { analyzeSound, soundCharacter, soundSimilarity, type SoundFeatures } from "../audio/similarSounds";
 
 export type CanvasSound = { id: string; name: string; color?: string; selected?: boolean };
 
@@ -17,7 +18,7 @@ export const folderAudioType = "application/x-soundthing-folder-file";
 
 export default function FilesPanel({ open, disabled, onClose, onImport, onDragFile, onDragEnd, selected,
   exportSelection, exportCard, canvasSounds, onSelectCanvasSound, recentProjects, onOpenRecent, onClearRecent, onImportFiles,
-  devices, canSaveDevice, onSaveDevice, onInsertDevice, onDeleteDevice }: {
+  devices, canSaveDevice, onSaveDevice, onInsertDevice, onDeleteDevice, onAnalyzeCanvasSounds }: {
   open: boolean;
   disabled: boolean;
   onClose: () => void;
@@ -38,6 +39,7 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
   onSaveDevice: () => void;
   onInsertDevice: (id: string) => void;
   onDeleteDevice: (id: string) => void;
+  onAnalyzeCanvasSounds: () => Promise<Record<string, SoundFeatures>>;
 }) {
   const [view, setView] = useState<DirectoryView>({ trail: [], entries: [] });
   const [filter, setFilter] = useState("");
@@ -52,6 +54,42 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
   const audition = useRef<{ audio?: HTMLAudioElement; url?: string } | null>(null);
   const [auditionName, setAuditionName] = useState<string>();
   const [previewVolume, setPreviewVolume] = useState(35);
+  const [canvasView, setCanvasView] = useState<"list" | "map">("list");
+  const [canvasFeatures, setCanvasFeatures] = useState<Record<string, SoundFeatures>>({});
+  const [folderFeatures, setFolderFeatures] = useState<Record<string, SoundFeatures>>({});
+  const [analyzing, setAnalyzing] = useState(false);
+  async function analyzeForMap() {
+    if (analyzing) return;
+    setAnalyzing(true);
+    try {
+      const [canvas] = await Promise.all([
+        onAnalyzeCanvasSounds().catch(() => ({} as Record<string, SoundFeatures>)),
+        (async () => {
+          const files = view.entries.filter((entry): entry is Extract<FolderEntry, { kind: "file" }> =>
+            entry.kind === "file" && !isCardPreset(entry.name)).slice(0, 48);
+          if (!files.length) return;
+          const context = new OfflineAudioContext(1, 1, 44100);
+          const found: Record<string, SoundFeatures> = {};
+          for (const entry of files) {
+            try {
+              const file = await entry.read();
+              const audio = await context.decodeAudioData(await file.arrayBuffer());
+              const mono = new Float32Array(audio.length);
+              for (let channel = 0; channel < audio.numberOfChannels; channel++) {
+                const data = audio.getChannelData(channel);
+                for (let i = 0; i < mono.length; i++) mono[i] += data[i] / audio.numberOfChannels;
+              }
+              found[entry.name] = analyzeSound(mono, audio.sampleRate);
+            } catch { /* undecodable file: left off the map */ }
+          }
+          setFolderFeatures(found);
+        })(),
+      ]);
+      setCanvasFeatures(canvas);
+    } finally {
+      setAnalyzing(false);
+    }
+  }
   const previewVolumeRef = useRef(35);
   function changePreviewVolume(percent: number) {
     previewVolumeRef.current = percent;
@@ -116,6 +154,7 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
       ? collator.compare(entryName(a), entryName(b))
       : a.kind === "directory" ? -1 : 1);
     setView({ trail, entries });
+    setFolderFeatures({});
     if (resetFilter) setFilter("");
   }
 
@@ -270,8 +309,80 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
       </ul> : <p className="files-empty">No recent projects yet.</p>}
     </section>
     <section className="files-section" aria-label="In canvas">
-      <div className="files-section-head"><strong>In canvas</strong></div>
-      {canvasSounds.length ? <ul className="files-list files-canvas-list" aria-label="Sounds in canvas">
+      <div className="files-section-head"><strong>In canvas</strong>
+        <span className="files-view-toggle" role="group" aria-label="Canvas sounds view">
+          <button type="button" aria-pressed={canvasView === "list"}
+            onClick={() => setCanvasView("list")}>List</button>
+          <button type="button" aria-pressed={canvasView === "map"}
+            title="Plot sounds by character — near dots sound similar"
+            onClick={() => { setCanvasView("map"); void analyzeForMap(); }}>Map</button>
+        </span>
+      </div>
+      {canvasView === "map" ? (() => {
+        const selectedSound = canvasSounds.find((sound) => sound.selected);
+        const selectedFeatures = selectedSound && canvasFeatures[selectedSound.id];
+        const folderSounds = Object.entries(folderFeatures).map(([name, features]) => ({
+          key: `folder:${name}`, name, features, folder: true,
+          color: undefined as string | undefined, selected: false,
+          entry: view.entries.find((entry) => entry.kind === "file" && entry.name === name),
+        }));
+        const canvasPlotted = canvasSounds.flatMap((sound) => canvasFeatures[sound.id]
+          ? [{ key: sound.id, name: sound.name, features: canvasFeatures[sound.id],
+              folder: false, entry: undefined, color: sound.color, selected: sound.selected }] : []);
+        const plotted = [...canvasPlotted, ...folderSounds];
+        const cousins = selectedFeatures ? plotted
+          .filter((sound) => sound.key !== selectedSound!.id)
+          .map((sound) => ({ ...sound, match: soundSimilarity(selectedFeatures, sound.features) }))
+          .sort((a, b) => b.match - a.match).slice(0, 5) : [];
+        return <div className="sound-map">
+          {analyzing && <p className="files-empty">Analyzing sounds…</p>}
+          {!analyzing && !plotted.length && <p className="files-empty">
+            Nothing to plot yet — add sounds to the canvas or open a folder, then Map again.</p>}
+          {plotted.length > 0 && <>
+            <svg className="sound-map-plot" viewBox="0 0 100 72" role="group"
+              aria-label="Similar sound map: dark to bright across, short to long up">
+              <text x="14" y="70">dark</text><text x="84" y="70">bright</text>
+              <text x="2" y="8">long</text><text x="2" y="64">short</text>
+              {plotted.map((sound) => <circle key={sound.key} r={sound.selected ? 3.4 : 2.6}
+                cx={6 + sound.features.brightness * 88}
+                cy={66 - sound.features.length * 58}
+                className={`sound-map-dot${sound.folder ? " sound-map-folder" : ""}${sound.selected ? " sound-map-selected" : ""}`}
+                style={!sound.folder && sound.color ? { fill: sound.color } : undefined}
+                onClick={() => {
+                  if (sound.folder && sound.entry?.kind === "file") void preview(sound.entry);
+                  else onSelectCanvasSound(sound.key);
+                }}>
+                <title>{sound.name} · {soundCharacter(sound.features)} · {
+                  Math.round(sound.features.centroidHz)} Hz · {
+                  sound.features.duration.toFixed(2)}s{sound.folder ? " · click to preview" : ""}</title>
+              </circle>)}
+            </svg>
+            {selectedSound && selectedFeatures
+              ? <><p className="files-empty">Nearest to {selectedSound.name} ({
+                  soundCharacter(selectedFeatures)}):</p>
+                <ul className="files-list" aria-label="Similar sounds">
+                  {cousins.map((cousin) => <li className="files-device-row" key={cousin.key}>
+                    <button type="button" className="files-entry"
+                      title={cousin.folder ? `Preview ${cousin.name}` : `Select ${cousin.name}`}
+                      onClick={() => {
+                        if (cousin.folder && cousin.entry?.kind === "file") void preview(cousin.entry);
+                        else onSelectCanvasSound(cousin.key);
+                      }}>
+                      <span className="files-entry-icon" aria-hidden="true">
+                        {cousin.folder ? "♪" : "●"}</span>
+                      <span>{cousin.name} · {Math.round(cousin.match * 100)}%</span>
+                    </button>
+                    {cousin.folder && cousin.entry?.kind === "file" &&
+                      <button type="button" className="files-audition" disabled={disabled}
+                        aria-label={`Add ${cousin.name} to canvas`} title="Add to canvas"
+                        onClick={() => cousin.entry?.kind === "file" && onImport(cousin.entry.read)}>+</button>}
+                  </li>)}
+                </ul></>
+              : <p className="files-empty">Select a canvas sound to see its nearest cousins.
+                  Hollow dots are folder sounds — click to preview.</p>}
+          </>}
+        </div>;
+      })() : canvasSounds.length ? <ul className="files-list files-canvas-list" aria-label="Sounds in canvas">
         {canvasSounds.map((sound) => <li key={sound.id}>
           <button type="button" className="files-entry" aria-current={sound.selected || undefined}
             title={`Select ${sound.name}`} onClick={() => onSelectCanvasSound(sound.id)}>
