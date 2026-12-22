@@ -489,6 +489,25 @@ export function getSoundThingPlayheads(soundThingId: string): number[] {
     playheadPositionAt(head, duration, now - startedAt, baseRate));
 }
 
+/** Playhead knob seek: jump the running loop/one-shot to `position`
+ * seconds (inside its region) without changing Start/End. Paused or
+ * stopped cards remember the position, so the next Play starts there. */
+export function seekSoundThing(soundThingId: string, position: number): void {
+  const synced = syncedLoops.get(soundThingId);
+  if (synced) {
+    handoffSyncedLoop(soundThingId, synced, synced.voice.audio,
+      { ...synced.voice.region }, synced.voice.tempo, () => position);
+    return;
+  }
+  const active = players.get(soundThingId);
+  if (active) {
+    handoffPlayer(soundThingId, active, active.buffer, active.settings,
+      active.loopBuffer ?? null, () => position);
+    return;
+  }
+  pausedOffsets.set(soundThingId, position);
+}
+
 export function getFreeLoopPlaybackRate(id: string): number | undefined {
   const active = players.get(id);
   if (active?.settings.loop) return active.settings.playbackRate;
@@ -586,7 +605,7 @@ function startHeadVoices(id: string, audio: AudioBuffer, settings: PlaybackSetti
     // thickens instead of jumping in level.
     player.volume.value = fadeIn > 0 ? -Infinity : settings.volumeDb - 3;
     if (fadeIn > 0) player.volume.linearRampToValueAtTime(settings.volumeDb - 3, startTime + fadeIn);
-    player.start(startTime, head.direction === 1 ? start : 0);
+    player.start(startTime, head.direction === 1 ? start + (head.phase ?? 0) * (end - start) : (head.phase ?? 0) * (end - start));
     return { player, panner, head, startedAt: startTime, baseRate };
   });
 }

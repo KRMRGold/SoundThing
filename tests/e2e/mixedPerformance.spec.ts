@@ -43,8 +43,7 @@ test("mixed performance survives portable save and reopen", async ({ page, brows
     // portable save rightly rejects the dangling connection.
     graph.synths = [...(graph.synths ?? []), { id: "keys", settings: defaultSynth, name: "Synth 1", position: { x: 600, y: 2200 } }];
     graph.tapes = [...(graph.tapes ?? []), { id: "tape", settings: defaultTape, name: "Tape 2", position: { x: 1200, y: 2200 } }];
-    graph.recorders.push({ ...graph.recorders[0], id: "deck2", name: "Recorder 2", position: { x: 0, y: 2200 } });
-    graph.routes.push({ soundId: "demo-hats", filterId: "deck2" }, { soundId: "keys", filterId: "tape" });
+    graph.routes.push({ soundId: "keys", filterId: "tape" });
     const file = await createProjectFile(demo.soundThings, sources, 120, graph, undefined, undefined, undefined, demo.scenes);
     const a = document.createElement("a");
     a.href = URL.createObjectURL(file);
@@ -55,7 +54,7 @@ test("mixed performance survives portable save and reopen", async ({ page, brows
     const picker = target.waitForEvent("filechooser");
     await projectAction(target, "Open project");
     await (await picker).setFiles(path);
-    await expect(target.locator('[data-id="deck2"]')).toHaveCount(1, { timeout: 15000 });
+    await expect(target.locator('[data-id="tape"]')).toHaveCount(1, { timeout: 15000 });
   };
   await open(page, (await (await download).path())!);
   await page.getByRole("button", { name: "Play all", exact: true }).click();
@@ -69,10 +68,8 @@ test("mixed performance survives portable save and reopen", async ({ page, brows
   const baseline = await profiler?.send("Performance.getMetrics");
   const metrics = await page.evaluate(async () => {
     const path = "/src/audio/cardMixer.ts";
-    const { synthNote, getRecorderEngine } = await import(path);
-    const decks = ["demo-recorder","deck2"].map(getRecorderEngine);
+    const { synthNote } = await import(path);
     const notes = [48, 52, 55, 59, 62, 67];
-    decks.forEach(deck => deck.record(0));
     notes.forEach(note => synthNote("keys", note, .6, true));
     const start = performance.now();
     let last = start, worst = 0, frames = 0, silent = 0;
@@ -84,7 +81,6 @@ test("mixed performance survives portable save and reopen", async ({ page, brows
       frames++;
       if (window.__soundthingTest!.rms() < .0001) silent++;
     }
-    decks.forEach(deck => deck.stop());
     notes.forEach(note => synthNote("keys", note, .6, false));
     return { fps: frames * 1000 / (last - start), worst, silent, frames };
   });
@@ -100,7 +96,6 @@ test("mixed performance survives portable save and reopen", async ({ page, brows
   }
   expect(metrics.silent).toBeLessThan(metrics.frames / 2);
   await page.getByRole("button", { name: "Stop all" }).click();
-  // Save immediately after Stop. The app must wait for both final blocks.
   const save = page.waitForEvent("download");
   await projectAction(page, "Save");
   const path = info.outputPath("mixed.soundthing");
@@ -112,20 +107,12 @@ test("mixed performance survives portable save and reopen", async ({ page, brows
   expect(arp.overdubMode).toBe("multiply");
   expect(arp.overdubs[0].layerSourceId).toBeTruthy();
   expect(manifest.soundThings.find((s: { id: string }) => s.id === "demo-bass").scenePinned).toBe(true);
-  const tracks = manifest.routing.recorders.map((deck: { settings: { tracks: { sourceId: string }[] } }) =>
-    deck.settings.tracks[0].sourceId);
-  expect(new Set(tracks).size).toBe(2);
-  expect(tracks.every(Boolean)).toBe(true);
+  expect(manifest.routing.recorders).toBeUndefined();
   const fresh = await browser.newPage();
   try {
     await fresh.goto("/");
     await readyCanvas(fresh);
     await open(fresh, path);
-    await expect.poll(() => fresh.evaluate(async () => {
-      const path = "/src/audio/cardMixer.ts";
-      const { getRecorderEngine } = await import(path);
-      return ["demo-recorder","deck2"].every(id => getRecorderEngine(id)?.trackPeaks(0)?.some((p: number) => p > 0));
-    }), { timeout: 12000 }).toBe(true);
     for (const id of ["outer-device","keys","tape","demo-resonator","demo-sequencer"]) await expect(fresh.locator('[data-id="' + id + '"]')).toHaveCount(1);
     await fresh.getByRole("button", { name: "Play all", exact: true }).click();
     await expect.poll(() => fresh.evaluate(() => window.__soundthingTest!.rms())).toBeGreaterThan(.001);

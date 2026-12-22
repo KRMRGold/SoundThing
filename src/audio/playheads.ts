@@ -11,6 +11,9 @@ export type ExtraPlayhead = {
   direction: 1 | -1;
   /** Stereo pan -100 (left) .. 100 (right). */
   pan: number;
+  /** Playhead position as a fraction of this head's region (0..0.99),
+   * set by the Hx playhead knob; omitted = region start. Format 82. */
+  phase?: number;
 };
 
 export const maxExtraPlayheads = 3;
@@ -29,12 +32,15 @@ export function normalizePlayhead(value: unknown): ExtraPlayhead | undefined {
   if (head.direction !== 1 && head.direction !== -1) return undefined;
   const start = clamp(head.start!, 0, 1 - minFraction);
   const end = clamp(head.end!, start + minFraction, 1);
+  const phase = typeof head.phase === "number" && Number.isFinite(head.phase)
+    ? round(clamp(head.phase, 0, 0.99)) : 0;
   return {
     start: round(start),
     end: round(end),
     speed: round(clamp(head.speed!, 0.25, 2)),
     direction: head.direction,
     pan: Math.round(clamp(head.pan!, -100, 100)),
+    ...(phase > 0 && { phase }),
   };
 }
 
@@ -73,7 +79,7 @@ export function playheadPositionAt(head: ExtraPlayhead, duration: number,
   const length = (head.end - head.start) * duration;
   if (!(length > 0)) return start;
   const travelled = Math.max(0, elapsedSeconds) * baseRate * head.speed;
-  const offset = ((travelled % length) + length) % length;
+  const offset = (((head.phase ?? 0) * length + travelled) % length + length) % length;
   return head.direction === 1 ? start + offset : start + length - offset;
 }
 

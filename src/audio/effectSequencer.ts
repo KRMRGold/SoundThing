@@ -17,7 +17,7 @@ export const effectRowModeLabels: Record<EffectRowMode, string> = {
 /** The parameter a Lock row drives first: Mix where the effect has one. */
 export function defaultEffectParameter(settings: EffectSettings): ParameterId {
   switch (settings.type) {
-    case "delay": case "reverb": case "resonator": case "tape": case "recorder": case "synth": case "shuffler": case "granulator": case "multitap": case "bitcrush": case "noisify": case "vocoder": return "mix";
+    case "delay": case "reverb": case "resonator": case "tape": case "synth": case "shuffler": case "granulator": case "multitap": case "bitcrush": case "noisify": case "vocoder": return "mix";
     case "noteEcho": return "echoRepeats";
     case "noteFx": return "noteFxOctaves";
     case "ducker": return "amount";
@@ -112,11 +112,6 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
       if (parameter === "tapeGlide") return { ...base, glide: value };
       if (parameter === "tapeWow") return { ...base, wow: value };
       if (parameter === "tapeWarmth") return { ...base, warmth: value };
-      return base;
-    case "recorder":
-      if (parameter === "recorderSpeed") return { ...base, speed: value };
-      if (parameter === "recorderFeedback") return { ...base, feedback: value };
-      if (parameter === "recorderInput") return { ...base, input: value };
       return base;
     case "synth":
       if (parameter === "synthAttack") return { ...base, attack: value };

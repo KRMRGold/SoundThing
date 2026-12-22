@@ -102,9 +102,6 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onDjNudge?: (id: string, direction: -1 | 1) => void;
   onDjBend?: (id: string, factor: number) => void;
   onLoadImpulse: (id: string, file: File) => void;
-  onRecorderCommit?: (id: string, track: number, channels: Float32Array[], peaks: number[], sampleRate: number) => Promise<void>;
-  onRecorderLift?: (id: string, track: number, start: number, end: number,
-    channels?: { channels: Float32Array[]; sampleRate: number }) => void;
   onImageModeChange: (id: string, mode: ImageSoundMode) => void;
   onRandomize?: (id: string, mode?: RandomizeMode) => void;
 };

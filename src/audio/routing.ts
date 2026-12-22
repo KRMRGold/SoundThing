@@ -74,11 +74,11 @@ export const defaultDucker: DuckerSettings = { type: "ducker", amount: 70, relea
 export function duckerUsesRhythm(settings: DuckerSettings) {
   return settings.mode === "rhythm" || settings.rhythmBeats !== undefined || settings.rhythmShape !== undefined;
 }
-export type EffectSettings = FilterSettings | DelaySettings | ReverbSettings | DuckerSettings | DynamicsSettings | EqSettings | ResonatorSettings | TapeSettings | RecorderSettings | SynthSettings | ShufflerSettings | GranulatorSettings | MultitapSettings | BitcrushSettings | NoisifySettings | NoteEchoSettings | NoteFxSettings | VocoderSettings;
+export type EffectSettings = FilterSettings | DelaySettings | ReverbSettings | DuckerSettings | DynamicsSettings | EqSettings | ResonatorSettings | TapeSettings | SynthSettings | ShufflerSettings | GranulatorSettings | MultitapSettings | BitcrushSettings | NoisifySettings | NoteEchoSettings | NoteFxSettings | VocoderSettings;
 
 export function effectParameterTarget({ type }: EffectSettings): ParameterTarget {
   return type === "delay" || type === "reverb" || type === "ducker"
-    || type === "distortion" || type === "compressor" || type === "limiter" || type === "eq" || type === "resonator" || type === "tape" || type === "recorder" || type === "synth" || type === "shuffler" || type === "granulator" || type === "multitap" || type === "bitcrush" || type === "noisify" || type === "noteEcho" || type === "noteFx" || type === "vocoder" ? type : "filter";
+    || type === "distortion" || type === "compressor" || type === "limiter" || type === "eq" || type === "resonator" || type === "tape" || type === "synth" || type === "shuffler" || type === "granulator" || type === "multitap" || type === "bitcrush" || type === "noisify" || type === "noteEcho" || type === "noteFx" || type === "vocoder" ? type : "filter";
 }
 
 // Expanded modulation (format 44): new parameters, dynamics/modulator
@@ -86,7 +86,7 @@ export function effectParameterTarget({ type }: EffectSettings): ParameterTarget
 export function usesExpandedModulation(routing: RoutingGraph | undefined) {
   if (!routing?.modulations?.length) return false;
   const modulatorIds = new Set(routing.modulators?.map(({ id }) => id));
-  const dynamicsIds = new Set([...(routing.dynamics ?? []), ...(routing.eqs ?? []), ...(routing.resonators ?? []), ...(routing.tapes ?? []), ...(routing.recorders ?? []), ...(routing.synths ?? []), ...(routing.shufflers ?? []), ...(routing.granulators ?? []), ...(routing.multitaps ?? []), ...(routing.bitcrushes ?? []), ...(routing.noisifies ?? []), ...(routing.noteEchoes ?? []), ...(routing.noteFxs ?? []), ...(routing.vocoders ?? [])].map(({ id }) => id));
+  const dynamicsIds = new Set([...(routing.dynamics ?? []), ...(routing.eqs ?? []), ...(routing.resonators ?? []), ...(routing.tapes ?? []), ...(routing.synths ?? []), ...(routing.shufflers ?? []), ...(routing.granulators ?? []), ...(routing.multitaps ?? []), ...(routing.bitcrushes ?? []), ...(routing.noisifies ?? []), ...(routing.noteEchoes ?? []), ...(routing.noteFxs ?? []), ...(routing.vocoders ?? [])].map(({ id }) => id));
   const filterIds = new Set(routing.filters.map(({ id }) => id));
   const seenTargets = new Set<string>();
   for (const link of routing.modulations) {
@@ -111,6 +111,15 @@ export type StoredEffect<T extends EffectSettings = EffectSettings> = CardPresen
   settings: T;
 };
 export type StoredFilter = StoredEffect<FilterSettings>;
+// Legacy Recorder deck (retired 0.232.0): parsed only so old projects
+// can migrate their tape tracks to sound cards; never created or
+// rendered as a card again.
+export type StoredRecorder = CardPresentation & {
+  id: string;
+  name: string;
+  position: { x: number; y: number };
+  settings: RecorderSettings;
+};
 export type StoredDelay = StoredEffect<DelaySettings>;
 export type StoredReverb = StoredEffect<ReverbSettings>;
 export type StoredDucker = StoredEffect<DuckerSettings>;
@@ -131,7 +140,7 @@ export type RoutingGraph = {
   eqs?: StoredEffect<EqSettings>[];
   resonators?: StoredEffect<ResonatorSettings>[];
   tapes?: StoredEffect<TapeSettings>[];
-  recorders?: StoredEffect<RecorderSettings>[];
+  recorders?: StoredRecorder[];
   synths?: StoredEffect<SynthSettings>[];
   shufflers?: StoredEffect<ShufflerSettings>[];
   granulators?: StoredEffect<GranulatorSettings>[];
@@ -153,7 +162,7 @@ export type RoutingGraph = {
 };
 
 export function routingEffects(routing: RoutingGraph | undefined): StoredEffect[] {
-  return routing ? [...routing.filters, ...(routing.delays ?? []), ...(routing.reverbs ?? []), ...(routing.duckers ?? []), ...(routing.dynamics ?? []), ...(routing.eqs ?? []), ...(routing.resonators ?? []), ...(routing.tapes ?? []), ...(routing.recorders ?? []), ...(routing.synths ?? []), ...(routing.shufflers ?? []), ...(routing.granulators ?? []), ...(routing.multitaps ?? []), ...(routing.bitcrushes ?? []), ...(routing.noisifies ?? []), ...(routing.noteEchoes ?? []), ...(routing.noteFxs ?? []), ...(routing.vocoders ?? [])] : [];
+  return routing ? [...routing.filters, ...(routing.delays ?? []), ...(routing.reverbs ?? []), ...(routing.duckers ?? []), ...(routing.dynamics ?? []), ...(routing.eqs ?? []), ...(routing.resonators ?? []), ...(routing.tapes ?? []), ...(routing.synths ?? []), ...(routing.shufflers ?? []), ...(routing.granulators ?? []), ...(routing.multitaps ?? []), ...(routing.bitcrushes ?? []), ...(routing.noisifies ?? []), ...(routing.noteEchoes ?? []), ...(routing.noteFxs ?? []), ...(routing.vocoders ?? [])] : [];
 }
 
 type SignalOutputs = ReadonlyMap<string, ReadonlySet<string>>;
@@ -289,9 +298,9 @@ function isDuckerSettings(value: unknown): value is DuckerSettings {
     && (rhythmShape === undefined || duckerShapes.includes(rhythmShape));
 }
 
-function isStoredEffect<T extends EffectSettings>(value: unknown, validate: (settings: unknown) => settings is T): value is StoredEffect<T> {
+function isStoredEffect<T extends EffectSettings | RecorderSettings>(value: unknown, validate: (settings: unknown) => settings is T): value is StoredEffect<Extract<T, EffectSettings>> | StoredRecorder {
   if (!value || typeof value !== "object") return false;
-  const { id, name, position, settings, color, bookmarks, deviceParentId } = value as Partial<StoredEffect>;
+  const { id, name, position, settings, color, bookmarks, deviceParentId } = value as Partial<StoredRecorder>;
   return typeof id === "string" && id.length > 0 && typeof name === "string" && name.trim().length > 0
     && (color === undefined || isCardColor(color)) && (bookmarks === undefined || validBookmarks(bookmarks))
     && (deviceParentId === undefined || (typeof deviceParentId === "string" && deviceParentId.length > 0))
@@ -345,6 +354,13 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
     if (effectIds.has(effect.id) || cardIds.has(effect.id)) throw new Error("This project contains duplicate card IDs.");
     effectIds.add(effect.id);
     parameterTargets.set(effect.id, effectParameterTarget(effect.settings));
+  }
+  // Legacy Recorder decks validate like effects here; the load-time
+  // migration converts them to sound cards before anything renders.
+  for (const deck of recorders ?? []) {
+    if (effectIds.has(deck.id) || cardIds.has(deck.id)) throw new Error("This project contains duplicate card IDs.");
+    effectIds.add(deck.id);
+    parameterTargets.set(deck.id, "recorder");
   }
 
   const seenRoutes = new Set<string>();

@@ -8,6 +8,7 @@ import { sameTempoClock, changedBeatPlacement, sampleLoopTempo, runningLoopTempo
 import { CrossfaderCard } from "./components/CrossfaderCard";
 import DeviceCard from "./components/DeviceCard";
 import { canvasRouting, snapshotKey, storedSoundThings } from "./storage/canvasSnapshot";
+import { migrateRecorderCards } from "./storage/recorderMigration";
 import { cleanDeviceRefs, playingDevices, sameCardContent } from "./canvasState";
 import { panelKinds, panelSlots, type PanelSlot, defaultDevice, deviceDescendants, deviceRepresentative, remapDevice, type MacroParameter } from "./audio/device";
 import { blockedChildren, chainEdges, reachable } from "./audio/chainGraph";
@@ -59,6 +60,7 @@ import {
   panicAudioEngine,
   pauseSoundThing,
   playSoundThing,
+  seekSoundThing,
   prepareAudioSource,
   readBeatAlignment,
   readInstrumentPlaying,
@@ -89,7 +91,7 @@ import { defaultPlayhead, maxExtraPlayheads, playheadColors, type ExtraPlayhead 
 import { extractLayerDifference, maxOverdubs, renderOverdub, type OverdubMode, type OverdubSource } from "./audio/overdub";
 import { allLoopMidiActions, loopMidiActions, midiTriggerKey, recordMidiActions, type LoopMidiAction, type MidiTrigger } from "./audio/loopMidi";
 import { defaultBlankLoop, type BlankLoopSettings } from "./audio/loopRecordingSettings";
-import { getRecorderEngine, setResonatorNotes, synthNote } from "./audio/cardMixer";
+import { setResonatorNotes, synthNote } from "./audio/cardMixer";
 import { cardColorHex, cardColors, defaultStereoWidth, maxSamplePitch, maxStereoWidth, normalizeColorGroups, type CardColor, type CardMix, type ColorGroups, type KnobBookmarks } from "./audio/cardPresentation";
 import CardHeading, { CardIdentity } from "./components/CardHeading";
 import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, noteLinkTargets, routingEffects, signalOutputs,
@@ -141,7 +143,6 @@ import EqCard from "./components/EqCard";
 import ResonatorCard from "./components/ResonatorCard";
 import { defaultResonator } from "./audio/resonator";
 import TapeCard from "./components/TapeCard";
-import RecorderCard from "./components/RecorderCard";
 import { defaultTape } from "./audio/tape";
 import ShufflerCard from "./components/ShufflerCard";
 import { defaultShuffler } from "./audio/shuffler";
@@ -160,7 +161,6 @@ import { defaultVocoder } from "./audio/vocoder";
 const isNoteProcessor = (type: string | undefined) => type === "noteEcho" || type === "noteFx";
 import { gestureBars, gestureSteps, gestureToSteps, parameterPosition, type MidiCcBinding } from "./audio/performanceControls";
 import { defaultBitcrush, defaultMultitap, defaultNoisify } from "./audio/bespokeEffects";
-import { defaultRecorder, tapeLengthSeconds } from "./audio/recorder";
 import SynthCard from "./components/SynthCard";
 import { analyzeSampleToSynth, defaultSynth } from "./audio/synth";
 import { noteName } from "./audio/resonator";
@@ -334,6 +334,10 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const readPlayhead = useCallback(() => getSoundThingPlayhead(id), [id]);
   const readPlayheads = useCallback(() => getSoundThingPlayheads(id), [id]);
   const [foldHeads, setFoldHeads] = useState(false);
+  // Playhead knob: editable seek position inside Start..End. Distinct
+  // from the running waveform marker; turning it jumps playback (or
+  // sets where the next Play starts) without moving the boundaries.
+  const [seekPosition, setSeekPosition] = useState<number>();
   const setPlayheads = (playheads: ExtraPlayhead[]) =>
     data.onSettingsChange(id, { playheads: playheads.length ? playheads : undefined });
   const patchHead = (index: number, change: Partial<ExtraPlayhead>) =>
@@ -579,6 +583,14 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             onChange={(end) => updateRegion({
               sampleStart: data.sampleStart, sampleEnd: Math.min(data.duration, Math.max(frameTime(end), frameTime(data.sampleStart + frame))),
             })} />
+          <CardKnob id={`playhead-${id}`} label="Playhead" resetValue={data.sampleStart}
+            min={data.sampleStart} max={Math.max(data.sampleStart, data.sampleEnd - frame)} step={0.01}
+            fineStep={frame} fineStepPerPixel exactValue commitOnRelease
+            title="Seek within the Start–End region. Dragging jumps playback there; stopped, the next Play starts there. Double-click returns to Start."
+            value={Math.max(data.sampleStart, Math.min(data.sampleEnd, seekPosition ?? data.sampleStart))}
+            display={formatSampleTime}
+            valueText={`${Number((seekPosition ?? data.sampleStart).toFixed(6))} seconds`}
+            onChange={(position) => { setSeekPosition(position); seekSoundThing(id, position); }} />
           <FadeControls fades={data} length={data.sampleEnd - data.sampleStart} onChange={(fades) => data.onSettingsChange(id, fades)} />
         </div>
         <div className="playheads nodrag nopan nowheel" hidden={foldHeads || !data.playheads?.length}>
@@ -594,6 +606,10 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
                 value={Math.round(head.end * 100)} display={value => `${Math.round(value)}%`}
                 title="Head region end (% of source)"
                 onChange={(value) => patchHead(index, { end: Math.max(value / 100, head.start + 0.01) })} />
+              <CardKnob label={`H${index + 2} playhead`} min={0} max={99} step={1} resetValue={0}
+                value={Math.round((head.phase ?? 0) * 100)} display={value => `${Math.round(value)}%`}
+                title="Head playhead position (% through its region)"
+                onChange={(value) => patchHead(index, { phase: value > 0 ? value / 100 : undefined })} />
               <CardKnob label={`H${index + 2} speed`} min={0.25} max={2} step={0.01} resetValue={0.5}
                 value={head.speed} display={value => `${value.toFixed(2)}×`}
                 title="Head speed on top of the card tempo"
@@ -798,9 +814,6 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "resonator" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "tape") return <TapeCard {...ports} settings={data.effect}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "tape" ? { ...current, ...changes } : current)} />;
-  if (data.effect.type === "recorder") return <RecorderCard {...ports} settings={data.effect}
-    onLift={(track, start, end, channels) => data.onRecorderLift?.(id, track, start, end, channels)}
-    onChange={(changes) => data.onEffectChange(id, (current) => current.type === "recorder" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "synth") return <SynthCard {...ports} settings={data.effect}
     armed={armedId === id} heldNotes={synthHeld.get(id) ?? []}
     onArm={() => data.onArm(id)} onHeldNotes={(notes, changed) => setSynthHeld(id, notes, changed)}
@@ -4129,25 +4142,6 @@ function Canvas() {
     if (!node || !staged || operationInProgress.current) return;
     spawnSampleCard(id, { sourceId: staged.sourceId, sourceName: staged.name, duration: staged.duration, waveform: staged.waveform });
   }, [spawnSampleCard]);
-  // A finished recorder take commits as an ordinary audio source so
-  // autosave and project files carry the tape track.
-  const commitRecorderTrack = useCallback(async (id: string, track: number,
-    channels: Float32Array[], peaks: number[], sampleRate: number) => {
-    try {
-      const node = nodesRef.current.find((entry) => entry.id === id);
-      const audio = await manageAudio(encodeWave(channels, sampleRate),
-        `${node?.data.sourceName ?? "Recorder"} track ${track + 1}.wav`);
-      if (!audio) return;
-      editNodes((current) => current.map((entry) => entry.id === id && entry.data.effect?.type === "recorder"
-        ? { ...entry, data: { ...entry.data, effect: { ...entry.data.effect,
-            tracks: entry.data.effect.tracks.map((value, index) => index === track
-              ? { ...value, sourceId: audio.sourceId, peaks } : value) } } }
-        : entry));
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not save the tape track.");
-    }
-  }, [editNodes]);
-
   const loadImpulse = useCallback(async (id: string, input: File | Exclude<ReverbImpulse, string>) => {
     if (!beginOperation("Loading impulse…")) return;
     try {
@@ -4477,8 +4471,6 @@ function Canvas() {
         onSettingsChange: updateSettings,
         onEffectChange: updateEffect,
         onLoadImpulse: loadImpulse,
-        onRecorderCommit: (id, track, channels, peaks, sampleRate) => commitRecorderTrack(id, track, channels, peaks, sampleRate),
-        onRecorderLift: (id, track, start, end, channels) => void liftRecorderTrack(id, track, start, end, channels),
         onPatternChange: updatePattern,
         stepProgress: (id: string, lane: number) => {
           const step = patternRuns.current.get(id)?.columns[lane];
@@ -4499,47 +4491,8 @@ function Canvas() {
       },
     };
   }, [appendOrEditParts, changeCard, changeLoopRecording, changePadPage, createInstrument, createRack, dropOnCard, duplicate, editSoundAudio, generateCardAudio,
-    loadImpulse, commitRecorderTrack, overdub, pause, play, playPad, randomizeCard, playPattern, playRackSequence, playSequencer, setOverdubSource, stageCardFile, makeStaged, changeCreation, changeImageMode, stop, stopPattern, stopRackSequence, stopSequencer, djNudge, djBend, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSequencer, updateSettings, updateTempo]);
+    loadImpulse, overdub, pause, play, playPad, randomizeCard, playPattern, playRackSequence, playSequencer, setOverdubSource, stageCardFile, makeStaged, changeCreation, changeImageMode, stop, stopPattern, stopRackSequence, stopSequencer, djNudge, djBend, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSequencer, updateSettings, updateTempo]);
 
-  // Lift a tape region into an independent sound card. Committed
-  // tracks reference their source region; uncommitted audio is
-  // rendered to its own source first.
-  const liftRecorderTrack = useCallback(async (id: string, track: number, start: number, end: number,
-    rendered?: { channels: Float32Array[]; sampleRate: number }) => {
-    if (operationInProgress.current) return;
-    const node = nodesRef.current.find((entry) => entry.id === id);
-    const effect = node?.data.effect;
-    if (!node || effect?.type !== "recorder") return;
-    try {
-      let audio: ManagedAudio | null;
-      let region = { sampleStart: start, sampleEnd: end, loopStart: start, loopEnd: end };
-      let duration = tapeLengthSeconds;
-      let waveform = effect.tracks[track].peaks ?? [];
-      if (rendered) {
-        audio = await manageAudio(encodeWave(rendered.channels, rendered.sampleRate),
-          `${node.data.sourceName} track ${track + 1} lift.wav`);
-        if (!audio) return;
-        duration = audio.duration;
-        waveform = audio.waveform;
-        region = { sampleStart: 0, sampleEnd: duration, loopStart: 0, loopEnd: duration };
-      } else {
-        const sourceId = effect.tracks[track].sourceId;
-        if (!sourceId) return;
-        audio = { sourceId, sourceName: `${node.data.sourceName} track ${track + 1}.wav`,
-          duration, waveform };
-      }
-      const card = makeNode({ id: crypto.randomUUID(), sourceId: audio.sourceId,
-        sourceName: audio.sourceName, duration, waveform,
-        ...normalizePlaybackSettings({ loop: true, ...region }, duration),
-        position: { x: node.position.x + (node.measured?.width ?? defaultCardWidth) + 40, y: node.position.y + 45 } });
-      editNodes((current) => appendCard(current.map((entry) => entry.selected ? { ...entry, selected: false } : entry),
-        { ...card, selected: true }));
-      revealCard(card.id);
-      setMessage(`Lifted track ${track + 1} into a sound card.`);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not lift that tape region.");
-    }
-  }, [editNodes, makeNode, revealCard]);
 
   // Render every audible pad in order into one editable waveform card.
   const padsToCard = useCallback(async (id: string, position?: { x: number; y: number }) => {
@@ -4769,7 +4722,15 @@ function Canvas() {
   const [historyView, setHistoryView] = useState<ReturnType<typeof captureMix> | null>(null);
   const [eventView, setEventView] = useState<{ events: ReturnType<typeof playedEvents>; nowBeat: number } | null>(null);
   const refreshEventView = useCallback(() => setEventView({ events: playedEvents(), nowBeat: masterBeatPhase().beat }), []);
-  const applyWorkspace = useCallback((snapshot: WorkspaceSnapshot, audio: Map<string, PreparedAudioSource>, lazy?: Map<string, LazyAudioSource>) => {
+  const applyWorkspace = useCallback((rawSnapshot: WorkspaceSnapshot, audio: Map<string, PreparedAudioSource>, lazy?: Map<string, LazyAudioSource>) => {
+    // Recorder retirement: tape tracks become sound cards on load.
+    const migration = migrateRecorderCards(rawSnapshot);
+    const snapshot = migration.value;
+    if (migration.converted || migration.dropped) {
+      setMessage(migration.converted
+        ? `Recorder retired — ${migration.converted} tape track${migration.converted === 1 ? "" : "s"} became sound card${migration.converted === 1 ? "" : "s"}.`
+        : "Recorder retired — the empty deck was removed.");
+    }
     mixHistory.clear();
     clearPlayedEvents();
     setHistoryView(null);
@@ -4924,6 +4885,9 @@ function Canvas() {
     sounds: StoredSoundThing[], routing: RoutingGraph | undefined,
     position: { x: number; y: number }, sourceMap?: Map<string, string>,
   ): SoundThingNode[] => {
+    const migrated = migrateRecorderCards({ soundThings: sounds, routing }).value;
+    sounds = migrated.soundThings;
+    routing = migrated.routing;
     const remapSource = (id: string) => sourceMap?.get(id) ?? id;
     const remappedRouting = sourceMap ? remapRoutingSources(routing, sourceMap) : routing;
     const effects = remappedRouting ? routingEffects(remappedRouting) : [];
@@ -5036,7 +5000,8 @@ function Canvas() {
           const file = audioFiles[index];
           try {
           if (isCardPreset(file.name)) {
-            const archive = await readProjectFile(file);
+            const rawArchive = await readProjectFile(file);
+            const archive = migrateRecorderCards(rawArchive).value;
             const effects = routingEffects(archive.routing);
             const modulators = archive.routing?.modulators ?? [];
             const roots = archive.soundThings.filter((card) => !card.deviceParentId);
@@ -5250,13 +5215,13 @@ function Canvas() {
     }
   }, [beginOperation, editNodes, finishOperation, makeNode, placeCard, revealCard, updateSequencer]);
 
-  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Recorder" | "Synth" | "Shuffler" | "Granulator" | "Multitap" | "Bitcrush" | "Noisify" | "NoteEcho" | "Arpeggiator" | "Chord" | "Scale" | "Vocoder") => {
+  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Distortion" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Synth" | "Shuffler" | "Granulator" | "Multitap" | "Bitcrush" | "Noisify" | "NoteEcho" | "Arpeggiator" | "Chord" | "Scale" | "Vocoder") => {
     if (operationInProgress.current) return;
     const names = new Set(nodesRef.current.filter((node) => node.data.effect).map((node) => node.data.sourceName));
     let index = 1;
     while (names.has(`${kind} ${index}`)) index += 1;
     const settings = { Filter: defaultFilter, EQ: defaultEq, Delay: defaultDelay, Reverb: defaultReverb, Ducker: defaultDucker,
-      Distortion: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter, Resonator: defaultResonator, Tape: defaultTape, Recorder: defaultRecorder, Synth: defaultSynth, Shuffler: defaultShuffler, Granulator: defaultGranulator, Multitap: defaultMultitap, Bitcrush: defaultBitcrush, Noisify: defaultNoisify, NoteEcho: defaultNoteEcho,
+      Distortion: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter, Resonator: defaultResonator, Tape: defaultTape, Synth: defaultSynth, Shuffler: defaultShuffler, Granulator: defaultGranulator, Multitap: defaultMultitap, Bitcrush: defaultBitcrush, Noisify: defaultNoisify, NoteEcho: defaultNoteEcho,
       Arpeggiator: noteFxPresets.Arpeggiator, Chord: noteFxPresets.Chord, Scale: noteFxPresets.Scale, Vocoder: defaultVocoder };
     const card = makeEffect({ id: crypto.randomUUID(), name: `${kind} ${index}`, position: placeCard(), settings: settings[kind] });
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), { ...card, selected: true }));
@@ -5448,17 +5413,6 @@ function Canvas() {
         }
       }
 
-      // A stop may still be draining the worklet or persisting its last take.
-      // Request the file handle first so we keep the browser's user activation.
-      const decks = nodesRef.current.flatMap(({ id, data }) => {
-        const deck = data.effect?.type === "recorder" && getRecorderEngine(id);
-        return deck ? [deck] : [];
-      });
-      const deadline = performance.now() + 15000;
-      while (decks.some(deck => deck.finalizing())) {
-        if (performance.now() > deadline) throw new Error("Tape audio is still saving. Try Save again shortly.");
-        await new Promise(resolve => window.setTimeout(resolve, 40));
-      }
       const snapshot = readWorkspace();
       const { soundThings, masterBpm, masterLimiter: limiterSettings, masterEq: eqSettings, routing } = snapshot;
       const sources = await loadAudioSources([...referencedSourceIds(soundThings, routing)]);
@@ -6311,7 +6265,7 @@ function Canvas() {
                 const type = event.currentTarget.value;
                 if (type === "Crossfader") return addCrossfader();
                 if (type === "Filter" || type === "EQ" || type === "Delay" || type === "Reverb" || type === "Ducker"
-                  || type === "Distortion" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Recorder" || type === "Synth" || type === "Shuffler" || type === "Granulator" || type === "Multitap" || type === "Bitcrush" || type === "Noisify" || type === "NoteEcho" || type === "Arpeggiator" || type === "Chord" || type === "Scale" || type === "Vocoder") addEffect(type);
+                  || type === "Distortion" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Shuffler" || type === "Granulator" || type === "Multitap" || type === "Bitcrush" || type === "Noisify" || type === "NoteEcho" || type === "Arpeggiator" || type === "Chord" || type === "Scale" || type === "Vocoder") addEffect(type);
               }}>
               <option value="" disabled hidden>Effect</option>
               <optgroup label="Tone">
@@ -6326,7 +6280,7 @@ function Canvas() {
               </optgroup>
               <optgroup label="Instruments &amp; texture">
                 <option value="Synth">Synth</option><option value="Resonator">Resonator</option>
-                <option value="Recorder">Recorder</option><option value="Vocoder">Vocoder</option>
+                <option value="Vocoder">Vocoder</option>
                 <option value="NoteEcho">NoteEcho</option><option value="Arpeggiator">Arpeggiator</option>
                 <option value="Chord">Chord</option><option value="Scale">Scale snap</option>
               </optgroup>
@@ -6566,7 +6520,7 @@ function Canvas() {
                 // 460 culled/panned them as if much taller (CI #308).
                 initialHeight: node.data.device ? 300 : node.data.pattern || node.data.sequencer ? 220
                   : node.data.rack ? 1070
-                  : node.data.effect?.type === "recorder" || node.data.effect?.type === "synth" ? 700
+                  : node.data.effect?.type === "synth" ? 700
                   : node.data.effect?.type === "limiter" || node.data.effect?.type === "eq" || node.data.effect?.type === "resonator" || node.data.effect?.type === "tape" ? 620
                   : node.data.sourceId ? 810 : 460,
                 draggable: canvasInteractive && !lockedCards.has(node.id),

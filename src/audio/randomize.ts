@@ -132,13 +132,6 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
         brightness: int(rng, 25, 95), noise: int(rng, 0, 45) || undefined,
         ...(settings.attackSamples ? { transient: int(rng, 25, 100) } : {}), mix: 100 };
     }
-    case "recorder":
-      // Roll the deck, never the tape: track audio and mutes stay.
-      return { ...settings, ...base,
-        speed: pick(rng, [-100, -75, -50, 50, 66, 75, 84, 100, 100, 112, 125, 150]),
-        feedback: int(rng, 30, 92), input: int(rng, 70, 120), mix: int(rng, 70, 100),
-        tracks: settings.tracks.map((track) => ({ ...track,
-          level: int(rng, 60, 110), pan: int(rng, -60, 60) })) };
     default: {
       // Filter family, comb and formant included. Type rolls too, weighted
       // toward the everyday shapes.

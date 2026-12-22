@@ -99,7 +99,6 @@ export function currentParameterPosition(data: SoundThingData, parameter: MacroP
       dynamicsRelease: "release", makeup: "makeup", ceiling: "ceiling",
       resonatorDecay: "decay", resonatorDamping: "damping", resonatorBrightness: "brightness",
       tapeSpeed: "speed", tapeGlide: "glide", tapeWow: "wow", tapeWarmth: "warmth",
-      recorderSpeed: "speed", recorderFeedback: "feedback", recorderInput: "input",
       synthAttack: "attack", synthDecay: "decay", synthSustain: "sustain", synthRelease: "release",
       synthBrightness: "brightness", synthNoise: "noise", synthTransient: "transient", shuffleChance: "chance", shuffleReverse: "reverse",
       grainSize: "size", grainDensity: "density", grainPosition: "position", grainPitch: "pitch",

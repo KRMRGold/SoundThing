@@ -2,7 +2,6 @@ import { encodeWave } from "./audio/sampleEditing";
 import { defaultDelay, defaultFilter } from "./audio/routing";
 import { defaultLfo } from "./audio/modulation";
 import { defaultResonator } from "./audio/resonator";
-import { defaultRecorder } from "./audio/recorder";
 import { defaultTape } from "./audio/tape";
 import { defaultShuffler } from "./audio/shuffler";
 import { defaultGranulator } from "./audio/granulator";
@@ -16,7 +15,7 @@ import type { StoredSoundThing, WorkspaceSnapshot } from "./storage/workspace";
 // nested Chains with parallel lanes and repeats, Scenes that
 // auto-advance Intro → Groove → Full, a Euclidean Sequencer row
 // triggering the pluck and restarting the drum rack groove, Tape on
-// the hats, a Shuffler rearranging the arp, a Resonator, Recorder,
+// the hats, a Shuffler rearranging the arp, a Resonator,
 // Crossfader, effect wires and an LFO.
 // Synthesized from scratch, so it needs no binary assets; synthesis
 // is deterministic (seeded noise), so repeat untouched loads dedupe by
@@ -300,10 +299,6 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
       // one grid step down: the LFO card ends just past the row line).
       resonators: [{ id: "demo-resonator", name: "Resonator 1", position: { x: col(3), y: 1560 }, color: "purple",
         settings: { ...defaultResonator } }],
-      // Empty OP-1-style deck: the arp is wired in, ready to record
-      // onto track 1, scrub, overdub with feedback, and lift regions.
-      recorders: [{ id: "demo-recorder", name: "Recorder 1", position: { x: col(0), y: 1440 }, color: "green",
-        settings: { ...defaultRecorder, loopEnd: 4 } }],
       routes: [
         { soundId: "demo-bass", filterId: "demo-filter" },
         { soundId: "demo-pluck", filterId: "demo-delay" },
@@ -311,7 +306,6 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
         { soundId: "demo-hats", filterId: "demo-resonator" },
         { soundId: "demo-hats", filterId: "demo-tape" },
         { soundId: "demo-arp", filterId: "demo-shuffler" },
-        { soundId: "demo-arp", filterId: "demo-recorder" },
       ],
       masterSends: ["demo-arp", "demo-hats"],
       modulators: [{ id: "demo-lfo", name: "LFO 1", position: { x: col(3), y: rowY[1] }, color: "purple",
