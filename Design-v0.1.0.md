@@ -1,7 +1,7 @@
-# Soundthing: Initial Design v0.20.0
+# Soundthing: Initial Design v0.21.0
 
 - **Artifact:** Initial design
-- **Version:** 0.20.0
+- **Version:** 0.21.0
 - **Status:** Living design document, reconciled against shipped candidate 0.224.3 on 2026-12-21. Sections below mix shipped behavior, design rationale and still-open ideas; where a heading or paragraph says "future/planned" but a shipped note has been added, the shipped note is current. MAINTENANCE.md is the operational record of what exists; README/GUIDE describe how to use it.
 
 **Reconciliation summary (0.224.3):** shipped since the older backlog text was written — merged sample+instrument cards, Chain (renamed from Pattern) with nesting/repeats/lanes, Sequencer channel rack with effect rows and Euclidean fills, Scenes with pin/variation/loop range, Crossfader, Dream Synth nested devices with macro panel slots, Make synth, Resonator/Tape/Recorder/Shuffler/Granulator/Multitap/Bitcrush/Noisify/NoteEcho, record movement + MIDI Learn CC, multi-playhead, Print to Sound, Recent audio, first-take tempo, overdub layers, image-to-sound, multi-input recording, click-a-port connect menu, categorized Add menu, shared Root header on sound/Synth/Resonator, multi-card bypass/enable selected (0.225.0), portable themes (0.226.0), live BPM/Beat Offset drag preview + retrospective *event* capture into an editable Sequencer (0.228.0), waveform tape scrubbing + Make synth noise/transient layers (0.229.0). Still genuinely open: Chain step previews/p-locks/conditional playback, project snapshots/branches, processed export formats (MP3/FLAC), per-input effect-row send gate, and real-hardware acceptance (mic/interface/MIDI/Firefox).
@@ -316,6 +316,19 @@ User-approved future additions (2026-12-14):
 - Use the existing rotary controls, exact dB labels, double-click reset, bookmarks and compatible LFO/automation mapping. Use click-free gain changes; bypass passes dry audio at unity. Save settings with the project and compatible presets; existing cards default to unity. Optional compact signal metering should fit existing card layouts without clutter.
 - Add a compact **Master volume** control and integrated optional final master limiter in the existing master section. Proposed default: limiter enabled, ceiling −1 dBFS, with adjustable ceiling, on/off and gain-reduction indication. Signal flow: combined canvas mix → master gain → final limiter → output peak meter → audio output. Preserve headroom and avoid gain stages after the final ceiling. Keep master settings independent of individual card routing; use the existing clip indicator to make overloads visible, with clear meter tap semantics. Master protection concerns digital peaks, not guaranteed safe listening volume.
 - Use established gain-staging and dynamics-processing patterns (Ableton Live Utility and Limiter are interaction references). Evaluate limiter latency, peak/true-peak behavior, release, bypass and compatibility with recording/export before choosing the implementation. Ensure that the final output protection covers any separately routed audible paths, including preview/metronome where applicable, without inadvertently recording those signals into internal mix recordings.
+
+#### Audio safety and DSP stability (proposed, 2026-12-22)
+
+Preserve creative distortion, feedback and extreme modulation while independently protecting the final audible output. Digital peak levels (dBFS), relative gain (dB), digital loudness (LUFS) and acoustic exposure (dB SPL/dBA) are different quantities. A digital limiter cannot guarantee hearing safety; actual exposure depends on playback hardware, volume and duration. Explain this in the master controls or help, without presenting digital meters as acoustic dose measurements.
+
+- Retain the default-enabled final limiter proposal above; evaluate true-peak limiting and overshoot, with a proposed ceiling of −1 dBTP if true-peak measurement and enforcement are implemented. Avoid unprotected audible paths and post-limiter amplification.
+- Provide an always-accessible emergency mute independent of card state, including previews, metronome, feedback and effect tails. Recovery must be deliberate and must not immediately restore runaway output.
+- Detect runaway feedback and unstable DSP; use bounded feedback where appropriate, explicit delayed feedback paths, and protective attenuation or isolation of unstable paths. Do not prohibit intentional feedback solely because it is experimental.
+- Validate finite audio samples and DSP parameters; contain NaN/Infinity and unstable processors before propagation. Smooth ordinary gain and routing changes to prevent abrupt jumps and clicks.
+- Start and restore projects at a controlled output level; avoid unexpected playback or loud transients during loading, reconnection, device changes and unmute.
+- Explore compact peak, RMS and LUFS meters with clearly labeled units and measurement windows. Provide a concise listening-level warning; do not infer acoustic SPL without calibration.
+- Expose useful development diagnostics and tunable protection parameters in Playground, without making emergency mute dependent on Playground or silently disabling final safeguards.
+- Acceptance exploration: test summed hot signals, recursive routing, extreme modulation, invalid samples, project restore, bypass, preview paths and emergency mute/recovery. Verify digital peak behavior and stability independently of acoustic safety claims. Use controlled low monitoring levels during hardware tests.
 
 ### Discoverable modular patching
 
