@@ -1,5 +1,5 @@
 import { blockedChildren, type ChainNode } from "../audio/chainGraph";
-import { useReactFlow } from "@xyflow/react";
+import { Handle, Position, useReactFlow } from "@xyflow/react";
 import { createContext, useContext, useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, useRef } from "react";
 import {
   addPatternCell, addPatternColumn, maxPatternBeats, maxLaneBeats, maxPatternEntries,
@@ -150,6 +150,8 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
         addColumn(event.dataTransfer.getData(cardAudioType));
       }}
     >
+      <Handle type="target" position={Position.Left} id="event-in" className="event-port"
+        aria-label={`Event input for ${name}`} title="A loop event can play, stop, toggle or randomize this Chain" />
       <div className="sound-thing-top">
         <CardHeading name={name} actions={<>
           <button type="button" className="header-glyph nodrag nopan nowheel" title="Create another chain card"

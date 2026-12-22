@@ -12,7 +12,7 @@ import { createGranulator, type GranulatorSettings } from "./granulator";
 import { createBitcrush, createMultitap, createNoisify, type BitcrushSettings, type MultitapSettings, type NoisifySettings } from "./bespokeEffects";
 import { createVocoder, type VocoderSettings } from "./vocoder";
 import { effectGainLinear } from "./effectGain";
-import { lfoBaseRate, type ModulationClock, type ModulationRoute, type ModulationSourceSettings, type ParameterId } from "./modulation";
+import { envelopeStep, lfoBaseRate, type EnvelopeSettings, type ModulationClock, type ModulationRoute, type ModulationSourceSettings, type ParameterId } from "./modulation";
 import { ModulationEngine, type ParameterBinding } from "./modulationEngine";
 import { createReverbBuffer, maxReverbPreDelay } from "./reverb";
 import { defaultBpm } from "./tempo";
@@ -634,6 +634,12 @@ class CardMixer {
   private readonly effects = new Map<string, EffectChannel>();
   private readonly captures = new Map<GainNode, (id: string) => boolean>();
   private readonly controlConnections = new Map<string, { sourceId: string; output: GainNode; input: GainNode }>();
+  // Envelope followers listen through an analyser tap; the control wire
+  // feeds it like a ducker sidechain, nothing reaches the output.
+  private readonly envelopes = new Map<string, {
+    input: GainNode; analyser: AnalyserNode; samples: Float32Array;
+    settings: EnvelopeSettings; value: number; readAt: number;
+  }>();
   private soundIds = new Set<string>();
   private readonly destinations = new Map<string, Map<string, boolean>>();
   private masterSends = new Set<string>();
@@ -794,6 +800,21 @@ class CardMixer {
     for (const effect of this.effects.values()) effect.flushTail();
   }
 
+  readEnvelope(id: string) {
+    const envelope = this.envelopes.get(id);
+    if (!envelope) return 0;
+    const now = performance.now();
+    const elapsed = Math.min(250, Math.max(0, now - envelope.readAt));
+    envelope.readAt = now;
+    envelope.analyser.getFloatTimeDomainData(envelope.samples as Float32Array<ArrayBuffer>);
+    let sum = 0;
+    for (const sample of envelope.samples) sum += sample * sample;
+    const rms = Math.sqrt(sum / envelope.samples.length);
+    envelope.value = envelope.settings.bypass ? 0
+      : envelopeStep(envelope.value, rms, envelope.settings, elapsed);
+    return envelope.value;
+  }
+
   private refreshModulation() {
     const plan = this.modulationPlan;
     if (!plan) {
@@ -826,7 +847,8 @@ class CardMixer {
         binding = { base: value.base, min: value.min, max: value.max, outputs: [] };
       } else binding = this.effects.get(targetId)?.modulationParameter(parameter);
       return binding ? [{ route, settings, binding, clock: plan.clock,
-        phase: plan.phases?.get(route.sourceId) }] : [];
+        phase: plan.phases?.get(route.sourceId)
+          ?? (settings.type === "envelope" ? () => this.readEnvelope(route.sourceId) : undefined) }] : [];
     }), sources);
   }
 
@@ -868,7 +890,8 @@ class CardMixer {
   }
 
   update(soundIds: Set<string>, effects: readonly StoredEffect[], routes: readonly AudioRoute[], bpm: number, readSource?: ReadSource,
-    controls: readonly ControlRoute[] = [], modulation?: ModulationPlan, mix: ReadonlyMap<string, LiveMix> = new Map(), masterSends: readonly string[] = [], faders: ReadonlyMap<string, Crossfader> = new Map()) {
+    controls: readonly ControlRoute[] = [], modulation?: ModulationPlan, mix: ReadonlyMap<string, LiveMix> = new Map(), masterSends: readonly string[] = [], faders: ReadonlyMap<string, Crossfader> = new Map(),
+    envelopeCards: readonly { id: string; settings: EnvelopeSettings }[] = []) {
     const previousMix = this.mix;
     this.soundIds = soundIds;
     this.faders = faders;
@@ -940,10 +963,29 @@ class CardMixer {
     // Analyser taps on send stay connected.
     for (const [id, channel] of this.channels) this.syncConnections(id, channel);
     for (const [id, effect] of this.effects) if (activeEffects.has(id)) this.syncConnections(id, effect);
+    const liveEnvelopes = new Set(envelopeCards.map(({ id }) => id));
+    for (const [id, envelope] of this.envelopes) {
+      if (liveEnvelopes.has(id)) continue;
+      envelope.input.disconnect();
+      envelope.analyser.disconnect();
+      this.envelopes.delete(id);
+    }
+    for (const { id, settings } of envelopeCards) {
+      const existing = this.envelopes.get(id);
+      if (existing) existing.settings = settings;
+      else {
+        const input = this.context.createGain();
+        const analyser = this.context.createAnalyser();
+        analyser.fftSize = 1024;
+        input.connect(analyser);
+        this.envelopes.set(id, { input, analyser, samples: new Float32Array(analyser.fftSize),
+          settings, value: 0, readAt: performance.now() });
+      }
+    }
     for (const { sourceId, targetId } of controls) {
       if (this.controlConnections.has(targetId)) continue;
       const output = this.output(sourceId);
-      const input = this.effects.get(targetId)?.controlInput;
+      const input = this.effects.get(targetId)?.controlInput ?? this.envelopes.get(targetId)?.input;
       if (!output || !input) continue;
       output.connect(input);
       this.controlConnections.set(targetId, { sourceId, output, input });
@@ -956,14 +998,15 @@ class CardMixer {
 const mixers = new WeakMap<BaseAudioContext, CardMixer>();
 
 export function configureCardMixer(soundIds: Set<string>, effects: readonly StoredEffect[], routes: readonly AudioRoute[], bpm: number,
-  readSource?: ReadSource, controls?: readonly ControlRoute[], modulation?: ModulationPlan, mix?: ReadonlyMap<string, LiveMix>, masterSends?: readonly string[], faders?: ReadonlyMap<string, Crossfader>) {
+  readSource?: ReadSource, controls?: readonly ControlRoute[], modulation?: ModulationPlan, mix?: ReadonlyMap<string, LiveMix>, masterSends?: readonly string[], faders?: ReadonlyMap<string, Crossfader>,
+  envelopeCards?: readonly { id: string; settings: EnvelopeSettings }[]) {
   const context = Tone.getContext().rawContext as BaseAudioContext;
   let mixer = mixers.get(context);
   if (!mixer) {
     mixer = new CardMixer(context);
     mixers.set(context, mixer);
   }
-  mixer.update(soundIds, effects, routes, bpm, readSource, controls, modulation, mix, masterSends, faders);
+  mixer.update(soundIds, effects, routes, bpm, readSource, controls, modulation, mix, masterSends, faders, envelopeCards);
 }
 
 export function previewCrossfade(id: string, position?: number) {
@@ -1009,6 +1052,11 @@ export function synthNote(id: string, note: number, velocity: number, on: boolea
 
 export function inspectMixerCounts() {
   return mixers.get(Tone.getContext().rawContext as BaseAudioContext)?.counts();
+}
+
+export function readEnvelopeLevel(id: string) {
+  const context = Tone.getContext().rawContext as BaseAudioContext;
+  return mixers.get(context)?.readEnvelope(id) ?? 0;
 }
 
 export function flushEffectTails() {

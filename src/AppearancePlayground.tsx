@@ -19,7 +19,7 @@ import { defaultBitcrush, defaultMultitap, defaultNoisify } from "./audio/bespok
 import { defaultNoteEcho } from "./audio/noteEcho";
 import { defaultNoteFx } from "./audio/noteFx";
 import { defaultVocoder } from "./audio/vocoder";
-import { defaultLfo, defaultPattern, modulationTargetKey, type ModulationTarget } from "./audio/modulation";
+import { defaultEnvelope, defaultLfo, defaultPattern, modulationTargetKey, type ModulationTarget } from "./audio/modulation";
 import { appendCard, canvasDotSize, separateMeasuredCards } from "./cardLayout";
 import CanvasPoles from "./components/CanvasPoles";
 import CanvasTiles from "./components/CanvasTiles";
@@ -106,6 +106,7 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-rack",name:"Drum rack",data:{color:"blue",rack:rack()}},
   {id:"preview-lfo",name:"LFO",data:{modulator:{...defaultLfo,bypass:true},modulationTargets:[{targetId:"preview-filter",parameter:"cutoff"}]}},
   {id:"preview-automation",name:"Automation",data:{modulator:{...defaultPattern,bypass:true}}},
+  {id:"preview-envelope",name:"Envelope",data:{modulator:{...defaultEnvelope,bypass:true},controlSourceId:"preview-rack",modulationTargets:[{targetId:"preview-filter",parameter:"cutoff"}]}},
   {id:"preview-reverb",name:"Reverb",data:{effect:defaultReverb}},
   {id:"preview-comb",name:"Comb",data:{effect:{...defaultFilter,type:"comb"}}},
   {id:"preview-formant",name:"Formant",data:{effect:{...defaultFilter,type:"formant"}}},

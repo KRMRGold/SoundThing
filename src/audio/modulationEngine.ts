@@ -67,7 +67,8 @@ export type ModulationBinding = {
   clock: ModulationClock;
   settings: ModulationSourceSettings;
   binding: ParameterBinding;
-  // Playhead sources read their live loop phase (0..1) through this.
+  // Playhead sources read their live loop phase (0..1) through this;
+  // envelope followers read their smoothed loudness (0..1) the same way.
   phase?: () => number;
 };
 
@@ -181,7 +182,7 @@ export class ModulationEngine {
   // routes keep running entirely in the worklet.
   private needsTick() {
     return this.desired.some(({ route, binding, settings }) => binding.apply || !binding.outputs.length
-      || settings.type === "playhead"
+      || settings.type === "playhead" || settings.type === "envelope"
       || route.parameter === "lfoRate" || route.parameter === "lfoDepth");
   }
 
@@ -205,7 +206,7 @@ export class ModulationEngine {
     for (const { route, binding, phase } of this.desired) {
       const settings = effective.get(route.sourceId);
       if (!settings) continue;
-      const isPhase = settings.type === "playhead";
+      const isPhase = settings.type === "playhead" || settings.type === "envelope";
       if (binding.outputs.length && !binding.apply && !isPhase) continue;
       const spec = parameterRegistry[route.parameter];
       const min = binding.min ?? spec.min;
@@ -247,7 +248,8 @@ export class ModulationEngine {
     try {
       for (const { route, clock: routeClock, binding } of this.desired) {
         if (!binding.outputs.length) continue;
-        if (settingsBySource.get(route.sourceId)?.type === "playhead") {
+        const sourceType = settingsBySource.get(route.sourceId)?.type;
+        if (sourceType === "playhead" || sourceType === "envelope") {
           const key = modulationRouteKey(route);
           active.add(key);
           const existingPhase = this.phaseConnections.get(key);

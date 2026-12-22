@@ -94,9 +94,9 @@ import { defaultBlankLoop, type BlankLoopSettings } from "./audio/loopRecordingS
 import { setResonatorNotes, synthNote } from "./audio/cardMixer";
 import { cardColorHex, cardColors, defaultStereoWidth, maxSamplePitch, maxStereoWidth, normalizeColorGroups, type CardColor, type CardMix, type ColorGroups, type KnobBookmarks } from "./audio/cardPresentation";
 import CardHeading, { CardIdentity } from "./components/CardHeading";
-import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, noteLinkTargets, routingEffects, signalOutputs,
-  type EffectSettings, type RoutingGraph, type StoredEffect } from "./audio/routing";
-import { acceptsModulation, defaultLfo, defaultPattern, modulationRouteKey, modulationTargetKey, parameterRegistry,
+import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, eventTriggers, noteLinkTargets, routingEffects, signalOutputs,
+  type EffectSettings, type EventLink, type RoutingGraph, type StoredEffect } from "./audio/routing";
+import { acceptsModulation, defaultEnvelope, defaultLfo, defaultPattern, modulationRouteKey, modulationTargetKey, parameterRegistry,
   type ModulationTarget, type ModulatorSettings, type ParameterId, type StoredModulator } from "./audio/modulation";
 import { defaultReverb, type ReverbImpulse } from "./audio/reverb";
 import { appendCard, canvasDotOffset, canvasDotSize, canvasGridPitch, constrainCardMoves, defaultCardWidth, rackCardWidth, wideCardWidth, separateMeasuredCards, snapCardsToGrid, snapCardsToPoles, snapToGrid, snapToPoles, canvasPolePitch } from "./cardLayout";
@@ -246,6 +246,7 @@ const noEffects: StoredEffect[] = [];
 export const routingControls = createContext<{ effects: StoredEffect[]; outputs: ReturnType<typeof signalOutputs>; bpm: number;
   signalSources: readonly { id: string; name: string }[];
   hasModulators: boolean;
+  hasEnvelope?: boolean;
   destinations: ModulationDestination[];
   mapped: ReadonlySet<string>;
   pending?: { sourceId: string; targetId: string };
@@ -344,7 +345,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
     setPlayheads((data.playheads ?? []).map((head, i) => i === index ? { ...head, ...change } : head));
   const { armedId, receiverId, midiInput, playNoteWire, captureEvent } = useContext(instrumentRouting);
   const { masterBpm } = useContext(tempoPanel);
-  const { effects, hasModulators, setOutputs, noteDestinations, setNoteOutputs } = useContext(routingControls);
+  const { effects, hasModulators, hasEnvelope, setOutputs, noteDestinations, setNoteOutputs } = useContext(routingControls);
   const { status: capture } = useContext(loopCaptureContext);
   const { instrument, rack } = data;
   const isInstrument = Boolean(instrument);
@@ -355,7 +356,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const frame = Math.min(1 / sampleRate, data.duration);
   const frameTime = (time: number) => Math.round(time * sampleRate) / sampleRate;
   const hasAudioOutput = !empty && effects.length > 0;
-  const hasControlOutput = !empty && effects.some(({ settings }) => settings.type === "ducker");
+  const hasControlOutput = !empty && (effects.some(({ settings }) => settings.type === "ducker") || hasEnvelope);
   const hasModulationInput = !empty && hasModulators;
   const hasModulationOutput = !empty && !rack;
   const playable = Boolean(instrument || rack);
@@ -434,6 +435,10 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         aria-label={`Note input for ${data.sourceName}`} title="Play this card from a linked instrument" />}
       {hasNotePorts && <Handle type="source" position={Position.Right} id="note-out" className="note-port"
         aria-label={`Note output for ${data.sourceName}`} title="Drag notes to another instrument or drum rack to layer them" />}
+      {!empty && <Handle type="target" position={Position.Left} id="event-in" className="event-port"
+        aria-label={`Event input for ${data.sourceName}`} title="A loop event can play, stop, toggle or randomize this card" />}
+      {!empty && !rack && <Handle type="source" position={Position.Right} id="event-out" className="event-port"
+        aria-label={`Event output for ${data.sourceName}`} title="When this loop wraps or crosses halfway, trigger another card" />}
       <div className="sound-thing-top">
         <CardHeading name={data.sourceName}
           mode={!empty ? (
@@ -736,7 +741,7 @@ export const CanvasCard = memo(function CanvasCard(props: NodeProps<SoundThingNo
 
 function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   const { id, data } = props;
-  const { effects, outputs, bpm, signalSources, hasModulators, destinations, mapped, pending, noteDestinations, setNoteOutputs,
+  const { effects, outputs, bpm, signalSources, hasModulators, hasEnvelope, destinations, mapped, pending, noteDestinations, setNoteOutputs,
     setOutputs, setControlSource, mapParameter, unmapParameter, updateMapping, updateModulator, cancelMapping } = useContext(routingControls);
   const { armedId, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld } = useContext(instrumentRouting);
   const device = useContext(deviceControls);
@@ -796,7 +801,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
       onTargets={(ids) => setNoteOutputs(id, ids)} />
   </NoteFxCard>;
   const ports = { id, name: data.sourceName, outputIds: data.outputEffectIds, masterOutput: data.masterOutput,
-    controlOutput: effects.some((effect) => effect.id !== id && effect.settings.type === "ducker"),
+    controlOutput: effects.some((effect) => effect.id !== id && effect.settings.type === "ducker") || hasEnvelope,
     modulationInput: hasModulators,
     destinations: effects.filter((effect) => !isNoteProcessor(effect.settings.type)),
     onOutputs: (effectIds: string[], master: boolean | undefined) => setOutputs(id, effectIds, master) };
@@ -1783,7 +1788,8 @@ function Canvas() {
   }, [editNodes]);
   const validControl = useCallback((targetId: string, sourceId: string | undefined) => {
     const cards = nodesRef.current;
-    if (!cards.some(({ id, data }) => id === targetId && data.effect?.type === "ducker")) return false;
+    if (!cards.some(({ id, data }) => id === targetId
+      && (data.effect?.type === "ducker" || data.modulator?.type === "envelope"))) return false;
     if (!sourceId) return true;
     if (!cards.some(({ id, data }) => id === sourceId && (data.sourceId || data.effect))) return false;
     return canConnectSignal(signalOutputs(canvasRouting(cards)), sourceId, targetId);
@@ -1795,6 +1801,41 @@ function Canvas() {
     editNodes((current) => current.map((node) => node.id === targetId
       ? { ...node, data: { ...node.data, controlSourceId: sourceId } } : node));
   }, [editNodes, validControl]);
+  // Playback event wires: source loop wrap/halfway triggers an action
+  // on the target. Playable targets play/stop/toggle/randomize;
+  // effect/modulator targets toggle bypass or randomize.
+  const eventActionsFor = useCallback((targetId: string): EventLink["action"][] => {
+    const target = nodesRef.current.find(({ id }) => id === targetId);
+    if (!target) return [];
+    if (target.data.effect || target.data.modulator) return ["bypass", "randomize"];
+    if (target.data.pattern || target.data.sequencer || target.data.sourceId) {
+      return ["play", "stop", "toggle", "randomize"];
+    }
+    return [];
+  }, []);
+  const validEventLink = useCallback((link: EventLink) => {
+    const cards = nodesRef.current;
+    const source = cards.find(({ id }) => id === link.sourceId);
+    if (!source?.data.sourceId || source.data.rack || source.data.pattern || source.data.sequencer) return false;
+    if (!eventActionsFor(link.targetId).includes(link.action)) return false;
+    return !(source.data.eventOutputs ?? []).some((entry) =>
+      entry.targetId === link.targetId && entry.trigger === link.trigger && entry.action === link.action);
+  }, [eventActionsFor]);
+  const addEventLink = useCallback((link: EventLink) => {
+    if (operationInProgress.current || !validEventLink(link)) return;
+    editNodes((current) => current.map((node) => node.id === link.sourceId
+      ? { ...node, data: { ...node.data, eventOutputs: [...(node.data.eventOutputs ?? []),
+          { targetId: link.targetId, trigger: link.trigger, action: link.action }] } } : node));
+  }, [editNodes, validEventLink]);
+  const removeEventLink = useCallback((link: EventLink) => {
+    if (operationInProgress.current) return;
+    editNodes((current) => current.map((node) => {
+      if (node.id !== link.sourceId) return node;
+      const eventOutputs = (node.data.eventOutputs ?? []).filter((entry) =>
+        !(entry.targetId === link.targetId && entry.trigger === link.trigger && entry.action === link.action));
+      return { ...node, data: { ...node.data, eventOutputs: eventOutputs.length ? eventOutputs : undefined } };
+    }));
+  }, [editNodes]);
   const availableParameters = useCallback((sourceId: string, targetId: string) => {
     const cards = nodesRef.current;
     if (!cards.some(({ id, data }) => id === sourceId
@@ -1889,18 +1930,20 @@ function Canvas() {
   }, [editNodes, setParameterPosition]);
   const hasModulators = cardContents.some(({ data }) => (data.modulator || (data.sourceId && !data.rack))
     && (data.deviceParentId ?? undefined) === openDeviceId);
+  const hasEnvelope = cardContents.some(({ data }) => data.modulator?.type === "envelope"
+    && (data.deviceParentId ?? undefined) === openDeviceId);
   const routingValue = useMemo(() => ({
     effects: effectCards.filter((effect) => !isNoteProcessor(effect.settings.type) && (effect.deviceParentId ?? undefined) === openDeviceId), outputs, bpm: masterBpm, signalSources, setOutputs, addOutput, removeOutput, setControlSource,
     noteDestinations, setNoteOutputs,
-    hasModulators, destinations, mapped, pending: pendingMapping, cancelMapping, mapParameter, unmapParameter, updateMapping, updateModulator,
-  }), [effectCards, outputs, masterBpm, signalSources, setOutputs, addOutput, removeOutput, setControlSource, noteDestinations, setNoteOutputs, hasModulators, destinations, mapped,
+    hasModulators, hasEnvelope, destinations, mapped, pending: pendingMapping, cancelMapping, mapParameter, unmapParameter, updateMapping, updateModulator,
+  }), [effectCards, outputs, masterBpm, signalSources, setOutputs, addOutput, removeOutput, setControlSource, noteDestinations, setNoteOutputs, hasModulators, hasEnvelope, destinations, mapped,
     pendingMapping, cancelMapping, mapParameter, unmapParameter, updateMapping, updateModulator, openDeviceId]);
   const edges = useMemo<Edge[]>(() => {
     const wires: Edge[] = [];
     const byKey = new Map<string, Edge>();
     const names = new Map(cardContents.map(({ id, data }) => [id, data.sourceName]));
     const colors = new Map(cardContents.map(({ id, data }) => [id, data.color]));
-    const signalLabels = { audio: "Audio", sync: "Beat sync", control: "Sidechain", modulation: "Modulation", note: "Notes" };
+    const signalLabels = { audio: "Audio", sync: "Beat sync", control: "Sidechain", modulation: "Modulation", note: "Notes", event: "Event" };
     const addWire = (kind: keyof typeof signalLabels, rawSource: string, rawTarget: string, parameters?: Set<string>) => {
       const source = deviceRepresentative(cardContents, rawSource, openDeviceId);
       const target = deviceRepresentative(cardContents, rawTarget, openDeviceId);
@@ -1935,6 +1978,10 @@ function Canvas() {
     for (const { soundId, filterId } of routing?.routes ?? []) addWire("audio", soundId, filterId);
     for (const { sourceId, targetId } of routing?.controls ?? []) addWire("control", sourceId, targetId);
     for (const { sourceId, targetId } of routing?.noteLinks ?? []) addWire("note", sourceId, targetId);
+    for (const link of routing?.eventLinks ?? []) {
+      addWire("event", link.sourceId, link.targetId,
+        new Set([`${link.action} on ${link.trigger === "loop" ? "loop end" : "halfway"}`]));
+    }
     for (const { sourceId, targetId, parameter } of routing?.modulations ?? []) {
       addWire("modulation", sourceId, targetId, new Set([parameterRegistry[parameter].label]));
     }
@@ -2895,6 +2942,71 @@ function Canvas() {
     if (tempo?.linkReferenceId) updateTempo(id, { ...tempo, linkReferenceId: undefined, linkRatio: undefined });
   }, [updateTempo]);
 
+  // Playback event wires fire here. Actions run directly (no undo
+  // entry per loop, no toast spam); bypass/randomize write node data
+  // the same way playing flags do.
+  const runEventAction = useCallback((link: EventLink) => {
+    const target = nodesRef.current.find(({ id }) => id === link.targetId);
+    if (!target) return;
+    const { data } = target;
+    if (link.action === "randomize") {
+      setNodes((current) => current.map((node) => node.id === link.targetId
+        ? { ...node, data: { ...node.data, ...randomizedCard(node.data, Math.random, "card") } } : node));
+      return;
+    }
+    if (link.action === "bypass") {
+      setNodes((current) => current.map((node) => {
+        if (node.id !== link.targetId) return node;
+        if (node.data.effect) return { ...node, data: { ...node.data,
+          effect: { ...node.data.effect, bypass: !node.data.effect.bypass } as EffectSettings } };
+        if (node.data.modulator) return { ...node, data: { ...node.data,
+          modulator: { ...node.data.modulator, bypass: !node.data.modulator.bypass } } };
+        return node;
+      }));
+      return;
+    }
+    const playing = data.pattern || data.sequencer ? data.playing || data.sequencePlaying : data.playing;
+    const shouldPlay = link.action === "play" || (link.action === "toggle" && !playing);
+    if (data.pattern) { if (shouldPlay) void playPattern(link.targetId); else stopPattern(link.targetId); }
+    else if (data.sequencer) { if (shouldPlay) void playSequencer(link.targetId); else stopSequencer(link.targetId); }
+    else if (data.rack) {
+      if (shouldPlay) void playRackSequence(link.targetId);
+      else { stopRackSequence(link.targetId); stop(link.targetId); }
+    } else if (data.sourceId) {
+      if (shouldPlay) void play(link.targetId, data.sourceId, data, data.tempo);
+      else stop(link.targetId);
+    }
+  }, [play, playPattern, playRackSequence, playSequencer, setNodes, stop, stopPattern, stopRackSequence, stopSequencer]);
+  const eventPhases = useRef(new Map<string, number>());
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      for (const node of nodesRef.current) {
+        const outputs = node.data.eventOutputs;
+        if (!outputs?.length || !node.data.sourceId || node.data.rack) continue;
+        if (!node.data.playing || node.data.paused || !node.data.loop) {
+          eventPhases.current.delete(node.id);
+          continue;
+        }
+        const position = getSoundThingPlayhead(node.id);
+        const { sampleStart, sampleEnd } = node.data;
+        if (position === null || !(sampleEnd > sampleStart)) continue;
+        const phase = Math.max(0, Math.min(1, (position - sampleStart) / (sampleEnd - sampleStart)));
+        const previous = eventPhases.current.get(node.id);
+        eventPhases.current.set(node.id, phase);
+        if (previous === undefined) continue;
+        const wrapped = previous > 0.8 && phase < 0.2;
+        const crossedHalfway = previous < 0.5 && phase >= 0.5 && phase - previous < 0.25;
+        if (!wrapped && !crossedHalfway) continue;
+        for (const entry of outputs) {
+          if ((entry.trigger === "loop" && wrapped) || (entry.trigger === "halfway" && crossedHalfway)) {
+            runEventAction({ sourceId: node.id, ...entry });
+          }
+        }
+      }
+    }, 33);
+    return () => window.clearInterval(timer);
+  }, [runEventAction]);
+
   const expandWireSource = useCallback((id: string, kind: string): string[] => {
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!node?.data.device) return [id];
@@ -2929,16 +3041,27 @@ function Canvas() {
       return expandWireSource(source, kind).some((sourceId) =>
         expandWireTarget(target, kind).some((targetId) => validNoteLink(sourceId, targetId)));
     }
+    if (sourceHandle === "event-out" && targetHandle === "event-in") {
+      const actions = eventActionsFor(target);
+      return actions.length > 0 && actions.some((action) =>
+        validEventLink({ sourceId: source, targetId: target, trigger: "loop", action }));
+    }
     if (sourceHandle === "sync-out" && targetHandle === "sync-in") {
       const link = proposedSyncLink(nodesRef.current, target, source, masterBpmRef.current);
       return Boolean(link && link.rate >= minPlaybackRate && link.rate <= maxPlaybackRate);
     }
     return false;
-  }, [availableParameters, expandWireSource, expandWireTarget, validControl, validNoteLink, validOutput]);
+  }, [availableParameters, eventActionsFor, expandWireSource, expandWireTarget, validControl, validEventLink, validNoteLink, validOutput]);
   const connectWire = useCallback((wire: Connection) => {
     if (!validConnection(wire)) return;
     const kind = wire.sourceHandle?.replace(/-out$/, "") ?? "";
     if (wire.sourceHandle === "control-out") { setControlSource(wire.target, wire.source); return; }
+    if (wire.sourceHandle === "event-out") {
+      const actions = eventActionsFor(wire.target);
+      const action = actions.includes("toggle") ? "toggle" : "bypass";
+      addEventLink({ sourceId: wire.source, targetId: wire.target, trigger: "loop", action });
+      return;
+    }
     if (wire.sourceHandle === "sync-out") { linkTempo(wire.target, wire.source); return; }
     const sources = expandWireSource(wire.source, kind);
     const targets = expandWireTarget(wire.target, kind);
@@ -3000,7 +3123,7 @@ function Canvas() {
         outputEffectIds: [...new Set([...(node.data.outputEffectIds ?? []), ...add])],
         masterOutput: closesCycle ? true : node.data.masterOutput } };
     }));
-  }, [availableParameters, editNodes, expandWireSource, expandWireTarget, linkTempo, mapParameter,
+  }, [addEventLink, availableParameters, editNodes, eventActionsFor, expandWireSource, expandWireTarget, linkTempo, mapParameter,
     setControlSource, validConnection, validNoteLink, validOutput]);
 
   // Dropping a dragged wire anywhere on a card body connects it to that
@@ -3010,7 +3133,7 @@ function Canvas() {
   const wireDropConnection = useCallback((fromNodeId: string, fromHandleId: string,
     handleType: "source" | "target", overNodeId: string): Connection | null => {
     const kind = fromHandleId.replace(/-(?:in|out)$/, "");
-    if (!["audio", "control", "modulation", "note", "sync"].includes(kind)) return null;
+    if (!["audio", "control", "modulation", "note", "sync", "event"].includes(kind)) return null;
     const wire: Connection = handleType === "source"
       ? { source: fromNodeId, target: overNodeId, sourceHandle: `${kind}-out`, targetHandle: `${kind}-in` }
       : { source: overNodeId, target: fromNodeId, sourceHandle: `${kind}-out`, targetHandle: `${kind}-in` };
@@ -3058,6 +3181,13 @@ function Canvas() {
         const noteOutputIds = (node.data.noteOutputIds ?? []).filter((id) => !remove.has(id));
         return { ...node, data: { ...node.data,
           noteOutputIds: noteOutputIds.length ? noteOutputIds : undefined } };
+      }));
+    } else if (wire.sourceHandle === "event-out") {
+      editNodes((current) => current.map((node) => {
+        const remove = new Set(underlying.filter((pair) => pair.source === node.id).map((pair) => pair.target));
+        if (!remove.size) return node;
+        const eventOutputs = (node.data.eventOutputs ?? []).filter((entry) => !remove.has(entry.targetId));
+        return { ...node, data: { ...node.data, eventOutputs: eventOutputs.length ? eventOutputs : undefined } };
       }));
     } else if (wire.sourceHandle === "modulation-out") {
       editNodes((current) => current.map((node) => {
@@ -4760,11 +4890,16 @@ function Canvas() {
     for (const { sourceId, targetId } of snapshot.routing?.noteLinks ?? []) {
       noteOutputs.set(sourceId, [...(noteOutputs.get(sourceId) ?? []), targetId]);
     }
+    const eventOutputs = new Map<string, Omit<EventLink, "sourceId">[]>();
+    for (const { sourceId, ...entry } of snapshot.routing?.eventLinks ?? []) {
+      eventOutputs.set(sourceId, [...(eventOutputs.get(sourceId) ?? []), entry]);
+    }
     const nextNodes: SoundThingNode[] = snapshot.soundThings.map((stored) => {
       const source = audio.get(stored.sourceId);
       const node = makeNode((stored.mode === "sound" || stored.mode === "instrument" || stored.mode === "drumRack") && source ? { ...stored, duration: source.duration } : stored);
       return { ...node, data: { ...node.data, outputEffectIds: outputs.get(node.id),
-        noteOutputIds: noteOutputs.get(node.id), masterOutput: masterSends.has(node.id) || undefined } };
+        noteOutputIds: noteOutputs.get(node.id), eventOutputs: eventOutputs.get(node.id),
+        masterOutput: masterSends.has(node.id) || undefined } };
     });
     const ccByTarget = new Map<string, Omit<MidiCcBinding, "targetId">[]>();
     for (const { targetId, ...binding } of snapshot.routing?.midiCcBindings ?? []) {
@@ -4785,7 +4920,8 @@ function Canvas() {
     }
     for (const modulator of snapshot.routing?.modulators ?? []) {
       const node = makeModulator(modulator);
-      nextNodes.push({ ...node, data: { ...node.data, modulationTargets: modulationTargets.get(node.id), midiCcBindings: ccByTarget.get(node.id) } });
+      nextNodes.push({ ...node, data: { ...node.data, modulationTargets: modulationTargets.get(node.id), midiCcBindings: ccByTarget.get(node.id),
+        controlSourceId: controlSources.get(node.id) } });
     }
     // Playhead-phase links live on their sound card.
     for (const node of nextNodes) {
@@ -4982,6 +5118,13 @@ function Canvas() {
         if (!source || !target) continue;
         const node = byId.get(target)!;
         node.data = { ...node.data, controlSourceId: source };
+      }
+      for (const entry of remappedRouting.eventLinks ?? []) {
+        const source = ids.get(entry.sourceId), target = ids.get(entry.targetId);
+        if (!source || !target) continue;
+        const node = byId.get(source)!;
+        node.data = { ...node.data, eventOutputs: [...(node.data.eventOutputs ?? []),
+          { targetId: target, trigger: entry.trigger, action: entry.action }] };
       }
       for (const modulation of remappedRouting.modulations ?? []) {
         const source = ids.get(modulation.sourceId), target = ids.get(modulation.targetId);
@@ -5250,12 +5393,12 @@ function Canvas() {
       if (!acceptsModulation(kind, target.parameter) || nodesRef.current.some(({ data }) =>
         data.modulationTargets?.some((mapping) => modulationTargetKey(mapping) === modulationTargetKey(target)))) return;
     }
-    const name = type === "lfo" ? "LFO" : "Automation";
+    const name = type === "lfo" ? "LFO" : type === "envelope" ? "Envelope" : "Automation";
     const names = new Set(nodesRef.current.filter(({ data }) => data.modulator).map(({ data }) => data.sourceName));
     let index = 1;
     while (names.has(`${name} ${index}`)) index++;
     const node = makeModulator({ id: crypto.randomUUID(), name: `${name} ${index}`, position: placeCard(),
-      settings: { ...(type === "lfo" ? defaultLfo : defaultPattern), ...(target && { bypass: true }) } });
+      settings: { ...(type === "lfo" ? defaultLfo : type === "envelope" ? defaultEnvelope : defaultPattern), ...(target && { bypass: true }) } });
     editNodes((current) => target
       ? appendCard(current, { ...node, data: { ...node.data, modulationTargets: [target] } })
       : appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
@@ -6180,6 +6323,7 @@ function Canvas() {
       routes: routing.routes.filter((route) => patchIds.has(route.soundId) && patchIds.has(route.filterId)),
       masterSends: routing.masterSends?.filter((entry) => patchIds.has(entry)),
       noteLinks: routing.noteLinks?.filter((link) => patchIds.has(link.sourceId) && patchIds.has(link.targetId)),
+      eventLinks: routing.eventLinks?.filter((link) => patchIds.has(link.sourceId) && patchIds.has(link.targetId)),
       controls: routing.controls?.filter((link) => patchIds.has(link.sourceId) && patchIds.has(link.targetId)),
       modulations: routing.modulations?.filter((link) => patchIds.has(link.sourceId) && patchIds.has(link.targetId)),
       midiCcBindings: undefined,
@@ -6308,6 +6452,7 @@ function Canvas() {
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addSequencer}>Sequencer</button>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={() => addModulator("lfo")}>LFO</button>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={() => addModulator("pattern")}>Automation</button>
+            <button type="button" className="toolbar-button" title="Envelope follower: a sound's loudness drives mapped knobs" disabled={busy !== null} onClick={() => addModulator("envelope")}>Envelope</button>
             <button type="button" className="toolbar-button" title="Create a device from the selected patch (macro knobs on the front, cards inside)"
               disabled={busy !== null || !visibleNodes.some((node) => node.selected)} onClick={createDevice}>Create Device</button>
           </div>
@@ -6324,7 +6469,7 @@ function Canvas() {
             <details className="wire-visibility" ref={wireMenu}>
               <summary className="toolbar-button">Wires</summary>
               <div className="wire-visibility-menu">
-                {["audio", "note", "modulation", "sync", "control"].map(kind => <label key={kind}>
+                {["audio", "note", "modulation", "sync", "control", "event"].map(kind => <label key={kind}>
                   <input type="checkbox" checked={!hiddenWires.has(kind)} onChange={event => {
                     const visible = event.currentTarget.checked;
                     setHiddenWires(current => { const next = new Set(current); if (visible) next.delete(kind); else next.add(kind); return next; });
@@ -6681,6 +6826,23 @@ function Canvas() {
                       label: `${other.data.sourceName} · ${parameterRegistry[parameter].label}`,
                       group, connected: true,
                       run: () => unmapParameter(sourceId, { targetId, parameter }) });
+                  }
+                }
+                if (kind === "event") {
+                  const sourceId = isOut ? self.id : other.id;
+                  const targetId = isOut ? other.id : self.id;
+                  const existing = new Set((nodes.find((node) => node.id === sourceId)?.data.eventOutputs ?? [])
+                    .filter((entry) => entry.targetId === targetId)
+                    .map((entry) => `${entry.trigger}:${entry.action}`));
+                  for (const trigger of eventTriggers) {
+                    for (const action of eventActionsFor(targetId)) {
+                      const connected = existing.has(`${trigger}:${action}`);
+                      const link: EventLink = { sourceId, targetId, trigger, action };
+                      entries.push({ key: `${other.id}:event:${trigger}:${action}`,
+                        label: `${other.data.sourceName} · ${action} on ${trigger === "loop" ? "loop end" : "halfway"}`,
+                        group, connected,
+                        run: () => { if (connected) removeEventLink(link); else addEventLink(link); } });
+                    }
                   }
                 }
               }

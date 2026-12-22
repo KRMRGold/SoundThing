@@ -5,7 +5,7 @@ import type { OverdubMode, OverdubSource, OverdubVersion } from "./audio/overdub
 import type { LoopMidiBindings } from "./audio/loopMidi";
 import type { BlankLoopSettings } from "./audio/loopRecordingSettings";
 import type { CardColor, CardMix, KnobBookmarks } from "./audio/cardPresentation";
-import type { EffectSettings } from "./audio/routing";
+import type { EffectSettings, EventLink } from "./audio/routing";
 import type { ModulationTarget, ModulatorSettings } from "./audio/modulation";
 import type { InstrumentSettings } from "./audio/instrumentSettings";
 import type { DrumRackSettings } from "./audio/drumRack";
@@ -60,6 +60,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   noteOutputIds?: string[];
   masterOutput?: boolean;
   controlSourceId?: string;
+  eventOutputs?: Omit<EventLink, "sourceId">[];
   padPage?: number;
   onPlay: (id: string, sourceId: string, settings: PlaybackSettings, tempo?: SampleTempo) => void;
   onPause: (id: string) => void;

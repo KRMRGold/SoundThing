@@ -30,9 +30,9 @@ export function useCanvasMixer(cardContents: SoundThingNode[], routing: RoutingG
     : effectCards, [effectCards, effectStepOverrides]);
 
   useLayoutEffect(() => {
-    const { active, modulation, mix, faders } = mixerInputs(cardContents, routing, masterBpm, getModulationClock, getSoundThingPlayhead);
+    const { active, modulation, mix, faders, envelopes } = mixerInputs(cardContents, routing, masterBpm, getModulationClock, getSoundThingPlayhead);
     configureCardMixer(active, mixerEffects, routing?.routes ?? [], masterBpm, getDecodedAudio,
-      routing?.controls, modulation, mix, routing?.masterSends, faders);
+      routing?.controls, modulation, mix, routing?.masterSends, faders, envelopes);
   }, [cardContents, mixerEffects, routing, masterBpm, decodedVersion]);
 
   return setEffectOverrides;

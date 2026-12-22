@@ -201,7 +201,17 @@ export type PatternSettings = {
 // 1 at End, sweeping the target like an automation pattern. It is never
 // stored as a modulator card; links name the sound card as sourceId.
 export type PlayheadSettings = { type: "playhead"; bypass: boolean };
-export type ModulatorSettings = LfoSettings | PatternSettings;
+// Envelope follower: a modulator card whose audio (sidechain) input's
+// loudness becomes the modulation value, 0 silent -> 1 loud, smoothed by
+// Attack/Release and scaled by Gain (sensitivity).
+export type EnvelopeSettings = {
+  type: "envelope";
+  attackMs: number;
+  releaseMs: number;
+  gain: number;
+  bypass: boolean;
+};
+export type ModulatorSettings = LfoSettings | PatternSettings | EnvelopeSettings;
 export type ModulationSourceSettings = ModulatorSettings | PlayheadSettings;
 export type StoredModulator = CardPresentation & { id: string; name: string; position: { x: number; y: number }; settings: ModulatorSettings };
 export type ModulationTarget = { targetId: string; parameter: ParameterId; strength?: number; inverted?: boolean };
@@ -215,6 +225,7 @@ export type ModulationClock = { time: number; beat: number; bpm: number };
 
 export const defaultLfo: LfoSettings = { type: "lfo", shape: "sine", rateMode: "sync", hz: 1, beats: 4, depth: 30, bypass: false };
 export const defaultPattern: PatternSettings = { type: "pattern", bars: 1, curve: "step", steps: [82, 82, 66, 82, 82, 82, 66, 82], bypass: false };
+export const defaultEnvelope: EnvelopeSettings = { type: "envelope", attackMs: 5, releaseMs: 180, gain: 100, bypass: false };
 
 export function modulationTargetKey({ targetId, parameter }: ModulationTarget) {
   return JSON.stringify([targetId, parameter]);
@@ -236,6 +247,10 @@ export function isStoredModulator(value: unknown): value is StoredModulator {
     return lfoShapes.includes(settings.shape) && (settings.rateMode === "hz" || settings.rateMode === "sync")
       && isBounded(settings.hz, minLfoHz, maxLfoHz) && lfoDivisions.some(({ beats }) => beats === settings.beats)
       && isBounded(settings.depth, 0, 100);
+  }
+  if (settings.type === "envelope") {
+    return isBounded(settings.attackMs, 0, 500) && isBounded(settings.releaseMs, 10, 2_000)
+      && isBounded(settings.gain, 0, 400);
   }
   return settings.type === "pattern" && patternBars.includes(settings.bars) && (settings.curve === "step" || settings.curve === "ramp")
     && Array.isArray(settings.steps) && patternResolutions.some((count) => count === settings.steps.length)
@@ -262,7 +277,7 @@ export function modulationValueAt(route: ModulationRoute, settings: ModulationSo
   const spec = parameterRegistry[route.parameter];
   const min = range?.min ?? spec.min;
   const max = range?.max ?? spec.max;
-  if (settings.bypass || settings.type === "playhead" || !Number.isFinite(base) || !(max > min)) return base;
+  if (settings.bypass || settings.type === "playhead" || settings.type === "envelope" || !Number.isFinite(base) || !(max > min)) return base;
   const basePosition = spec.scale === "log" && min > 0
     ? clamp01(Math.log(Math.max(min, base) / min) / Math.log(max / min))
     : clamp01((base - min) / (max - min));
@@ -284,6 +299,17 @@ export function modulationValueAt(route: ModulationRoute, settings: ModulationSo
   }
   const value = spec.scale === "log" && min > 0 ? min * (max / min) ** position : min + (max - min) * position;
   return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : base;
+}
+
+// One envelope-follower step: RMS loudness scaled by Gain, rising with
+// the Attack time constant and falling with Release. Pure so the mixer
+// tick and unit tests share the exact curve.
+export function envelopeStep(previous: number, rms: number, settings: EnvelopeSettings, elapsedMs: number): number {
+  const target = clamp01((Number.isFinite(rms) ? Math.max(0, rms) : 0) * 2 * settings.gain / 100);
+  const tau = target > previous ? settings.attackMs : settings.releaseMs;
+  const blend = tau <= 0 ? 1 : 1 - Math.exp(-Math.max(0, elapsedMs) / tau);
+  const value = previous + (target - previous) * blend;
+  return Number.isFinite(value) ? clamp01(value) : 0;
 }
 
 // Playhead phase (0..1 through Start..End) mapped absolutely across the

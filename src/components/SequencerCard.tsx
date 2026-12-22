@@ -1,4 +1,4 @@
-import { useReactFlow } from "@xyflow/react";
+import { Handle, Position, useReactFlow } from "@xyflow/react";
 import { useContext, useRef, type CSSProperties } from "react";
 import {
   addSequencerRow, effectRowModes, fillSequencerRowEuclidean, maxSequencerRows,
@@ -74,6 +74,8 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
         const cardId = event.dataTransfer.getData(cardAudioType);
         addRow(cardId);
       }}>
+      <Handle type="target" position={Position.Left} id="event-in" className="event-port"
+        aria-label={`Event input for ${name}`} title="A loop event can play, stop, toggle or randomize this Sequencer" />
       <div className="sound-thing-top">
         <CardHeading name={name} mode={
           <button className="header-glyph header-mode arm-button nodrag nopan nowheel" aria-pressed={armed}

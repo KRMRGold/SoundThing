@@ -152,6 +152,10 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
 }
 
 export function randomizeModulator(settings: ModulatorSettings, rng: Rng = Math.random): ModulatorSettings {
+  if (settings.type === "envelope") {
+    return { ...settings, bypass: false, attackMs: int(rng, 0, 60),
+      releaseMs: int(rng, 60, 600), gain: int(rng, 60, 220) };
+  }
   if (settings.type === "pattern") {
     // Random walk so neighbouring steps feel related, like a drawn curve.
     let value = range(rng, 25, 75);

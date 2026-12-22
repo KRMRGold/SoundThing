@@ -65,5 +65,8 @@ export function mixerInputs(cards: readonly SoundThingNode[], routing: RoutingGr
     && (settings.type === "pattern" || (settings.type === "lfo" && settings.rateMode === "sync")));
   const modulation = links.length ? { links, sources, levels, values, phases,
     clock: clocked ? readClock() : { time: 0, beat: 0, bpm: masterBpm } } : undefined;
-  return { active, modulation, mix, faders };
+  const envelopes = (routing?.modulators ?? [])
+    .filter((modulator) => modulator.settings.type === "envelope")
+    .map((modulator) => ({ id: modulator.id, settings: modulator.settings as Extract<typeof modulator.settings, { type: "envelope" }> }));
+  return { active, modulation, mix, faders, envelopes };
 }

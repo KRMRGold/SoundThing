@@ -6,7 +6,7 @@ import { normalizeCreationState } from "../audio/creationState";
 import { defaultBpm } from "../audio/tempo";
 import { defaultMasterLimiter } from "../audio/dynamics";
 import { defaultMasterEq } from "../audio/eq";
-import { type RoutingGraph } from "../audio/routing";
+import { eventActions, eventTriggers, type EventLink, type RoutingGraph } from "../audio/routing";
 import { acceptsModulation, type ModulationRoute, type StoredModulator } from "../audio/modulation";
 
 export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined {
@@ -36,6 +36,9 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
   for (const { id, position, data } of nodes) {
     if (data.modulator) {
       modulators.push({ id, name: data.sourceName, position, settings: data.modulator, ...(data.color && { color: data.color }), ...(data.bookmarks && { bookmarks: data.bookmarks }), ...(data.deviceParentId && { deviceParentId: data.deviceParentId }) });
+      if (data.modulator.type === "envelope" && data.controlSourceId) {
+        controlLinks.push({ sourceId: data.controlSourceId, targetId: id });
+      }
     }
     // Modulator cards and sound cards (playhead phase) both source links.
     if (data.modulator || (data.sourceId && !data.rack)) {
@@ -79,7 +82,22 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     : []);
   const midiCcBindings = nodes.flatMap(({ id, data }) => (data.midiCcBindings ?? [])
     .map((binding) => ({ ...binding, targetId: id })));
-  if (!effectIds.size && !modulators.length && !noteLinks.length && !midiCcBindings.length && !modulationLinks.length) return undefined;
+  const allIds = new Set(nodes.map(({ id }) => id));
+  const eventLinks: EventLink[] = [];
+  const seenEventLinks = new Set<string>();
+  for (const { id, data } of nodes) {
+    if (!data.sourceId || data.rack || data.pattern || data.sequencer) continue;
+    for (const entry of data.eventOutputs ?? []) {
+      if (!allIds.has(entry.targetId) || !eventTriggers.includes(entry.trigger)
+        || !eventActions.includes(entry.action)) continue;
+      const link = { sourceId: id, ...entry };
+      const key = JSON.stringify(link);
+      if (seenEventLinks.has(key)) continue;
+      seenEventLinks.add(key);
+      eventLinks.push(link);
+    }
+  }
+  if (!effectIds.size && !modulators.length && !noteLinks.length && !midiCcBindings.length && !modulationLinks.length && !eventLinks.length) return undefined;
   const routes = nodes.flatMap(({ id, data }) => (data.sourceId || (data.effect && data.effect.type !== "noteEcho" && data.effect.type !== "noteFx"))
     ? [...new Set(data.outputEffectIds ?? [])].filter((filterId) => audioEffectIds.has(filterId))
       .map((filterId) => ({ soundId: id, filterId }))
@@ -91,7 +109,8 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
   return { filters, ...(delays.length && { delays }), ...(reverbs.length && { reverbs }), ...(duckers.length && { duckers }),
     ...(dynamics.length && { dynamics }), ...(eqs.length && { eqs }), ...(resonators.length && { resonators }), ...(tapes.length && { tapes }), ...(synths.length && { synths }), ...(shufflers.length && { shufflers }), ...(granulators.length && { granulators }), ...(multitaps.length && { multitaps }), ...(bitcrushes.length && { bitcrushes }), ...(noisifies.length && { noisifies }), ...(noteEchoes.length && { noteEchoes }), ...(noteFxs.length && { noteFxs }), ...(vocoders.length && { vocoders }), ...(midiCcBindings.length && { midiCcBindings }),
     routes, ...(masterSends.length && { masterSends }), ...(controls.length && { controls }),
-    ...(noteLinks.length && { noteLinks }), ...(modulators.length && { modulators }),
+    ...(noteLinks.length && { noteLinks }), ...(eventLinks.length && { eventLinks }),
+    ...(modulators.length && { modulators }),
     ...(modulationLinks.length && { modulations: modulationLinks }) };
 }
 

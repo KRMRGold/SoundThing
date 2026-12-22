@@ -109,7 +109,7 @@ test("playground colors and filter geometry update actual previews and persist",
 test("adding a preview card does not move existing nodes", async ({page})=>{
   await page.goto("/?playground=1");
   const nodes=page.locator(".playground-canvas .react-flow__node");
-  await expect(nodes).toHaveCount(30);
+  await expect(nodes).toHaveCount(31);
   await page.getByRole("button",{name:"Arrange",exact:true}).click();
   const positions = () => nodes.evaluateAll(elements=>Object.fromEntries(elements.map(el=>[el.getAttribute("data-id"),(el as HTMLElement).style.transform])));
   const before=await positions();
@@ -125,7 +125,7 @@ test("playground cards never overlap at defaults or slider extremes", async ({pa
   await page.goto("/?playground=1");
   await page.getByRole("button",{name:"Reset appearance",exact:true}).click();
   const nodes=page.locator(".playground-canvas .react-flow__node");
-  await expect(nodes).toHaveCount(30);
+  await expect(nodes).toHaveCount(31);
   const overlaps=()=>nodes.evaluateAll(elements=>{
     const boxes=elements.map(el=>{
       const match=/translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec((el as HTMLElement).style.transform)!;

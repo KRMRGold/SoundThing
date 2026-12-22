@@ -105,6 +105,8 @@ export default function EffectCard({ id, name, outputIds, masterOutput, destinat
       aria-label={`Sidechain input for ${name}`} title="Sidechain trigger input" />}
     {controlOutput && <Handle type="source" position={Position.Right} id="control-out" className="control-port"
       aria-label={`Control output for ${name}`} title="Send this output as a sidechain trigger" />}
+    <Handle type="target" position={Position.Left} id="event-in" className="event-port"
+      aria-label={`Event input for ${name}`} title="A loop event can toggle bypass or randomize this card" />
     {modulationInput && <Handle type="target" position={Position.Left} id="modulation-in" className="modulation-port"
       aria-label={`Modulation input for ${name}`} title="Connect an LFO or automation pattern" />}
     {(kind === "synth" || kind === "resonator") && <>

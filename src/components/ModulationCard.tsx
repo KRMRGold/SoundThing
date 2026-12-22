@@ -5,11 +5,12 @@ import * as Tone from "tone";
 import { createPortal } from "react-dom";
 import { getModulationClock } from "../audio/engine";
 import { isModulationAvailable, subscribeModulationAvailability } from "../audio/modulationEngine";
-import { defaultLfo, lfoDivisions, lfoShapes, lfoSeed, lfoWave, maxLfoHz, minLfoHz, modulationTargetKey, parameterRegistry, patternBars, patternResolutions, resizePattern,
+import { defaultEnvelope, defaultLfo, lfoDivisions, lfoShapes, lfoSeed, lfoWave, maxLfoHz, minLfoHz, modulationTargetKey, parameterRegistry, patternBars, patternResolutions, resizePattern,
   type ModulationTarget, type ModulatorSettings, type ParameterId } from "../audio/modulation";
 import CardKnob from "./CardKnob";
 import RangeSlider from "./RangeSlider";
 import CardHeading, { CardIdentity } from "./CardHeading";
+import { readEnvelopeLevel } from "../audio/cardMixer";
 import { OverviewContext } from "./CardOverview";
 
 export type ModulationDestination = { id: string; name: string; parameters: ParameterId[] };
@@ -19,10 +20,10 @@ const graphWidth = 320;
 const graphHeight = 100;
 
 function ModulationGraph({ settings, active, bpm, onChange }: {
-  settings: ModulatorSettings;
+  settings: Exclude<ModulatorSettings, { type: "envelope" }>;
   active: boolean;
   bpm: number;
-  onChange: (settings: ModulatorSettings) => void;
+  onChange: (settings: Exclude<ModulatorSettings, { type: "envelope" }>) => void;
 }) {
   const graph = useRef<SVGSVGElement>(null);
   const cursor = useRef<SVGRectElement>(null);
@@ -132,6 +133,35 @@ function ModulationGraph({ settings, active, bpm, onChange }: {
   </div>;
 }
 
+function EnvelopeMeter({ id, bypass }: { id: string; bypass: boolean }) {
+  const bar = useRef<HTMLDivElement>(null);
+  const readout = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    let frame = 0;
+    let lastPaint = -Infinity;
+    const paint = (now: number) => {
+      frame = requestAnimationFrame(paint);
+      if (now - lastPaint < visualRefreshInterval(0) - 1) return;
+      lastPaint = now;
+      const value = bypass ? 0 : readEnvelopeLevel(id);
+      if (bar.current) bar.current.style.width = `${Math.round(value * 100)}%`;
+      if (readout.current) readout.current.textContent = `${Math.round(value * 100)}%`;
+    };
+    frame = requestAnimationFrame(paint);
+    return () => cancelAnimationFrame(frame);
+  }, [id, bypass]);
+  return <div className="envelope-meter-panel nodrag nopan nowheel">
+    <div className="modulation-graph-header">
+      <span>Envelope · loudness of the sidechain input</span>
+      <span ref={readout}>0%</span>
+    </div>
+    <div className="envelope-meter" role="meter" aria-label="Envelope level" aria-valuemin={0} aria-valuemax={100}>
+      <div ref={bar} className="envelope-meter-fill" />
+    </div>
+    <div className="modulation-graph-header"><span>Wire audio into the left port, Map to a knob</span><span>{bypass ? "Bypassed" : "Listening"}</span></div>
+  </div>;
+}
+
 export default function ModulationCard({ id, name, settings, bpm, mappings, destinations, pending, onCancel, onMap, onUnmap, onMappingChange, onChange }: {
   id: string;
   name: string;
@@ -210,6 +240,10 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
       aria-label={`Modulation output for ${name}`} title="Drag to a card's modulation input" />
     {settings.type === "lfo" && <Handle type="target" position={Position.Left} id="modulation-in" className="modulation-port"
       aria-label={`Modulation input for ${name}`} title="Connect an LFO or automation pattern (including this one) to Rate/Depth" />}
+    {settings.type === "envelope" && <Handle type="target" position={Position.Left} id="control-in" className="control-port"
+      aria-label={`Envelope input for ${name}`} title="Audio whose loudness drives the mapped knobs" />}
+    <Handle type="target" position={Position.Left} id="event-in" className="event-port"
+      aria-label={`Event input for ${name}`} title="A loop event can toggle bypass or randomize this card" />
     <div className="sound-thing-top">
       <CardHeading name={name}
         mode={<button type="button" className="header-glyph header-mode bypass-button nodrag nopan nowheel" aria-pressed={settings.bypass}
@@ -217,8 +251,19 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
         actions={<button type="button" className="header-glyph delete-card nodrag nopan nowheel" title="Delete card" aria-label="Delete card"
           onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>} />
     </div>
-    <ModulationGraph settings={settings} bpm={bpm} active={!overview && available && !settings.bypass && mappings.length > 0} onChange={onChange} />
-    {settings.type === "lfo" ? <>
+    {settings.type === "envelope"
+      ? <EnvelopeMeter id={id} bypass={settings.bypass} />
+      : <ModulationGraph settings={settings} bpm={bpm} active={!overview && available && !settings.bypass && mappings.length > 0} onChange={onChange} />}
+    {settings.type === "envelope" ? <>
+      <div className="modulation-knobs">
+        <CardKnob label="Attack" resetValue={defaultEnvelope.attackMs} min={0} max={500} step={1} value={settings.attackMs} display={`${settings.attackMs} ms`}
+          onChange={(attackMs) => onChange({ ...settings, attackMs })} />
+        <CardKnob label="Release" resetValue={defaultEnvelope.releaseMs} min={10} max={2000} step={5} value={settings.releaseMs} display={`${settings.releaseMs} ms`}
+          onChange={(releaseMs) => onChange({ ...settings, releaseMs })} />
+        <CardKnob label="Gain" resetValue={defaultEnvelope.gain} min={0} max={400} step={5} value={settings.gain} display={`${settings.gain}%`}
+          onChange={(gain) => onChange({ ...settings, gain })} />
+      </div>
+    </> : settings.type === "lfo" ? <>
       <div className="modulation-options">
         <label className="effect-option nodrag nopan nowheel">Shape
           <select aria-label="LFO shape" value={settings.shape} onChange={(event) => {
