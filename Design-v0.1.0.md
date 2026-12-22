@@ -1,7 +1,7 @@
-# Soundthing: Initial Design v0.18.2
+# Soundthing: Initial Design v0.19.0
 
 - **Artifact:** Initial design
-- **Version:** 0.18.2
+- **Version:** 0.19.0
 - **Status:** Living design document, reconciled against shipped candidate 0.224.3 on 2026-12-21. Sections below mix shipped behavior, design rationale and still-open ideas; where a heading or paragraph says "future/planned" but a shipped note has been added, the shipped note is current. MAINTENANCE.md is the operational record of what exists; README/GUIDE describe how to use it.
 
 **Reconciliation summary (0.224.3):** shipped since the older backlog text was written — merged sample+instrument cards, Chain (renamed from Pattern) with nesting/repeats/lanes, Sequencer channel rack with effect rows and Euclidean fills, Scenes with pin/variation/loop range, Crossfader, Dream Synth nested devices with macro panel slots, Make synth, Resonator/Tape/Recorder/Shuffler/Granulator/Multitap/Bitcrush/Noisify/NoteEcho, record movement + MIDI Learn CC, multi-playhead, Print to Sound, Recent audio, first-take tempo, overdub layers, image-to-sound, multi-input recording, click-a-port connect menu, categorized Add menu, shared Root header on sound/Synth/Resonator, multi-card bypass/enable selected (0.225.0), portable themes (0.226.0), live BPM/Beat Offset drag preview + retrospective *event* capture into an editable Sequencer (0.228.0), waveform tape scrubbing + Make synth noise/transient layers (0.229.0). Still genuinely open: Chain step previews/p-locks/conditional playback, project snapshots/branches, processed export formats (MP3/FLAC), per-input effect-row send gate, and real-hardware acceptance (mic/interface/MIDI/Firefox).
@@ -20,6 +20,10 @@ The canvas is the shared spatial workspace where sound things live. It provides 
 The goal is not to recreate an existing DAW feature for feature. Soundthing draws inspiration from the immediacy of DJ stations and instruments, the creative depth and routing of Ableton Live and Reason, the sample-focused workflows of Renoise, and the sequencing and production flexibility of FL Studio. It should bring these ideas together in a spatial, approachable interface that is easy to begin using and reveals deeper capabilities as users need them.
 
 SoundThing prioritizes creative capabilities the user finds missing, awkward, or financially inaccessible in existing DAWs and hardware loopers. It is a personal experimental musical playground as well as a practical instrument; playful features are welcome for their own creative value. Conventional DAW feature parity is not a goal.
+
+### Capabilities over card types
+
+Explore freely through concrete, playable experiments; let actual use reveal useful interactions, redundancy and missing capabilities. A new card is not a permanent commitment to a new product concept. Consolidate overlapping cards and controls when that makes the instrument easier to understand and use. Preserve valuable musical behavior and saved projects; discard experimental interfaces that no longer serve a distinct purpose. Use the developer Playground and progressive disclosure to test increasingly capable cards without crowding common performance controls. Revisit card boundaries after substantial exploration, without forcing consolidation or a predetermined architecture.
 
 ### Live-looping workflow
 
@@ -77,6 +81,15 @@ A newly created sound thing can be used as an instrument, a loop, or another kin
 Examples include a looping sample, a sample played as a pitched instrument through MIDI, a sliced sample mapped to drum pads, a waveform-based instrument, or a recorded/live-looped sound.
 
 A sound thing has its own identity, playback behavior, controls, and configuration. Multiple sound things can reference one shared audio source while keeping their own independent settings.
+
+### Unified audio instrument and playhead controls
+
+**Direction confirmed 2026-12-22; implementation remains future.** Keep the existing Sound card as the primary sampler, pitched instrument and live looper. Explore extending its existing recording and overdub workflow rather than introducing a separate Looper card. Consider flexible recording length (first take or specified bars), variable-speed recording, feedback overdubbing and independent loop layers using multiple Sound cards. Preserve existing extraction, routing, editing and multi-playhead behavior; do not require all advanced controls to be visible at once.
+
+- Add a Playhead knob alongside Start and End on Sound cards, including additional playback heads. Start and End define the region; Playhead seeks within it without changing those boundaries. Keep the waveform marker and knob consistent, and distinguish the editable position from the running playback readout.
+- Explore MIDI Learn, parameter bookmarks, automation and LFO modulation for position. Define behavior under continuous modulation, tempo sync, reverse, pause and repeated triggering; avoid clicks or uncontrolled voice restarts. Scrubbing, granular reads and ordinary seeking may require distinct playback behavior.
+- Explore independent head speed, direction, position and pitch where musically meaningful; use common control semantics and progressively reveal per-head detail.
+- Retire the standalone Recorder card as a product direction; no replacement standalone Looper is planned. Before removing its implementation, verify a compatible migration or recovery path for existing recorded audio, tracks and references. This is a design decision, not a statement that the shipped card has already been removed.
 
 ### Future instrument-style card presentation
 
@@ -263,7 +276,7 @@ Use a common reusable event-recording and scheduling foundation for playable ins
 - Explore nested Pattern Cards later for reusable sections or recursive arrangements. Require cycle detection and bounded nesting before permitting this. Define timing, repeat and stop behavior for shared targets and nested sequences so one sequence cannot unintentionally stop another object's playback or leave held notes behind.
 - Preserve sequence order, repeats, durations, references and required assets in projects. Missing targets should remain identifiable and reconnectable; no silent destruction of arrangement data. Exact interaction model, boundary policy for overlapping entries, copies, and archive compatibility remain open for prototyping.
 
-No implementation commitment or global arrangement view is implied. Develop the existing Pattern Rack and shared event/transport foundations first.
+**Next exploration (2026-12-22):** Evolve Chain as a local arrangement of playable objects rather than adding a separate arrangement card by default. Compare the existing ordered parallel lanes with a clip-launch view, direct launch/queue actions and independent lane looping. Explore per-step region/position, duration/repeats, temporary parameter overrides, probability, conditional transitions, wait-for-cue and restart versus phase-preserving playback. Consider Chain-level Start, End, Playhead, Speed, Reverse and Loop controls only where their behavior is musically meaningful; seeking or reversing musical events requires different semantics from seeking audio. Keep nested Chains independently playable, and preserve the ownership rules for shared targets. Test a composition with independent rhythmic, melodic and free-running parts, including manual intervention while other parts continue. Retain the free canvas, and consolidate or discard experimental views based on actual use. No global timeline or new card type is required.
 
 ### Scenes and musical combinations
 
@@ -819,7 +832,7 @@ These are proposed workflows for future prototypes. Keep the canvas as the playi
 
 ### Freeze / render to audio — shipped as Print to Sound (0.208.0)
 
-**Shipped as Print to Sound (0.208.0):** right-click a card to capture its processed output (downstream effects baked in, warmup cycle + tail) into a new sound card; device prints capture four bars. Offline (faster-than-realtime) rendering and format choices remain future. Original proposal: provide a direct Freeze to audio (or Render to audio) action for applicable instruments, Drum Racks, Pattern Racks and processed sounds. Create an ordinary independent playable audio card from the chosen object or pattern and preserve the original configuration, event data and source by default. Avoid requiring the user to route manually through the recorder. Allow rendering without interrupting unrelated live playback. Decide render duration for independent loop lengths, dry/wet and effect-tail options, and handling of shared effects/sidechain dependencies; avoid unintentionally capturing other cards. Evaluate offline rendering versus the existing recording path with practical evidence. Verify audio fidelity, boundaries, undo, source retention and project save/open.
+**Shipped as Print to Sound (0.208.0):** right-click a card to capture its processed output (downstream effects baked in, warmup cycle + tail) into a new sound card; device prints capture four bars. Offline (faster-than-realtime) rendering and format choices remain future. Original proposal: provide a direct Freeze to audio (or Render to audio) action for applicable instruments, Drum Racks, Pattern Racks and processed sounds. Create an ordinary independent playable audio card from the chosen object or pattern and preserve the original configuration, event data and source by default. Avoid requiring the user to route manually through a capture card. Allow rendering without interrupting unrelated live playback. Decide render duration for independent loop lengths, dry/wet and effect-tail options, and handling of shared effects/sidechain dependencies; avoid unintentionally capturing other cards. Evaluate offline rendering versus the existing recording path with practical evidence. Verify audio fidelity, boundaries, undo, source retention and project save/open.
 
 ### Project snapshots and creative branches
 
@@ -829,13 +842,10 @@ Allow a user to save named snapshots of a workspace and explore alternative vers
 
 Once the core musical functions and parameter model are stable, refine sound cards toward the compact, squarish, knob-oriented instrument/rack presentation described in Section 3. Preserve established playback, editing, routing and persistence behavior. Schedule the work based on functional maturity rather than a fixed release number.
 
-### Granular and tape manipulation — shipped cards, further exploration
+### Granular and tape manipulation — shipped effects, further exploration
 
 - Retain the existing granular sampling proposal. Explore granular freeze and live-input granular processing as optional extensions, with independent routing and bounded audio buffers. Mutable Instruments Clouds is a candidate prior-art reference.
 - Wireable tape-stop effect shipped in 0.200.0 as the Tape card: controllable deceleration to silence and restart/acceleration, reverse, variable speed, wow/flutter (bounded-random drift) and saturation (Warmth), plus grain Hold. Chase Bliss Generation Loss remains a candidate reference for further tape character.
-- Playable tape recorder shipped in 0.202.0 as the Recorder card (idea 12): independently routed input, Play/Stop/● Rec transport, loop region, feedback overdubbing, variable-speed playback and recording (−200%…200%, pitch follows), scrub slider with stopped grains, 4 tracks per deck sharing one transport, multiple Recorder cards as independent decks, Lift loop region into a sound card, per-track level/pan/mute/erase, Monitor vs Mix, modulation + Sequencer-row locks, tape tracks persisted as managed audio sources (format 66). Fixed 30-second tape; capture-chunk latency makes record alignment approximate. Teenage Engineering OP-1 tape was the interaction reference.
-- User-endorsed direction: the OP-1-style playable tape recorder is a particularly interesting interaction reference. Explore tape as an instrument rather than merely a recording destination. Candidate extensions (not yet individually approved): variable-speed recording, scrubbing, feedback overdubbing, lifting tape regions into independent sound cards, multiple independent decks, modulatable playback heads and optional multitrack tape. Keep the recorder local to its card rather than introducing a global arrangement timeline.
-- Connect the OP-1-inspired recorder exploration to the existing ODD-1-inspired multi-playhead instrument proposal (Sound design and live performance references). Investigate a shared conceptual model of independently controlled playback heads reading managed audio, with optional recording heads writing a mutable tape buffer. Explore simultaneous forward/reverse/variable-speed reads, granular hold, and tape-delay-style offsets while recording. Shared abstractions are a hypothesis, not an architectural commitment: immutable sample playback, mutable tape recording and grain scheduling have different timing, concurrency and resource requirements. Prototype and compare before consolidating.
 - Preserve uninterrupted unrelated playback, safe feedback behavior, reversible editing and project recall. Exact controls, implementation and priority remain open; these are future feature ideas, not implemented behavior. Prior-art references require further verification before implementation.
 
 ## 15. Open Design Questions
