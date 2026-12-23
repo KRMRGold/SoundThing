@@ -36,8 +36,12 @@ export function useCanvasMixer(cardContents: SoundThingNode[], routing: RoutingG
     const liveSources = new Set(liveRoutes.map((route) => route.soundId));
     // A card whose every route is bypassed stays silent instead of
     // falling back to the default master send.
-    const silentRouted = [...new Set((routing?.routes ?? []).map((route) => route.soundId))]
-      .filter((id) => !liveSources.has(id) && !(routing?.masterSends ?? []).includes(id));
+    const silentRouted = [...new Set([
+      ...(routing?.routes ?? []).map((route) => route.soundId),
+      // Master explicitly unchecked (e.g. a shape/control-only sampler
+      // feeding Cross-synthesis) stays silent, no master fallback.
+      ...cardContents.filter(({ data }) => data.masterOutput === false).map(({ id }) => id),
+    ])].filter((id) => !liveSources.has(id) && !(routing?.masterSends ?? []).includes(id));
     configureCardMixer(active, mixerEffects, liveRoutes,
       masterBpm, getDecodedAudio,
       routing?.controls?.filter((link) => !bypassed.has(`control:${link.sourceId}->${link.targetId}`)),

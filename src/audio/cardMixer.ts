@@ -402,6 +402,12 @@ class EffectChannel implements MixerOutput {
   synthNote(note: number, velocity: number, on: boolean) {
     if (on) this.synth?.noteOn(note, velocity); else this.synth?.noteOff(note);
   }
+  /** Playable effects: Physical retunes + excites, Cross-synthesis
+   * sounds its carrier at the note pitch through the shape. */
+  effectNote(note: number, velocity: number, on: boolean) {
+    this.physical?.playNote(note, velocity, on);
+    this.crossSynth?.playNote(note, velocity, on);
+  }
 
   get controlInput() {
     return this.ducker?.key ?? this.vocoder?.carrierInput ?? this.crossSynth?.shapeInput;
@@ -1132,6 +1138,10 @@ class CardMixer {
     this.effects.get(id)?.synthNote(note, velocity, on);
   }
 
+  effectNote(id: string, note: number, velocity: number, on: boolean) {
+    this.effects.get(id)?.effectNote(note, velocity, on);
+  }
+
   flushTails() {
     for (const effect of this.effects.values()) effect.flushTail();
   }
@@ -1446,6 +1456,10 @@ export function auditionRegion(id: string, buffer: AudioBuffer, start: number, e
 
 export function synthNote(id: string, note: number, velocity: number, on: boolean) {
   mixers.get(Tone.getContext().rawContext as BaseAudioContext)?.synthNote(id, note, velocity, on);
+}
+
+export function effectNote(id: string, note: number, velocity: number, on: boolean) {
+  mixers.get(Tone.getContext().rawContext as BaseAudioContext)?.effectNote(id, note, velocity, on);
 }
 
 export function inspectMixerCounts() {

@@ -383,7 +383,8 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
     throw new Error("This project has an invalid audio connection.");
   }
   const notePlayableIds = new Set([...playableIds, ...(noteEchoes ?? []).map(({ id }) => id), ...(noteFxs ?? []).map(({ id }) => id),
-    ...(synths ?? []).map(({ id }) => id), ...(resonators ?? []).map(({ id }) => id)]);
+    ...(synths ?? []).map(({ id }) => id), ...(resonators ?? []).map(({ id }) => id),
+    ...(crossSynths ?? []).map(({ id }) => id), ...(physicals ?? []).map(({ id }) => id)]);
   const seenNoteLinks = new Set<string>();
   for (const entry of noteLinks ?? []) {
     if (!entry || typeof entry !== "object" || !notePlayableIds.has(entry.sourceId) || !notePlayableIds.has(entry.targetId)

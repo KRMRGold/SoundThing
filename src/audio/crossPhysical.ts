@@ -111,11 +111,42 @@ export function createCrossSynth(context: BaseAudioContext, initial: CrossSynthS
     }
   }
   buildBands();
+  // Playable: a note sounds an internal saw carrier at that pitch
+  // through the filterbank, so the shape sound (a sampler loop, say)
+  // lends its spectrum to notes you play. Wired tone input still
+  // passes alongside.
+  const carrierVoices = new Map<number, { osc: OscillatorNode; gain: GainNode }>();
+  function playNote(note: number, velocity: number, on: boolean) {
+    const existing = carrierVoices.get(note);
+    if (!on) {
+      if (!existing) return;
+      carrierVoices.delete(note);
+      const time = context.currentTime;
+      existing.gain.gain.cancelScheduledValues(time);
+      existing.gain.gain.setTargetAtTime(0, time, 0.04);
+      existing.osc.stop(time + 0.3);
+      return;
+    }
+    if (existing || settings.bypass) return;
+    const osc = context.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.value = midiFrequency(note);
+    const gain = context.createGain();
+    gain.gain.value = 0;
+    gain.gain.setTargetAtTime(0.5 * Math.max(0.05, Math.min(1, velocity)), context.currentTime, 0.008);
+    osc.connect(gain).connect(input);
+    osc.start();
+    carrierVoices.set(note, { osc, gain });
+  }
   return {
-    input, output, update, shapeInput,
+    input, output, update, shapeInput, playNote,
     // Panic: envelopes ring briefly; nothing sustains on its own.
-    flush: () => { buildBands(); },
+    flush: () => {
+      for (const note of [...carrierVoices.keys()]) playNote(note, 0, false);
+      buildBands();
+    },
     dispose: () => {
+      for (const note of [...carrierVoices.keys()]) playNote(note, 0, false);
       for (const node of bandNodes) node.disconnect();
       input.disconnect(); shapeInput.disconnect(); output.disconnect();
     },
@@ -230,10 +261,60 @@ export function createPhysical(context: BaseAudioContext, initial: PhysicalSetti
     exciter.gain.setTargetAtTime(settings.excite / 100 * 0.8, time, 0.01);
   }
   build();
+  // Playable: a note retunes the body to that pitch and excites it
+  // directly — string/plate get a noise burst (pluck/strike, rings
+  // out on release), tube gets breath noise while held. Audio wired
+  // into the input still excites it at whatever pitch is set.
+  const breathVoices = new Map<number, { source: AudioBufferSourceNode; gain: GainNode }>();
+  function noiseSource() {
+    const length = Math.max(1, Math.floor(context.sampleRate * 0.5));
+    const buffer = context.createBuffer(1, length, context.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    return source;
+  }
+  function playNote(note: number, velocity: number, on: boolean) {
+    const breath = breathVoices.get(note);
+    if (!on) {
+      if (!breath) return;
+      breathVoices.delete(note);
+      const time = context.currentTime;
+      breath.gain.gain.cancelScheduledValues(time);
+      breath.gain.gain.setTargetAtTime(0, time, 0.05);
+      breath.source.stop(time + 0.3);
+      return;
+    }
+    if (disposed || settings.bypass) return;
+    update({ ...settings, pitch: Math.max(24, Math.min(84, Math.round(note))) });
+    const level = Math.max(0.05, Math.min(1, velocity));
+    const source = noiseSource();
+    const gain = context.createGain();
+    source.connect(gain).connect(exciter);
+    const time = context.currentTime;
+    if (settings.model === "tube") {
+      if (breath) { source.disconnect(); gain.disconnect(); return; }
+      gain.gain.value = 0;
+      gain.gain.setTargetAtTime(0.35 * level, time, 0.03);
+      source.start();
+      breathVoices.set(note, { source, gain });
+    } else {
+      // Burst length near one period-ish: short pluck/strike.
+      gain.gain.setValueAtTime(0.9 * level, time);
+      gain.gain.exponentialRampToValueAtTime(0.001, time + 0.06);
+      source.start(time);
+      source.stop(time + 0.1);
+    }
+  }
   return {
-    input, output, update,
+    input, output, update, playNote,
     // Panic: fresh delay lines so the ring dies immediately.
-    flush: () => { if (!disposed) build(); },
+    flush: () => {
+      for (const note of [...breathVoices.keys()]) playNote(note, 0, false);
+      if (!disposed) build();
+    },
     dispose: () => {
       disposed = true;
       for (const voice of voices) {

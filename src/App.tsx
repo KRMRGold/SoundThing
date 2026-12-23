@@ -99,7 +99,7 @@ import { reverseSpectralEdits, shiftSpectralEdits, shiftSpectralEditsAfter } fro
 import { extractLayerDifference, maxOverdubs, renderOverdub, type OverdubMode, type OverdubSource } from "./audio/overdub";
 import { allLoopMidiActions, loopMidiActions, midiTriggerKey, recordMidiActions, type LoopMidiAction, type MidiTrigger } from "./audio/loopMidi";
 import { defaultBlankLoop, type BlankLoopSettings } from "./audio/loopRecordingSettings";
-import { auditionRegion, clearCardParameterLocks, clearRouteSendGates, muteMasterSends, readCardLevel, setCardParameterLock, setResonatorNotes, setRouteSendGate, synthNote } from "./audio/cardMixer";
+import { auditionRegion, clearCardParameterLocks, clearRouteSendGates, muteMasterSends, readCardLevel, setCardParameterLock, setResonatorNotes, setRouteSendGate, synthNote, effectNote } from "./audio/cardMixer";
 import { cardColorHex, cardColors, defaultStereoWidth, maxSamplePitch, maxStereoWidth, normalizeColorGroups, type CardColor, type CardMix, type ColorGroups, type KnobBookmarks } from "./audio/cardPresentation";
 import CardHeading, { CardIdentity } from "./components/CardHeading";
 import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, eventLinkKey, eventTriggerLabel, normalizeEventLink, noteLinkTargets, routingEffects, signalOutputs,
@@ -179,6 +179,12 @@ import { beginLiveCapture, endLiveCapture, isLiveInputRunning, killLiveMonitors 
 // Note-graph processors (no audio ports): NoteEcho repeats, Note FX
 // arp/chord/scale transforms.
 const isNoteProcessor = (type: string | undefined) => type === "noteEcho" || type === "noteFx";
+// Effects you can play with notes: Synth/Resonator, plus
+// Cross-synthesis (carrier through the shape) and Physical
+// (retune + excite the body).
+type PlayableEffectKind = "synth" | "resonator" | "crossSynth" | "physical";
+const isPlayableEffect = (type: string | undefined): type is PlayableEffectKind =>
+  type === "synth" || type === "resonator" || type === "crossSynth" || type === "physical";
 // Live Input is a source: wires leave it, nothing wires into it.
 const acceptsAudioInput = (type: string | undefined) =>
   type !== undefined && !isNoteProcessor(type) && type !== "liveInput";
@@ -268,6 +274,7 @@ function changedPlayback(current: PlaybackSettings, next: PlaybackSettings): Par
 export type SynthHeldChange = { note: number; on: boolean; velocity?: number; capture?: boolean };
 export const instrumentRouting = createContext<{ armedId: string | null; receiverId?: string; midiInput: boolean;
   resonatorHeld: ReadonlyMap<string, readonly number[]>; setResonatorHeld: (id: string, notes: number[], captureNotes?: number[]) => void;
+  effectHeld: ReadonlyMap<string, readonly number[]>; setEffectHeldNote: (id: string, note: number, on: boolean) => void;
   captureEvent: (cardId: string, played: { note?: number; pad?: number; velocity?: number }) => void;
   synthHeld: ReadonlyMap<string, readonly number[]>;
   setSynthHeld: (id: string, notes: number[], changed: SynthHeldChange) => void;
@@ -275,7 +282,7 @@ export const instrumentRouting = createContext<{ armedId: string | null; receive
   // reach (Synth/Resonator, through NoteEcho/devices), like keys/MIDI.
   playNoteWire: (sourceId: string, note: number, on: boolean) => void;
   notePlayers: ReadonlySet<string>; toggleNotePlayer: (id: string) => void }>({
-  armedId: null, midiInput: false, resonatorHeld: new Map(), setResonatorHeld: () => {},
+  armedId: null, midiInput: false, resonatorHeld: new Map(), setResonatorHeld: () => {}, effectHeld: new Map(), setEffectHeldNote: () => {},
   synthHeld: new Map(), setSynthHeld: () => {}, playNoteWire: () => {}, captureEvent: () => {},
   notePlayers: new Set(), toggleNotePlayer: () => {},
 });
@@ -873,7 +880,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   const { id, data } = props;
   const { effects, outputs, bpm, signalSources, hasModulators, hasEnvelope, destinations, mapped, pending, noteDestinations, setNoteOutputs,
     setOutputs, setControlSource, mapParameter, unmapParameter, updateMapping, updateModulator, cancelMapping } = useContext(routingControls);
-  const { armedId, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld, notePlayers, toggleNotePlayer } = useContext(instrumentRouting);
+  const { armedId, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld, effectHeld, setEffectHeldNote, notePlayers, toggleNotePlayer } = useContext(instrumentRouting);
   const device = useContext(deviceControls);
   if (data.device) return <DeviceCard id={id} name={data.sourceName} device={data.device}
     ports={{ audioIn: data.device.audioInputs.length > 0, audioOut: data.device.audioOutputs.length > 0,
@@ -1010,11 +1017,15 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     onMode={(mode) => data.onEffectChange(id, (current) => current.type === "granularDelay" ? convertDelayMode(current, mode) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "granularDelay" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "crossSynth") return <CrossSynthCard {...ports} settings={data.effect}
+    armed={armedId === id} heldNotes={effectHeld.get(id) ?? []}
+    onArm={() => data.onArm(id)} onHeldNote={(note, on) => setEffectHeldNote(id, note, on)}
     shapeId={data.controlSourceId}
     shapes={signalSources.filter((source) => source.id !== id && canConnectSignal(outputs, source.id, id))}
     onShape={(sourceId) => setControlSource(id, sourceId)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "crossSynth" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "physical") return <PhysicalCard {...ports} settings={data.effect}
+    armed={armedId === id} heldNotes={effectHeld.get(id) ?? []}
+    onArm={() => data.onArm(id)} onHeldNote={(note, on) => setEffectHeldNote(id, note, on)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "physical" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "bus") return <BusCard {...ports} settings={data.effect}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "bus" ? { ...current, ...changes } : current)} />;
@@ -1622,6 +1633,15 @@ function Canvas() {
     setResonatorNotes(id, notes);
   }, [captureEvent]);
   const [synthHeld, setSynthHeldState] = useState<ReadonlyMap<string, readonly number[]>>(new Map());
+  const [effectHeld, setEffectHeldState] = useState<ReadonlyMap<string, readonly number[]>>(new Map());
+  const setEffectHeldNote = useCallback((id: string, note: number, on: boolean) => {
+    if (on) captureEvent(id, { note, velocity: 0.9 }); else captureEventOff(id, { note });
+    setEffectHeldState((current) => new Map(current).set(id, on
+      ? [...new Set([...(current.get(id) ?? []), note])].slice(-16)
+      : (current.get(id) ?? []).filter((entry) => entry !== note)));
+    if (on) void resumeAudioEngine().then(() => effectNote(id, note, 0.9, true)).catch(() => {});
+    else effectNote(id, note, 0, false);
+  }, [captureEvent, captureEventOff]);
   const setSynthHeld = useCallback((id: string, notes: number[], changed: SynthHeldChange) => {
     if (changed.on && changed.capture !== false) captureEvent(id, { note: changed.note, velocity: changed.velocity ?? 0.9 });
     if (!changed.on) captureEventOff(id, { note: changed.note });
@@ -1630,7 +1650,7 @@ function Canvas() {
     else synthNote(id, changed.note, 0, false);
   }, [captureEvent, captureEventOff]);
   // Sound one note on a Synth/Resonator card; returns its release.
-  const fireEffectNote = useCallback((id: string, kind: "synth" | "resonator", note: number, velocity: number) => {
+  const fireEffectNote = useCallback((id: string, kind: PlayableEffectKind, note: number, velocity: number) => {
     if (kind === "synth") {
       setSynthHeldState((current) => new Map(current).set(id,
         [...new Set([...(current.get(id) ?? []), note])].slice(-16)));
@@ -1639,6 +1659,16 @@ function Canvas() {
         setSynthHeldState((current) => new Map(current).set(id,
           (current.get(id) ?? []).filter((entry) => entry !== note)));
         synthNote(id, note, 0, false);
+      };
+    }
+    if (kind === "crossSynth" || kind === "physical") {
+      setEffectHeldState((current) => new Map(current).set(id,
+        [...new Set([...(current.get(id) ?? []), note])].slice(-16)));
+      void resumeAudioEngine().then(() => effectNote(id, note, velocity, true)).catch(() => {});
+      return () => {
+        setEffectHeldState((current) => new Map(current).set(id,
+          (current.get(id) ?? []).filter((entry) => entry !== note)));
+        effectNote(id, note, 0, false);
       };
     }
     setResonatorHeldState((current) => {
@@ -1681,7 +1711,7 @@ function Canvas() {
   // Walk note wires from a source, carrying echo + FX specs, and
   // collect every Synth/Resonator reached with its chain.
   const effectNoteTargets = useCallback((sourceIds: string[]) => {
-    const targets: { id: string; kind: "synth" | "resonator"; echo?: NoteEchoSpec; fx?: NoteFxSpec[] }[] = [];
+    const targets: { id: string; kind: PlayableEffectKind; echo?: NoteEchoSpec; fx?: NoteFxSpec[] }[] = [];
     const seen = new Set<string>();
     const walk = (id: string, echo: NoteEchoSpec | undefined, fx: NoteFxSpec[], depth: number) => {
       if (depth > 8) return;
@@ -1706,7 +1736,7 @@ function Canvas() {
         for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, echo, nextFx, depth + 1);
         return;
       }
-      if (data.effect?.type === "synth" || data.effect?.type === "resonator")
+      if (isPlayableEffect(data.effect?.type))
         targets.push({ id, kind: data.effect.type, echo, fx: fx.length ? fx : undefined });
       for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, echo, fx, depth + 1);
     };
@@ -1741,7 +1771,7 @@ function Canvas() {
         for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, echo, nextFx, depth + 1);
         return;
       }
-      if (data.effect?.type === "synth" || data.effect?.type === "resonator"
+      if (isPlayableEffect(data.effect?.type)
         || (data.sourceId && (data.instrument || data.rack)))
         targets.push({ id, echo, fx: fx.length ? fx : undefined });
       for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, echo, fx, depth + 1);
@@ -1752,7 +1782,7 @@ function Canvas() {
   const firePlayableNote = useCallback((id: string, note: number, velocity: number) => {
     const target = nodesRef.current.find((node) => node.id === id)?.data;
     if (!target) return undefined;
-    if (target.effect?.type === "synth" || target.effect?.type === "resonator")
+    if (isPlayableEffect(target.effect?.type))
       return fireEffectNote(id, target.effect.type, note, velocity);
     if (!target.sourceId) return undefined;
     if (target.rack)
@@ -2186,10 +2216,10 @@ function Canvas() {
     learningRef.current = null;
     setLearning(null);
   }, []);
-  const selectedReceivers = nodes.filter((node) => node.selected && (node.data.deviceParentId ?? undefined) === openDeviceId && (node.data.instrument || node.data.rack || node.data.effect?.type === "synth" || node.data.effect?.type === "resonator" || isNoteProcessor(node.data.effect?.type) || (node.data.device && node.data.device.noteInputs.length)));
+  const selectedReceivers = nodes.filter((node) => node.selected && (node.data.deviceParentId ?? undefined) === openDeviceId && (node.data.instrument || node.data.rack || isPlayableEffect(node.data.effect?.type) || isNoteProcessor(node.data.effect?.type) || (node.data.device && node.data.device.noteInputs.length)));
   const scopeCard = nodes.find((node) => node.selected && (node.data.deviceParentId ?? undefined) === openDeviceId && (node.data.sourceId || node.data.effect));
   const armed = nodes.find((node) => node.id === armedId
-    && (node.data.instrument || node.data.rack || isNoteProcessor(node.data.effect?.type)
+    && (node.data.instrument || node.data.rack || isNoteProcessor(node.data.effect?.type) || isPlayableEffect(node.data.effect?.type)
       || (node.data.device && node.data.device.noteInputs.length > 0)));
   const receiver = armed ?? (selectedReceivers.length === 1 ? selectedReceivers[0] : undefined);
   const receiverId = receiver?.id;
@@ -2295,14 +2325,14 @@ function Canvas() {
   }, [setOutputs]);
   const noteDestinations = useMemo(() => cardContents.flatMap(({ id, data }) =>
     (data.deviceParentId ?? undefined) === openDeviceId
-      && (((data.instrument || data.rack) && data.sourceId) || isNoteProcessor(data.effect?.type) || data.effect?.type === "synth" || data.effect?.type === "resonator"
+      && (((data.instrument || data.rack) && data.sourceId) || isNoteProcessor(data.effect?.type) || isPlayableEffect(data.effect?.type)
         || (data.device && data.device.noteInputs.length > 0))
       ? [{ id, name: data.sourceName }] : []), [cardContents, openDeviceId]);
   const validNoteLink = useCallback((sourceId: string, targetId: string) => {
     if (sourceId === targetId) return false;
     const cards = nodesRef.current;
     const playable = (id: string) => cards.some((node) => node.id === id
-      && (((node.data.instrument || node.data.rack) && node.data.sourceId) || isNoteProcessor(node.data.effect?.type) || node.data.effect?.type === "synth" || node.data.effect?.type === "resonator"));
+      && (((node.data.instrument || node.data.rack) && node.data.sourceId) || isNoteProcessor(node.data.effect?.type) || isPlayableEffect(node.data.effect?.type)));
     if (!playable(sourceId) || !playable(targetId)) return false;
     return !(cards.find((node) => node.id === sourceId)?.data.noteOutputIds ?? []).includes(targetId);
   }, []);
@@ -2312,7 +2342,7 @@ function Canvas() {
     const source = cards.find((node) => node.id === sourceId);
     if (!source) return;
     const playable = (id: string) => cards.some((node) => node.id === id
-      && (((node.data.instrument || node.data.rack) && node.data.sourceId) || isNoteProcessor(node.data.effect?.type) || node.data.effect?.type === "synth" || node.data.effect?.type === "resonator"));
+      && (((node.data.instrument || node.data.rack) && node.data.sourceId) || isNoteProcessor(node.data.effect?.type) || isPlayableEffect(node.data.effect?.type)));
     const expandTarget = (id: string): string[] => {
       const node = cards.find((entry) => entry.id === id);
       return node?.data.device ? node.data.device.noteInputs : [id];
@@ -3105,7 +3135,7 @@ function Canvas() {
             return;
           }
           const fire = (atNote: number, velocity: number) => {
-            if (target.effect?.type === "synth" || target.effect?.type === "resonator")
+            if (isPlayableEffect(target.effect?.type))
               return fireEffectNote(id, target.effect.type, atNote, velocity * 0.9);
             if (!target.sourceId) return undefined;
             if (target.rack)
@@ -3124,7 +3154,7 @@ function Canvas() {
               try { bank.dispose(); } catch { /* Bank may already be disposed. */ }
             };
           };
-          if (target.effect?.type === "synth" || target.effect?.type === "resonator"
+          if (isPlayableEffect(target.effect?.type)
             || (target.sourceId && (target.instrument || target.rack)))
             releases.push(...scheduleNoteChain(echo, fx.length ? fx : undefined, note, velocity, fire));
           for (const targetId of target.noteOutputIds ?? []) walk(targetId, echo, fx, depth + 1);
@@ -3556,7 +3586,7 @@ function Canvas() {
         .filter((release): release is () => void => Boolean(release));
       return releases.length ? () => { for (const release of releases) release(); } : undefined;
     }
-    if (row?.note !== undefined && (target?.data.effect?.type === "synth" || target?.data.effect?.type === "resonator")) {
+    if (row?.note !== undefined && (isPlayableEffect(target?.data.effect?.type))) {
       const note = row.note;
       if (target.data.effect.type === "synth") {
         setSynthHeldState((current) => new Map(current).set(cardId,
@@ -3566,6 +3596,16 @@ function Canvas() {
           setSynthHeldState((current) => new Map(current).set(cardId,
             (current.get(cardId) ?? []).filter((entry) => entry !== note)));
           synthNote(cardId, note, 0, false);
+        };
+      }
+      if (target.data.effect.type === "crossSynth" || target.data.effect.type === "physical") {
+        setEffectHeldState((current) => new Map(current).set(cardId,
+          [...new Set([...(current.get(cardId) ?? []), note])].slice(-16)));
+        void resumeAudioEngine().then(() => effectNote(cardId, note, 0.9 * velocity, true)).catch(() => {});
+        return () => {
+          setEffectHeldState((current) => new Map(current).set(cardId,
+            (current.get(cardId) ?? []).filter((entry) => entry !== note)));
+          effectNote(cardId, note, 0, false);
         };
       }
       setResonatorHeldState((current) => {
@@ -4855,7 +4895,7 @@ function Canvas() {
         midiEffectCleanups.current.delete(key);
       }
     }
-    const primaryIsEffect = primaryNode?.data.effect?.type === "synth" || primaryNode?.data.effect?.type === "resonator";
+    const primaryIsEffect = isPlayableEffect(primaryNode?.data.effect?.type);
     if (primaryIsEffect) return;
     const sequencerNode = nodesRef.current.find((node) => starts.includes(node.id) && node.data.sequencer);
     if (!sequencerNode?.data.sequencer) { onMidiNote(note); return; }
@@ -4913,12 +4953,12 @@ function Canvas() {
   }, [armedId, receiverId, nodes, captureEvent, captureEventOff, effectNoteTargets, fireEffectNote, scheduleNoteChain]);
   const midiAvailable = Boolean(midi.input);
   const activeArmedId = armed?.id ?? (nodes.some((node) => node.id === armedId
-    && (node.data.sequencer || node.data.effect?.type === "resonator" || node.data.effect?.type === "synth"
+    && (node.data.sequencer || isPlayableEffect(node.data.effect?.type)
       || isNoteProcessor(node.data.effect?.type))) ? armedId : null);
   const instrumentRoutingValue = useMemo(() => ({ armedId: activeArmedId, receiverId, midiInput: midiAvailable,
-    resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld, playNoteWire, captureEvent,
+    resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld, effectHeld, setEffectHeldNote, playNoteWire, captureEvent,
     notePlayers, toggleNotePlayer }),
-    [activeArmedId, receiverId, midiAvailable, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld, playNoteWire, captureEvent, notePlayers, toggleNotePlayer]);
+    [activeArmedId, receiverId, midiAvailable, resonatorHeld, setResonatorHeld, synthHeld, setSynthHeld, effectHeld, setEffectHeldNote, playNoteWire, captureEvent, notePlayers, toggleNotePlayer]);
   useEffect(() => {
     if (!midiAvailable || capturing) {
       cancelMidiLearning();
@@ -7734,7 +7774,7 @@ function Canvas() {
     const patch = all.filter((node) => patchIds.has(node.id));
     const byId = new Map(all.map((node) => [node.id, node]));
     const playable = (node: SoundThingNode) => Boolean(node.data.sourceId || node.data.rack
-      || node.data.effect?.type === "synth" || node.data.effect?.type === "resonator"
+      || isPlayableEffect(node.data.effect?.type)
       || isNoteProcessor(node.data.effect?.type) || node.data.device?.noteInputs.length);
     const audioIncoming = new Set(patch.flatMap((node) => (node.data.outputEffectIds ?? [])
       .filter((id) => patchIds.has(id))));
@@ -8366,7 +8406,7 @@ function Canvas() {
                 initialHeight: node.data.device ? 300 : node.data.pattern || node.data.sequencer ? 220
                   : node.data.rack ? 1070
                   : node.data.effect?.type === "synth" ? 700
-                  : node.data.effect?.type === "limiter" || node.data.effect?.type === "eq" || node.data.effect?.type === "resonator" || node.data.effect?.type === "tape" ? 620
+                  : node.data.effect?.type === "limiter" || node.data.effect?.type === "eq" || node.data.effect?.type === "resonator" || node.data.effect?.type === "tape" || node.data.effect?.type === "crossSynth" || node.data.effect?.type === "physical" ? 620
                   : node.data.sourceId ? 810 : 460,
                 draggable: canvasInteractive && !lockedCards.has(node.id),
                 selectable: canvasInteractive,

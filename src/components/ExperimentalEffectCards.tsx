@@ -234,7 +234,33 @@ import { crossBandCounts, defaultCrossSynth, defaultPhysical, physicalModels,
   type CrossSynthSettings, type PhysicalSettings } from "../audio/crossPhysical";
 import { noteNamesForPitch } from "../audio/vocoder";
 
-export function CrossSynthCard({ settings, onChange, shapeId, shapes, onShape, ...ports }: EffectCardPorts & {
+// Playable effect keys (Cross-synthesis carrier / Physical body),
+// same C3..C5 strip as Synth/Resonator.
+const playableKeys = Array.from({ length: 25 }, (_, index) => 48 + index);
+const sharpKey = (note: number) => [1, 3, 6, 8, 10].includes(note % 12);
+export type PlayableEffectProps = {
+  armed?: boolean;
+  heldNotes?: readonly number[];
+  onArm?: () => void;
+  onHeldNote?: (note: number, on: boolean) => void;
+};
+function PlayableKeys({ label, armed, heldNotes = [], onArm, onHeldNote }: PlayableEffectProps & { label: string }) {
+  return <>
+    {onArm && <button type="button" className="card-action arm-button" aria-pressed={Boolean(armed)}
+      title={`Arm MIDI / keys for this ${label}`} onClick={onArm}>Arm</button>}
+    <div className="instrument-keys resonator-keys nodrag nopan nowheel" role="group" aria-label={`${label} keyboard`}>
+      {playableKeys.map((note) => <button key={note} type="button"
+        aria-label={`${label} ${noteNamesForPitch(note)}`} aria-pressed={heldNotes.includes(note)}
+        data-sharp={sharpKey(note) || undefined} data-held={heldNotes.includes(note) || undefined}
+        onPointerDown={(event) => { event.preventDefault(); onHeldNote?.(note, true); }}
+        onPointerUp={() => onHeldNote?.(note, false)} onPointerLeave={() => onHeldNote?.(note, false)}>
+        <span>{note % 12 === 0 ? noteNamesForPitch(note) : ""}</span>
+      </button>)}
+    </div>
+  </>;
+}
+
+export function CrossSynthCard({ settings, onChange, shapeId, shapes, onShape, armed, heldNotes, onArm, onHeldNote, ...ports }: EffectCardPorts & PlayableEffectProps & {
   settings: CrossSynthSettings;
   onChange: (changes: Partial<CrossSynthSettings>) => void;
   shapeId?: string;
@@ -261,9 +287,10 @@ export function CrossSynthCard({ settings, onChange, shapeId, shapes, onShape, .
       <output aria-label="Cross-synthesis state">
         {settings.bypass ? "bypassed" : shapeId
           ? `${settings.bands} bands · wearing the shape sound`
-          : "wire a shape sound into the side port"}
+          : "wire a shape sound into the side port, then play the keys"}
       </output>
     </div>
+    <PlayableKeys label="Cross-synthesis" armed={armed} heldNotes={heldNotes} onArm={onArm} onHeldNote={onHeldNote} />
     <EffectKnobs>
       <CardKnob label="Amount" modulationParameter="crossAmount" resetValue={defaultCrossSynth.amount}
         min={0} max={100} step={1} value={settings.amount} display={`${Math.round(settings.amount)}%`}
@@ -283,7 +310,7 @@ export function CrossSynthCard({ settings, onChange, shapeId, shapes, onShape, .
 }
 
 const physicalLabels = { string: "String", plate: "Plate", tube: "Tube" } as const;
-export function PhysicalCard({ settings, onChange, ...ports }: EffectCardPorts & {
+export function PhysicalCard({ settings, onChange, armed, heldNotes, onArm, onHeldNote, ...ports }: EffectCardPorts & PlayableEffectProps & {
   settings: PhysicalSettings;
   onChange: (changes: Partial<PhysicalSettings>) => void;
 }) {
@@ -296,9 +323,10 @@ export function PhysicalCard({ settings, onChange, ...ports }: EffectCardPorts &
         options={physicalModels.map((model) => ({ value: model, label: physicalLabels[model] }))} />
       <output aria-label="Physical modeling state">
         {settings.bypass ? "bypassed"
-          : `${physicalLabels[settings.model]} · ${noteNamesForPitch(settings.pitch)} · rings ${settings.decay}s`}
+          : `${physicalLabels[settings.model]} · ${noteNamesForPitch(settings.pitch)} · rings ${settings.decay}s · play the keys`}
       </output>
     </div>
+    <PlayableKeys label="Physical modeling" armed={armed} heldNotes={heldNotes} onArm={onArm} onHeldNote={onHeldNote} />
     <EffectKnobs>
       <CardKnob label="Pitch" modulationParameter="physicalPitch" resetValue={defaultPhysical.pitch}
         min={24} max={84} step={1} value={settings.pitch} display={noteNamesForPitch(settings.pitch)}

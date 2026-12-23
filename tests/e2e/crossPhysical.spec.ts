@@ -39,7 +39,7 @@ test("cross-synthesis: input wears the shape sound's spectrum", async ({ page })
   await expect(cross).toBeVisible();
   await expect(cross.getByLabel("Shape input for Cross-synthesis 1")).toBeVisible();
   await expect(cross.getByLabel("Cross-synthesis state"))
-    .toHaveText("wire a shape sound into the side port");
+    .toHaveText("wire a shape sound into the side port, then play the keys");
   // Bands segmented: active highlighted.
   await expect(cross.getByRole("button", { name: "12", exact: true }))
     .toHaveAttribute("aria-pressed", "true");
@@ -75,7 +75,7 @@ test("physical modeling: input excites a ringing body", async ({ page }) => {
   const physical = page.locator(".physical-card");
   await expect(physical).toBeVisible();
   await expect(physical.getByLabel("Physical modeling state"))
-    .toHaveText("String · A2 · rings 2.5s");
+    .toHaveText("String · A2 · rings 2.5s · play the keys");
   await expect(physical.getByRole("button", { name: "String", exact: true }))
     .toHaveAttribute("aria-pressed", "true");
   // Plate mode segmented switches and highlights.
@@ -83,7 +83,7 @@ test("physical modeling: input excites a ringing body", async ({ page }) => {
   await expect(physical.getByRole("button", { name: "Plate", exact: true }))
     .toHaveAttribute("aria-pressed", "true");
   await expect(physical.getByLabel("Physical modeling state"))
-    .toHaveText("Plate · A2 · rings 2.5s");
+    .toHaveText("Plate · A2 · rings 2.5s · play the keys");
   await physical.getByRole("button", { name: "String", exact: true }).click();
 
   await routeTo(page, hit, "Physical modeling 1");
@@ -98,5 +98,48 @@ test("physical modeling: input excites a ringing body", async ({ page }) => {
   // Panic kills the ring.
   await page.getByRole("button", { name: "Panic", exact: true }).click();
   await page.waitForTimeout(700);
+  expect(await rms()).toBeLessThan(0.003);
+});
+
+test("playable: Physical keys ring, Cross keys wear a sampler shape", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/");
+  await readyCanvas(page);
+  const rms = () => page.evaluate(() => window.__soundthingTest!.rms());
+  // Physical: no audio input at all — keys retune + excite the body.
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Physical");
+  const physical = page.locator(".physical-card");
+  await expect(physical.getByLabel("Note input for Physical modeling 1")).toBeVisible();
+  await expect(physical.getByRole("button", { name: "Arm", exact: true })).toBeVisible();
+  const physKey = physical.getByRole("button", { name: "Physical modeling C3", exact: true });
+  await physKey.dispatchEvent("pointerdown");
+  await expect(physKey).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(rms, { timeout: 15_000 }).toBeGreaterThan(0.005);
+  await physKey.dispatchEvent("pointerup");
+  await page.getByRole("button", { name: "Panic", exact: true }).click();
+  await page.waitForTimeout(600);
+  expect(await rms()).toBeLessThan(0.003);
+
+  // Cross-synthesis: sampler loop as shape, keys play the carrier.
+  await dropAudio(page, { name: "shape.wav", mimeType: "audio/wav", buffer: Buffer.from(shape) });
+  const shapeCard = page.getByRole("article", { name: "shape.wav", exact: true });
+  await shapeCard.getByRole("combobox", { name: "Mode", exact: true }).selectOption("loop");
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("CrossSynth");
+  const cross = page.locator(".crossSynth-card");
+  await expect(cross.getByLabel("Note input for Cross-synthesis 1")).toBeVisible();
+  await cross.getByLabel("Cross-synthesis shape source").selectOption({ label: "shape.wav" });
+  await unmaster(shapeCard);
+  await shapeCard.getByRole("button", { name: "Play", exact: true }).click();
+  await page.waitForTimeout(600);
+  expect(await rms()).toBeLessThan(0.003);
+  const crossKey = cross.getByRole("button", { name: "Cross-synthesis C4", exact: true });
+  await crossKey.dispatchEvent("pointerdown");
+  await expect(crossKey).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(rms, { timeout: 15_000 }).toBeGreaterThan(0.005);
+  await page.getByRole("button", { name: /fit view/i }).click();
+  await page.screenshot({ path: "../../your_files/soundthing-playable-cross-physical.png" });
+  await crossKey.dispatchEvent("pointerup");
+  await expect(crossKey).toHaveAttribute("aria-pressed", "false");
+  await page.waitForTimeout(800);
   expect(await rms()).toBeLessThan(0.003);
 });
