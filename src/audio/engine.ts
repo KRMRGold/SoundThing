@@ -59,6 +59,13 @@ export function masterBeatPhase(): { beat: number; bpm: number; anchored: boolea
   const anchor = tempoClock.anchor(context.currentTime);
   return { beat: tempoClock.beatAt(context.currentTime), bpm: tempoClock.bpm, anchored: anchor.time <= context.currentTime };
 }
+/** Audio-context time of a master-clock beat (paired capture slices
+ * the mix history by beats). Exact while BPM held over the window. */
+export function masterTimeAtBeat(beat: number): number {
+  const context = Tone.getContext().rawContext as AudioContext;
+  tempoClock.anchor(context.currentTime);
+  return tempoClock.timeAt(beat);
+}
 export function msUntilQuantizedLaunch(quantize: Quantize): number {
   const context = Tone.getContext().rawContext as AudioContext;
   const launch = tempoClock.launch(context.currentTime + 0.02, quantize);

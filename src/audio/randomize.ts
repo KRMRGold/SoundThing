@@ -55,7 +55,9 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
         tone: Math.round(logRange(rng, 800, 16_000) / 100) * 100,
         output: int(rng, -18, -2), mix: int(rng, 40, 100) };
     case "compressor":
-      return { ...settings, ...base, threshold: int(rng, -42, -12),
+      return { ...settings, ...base, mode: pick(rng, ["standard", "ott", "ott"] as const),
+        ottDepth: int(rng, 40, 100), ottTime: int(rng, 40, 250),
+        threshold: int(rng, -42, -12),
         ratio: round(range(rng, 1.5, 10), 1), attack: int(rng, 1, 80),
         release: int(rng, 60, 600), makeup: int(rng, 0, 12) };
     case "limiter":

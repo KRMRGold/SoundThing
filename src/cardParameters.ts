@@ -147,7 +147,7 @@ export function currentParameterPosition(data: SoundThingData, parameter: MacroP
       cutoff: "cutoff", resonance: "resonance", filterGain: "gainDb", feedback: "feedback",
       dry: "dry", preDelay: "preDelayMs", amount: "amount", release: "releaseMs", drive: "drive",
       tone: "tone", threshold: "threshold", ratio: "ratio", dynamicsAttack: "attack",
-      dynamicsRelease: "release", makeup: "makeup", ceiling: "ceiling",
+      dynamicsRelease: "release", makeup: "makeup", ceiling: "ceiling", ottDepth: "ottDepth", ottTime: "ottTime",
       resonatorDecay: "decay", resonatorDamping: "damping", resonatorBrightness: "brightness",
       tapeSpeed: "speed", tapeGlide: "glide", tapeWow: "wow", tapeWarmth: "warmth",
       synthAttack: "attack", synthDecay: "decay", synthSustain: "sustain", synthRelease: "release",

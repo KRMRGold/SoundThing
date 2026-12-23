@@ -49,7 +49,8 @@ export class MixHistory {
       channels[0].set(left.subarray(skip), offset);
       channels[1].set(right.subarray(skip), offset);
     }
-    return { channels, rate };
+    // Context-time bounds so paired capture can slice a beat window.
+    return { channels, rate, startTime: start / rate, endTime: end / rate };
   }
 }
 

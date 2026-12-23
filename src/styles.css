@@ -516,6 +516,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 /* Moments: Recent audio / Recent actions tabs beside Record (Alex). */
 .moments-panel { flex: none; background: var(--design-panel); color: var(--design-text); border-top: 1px solid var(--design-border); max-height: 42vh; overflow: auto; }
 .moments-tabs { display: flex; gap: 4px; padding: 6px 14px 0; }
+.moments-paired { display: flex; align-items: center; gap: 4px; padding: 6px 14px 0; }
 .moments-panel .mix-history { border-top: none; max-height: none; overflow: visible; }
 .toolbar-button.is-active { background: var(--design-accent, #c99a75); color: var(--design-canvas, #211710); font-weight: 700; }
 .mix-history header { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; }

@@ -11,6 +11,7 @@
 import type { EffectSettings } from "./routing";
 import { delaySeconds } from "./routing";
 import { defaultDraw, drawBandFrequencies, drawBandGains } from "./creativeFilterSettings";
+import { createCompressor } from "./dynamics";
 
 export type OfflineCard = {
   id: string;
@@ -193,14 +194,13 @@ function effectChain(context: OfflineAudioContext, settings: EffectSettings, bpm
       break;
     }
     case "compressor": case "limiter": {
-      const comp = context.createDynamicsCompressor();
       if (settings.type === "compressor") {
-        comp.threshold.value = settings.threshold; comp.ratio.value = settings.ratio;
-        comp.attack.value = settings.attack / 1000; comp.release.value = settings.release / 1000;
-        const makeup = context.createGain();
-        makeup.gain.value = 10 ** (settings.makeup / 20);
-        input.connect(comp).connect(makeup).connect(output);
+        // Same graph as live, so Standard and OTT render identically.
+        const comp = createCompressor(context);
+        comp.update(settings, (param, value) => { param.value = value; });
+        input.connect(comp.input); comp.output.connect(output);
       } else {
+        const comp = context.createDynamicsCompressor();
         comp.threshold.value = settings.ceiling; comp.ratio.value = 20;
         comp.attack.value = 0.001; comp.release.value = settings.release / 1000;
         input.connect(comp).connect(output);

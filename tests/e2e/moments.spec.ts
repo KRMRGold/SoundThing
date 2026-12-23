@@ -50,3 +50,37 @@ test("Moments sits beside Record with Recent audio/actions tabs", async ({ page 
     .getByRole("button", { name: "Recent actions", exact: true }))
     .toHaveAttribute("aria-pressed", "true");
 });
+
+test("Paired capture: Sound + pattern grabs audio and played notes together", async ({ page }) => {
+  const { makeToneWav } = await import("../fixtures/audio");
+  const { dropAudio, readyCanvas } = await import("../fixtures/canvasActions");
+  test.setTimeout(60_000);
+  await page.goto("/");
+  await readyCanvas(page);
+  await dropAudio(page, {
+    name: "paired-keys.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 2 }] })),
+  });
+  const keys = page.getByRole("article", { name: "paired-keys.wav", exact: true });
+  await expect(keys).toBeVisible();
+  // Play the instrument: audio goes to the mix, notes to Recent actions.
+  await keys.getByRole("button", { name: "Play C4", exact: true }).click();
+  await page.waitForTimeout(300);
+  await keys.getByRole("button", { name: "Play E4", exact: true }).click();
+  await page.waitForTimeout(300);
+
+  await page.getByRole("button", { name: "↺ Moments" }).click();
+  const panel = page.getByRole("region", { name: "Moments" });
+  await panel.getByRole("group", { name: "Paired audio and MIDI capture" })
+    .getByRole("button", { name: "2 bars", exact: true }).click();
+
+  // Both halves land side by side and Moments closes.
+  await expect(page.getByRole("article", { name: "Paired take 2 bars", exact: true })).toBeVisible();
+  const pattern = page.getByRole("article", { name: "Sequencer Captured pattern" });
+  await expect(pattern).toBeVisible();
+  await expect(pattern).toContainText("paired-keys.wav");
+  await expect(panel).toHaveCount(0);
+  if (process.env.SOUNDTING_SCREENSHOT) {
+    await page.screenshot({ path: process.env.SOUNDTING_SCREENSHOT });
+  }
+});

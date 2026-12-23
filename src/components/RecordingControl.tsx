@@ -8,7 +8,7 @@ type Input = "master" | "mic" | "share";
 
 export default function RecordingControl({ disabled, onRecorded, onError }: {
   disabled: boolean;
-  onRecorded: (take: File) => Promise<boolean>;
+  onRecorded: (take: File, paired?: boolean) => Promise<boolean>;
   onError: (message: string) => void;
 }) {
   const [input, setInput] = useState<Input>("master");
@@ -31,7 +31,7 @@ export default function RecordingControl({ disabled, onRecorded, onError }: {
 
   async function store(take: File) {
     setPhase("finishing");
-    const saved = await onRecorded(take);
+    const saved = await onRecorded(take, true);
     if (mounted.current) {
       setRetry(saved ? null : take);
       setPhase("idle");

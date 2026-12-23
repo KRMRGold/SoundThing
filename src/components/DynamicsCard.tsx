@@ -1,10 +1,11 @@
-import { compressorControls, defaultCompressor, defaultDistortion, defaultLimiter, distortionControls, dynamicsControls, limiterControls, saturateFlavors, type DynamicsSettings } from "../audio/dynamics";
+import { compressorControls, defaultCompressor, defaultDistortion, defaultLimiter, defaultOttDepth, defaultOttTime, distortionControls, dynamicsControls, limiterControls, ottControls, saturateFlavors, type DynamicsSettings } from "../audio/dynamics";
 import CardKnob from "./CardKnob";
 import type { ParameterId } from "../audio/modulation";
 
 const parameterIds: Partial<Record<keyof typeof dynamicsControls, ParameterId>> = {
   drive: "drive", tone: "tone", mix: "mix", threshold: "threshold", ratio: "ratio",
   attack: "dynamicsAttack", release: "dynamicsRelease", makeup: "makeup", ceiling: "ceiling",
+  ottDepth: "ottDepth", ottTime: "ottTime",
 };
 import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import LimiterVisual from "./LimiterVisual";
@@ -31,13 +32,21 @@ export default function DynamicsCard({ settings, onChange, onDriveMode, ...ports
         onChange={flavor => onChange({ ...settings, flavor })}
         options={saturateFlavors.map(flavor => ({ value: flavor, label: flavor[0].toUpperCase() + flavor.slice(1) }))} />}
     </div>}
+    {settings.type === "compressor" && <div className="resonator-top nodrag nopan nowheel">
+      <ModeSegmented label="Compressor mode" value={settings.mode ?? "standard"}
+        onChange={mode => onChange({ ...settings, mode })}
+        options={[{ value: "standard", label: "Standard" }, { value: "ott", label: "OTT" }]} />
+    </div>}
     {settings.type === "limiter" && <LimiterVisual cardId={ports.id} ceiling={settings.ceiling} bypass={settings.bypass} />}
     <EffectKnobs>
       {settings.type === "distortion"
         ? distortionControls.map(key => knob(key, settings[key], defaultDistortion[key]))
         : settings.type === "limiter"
           ? limiterControls.map(key => knob(key, settings[key], defaultLimiter[key]))
-          : compressorControls.map(key => knob(key, settings[key], defaultCompressor[key]))}
+          : settings.mode === "ott"
+            ? ottControls.map(key => knob(key, settings[key] ?? (key === "ottDepth" ? defaultOttDepth : key === "ottTime" ? defaultOttTime : defaultCompressor.makeup),
+                key === "ottDepth" ? defaultOttDepth : key === "ottTime" ? defaultOttTime : defaultCompressor.makeup))
+            : compressorControls.map(key => knob(key, settings[key], defaultCompressor[key]))}
       <EffectGainKnob />
     </EffectKnobs>
   </EffectCard>;

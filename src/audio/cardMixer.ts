@@ -87,6 +87,7 @@ class EffectChannel implements MixerOutput {
   private processor: BiquadFilterNode | DelayNode | ConvolverNode | GainNode | DynamicsCompressorNode;
   private readonly distortion?: ReturnType<typeof createDistortion>;
   private readonly compressor?: ReturnType<typeof createCompressor>;
+  private compressorOttLive?: { depth: number; time: number };
   private readonly limiter?: ReturnType<typeof createLimiter>;
   private readonly eq?: ReturnType<typeof createEq>;
   private readonly resonator?: ReturnType<typeof createResonator>;
@@ -528,13 +529,23 @@ class EffectChannel implements MixerOutput {
         ceiling: this.context.sampleRate / 2, enabled: !settings.bypass };
     }
     if (settings.type === "compressor" && this.compressor) {
-      const node = this.compressor.input;
+      const node = this.compressor.node;
+      if (id === "ottDepth" || id === "ottTime") {
+        const depth = settings.ottDepth ?? 100, time = settings.ottTime ?? 100;
+        return { base: id === "ottDepth" ? depth : time, outputs: [], enabled: !settings.bypass && settings.mode === "ott",
+          apply: (value) => {
+            this.compressorOttLive = { ...(this.compressorOttLive ?? { depth, time }),
+              ...(id === "ottDepth" ? { depth: value } : { time: value }) };
+            this.compressor?.setOtt(this.compressorOttLive.depth, this.compressorOttLive.time);
+          } };
+      }
       if (id === "threshold") return { ...bindParameter(settings.threshold, node.threshold), enabled: !settings.bypass };
       if (id === "ratio") return { ...bindParameter(settings.ratio, node.ratio), enabled: !settings.bypass };
       if (id === "dynamicsAttack") return { ...bindParameter(settings.attack, node.attack, 0.001), enabled: !settings.bypass };
       if (id === "dynamicsRelease") return { ...bindParameter(settings.release, node.release, 0.001), enabled: !settings.bypass };
       if (id === "makeup") {
-        const nativeMakeup = -settings.threshold * (1 - 1 / settings.ratio) * 0.6;
+        const nativeMakeup = settings.mode === "ott" ? 0
+          : -settings.threshold * (1 - 1 / settings.ratio) * 0.6;
         return { base: settings.makeup, gain: true, enabled: !settings.bypass,
           outputs: [{ param: this.compressor.output.gain, factor: 10 ** ((settings.makeup - nativeMakeup) / 20) }] };
       }

@@ -123,9 +123,14 @@ export type CapturedPattern = {
  * without destroying them. Steps stay editable like any painted row.
  */
 export function actionsToSequencer(all: readonly RecentAction[], nowBeat: number, bars: number): CapturedPattern {
-  const length = bars * 16;
   const end = (Math.floor(nowBeat / 4) + 1) * 4;
-  const start = end - bars * 4;
+  return actionsToSequencerWindow(all, end - bars * 4, end);
+}
+
+/** Same capture over an explicit beat window — paired audio+MIDI
+ * capture uses it so the pattern covers exactly the audio slice. */
+export function actionsToSequencerWindow(all: readonly RecentAction[], start: number, end: number): CapturedPattern {
+  const length = Math.max(1, Math.round((end - start) * 4));
   const inside = all.filter((event) => (event.kind === "note" || event.kind === "pad")
     && event.cardId && event.beat >= start && event.beat < end);
   const rows = new Map<string, SequencerRow>();

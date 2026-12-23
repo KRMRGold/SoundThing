@@ -81,6 +81,8 @@ export const parameterRegistry = {
   dynamicsAttack: { label: "Attack", min: 0, max: 200, scale: "linear", unit: "ms", targets: ["compressor"] },
   dynamicsRelease: { label: "Release", min: 10, max: 1_000, scale: "linear", unit: "ms", targets: ["compressor", "limiter"] },
   makeup: { label: "Makeup gain", min: 0, max: 24, scale: "linear", unit: "dB", targets: ["compressor"] },
+  ottDepth: { label: "OTT Depth", min: 0, max: 100, scale: "linear", unit: "%", targets: ["compressor"] },
+  ottTime: { label: "OTT Time", min: 10, max: 400, scale: "log", unit: "%", targets: ["compressor"] },
   ceiling: { label: "Ceiling", min: -12, max: 0, scale: "linear", unit: "dB", targets: ["limiter"] },
   eqBand1Frequency: { label: "Band 1 frequency", min: 20, max: 20_000, scale: "log", unit: "Hz", targets: ["eq"] },
   eqBand1Gain: { label: "Band 1 gain", min: -18, max: 18, scale: "linear", unit: "dB", targets: ["eq"] },

@@ -57,6 +57,7 @@ import {
   getSoundThingPlayhead,
   getSoundThingPlayheads,
   masterBeatPhase,
+  masterTimeAtBeat,
   msUntilQuantizedLaunch,
   setLoopBend,
   hasAudioInUse,
@@ -205,8 +206,9 @@ import MasterMeter from "./components/MasterMeter";
 import WireEdge, { wireActions } from "./components/WireEdge";
 import MixHistoryPanel, { captureMix } from "./components/MixHistoryPanel";
 import { mixHistory } from "./audio/mixHistory";
+import { pairedAudioSilent, pairedWindow, slicePairedAudio } from "./audio/pairedCapture";
 import EventHistoryPanel from "./components/EventHistoryPanel";
-import { actionsToSequencer, clearRecentActions, deleteRecentAction, finishRecentAction, recentActions,
+import { actionsToSequencer, actionsToSequencerWindow, clearRecentActions, deleteRecentAction, finishRecentAction, recentActions,
   recentActionsWindow, recordRecentAction, shiftRecentAction } from "./audio/recentActions";
 import { convertDelayMode, degradeToCrush, degradeToNoise, delayToMultitap, driveToClip, driveToFold,
   multitapToDelay, slicerToShuffle, slicerToStutter } from "./audio/effectConsolidation";
@@ -7210,6 +7212,64 @@ function Canvas() {
     setMessage(`Captured ${captured.eventCount} played ${captured.eventCount === 1 ? "event" : "events"} into a Sequencer — press Play on it, paint steps to edit.`);
   }, [makeNode, placeCard, editNodes, revealCard]);
 
+  // Paired audio + MIDI capture (Alex): the last bars as BOTH a sound
+  // card (the mix, trimmed to exactly that window, looping at master
+  // BPM) and a Captured pattern (the notes/pads played in the same
+  // window), side by side. Either half alone still lands: silent mix
+  // with notes makes just the pattern, audio with no notes just the
+  // sound card — a normal recording needs no MIDI to be useful.
+  const capturePairedMoment = useCallback(async (bars: number) => {
+    if (operationInProgress.current) return;
+    const { beat, bpm } = masterBeatPhase();
+    const { startBeat, endBeat } = pairedWindow(beat, bars);
+    const captured = actionsToSequencerWindow(recentActions(), startBeat, endBeat);
+    const snap = mixHistory.snapshot();
+    const channels = snap ? slicePairedAudio(snap.channels, snap.rate, snap.startTime,
+      masterTimeAtBeat(startBeat), masterTimeAtBeat(endBeat)) : undefined;
+    const hasAudio = !!channels && !pairedAudioSilent(channels);
+    if (!hasAudio && !captured.settings.rows.length) {
+      setMessage(`Nothing sounding or played in the last ${bars} ${bars === 1 ? "bar" : "bars"} yet.`);
+      return;
+    }
+    if (!beginOperation("Capturing paired moment…")) return;
+    try {
+      const names = new Set(nodesRef.current.map((node) => node.data.sourceName));
+      const unique = (base: string) => {
+        let name = base; let index = 2;
+        while (names.has(name)) name = `${base} ${index++}`;
+        names.add(name); return name;
+      };
+      const position = placeCard();
+      const added: SoundThingNode[] = [];
+      if (hasAudio) {
+        const name = unique(`Paired take ${bars} ${bars === 1 ? "bar" : "bars"}`);
+        const audio = await manageAudio(encodeWave(channels, snap!.rate, true), `${name}.wav`);
+        if (audio) added.push(makeNode({ id: crypto.randomUUID(), ...wholeAudio(audio),
+          ...normalizePlaybackSettings({ loop: true, volumeDb: 0 }, audio.duration),
+          tempo: { originalBpm: bpm, sync: "off" as const, quantize: "none" as const },
+          sourceName: name, position }));
+      }
+      if (captured.settings.rows.length) {
+        added.push(makeNode({ id: crypto.randomUUID(), sourceId: "", duration: 0,
+          sourceName: unique("Captured pattern"), waveform: [],
+          ...normalizePlaybackSettings({}, 0), mode: "sequencer",
+          sequencer: captured.settings,
+          position: added.length ? { x: position.x + wideCardWidth + 40, y: position.y } : position }));
+      }
+      if (!added.length) { setMessage("That paired capture could not be prepared."); return; }
+      editNodes((current) => added.reduce((nodes, node, index) =>
+        appendCard(nodes, index === 0 ? { ...node, selected: true } : node),
+        current.map((card) => card.selected ? { ...card, selected: false } : card)));
+      setEventView(null); setHistoryView(null); setMomentsTab(null);
+      revealCard(added[0].id);
+      setMessage(added.length === 2
+        ? `Paired capture: sound card + ${captured.eventCount} played ${captured.eventCount === 1 ? "event" : "events"} as a pattern, same ${bars} ${bars === 1 ? "bar" : "bars"}.`
+        : hasAudio ? "Paired capture: sound card only — no notes or pads played in that window."
+        : "Paired capture: pattern only — the mix was silent in that window.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "That paired capture could not be prepared.");
+    } finally { finishOperation(); }
+  }, [beginOperation, editNodes, finishOperation, makeNode, placeCard, revealCard]);
 
   // Groove extraction: onset-detect a sound card's region, quantize hits
   // to 16ths keeping their early/late offsets + velocities, and land
@@ -7369,13 +7429,36 @@ function Canvas() {
     setMessage(`Recording ${parameterRegistry[target.parameter].label} movement — drag the knob for one bar.`);
   }, [finishGesture, knobPosition]);
 
-  const addRecording = useCallback(async (file: File) => {
+  const addRecording = useCallback(async (file: File, paired = false) => {
     if (!beginOperation("Preparing recording…")) { setMessage("The recording is ready. Choose Add recorded take when the current operation finishes."); return false; }
     try {
       const audio = await manageAudio(file, file.name);
       if (!audio) return false;
-      const node = makeNode({ id: crypto.randomUUID(), ...wholeAudio(audio), position: placeCard() });
-      editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
+      const position = placeCard();
+      const node = makeNode({ id: crypto.randomUUID(), ...wholeAudio(audio), position });
+      const added: SoundThingNode[] = [{ ...node, selected: true }];
+      // Paired take (Alex): a normal recording while playing a card
+      // also brings the notes/pads played during the take as a
+      // pattern beside it. No notes played = just the take, as before.
+      if (paired) {
+        const { beat, bpm } = masterBeatPhase();
+        const takeBeats = audio.duration * bpm / 60;
+        if (takeBeats > 0 && takeBeats <= 16) {
+          const captured = actionsToSequencerWindow(recentActions(), beat - takeBeats, beat);
+          if (captured.settings.rows.length) {
+            const names = new Set(nodesRef.current.map((entry) => entry.data.sourceName));
+            let name = "Captured pattern"; let index = 2;
+            while (names.has(name)) name = `Captured pattern ${index++}`;
+            added.push(makeNode({ id: crypto.randomUUID(), sourceId: "", duration: 0,
+              sourceName: name, waveform: [], ...normalizePlaybackSettings({}, 0),
+              mode: "sequencer", sequencer: captured.settings,
+              position: { x: position.x + wideCardWidth + 40, y: position.y } }));
+            setMessage(`Recording + ${captured.eventCount} played ${captured.eventCount === 1 ? "event" : "events"} as a pattern beside it.`);
+          }
+        }
+      }
+      editNodes((current) => added.reduce((nodes, entry) => appendCard(nodes, entry),
+        current.map((card) => card.selected ? { ...card, selected: false } : card)));
       revealCard(node.id);
       return true;
     } catch (error) {
@@ -9386,6 +9469,13 @@ function Canvas() {
             onClick={() => openMoments("audio")}>Recent audio</button>
           <button type="button" className="toolbar-button" aria-pressed={momentsTab === "actions"}
             onClick={() => openMoments("actions")}>Recent actions</button>
+        </div>
+        <div className="moments-paired" role="group" aria-label="Paired audio and MIDI capture">
+          <span>Sound + pattern:</span>
+          {[1, 2, 4].map((bars) => <button key={bars} type="button" className="toolbar-button"
+            disabled={busy !== null}
+            title={`Last ${bars} ${bars === 1 ? "bar" : "bars"} as a looping sound card plus the notes/pads played in the same window as a pattern`}
+            onClick={() => void capturePairedMoment(bars)}>{bars} {bars === 1 ? "bar" : "bars"}</button>)}
         </div>
         {momentsTab === "actions" && eventView !== null && <EventHistoryPanel actions={eventView.actions} nowBeat={eventView.nowBeat}
           names={new Map(nodes.map((node) => [node.id, node.data.sourceName]))}

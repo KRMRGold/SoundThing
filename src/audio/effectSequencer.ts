@@ -25,7 +25,7 @@ export function defaultEffectParameter(settings: EffectSettings): ParameterId {
     case "liveInput": return "liveGain";
     case "utilityFx": return settings.family === "pitch" ? "pitchSemitones" : settings.family === "transient" ? "transientAttack" : settings.family === "gate" ? "gateThreshold" : "utilityDepth";
     case "distortion": return "drive";
-    case "compressor": return "threshold";
+    case "compressor": return settings.mode === "ott" ? "ottDepth" : "threshold";
     case "limiter": return "ceiling";
     case "eq": return "eqBand2Gain";
     default: return "cutoff"; // standard/creative filters
@@ -104,6 +104,8 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
       if (parameter === "dynamicsAttack") return { ...base, attack: value };
       if (parameter === "dynamicsRelease") return { ...base, release: value };
       if (parameter === "makeup") return { ...base, makeup: value };
+      if (parameter === "ottDepth") return { ...base, ottDepth: value };
+      if (parameter === "ottTime") return { ...base, ottTime: value };
       return base;
     case "limiter":
       if (parameter === "ceiling") return { ...base, ceiling: value };
