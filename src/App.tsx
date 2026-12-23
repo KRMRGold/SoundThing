@@ -3408,6 +3408,23 @@ function Canvas() {
         const fire = () => {
           if (sequencerRuns.current.get(id) !== run) return;
           if (!row.effect) {
+            // Piano roll replaces step triggering: notes starting on
+            // this step sound at their pitch for their length.
+            if (row.roll?.length) {
+              for (const note of row.roll.filter((entry) => entry.step === step)) {
+                const release = triggerSequencerTarget(id, row.cardId,
+                  { ...row, note: note.midi, pad: undefined }, note.velocity ?? 1);
+                if (!release) continue;
+                run.held ??= [];
+                run.held.push(release);
+                run.timers ??= [];
+                run.timers.push(window.setTimeout(() => {
+                  try { release(); } catch { /* voice gone */ }
+                  run.held = run.held?.filter((entry) => entry !== release);
+                }, note.length * stepSeconds(masterBpmRef.current) * 1000));
+              }
+              return;
+            }
             if (!row.steps[step]) return;
             const release = triggerSequencerTarget(id, row.cardId, row,
               row.velocities?.[step] ?? 1);

@@ -85,6 +85,10 @@ export type GrooveSettings = {
   offsets: number[];
 };
 
+/** Piano-roll note (A3 top-down tracker): step falls top→bottom,
+ * midi runs low→high left→right, length in steps. */
+export type PianoRollNote = { step: number; midi: number; length: number; velocity?: number };
+
 export type SequencerRow = {
   cardId: string;
   steps: boolean[];
@@ -101,6 +105,9 @@ export type SequencerRow = {
   note?: number;
   pad?: number;
   effect?: SequencerEffectRow;
+  /** Top-down piano roll; when present it replaces step triggering
+   * for this row (steps stay stored for returning to step view). */
+  roll?: PianoRollNote[];
   /** Euclidean generator settings for this row, kept for re-fill. */
   euclid?: EuclideanSettings;
 };
@@ -278,6 +285,50 @@ export function isSequencerEffectRow(value: unknown, length: number): value is S
       || (typeof lock === "number" && lock >= 0 && lock <= 100)));
 }
 
+export function normalizePianoRoll(value: unknown, length: number): PianoRollNote[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<string>();
+  const notes = value.flatMap((entry): PianoRollNote[] => {
+    if (!isRecord(entry)) return [];
+    const step = typeof entry.step === "number" && Number.isInteger(entry.step) ? entry.step : -1;
+    const midi = typeof entry.midi === "number" && Number.isInteger(entry.midi) ? entry.midi : -1;
+    if (step < 0 || step >= length || midi < 0 || midi > 127) return [];
+    const key = `${step}:${midi}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    const noteLength = typeof entry.length === "number" && Number.isFinite(entry.length)
+      ? Math.max(1, Math.min(length - step, Math.round(entry.length))) : 1;
+    const velocity = typeof entry.velocity === "number" && Number.isFinite(entry.velocity)
+      ? Math.max(0.05, Math.min(1, entry.velocity)) : undefined;
+    return [{ step, midi, length: noteLength, ...(velocity !== undefined && velocity !== 1 && { velocity }) }];
+  }).sort((a, b) => a.step - b.step || a.midi - b.midi).slice(0, 512);
+  return notes.length ? notes : undefined;
+}
+export function isPianoRoll(value: unknown, length: number): value is PianoRollNote[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= 512
+    && value.every((entry) => isRecord(entry)
+      && typeof entry.step === "number" && Number.isInteger(entry.step) && entry.step >= 0 && entry.step < length
+      && typeof entry.midi === "number" && Number.isInteger(entry.midi) && entry.midi >= 0 && entry.midi <= 127
+      && typeof entry.length === "number" && Number.isInteger(entry.length) && entry.length >= 1
+      && entry.step + entry.length <= length
+      && (entry.velocity === undefined || (typeof entry.velocity === "number" && entry.velocity >= 0.05 && entry.velocity <= 1)))
+    && new Set(value.map((entry) => `${(entry as PianoRollNote).step}:${(entry as PianoRollNote).midi}`)).size === value.length;
+}
+/** Seed a roll from the row's on-steps at its note (or middle C). */
+export function seedPianoRoll(row: SequencerRow): PianoRollNote[] {
+  const midi = row.note ?? 60;
+  const notes = row.steps.flatMap((on, step) => on ? [{ step, midi, length: 1 }] : []);
+  return notes.length ? notes : [{ step: 0, midi, length: 1 }];
+}
+export function updateSequencerRoll(settings: SequencerSettings, rowIndex: number,
+  roll: PianoRollNote[] | undefined): SequencerSettings {
+  const row = settings.rows[rowIndex];
+  if (!row) return settings;
+  const normalized = roll ? normalizePianoRoll(roll, settings.length) : undefined;
+  return { ...settings, rows: settings.rows.map((entry, index) => index !== rowIndex ? entry
+    : { ...entry, roll: normalized }) };
+}
+
 export function normalizeSequencerSettings(value: unknown): SequencerSettings {
   if (!isRecord(value)) return { rows: [], length: defaultStepLength };
   const length = normalizeStepLength(value.length);
@@ -286,6 +337,7 @@ export function normalizeSequencerSettings(value: unknown): SequencerSettings {
     const rawSteps = row.steps as unknown[];
     const effect = normalizeSequencerEffectRow(row.effect, length);
     const euclid = normalizeEuclidean(row.euclid, length);
+    const roll = normalizePianoRoll(row.roll, length);
     const note = typeof row.note === "number" && Number.isInteger(row.note) && row.note >= 0 && row.note <= 127
       ? row.note : undefined;
     const pad = typeof row.pad === "number" && Number.isInteger(row.pad) && row.pad >= 0 && row.pad < 512
@@ -315,6 +367,7 @@ export function normalizeSequencerSettings(value: unknown): SequencerSettings {
       ...(pad !== undefined && { pad }),
       ...(effect && { effect }),
       ...(euclid && { euclid }),
+      ...(roll && { roll }),
     }];
   }).slice(0, maxSequencerRows);
   const djSync = normalizeDjSync(value.djSync);
@@ -348,7 +401,8 @@ export function isSequencerSettings(value: unknown): value is SequencerSettings 
       && row.durations.every((duration) => duration === null
         || (typeof duration === "number" && duration > 0 && duration <= 16))))
     && (row.effect === undefined || isSequencerEffectRow(row.effect, value.length as number))
-    && (row.euclid === undefined || isEuclidean(row.euclid, value.length as number)));
+    && (row.euclid === undefined || isEuclidean(row.euclid, value.length as number))
+    && (row.roll === undefined || isPianoRoll(row.roll, value.length as number)));
 }
 
 export function addSequencerRow(settings: SequencerSettings, cardId: string, effect?: SequencerEffectRow): SequencerSettings {
@@ -414,6 +468,8 @@ export function resizeSequencer(settings: SequencerSettings, length: number): Se
         locks: Array.from({ length: next }, (_, step) => row.effect?.locks?.[step % settings.length] ?? null),
       }, next) }),
       ...(row.euclid && { euclid: normalizeEuclidean(row.euclid, next) }),
+      ...(row.roll && { roll: normalizePianoRoll(row.roll.map((note) => ({
+        ...note, step: note.step % next })), next) }),
     })),
   };
 }

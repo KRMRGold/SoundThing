@@ -2238,3 +2238,23 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
   .perf-scenes, .perf-decks { grid-template-columns: 1fr; }
   .perf-foot { min-height: 128px; }
 }
+
+/* Top-down piano roll (A3 tracker): time falls, pitch left→right. */
+.sequencer-roll-toggle[aria-pressed="true"] { background: var(--pg-accent, var(--design-accent, #c99a75)); color: #1c1712; font-weight: 700; }
+.piano-roll { grid-column: 1 / -1; grid-row: 3; min-width: 0; }
+.piano-roll-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 11px; color: var(--pg-muted, var(--design-muted, #c9b7a6)); }
+.piano-roll-tools label { display: inline-flex; align-items: center; gap: 4px; }
+.piano-roll-tools input[type="range"] { width: 64px; accent-color: var(--pg-accent, var(--design-accent, #c99a75)); }
+.piano-roll-scroll { max-height: 330px; overflow: auto; margin-top: 4px; border: 1px solid var(--pg-border, var(--design-border, #51453a)); border-radius: 4px; }
+.piano-roll-grid { display: grid; grid-template-columns: 22px repeat(25, minmax(14px, 1fr)); }
+.piano-roll-corner, .piano-roll-key { position: sticky; top: 0; z-index: 1; height: 16px; font-size: 9px; text-align: center; background: var(--pg-surface, var(--design-surface, #2a231c)); color: var(--pg-muted, var(--design-muted, #c9b7a6)); }
+.piano-roll-key.piano-roll-black { background: #171310; }
+.piano-roll-key.piano-roll-c { color: var(--pg-text, var(--design-text, #eee8df)); font-weight: 700; }
+.piano-roll-stepnum { font-size: 9px; text-align: right; padding-right: 3px; color: var(--pg-muted, var(--design-muted, #c9b7a6)); font-variant-numeric: tabular-nums; }
+.piano-roll-cell { height: 15px; min-width: 0; padding: 0; border: 0; border-right: 1px solid color-mix(in srgb, var(--pg-border, var(--design-border, #51453a)) 45%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--pg-border, var(--design-border, #51453a)) 30%, transparent); background: transparent; cursor: pointer; }
+.piano-roll-cell.piano-roll-black { background: color-mix(in srgb, #000 32%, transparent); }
+.piano-roll-cell.piano-roll-beat { border-top: 1px solid var(--pg-border, var(--design-border, #51453a)); }
+.piano-roll-cell.piano-roll-bar { border-top: 2px solid var(--pg-accent, var(--design-accent, #c99a75)); }
+.piano-roll-cell.piano-roll-note { background: var(--cell-tint, var(--pg-accent, var(--design-accent, #c99a75))); border-radius: 3px 3px 0 0; }
+.piano-roll-cell.piano-roll-held { background: color-mix(in srgb, var(--cell-tint, var(--pg-accent, var(--design-accent, #c99a75))) 55%, transparent); }
+.piano-roll-cell.piano-roll-current { box-shadow: inset 0 0 0 1px var(--pg-text, var(--design-text, #eee8df)); }
