@@ -284,7 +284,7 @@ export function applyMorphCardState(
         ? Array.from({ length }, (_, step) => values[step] ?? null) as T[] : undefined;
       return { ...row, length, steps, roll: undefined,
         velocities: resize(row.velocities), offsets: resize(row.offsets),
-        durations: resize(row.durations),
+        durations: resize(row.durations), gates: resize(row.gates),
         ...(row.effect?.mode === "lock" && { effect: { ...row.effect,
           locks: steps.map((on, step) => on
             ? row.effect!.locks?.[step] ?? row.effect!.lockValue ?? 75 : null) } }) };

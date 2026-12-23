@@ -5,7 +5,7 @@
 // represent faithfully is reported as a blocker so the caller falls
 // back to realtime capture instead of rendering something different.
 import type { SoundThingNode } from "../cardTypes";
-import { rackPadLength, sequencerRowLength, stepSeconds, timingStepDelayMs } from "./sequencer";
+import { rackPadLength, sequencerRowAudible, sequencerRowLength, sequencerRowStepSounds, stepSeconds, timingStepDelayMs } from "./sequencer";
 import { chainRange, patternBpm, seededChanceRoll } from "./patternCard";
 import { padTriggerMode, rackSlice, type PadTriggerMode } from "./drumRack";
 import { cardTempoRate } from "./loopTiming";
@@ -82,7 +82,11 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
     if (data.sequencer && (anyPlaying ? data.sequencePlaying : true)) {
       const seq = data.sequencer;
       for (const row of seq.rows) {
-        if (row.muted) continue;
+        if (!sequencerRowAudible(seq, row)) continue;
+        if (row.chance !== undefined && row.seed === undefined) {
+          // Unseeded Chance rolls live; only a seed renders repeatably.
+          blockers.push("Sequencer unseeded Chance rows"); continue;
+        }
         if (row.effect) { blockers.push("Sequencer effect rows"); continue; }
         const target = byId.get(row.cardId);
         if (!target) continue;
@@ -104,6 +108,7 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
           if (row.roll?.length) {
             for (const note of row.roll) {
               const absolute = Math.round(cycleStart / step) + note.step;
+              if (!sequencerRowStepSounds(row, absolute, rowLength)) continue;
               const time = cycleStart + note.step * step
                 + sequencerDelay(seq, absolute, row.offsets?.[note.step], bpm);
               if (time >= seconds) continue;
@@ -131,27 +136,35 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
             // Runs already span cycles, so plan them once.
             if (cycleStart > 0) continue;
             for (const run of stepRuns(row.steps, seconds, step)) {
+              if (!sequencerRowStepSounds(row, run.atStep, rowLength)) continue;
               const index = run.atStep % rowLength;
               const delay = sequencerDelay(seq, run.atStep, row.offsets?.[index], bpm);
               const time = run.atStep * step + delay;
               if (time >= seconds) continue;
+              const gate = row.gates?.[index];
               pushRackPad(target, row.pad, time, row.velocities?.[index] ?? 1,
-                run.steps * step, bufferFor, events, blockers, node.id);
+                gate ? Math.min(run.steps * step, step * gate / 100) : run.steps * step,
+                bufferFor, events, blockers, node.id);
             }
             continue;
           }
           row.steps.forEach((on, index) => {
             if (!on) return;
             const absolute = Math.round(cycleStart / step) + index;
+            if (!sequencerRowStepSounds(row, absolute, rowLength)) return;
             const delay = sequencerDelay(seq, absolute, row.offsets?.[index], bpm);
             const time = cycleStart + index * step + delay;
             if (time >= seconds) return;
             const velocity = row.velocities?.[index] ?? 1;
             // Live releases a sound row at the next tick; a captured
             // duration keeps its own length. Rack pads ring by mode.
-            const duration = row.durations?.[index]
+            const gate = row.gates?.[index];
+            const baseDuration = row.durations?.[index]
               ? row.durations[index]! * 60 / bpm
               : target.data.rack ? undefined : step;
+            const duration = gate
+              ? Math.min(baseDuration ?? Number.POSITIVE_INFINITY, step * gate / 100)
+              : baseDuration;
             if (target.data.rack) {
               pushRackPad(target, row.pad!, time, velocity, duration, bufferFor, events, blockers, node.id);
             } else {
@@ -173,7 +186,7 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
       && !nodes.some((other) => other.data.sequencer
         && (anyPlaying ? other.data.sequencePlaying : true)
         && other.data.sequencer.rows.some((row) =>
-          row.cardId === node.id && !row.muted && row.pad === undefined && !row.roll?.length))) {
+          row.cardId === node.id && sequencerRowAudible(other.data.sequencer!, row) && row.pad === undefined && !row.roll?.length))) {
       const seq = data.rack.sequence;
       const groovePads = [...new Set(seq.steps.flat())];
       for (const pad of groovePads) {

@@ -125,7 +125,7 @@ import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
 import DjSyncStrip, { SyncPhaseMeter } from "./components/DjSyncStrip";
 import SequencerCard from "./components/SequencerCard";
-import { normalizeSequencerSettings, rackPadsAtStep, sequencerRowLength, advanceSequencerStep, stepSeconds, timingStepDelayMs, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
+import { normalizeSequencerSettings, rackPadsAtStep, sequencerRowAudible, sequencerRowLength, sequencerRowStepSounds, advanceSequencerStep, stepSeconds, timingStepDelayMs, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
 import { extractGroove } from "./audio/groove";
 import { analyzeSound, type SoundFeatures } from "./audio/similarSounds";
 import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer";
@@ -904,6 +904,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
       currentCells={data.patternCells} currentCycles={data.patternCycles} progress={data.stepProgress} bpm={bpm}
       onChange={(settings) => data.onPatternChange(id, settings)}
       cueState={data.patternCue} onCueExit={() => data.onPatternCue?.(id)}
+      queuedLanes={data.patternQueued} onLaunchAll={() => data.onPatternLaunchAll?.(id)}
       onPlay={(startCell) => data.onPatternPlay(id, startCell)} onStop={() => data.onPatternStop(id)}
       onLaunchLane={(lane) => data.onPatternLaunchLane?.(id, lane)}
       onDuplicate={() => data.onDuplicate(id)} onDjNudge={(dir) => data.onDjNudge?.(id, dir)} onDjBend={(factor) => data.onDjBend?.(id, factor)} />;
@@ -914,6 +915,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
       armed={armedId === id} onArm={() => data.onArm(id)}
       onChange={(settings) => data.onSequencerChange(id, settings)}
       onPlay={() => data.onSequencerPlay(id)} onStop={() => data.onSequencerStop(id)}
+      onAudition={(rowIndex) => data.onSequencerAudition?.(id, rowIndex)}
       onDuplicate={() => data.onDuplicate(id)} onDjNudge={(dir) => data.onDjNudge?.(id, dir)} onDjBend={(factor) => data.onDjBend?.(id, factor)} />;
   }
   if (data.modulator) {
@@ -3018,6 +3020,8 @@ function Canvas() {
     step?: () => void;
     lockCardId?: string;
     exiting?: boolean;
+    /** Clip-launch queued: relaunch from Clip start at next segment. */
+    pendingLaunch?: boolean;
   };
   type PatternRun = { columns: PatternColumnRun[]; cuePending?: boolean };
   const patternRuns = useRef(new Map<string, PatternRun>());
@@ -3037,7 +3041,7 @@ function Canvas() {
       column.release?.();
     }
     setNodes((current) => current.map((node) => node.id === id && (node.data.playing || node.data.patternCells !== undefined)
-      ? { ...node, data: { ...node.data, playing: false, patternCells: undefined, patternCycles: undefined, patternCue: undefined } } : node));
+      ? { ...node, data: { ...node.data, playing: false, patternCells: undefined, patternCycles: undefined, patternCue: undefined, patternQueued: undefined } } : node));
   }, [setNodes]);
 
   /** Wait-for-cue: press Exit cue to leave the looping section at the
@@ -3049,6 +3053,19 @@ function Canvas() {
     run.cuePending = !run.cuePending;
     setNodes((current) => current.map((entry) => entry.id === id
       ? { ...entry, data: { ...entry.data, patternCue: run.cuePending ? "exiting" as const : "waiting" as const } } : entry));
+  }, [setNodes]);
+
+  /** Queued clip-launch indicator per lane (transient live state). */
+  const setPatternQueuedLane = useCallback((id: string, lane: number, queued: boolean) => {
+    setNodes((current) => current.map((entry) => {
+      if (entry.id !== id) return entry;
+      const lanes = entry.data.pattern?.columns.length ?? 0;
+      const next = Array.from({ length: lanes }, (_, at) =>
+        at === lane ? queued : Boolean(entry.data.patternQueued?.[at]));
+      if (next.every((value, at) => value === Boolean(entry.data.patternQueued?.[at]))) return entry;
+      return { ...entry, data: { ...entry.data,
+        patternQueued: next.some(Boolean) ? next : undefined } };
+    }));
   }, [setNodes]);
 
   const triggerPatternEntry = useCallback((patternId: string, cardId: string, forceRoot = false, atNote?: number, velocity = 1, region?: { start: number; end: number }): (() => void) | undefined => {
@@ -3190,15 +3207,19 @@ function Canvas() {
     };
   }, [play, stop, fireEffectNote, scheduleNoteChain]);
 
-  const playPattern = useCallback(async (id: string, sceneLaunch = false, startCell?: number) => {
+  const playPattern = useCallback(async (id: string, sceneLaunch = false, startCell?: number, launchAll = false) => {
     if (operationInProgress.current || patternRuns.current.has(id)) return;
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!node?.data.pattern?.columns.length) return;
     const run: PatternRun = {
       columns: node.data.pattern.columns.map((column) => ({
         cardId: null, cellIndex: -1, segmentIndex: 0, cycle: 1,
-        startCell: Math.min(Math.max(startCell ?? node.data.pattern!.playheadStep ?? node.data.pattern!.rangeStart ?? 0,
-          node.data.pattern!.rangeStart ?? 0), Math.max(0, column.cells.length - 1)),
+        startCell: (() => {
+          const range = chainRange(node.data.pattern!, column);
+          const wanted = launchAll ? range.start
+            : startCell ?? node.data.pattern!.playheadStep ?? range.start;
+          return Math.min(Math.max(wanted, range.start), range.end);
+        })(),
         nextAt: performance.now(),
       })),
     };
@@ -3238,6 +3259,28 @@ function Canvas() {
           const at = segments.findIndex((entry) => entry.cellIndex === columnRun.startCell);
           if (at >= 0) columnRun.segmentIndex = at;
           columnRun.startCell = undefined;
+        }
+        // Quantized clip-launch: a queued lane relaunches from its
+        // Clip start at this segment boundary (its own grid), other
+        // lanes keep playing. The sounding voice releases first so
+        // the clip retriggers instead of seamlessly continuing.
+        if (columnRun.pendingLaunch) {
+          columnRun.pendingLaunch = false;
+          columnRun.done = false;
+          columnRun.exiting = undefined;
+          columnRun.cycle = 1;
+          const at = segments.findIndex((entry) => entry.cellIndex === range.start);
+          if (at >= 0) columnRun.segmentIndex = at;
+          window.clearTimeout(columnRun.gateTimer);
+          if (columnRun.lockCardId) {
+            setCardParameterLock(`${id}:${columnIndex}`, columnRun.lockCardId, null);
+            columnRun.lockCardId = undefined;
+          }
+          columnRun.release?.();
+          columnRun.release = undefined;
+          columnRun.cardId = null;
+          columnRun.regionKey = undefined;
+          setPatternQueuedLane(id, columnIndex, false);
         }
         const rawSegment = segments[cue
           ? Math.min(columnRun.segmentIndex, segments.length - 1)
@@ -3379,7 +3422,7 @@ function Canvas() {
       columnRun.step = step;
       step();
     });
-  }, [play, setNodes, stopPattern, triggerPatternEntry]);
+  }, [play, setNodes, setPatternQueuedLane, stopPattern, triggerPatternEntry]);
 
   const updatePattern = useCallback((id: string, settings: PatternSettings) => {
     if (operationInProgress.current) return;
@@ -3668,7 +3711,12 @@ function Canvas() {
               target.data.rack.samples?.[row.pad] ?? rackSlice(target.data.rack, row.pad, target.data.sampleEnd))
             : undefined;
           const rowStep = row ? run.step % sequencerRowLength(settings, row) : step;
-          const on = Boolean(row && !row.muted && !row.roll?.length && row.steps[rowStep]
+          // Every gates whole cycles; Chance was rolled at the run's
+          // first step and must not cut a tied pad mid-hold.
+          const cycleOk = !row?.every
+            || Math.floor(run.step / sequencerRowLength(settings, row)) % row.every === 0;
+          const on = Boolean(row && sequencerRowAudible(settings, row) && cycleOk
+            && !row.roll?.length && row.steps[rowStep]
             && !row.durations?.[rowStep]);
           if (!mode || mode !== held.mode || padStepAction(mode, true, on) !== "hold") {
             try { held.release(); } catch { /* voice gone */ }
@@ -3691,7 +3739,7 @@ function Canvas() {
       settings.rows.forEach((row, rowIndex) => {
         // Each row loops at its own length (polymeter).
         const rowStep = run.step % sequencerRowLength(settings, row);
-        if (row.muted) {
+        if (!sequencerRowAudible(settings, row)) {
           if (row.effect?.mode === "send") {
             const sources = row.effect.sendSourceId ? [row.effect.sendSourceId]
               : nodesRef.current.filter((entry) => entry.data.outputEffectIds?.includes(row.cardId))
@@ -3702,7 +3750,9 @@ function Canvas() {
         }
         const fire = () => {
           if (sequencerRuns.current.get(id) !== run) return;
+          const sounds = sequencerRowStepSounds(row, run.step, sequencerRowLength(settings, row));
           if (!row.effect) {
+            if (!sounds) return;
             // Piano roll replaces step triggering: notes starting on
             // this step sound at their pitch for their length.
             if (row.roll?.length) {
@@ -3748,11 +3798,18 @@ function Canvas() {
             const release = triggerSequencerTarget(id, row.cardId, row,
               row.velocities?.[rowStep] ?? 1);
             if (!release) return;
-            if (duration) {
+            // Per-step Gate cuts the voice at that % of the step;
+            // a captured duration keeps its length unless Gate is
+            // shorter. No gate/duration: release at the next tick.
+            const gate = row.gates?.[rowStep];
+            const heldSeconds = Math.min(
+              duration ? duration * 60 / masterBpmRef.current : Number.POSITIVE_INFINITY,
+              gate ? stepSeconds(masterBpmRef.current) * gate / 100 : Number.POSITIVE_INFINITY);
+            if (Number.isFinite(heldSeconds)) {
               run.held ??= [];
               run.held.push(release);
               run.timers ??= [];
-              run.timers.push(scheduler.scheduleIn(duration * 60_000 / masterBpmRef.current, () => {
+              run.timers.push(scheduler.scheduleIn(heldSeconds * 1000, () => {
                 try { release(); } catch { /* voice gone */ }
                 run.held = run.held?.filter((entry) => entry !== release);
               }));
@@ -3769,24 +3826,24 @@ function Canvas() {
               : nodesRef.current.filter((entry) => entry.data.outputEffectIds?.includes(row.cardId))
                 .map((entry) => entry.id);
             for (const sourceId of sources) {
-              setRouteSendGate(id, sourceId, row.cardId, row.steps[rowStep] ? 1 : 0);
+              setRouteSendGate(id, sourceId, row.cardId, row.steps[rowStep] && sounds ? 1 : 0);
             }
-            if (row.steps[rowStep] && base.bypass) {
+            if (row.steps[rowStep] && sounds && base.bypass) {
               overrides.set(row.cardId, { ...base, bypass: false });
               applyOverrides();
             }
             return;
           }
           if (row.effect.mode === "gate") {
-            overrides.set(row.cardId, { ...base, bypass: !row.steps[rowStep] });
+            overrides.set(row.cardId, { ...base, bypass: !(row.steps[rowStep] && sounds) });
           } else if (row.effect.mode === "toggle") {
             run.effectToggles ??= new Map();
-            if (row.steps[rowStep]) {
+            if (row.steps[rowStep] && sounds) {
               run.effectToggles.set(rowIndex, !(run.effectToggles.get(rowIndex) ?? base.bypass));
             }
             const bypass = run.effectToggles.get(rowIndex);
             if (bypass !== undefined) overrides.set(row.cardId, { ...base, bypass });
-          } else if (row.steps[rowStep]) {
+          } else if (row.steps[rowStep] && sounds) {
             overrides.set(row.cardId, applyEffectLock(base,
               row.effect.parameter ?? defaultEffectParameter(base),
               row.effect.locks?.[rowStep] ?? row.effect.lockValue ?? 75));
@@ -3809,7 +3866,7 @@ function Canvas() {
       run.nextAt += stepSeconds(bpm) * 1000;
       const nextStep = run.step % settings.length;
       const nextGroove = (settings.groove?.offsets[nextStep] ?? 0) * (settings.groove?.amount ?? 0);
-      const delays = settings.rows.filter((row) => !row.muted).map((row) =>
+      const delays = settings.rows.filter((row) => sequencerRowAudible(settings, row)).map((row) =>
         timingStepDelayMs(settings.timing, run.step,
           row.offsets?.[run.step % sequencerRowLength(settings, row)] ?? nextGroove, bpm));
       const delay = delays.length ? Math.min(...delays) : 0;
@@ -3834,7 +3891,8 @@ function Canvas() {
     // Muting/removing a rack row silences its groove now, unless a
     // duplicate unmuted row for the same card still drives it.
     for (const row of next.rows) {
-      if (row.muted && !next.rows.some((entry) => entry.cardId === row.cardId && !entry.muted)
+      if (!sequencerRowAudible(next, row)
+        && !next.rows.some((entry) => entry.cardId === row.cardId && sequencerRowAudible(next, entry))
         && rackRuns.current.get(row.cardId)?.owner === id) stopRackSequence(row.cardId);
     }
     for (const row of node.data.sequencer.rows) {
@@ -5168,6 +5226,7 @@ function Canvas() {
             : (sameAudio || Boolean(swapped)) && Boolean(live?.playing),
           patternCells: node.data.pattern && patternRuns.current.has(node.id) ? live?.patternCells : undefined,
           patternCue: node.data.pattern && patternRuns.current.has(node.id) ? live?.patternCue : undefined,
+          patternQueued: node.data.pattern && patternRuns.current.has(node.id) ? live?.patternQueued : undefined,
           sequencePlaying: (sequencerRuns.current.has(node.id) || rackRuns.current.has(node.id)) || undefined,
           sequenceStep: sequencerRuns.current.has(node.id) || rackRuns.current.has(node.id) ? live?.sequenceStep : undefined,
           paused: (sameAudio || Boolean(sameLoop)) && Boolean(live?.paused) } };
@@ -5998,21 +6057,63 @@ function Canvas() {
           const node = nodesRef.current.find((entry) => entry.id === patternId);
           const pattern = node?.data.pattern;
           if (!pattern?.columns[lane]) return;
-          if (patternRuns.current.has(patternId)) {
-            // Live clip-launch: bring the lane back in; its timer picks
-            // it up at the next segment, other lanes keep playing.
-            updatePattern(patternId, { ...pattern, columns: pattern.columns.map((column, at) =>
-              at === lane ? { ...column, stopped: undefined } : column) });
+          const run = patternRuns.current.get(patternId);
+          if (run) {
+            // Quantized clip-launch: queue a relaunch from the lane's
+            // Clip start at its next segment boundary; other lanes
+            // keep playing. Pressing again cancels the queue.
+            const columnRun = run.columns[lane];
+            if (!columnRun) return;
+            columnRun.pendingLaunch = !columnRun.pendingLaunch;
+            setPatternQueuedLane(patternId, lane, columnRun.pendingLaunch);
+            if (pattern.columns[lane].stopped) {
+              updatePattern(patternId, { ...pattern, columns: pattern.columns.map((column, at) =>
+                at === lane ? { ...column, stopped: undefined } : column) });
+            }
             return;
           }
           updatePattern(patternId, { ...pattern, columns: pattern.columns.map((column, at) =>
             ({ ...column, stopped: at === lane ? undefined : true })) });
-          const start = pattern.columns[lane].rangeStart ?? pattern.rangeStart ?? 0;
+          const start = chainRange(pattern, pattern.columns[lane]).start;
           window.setTimeout(() => void playPattern(patternId, false, start), 30);
+        },
+        onPatternLaunchAll: (patternId: string) => {
+          const node = nodesRef.current.find((entry) => entry.id === patternId);
+          const pattern = node?.data.pattern;
+          if (!pattern?.columns.length) return;
+          const run = patternRuns.current.get(patternId);
+          if (run) {
+            // Launch-all while playing: every lane relaunches from
+            // its Clip start at its own next segment boundary.
+            run.columns.forEach((columnRun, lane) => {
+              columnRun.pendingLaunch = true;
+              setPatternQueuedLane(patternId, lane, true);
+            });
+            if (pattern.columns.some((column) => column.stopped)) {
+              updatePattern(patternId, { ...pattern, columns: pattern.columns.map((column) =>
+                ({ ...column, stopped: undefined })) });
+            }
+            return;
+          }
+          updatePattern(patternId, { ...pattern, columns: pattern.columns.map((column) =>
+            ({ ...column, stopped: undefined })) });
+          window.setTimeout(() => void playPattern(patternId, false, undefined, true), 30);
         },
         onPatternCue: cuePatternExit,
         onSequencerChange: updateSequencer,
         onSequencerPlay: (sequencerId: string) => { void playSequencer(sequencerId); },
+        onSequencerAudition: (sequencerId: string, rowIndex: number) => {
+          const row = nodesRef.current.find((entry) => entry.id === sequencerId)
+            ?.data.sequencer?.rows[rowIndex];
+          if (!row) return;
+          void resumeAudioEngine().then(() => {
+            const firstOn = row.steps.findIndex(Boolean);
+            const release = triggerSequencerTarget(sequencerId, row.cardId, row,
+              (firstOn >= 0 ? row.velocities?.[firstOn] : undefined) ?? 1);
+            if (release) window.setTimeout(() => { try { release(); } catch { /* voice gone */ } },
+              Math.max(250, stepSeconds(masterBpmRef.current) * 4000));
+          }).catch(() => {});
+        },
         onSequencerStop: stopSequencer,
         onRackSequencePlay: (rackId: string) => { void playRackSequence(rackId); },
         onRackSequenceStop: stopRackSequence,

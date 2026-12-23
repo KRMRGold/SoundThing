@@ -140,6 +140,12 @@ export default function CardOverview({ id, data, armed }: { id: string; data: So
         onClick={() => data.onMorph?.(id, { kind: "mutate" })}>Mutate</button>}
       {effect && <button type="button" className="overview-toggle nodrag nopan"
         aria-pressed={effect.bypass} onClick={() => data.onEffectChange(id, settings => ({ ...settings, bypass: !settings.bypass }))}>Bypass</button>}
+      {pattern?.cue && running && <button type="button" className="overview-toggle nodrag nopan"
+        aria-pressed={data.patternCue === "exiting"}
+        title={data.patternCue === "exiting"
+          ? "Leaving the section at its end — click to cancel and keep looping"
+          : "Exit cue: leave the looping section at its end, then play past it and stop"}
+        onClick={() => data.onPatternCue?.(id)}>{data.patternCue === "exiting" ? "Exiting…" : "Exit cue"}</button>}
       {toggle && <button type="button" className="overview-toggle overview-play nodrag nopan"
         disabled={!running && (pattern?.columns.length === 0 || sequencer?.rows.length === 0)}
         onClick={() => toggle(id)}>{running ? "Stop" : rack ? "Play groove" : data.paused ? "Resume" : "Play"}</button>}

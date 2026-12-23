@@ -1,10 +1,11 @@
 import { Handle, Position, useReactFlow } from "@xyflow/react";
-import { Fragment, useContext, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useContext, useEffect, useRef, useState, type CSSProperties } from "react";
 import {
-  addSequencerRow, duplicateSequencerRow, effectRowModes, fillSequencerRowEuclidean, maxSequencerRows,
-  removeSequencerRow, resizeSequencerRow, sequencerRowLength, setSequencerStep, stepLengths,
-  seedPianoRoll, toggleSequencerRowMuted, toggleSequencerStep, updateSequencerEffectRow, updateSequencerRoll,
-  updateSequencerEuclid, type EffectRowMode, type SequencerSettings,
+  addSequencerRow, clearSequencerRow, duplicateSequencerRow, effectRowModes, fillSequencerRowEuclidean,
+  invertSequencerRow, maxSequencerRows, removeSequencerRow, resizeSequencerRow, rotateSequencerRow,
+  sequencerRowLength, setSequencerStep, setSequencerStepMeta, seedPianoRoll, toggleSequencerRowMuted,
+  toggleSequencerRowSolo, toggleSequencerStep, updateSequencerEffectRow, updateSequencerRoll,
+  updateSequencerEuclid, updateSequencerRowControl, type EffectRowMode, type SequencerSettings,
 } from "../audio/sequencer";
 import { defaultEffectParameter, effectRowModeLabels } from "../audio/effectSequencer";
 import { parameterRegistry, type ParameterId } from "../audio/modulation";
@@ -17,13 +18,31 @@ import TimingControls from "./TimingControls";
 import EuclidControls from "./EuclidControls";
 import { midiNoteName } from "../audio/noteInputFeedback";
 
+/** Number field that commits on blur/Enter (Chance/Every/Seed). */
+function SeqNumberInput({ label, value, min, max, onCommit }: {
+  label: string; value: number; min: number; max: number; onCommit: (value: number) => void;
+}) {
+  const text = value.toString();
+  const [draft, setDraft] = useState(text);
+  useEffect(() => { setDraft(text); }, [text]);
+  return <input type="number" aria-label={label} min={min} max={max} step={1} value={draft}
+    onChange={(event) => setDraft(event.target.value)}
+    onBlur={(event) => {
+      if (event.target.value === text) return;
+      const next = event.target.valueAsNumber;
+      setDraft(text);
+      if (Number.isFinite(next)) onCommit(next);
+    }}
+    onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />;
+}
+
 /**
  * FL-style channel rack: each row is a drum rack, sound, or effect
  * card. Sound/rack steps trigger it (groove restart / root note);
  * effect steps gate, toggle, or parameter-lock the effect. Pattern
  * cards stay the loop launcher; this is the step layer.
  */
-export default function SequencerCard({ id, name, settings, playing, currentStep, armed, onChange, onPlay, onStop, onDuplicate, onArm, onDjNudge, onDjBend }: {
+export default function SequencerCard({ id, name, settings, playing, currentStep, armed, onChange, onPlay, onStop, onDuplicate, onArm, onDjNudge, onDjBend, onAudition }: {
   id: string;
   name: string;
   settings: SequencerSettings;
@@ -37,6 +56,8 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
   onArm: () => void;
   onDjNudge?: (direction: -1 | 1) => void;
   onDjBend?: (factor: number) => void;
+  /** Hear this row's target once, without starting the Sequencer. */
+  onAudition?: (rowIndex: number) => void;
 }) {
   const { deleteElements } = useReactFlow();
   const { compact } = useContext(CardIdentity);
@@ -46,6 +67,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
   const available = sources; // already-added cards stay pickable: duplicate rows are allowed
   const stepPaint = useRef<boolean | undefined>(undefined);
   const [openRoll, setOpenRoll] = useState<number | null>(null);
+  const [selectedStep, setSelectedStep] = useState<{ row: number; step: number } | null>(null);
   const [rollBase, setRollBase] = useState(48);
   const [rollSelected, setRollSelected] = useState<{ step: number; midi: number } | null>(null);
   const rollDrag = useRef<{ rowIndex: number; step: number; midi: number } | undefined>(undefined);
@@ -212,15 +234,69 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
               )}
               <label className="sequencer-row-steps">Steps
                 <select aria-label={`Steps for ${label} row`} value={sequencerRowLength(settings, row)}
-                  title="This row's own cycle length — other rows keep theirs"
+                  title="This row's own cycle length, any 1–64 (odd lengths polymeter against the others)"
                   onChange={(event) => onChange(resizeSequencerRow(settings, rowIndex, Number(event.currentTarget.value)))}>
-                  {stepLengths.map((length) => <option key={length} value={length}>{length}</option>)}
+                  {Array.from({ length: 64 }, (_, at) => at + 1)
+                    .map((length) => <option key={length} value={length}>{length}</option>)}
                 </select>
               </label>
               <EuclidControls label={label} length={sequencerRowLength(settings, row)} settings={row.euclid}
                 onUpdate={(update) => onChange(updateSequencerEuclid(settings, rowIndex, update))}
                 onFill={() => onChange(fillSequencerRowEuclidean(
                   row.euclid ? settings : updateSequencerEuclid(settings, rowIndex, {}), rowIndex))} />
+              <span className="sequencer-row-tools">
+                <button type="button" className="card-action" aria-label={`Rotate ${label} row left`}
+                  title="Rotate the pattern one step earlier"
+                  onClick={() => onChange(rotateSequencerRow(settings, rowIndex, -1))}>◀</button>
+                <button type="button" className="card-action" aria-label={`Rotate ${label} row right`}
+                  title="Rotate the pattern one step later"
+                  onClick={() => onChange(rotateSequencerRow(settings, rowIndex, 1))}>▶</button>
+                <button type="button" className="card-action" aria-label={`Invert ${label} row`}
+                  title="Flip every step on/off"
+                  onClick={() => onChange(invertSequencerRow(settings, rowIndex))}>Invert</button>
+                <button type="button" className="card-action" aria-label={`Clear ${label} row`}
+                  title="Clear this row's steps (the row stays)"
+                  onClick={() => onChange(clearSequencerRow(settings, rowIndex))}>Clear</button>
+                <label className="euclid-field">Chance
+                  <SeqNumberInput label={`Chance for ${label} row`} value={row.chance ?? 100} min={0} max={100}
+                    onCommit={(value) => onChange(updateSequencerRowControl(settings, rowIndex, "chance", value))} />%
+                </label>
+                <label className="euclid-field">Every
+                  <SeqNumberInput label={`Every for ${label} row`} value={row.every ?? 1} min={1} max={8}
+                    onCommit={(value) => onChange(updateSequencerRowControl(settings, rowIndex, "every", value))} />
+                </label>
+                <label className="euclid-field">Seed
+                  <SeqNumberInput label={`Seed for ${label} row`} value={row.seed ?? 0} min={0} max={9999}
+                    onCommit={(value) => onChange(updateSequencerRowControl(settings, rowIndex, "seed", value))} />
+                </label>
+              </span>
+              {selectedStep?.row === rowIndex && selectedStep.step < sequencerRowLength(settings, row) && (
+                <span className="sequencer-step-editor" aria-label={`Step ${selectedStep.step + 1} editor for ${label}`}>
+                  <span>Step {selectedStep.step + 1}</span>
+                  <label>Vel
+                    <input type="range" min={5} max={100} step={5}
+                      aria-label={`Velocity for ${label} step ${selectedStep.step + 1}`}
+                      value={Math.round((row.velocities?.[selectedStep.step] ?? 1) * 100)}
+                      onChange={(event) => {
+                        const next = setSequencerStepMeta(latestSettings.current, rowIndex,
+                          selectedStep.step, { velocity: Number(event.currentTarget.value) / 100 });
+                        latestSettings.current = next; onChange(next);
+                      }} />
+                    <span>{Math.round((row.velocities?.[selectedStep.step] ?? 1) * 100)}%</span>
+                  </label>
+                  <label>Gate
+                    <input type="range" min={5} max={100} step={5}
+                      aria-label={`Gate for ${label} step ${selectedStep.step + 1}`}
+                      value={row.gates?.[selectedStep.step] ?? 100}
+                      onChange={(event) => {
+                        const next = setSequencerStepMeta(latestSettings.current, rowIndex,
+                          selectedStep.step, { gate: Number(event.currentTarget.value) });
+                        latestSettings.current = next; onChange(next);
+                      }} />
+                    <span>{row.gates?.[selectedStep.step] ?? 100}%</span>
+                  </label>
+                </span>
+              )}
               </span>
               <div className="step-grid" role="group" aria-label={`Steps for ${label}`}>
                 {row.steps.map((on, step) => {
@@ -230,10 +306,14 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                     && source?.padModes?.[row.pad] !== undefined
                     && source.padModes[row.pad] !== "trigger"
                     && row.steps[(step + row.steps.length - 1) % row.steps.length];
+                  const velocity = row.velocities?.[step] ?? null;
+                  const gate = row.gates?.[step] ?? null;
                   return (
                   <button key={step} type="button"
-                    className={`step-button${step % 4 === 0 ? " step-beat" : ""}${tied ? " step-tie" : ""}${playing && currentStep !== undefined && currentStep % sequencerRowLength(settings, row) === step ? " step-current" : ""}${lock !== null ? " step-lock" : ""}`}
-                    style={lock !== null ? { "--lock-height": `${Math.max(12, lock)}%` } as CSSProperties : undefined}
+                    className={`step-button${step % 4 === 0 ? " step-beat" : ""}${tied ? " step-tie" : ""}${playing && currentStep !== undefined && currentStep % sequencerRowLength(settings, row) === step ? " step-current" : ""}${lock !== null ? " step-lock" : ""}${velocity !== null || gate !== null ? " step-meta" : ""}${selectedStep?.row === rowIndex && selectedStep.step === step ? " step-selected" : ""}`}
+                    style={{ ...(lock !== null && { "--lock-height": `${Math.max(12, lock)}%` }),
+                      ...(velocity !== null && { "--vel-height": `${Math.max(12, velocity * 100)}%` }),
+                      ...(gate !== null && { "--gate-width": `${gate}%` }) } as CSSProperties}
                     aria-label={`${label} step ${step + 1}`} aria-pressed={on}
                     title={lock !== null
                       ? `${label} · step ${step + 1} · ${lockParameter ? parameterRegistry[lockParameter].label : "Lock"} ${lock}% · click-drag to paint`
@@ -241,9 +321,11 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                         ? ` · velocity ${Math.round(row.velocities[step]! * 100)}%` : ""}${
                         row.offsets?.[step]
                           ? ` · played ${row.offsets[step]! > 0 ? "late" : "early"}` : ""}${
-                        row.durations?.[step] ? ` · held ${row.durations[step]!.toFixed(2)} beats` : ""} · click-drag to paint`}
+                        row.durations?.[step] ? ` · held ${row.durations[step]!.toFixed(2)} beats` : ""}${
+                        row.gates?.[step] ? ` · gate ${row.gates[step]}%` : ""} · click-drag to paint, Vel/Gate below`}
                     onPointerDown={(event) => {
                       if (event.button !== 0) return;
+                      setSelectedStep({ row: rowIndex, step });
                       const next = !on;
                       stepPaint.current = next;
                       paintStep(rowIndex, step, next);
@@ -253,15 +335,26 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                       paintStep(rowIndex, step, stepPaint.current);
                     }}
                     onPointerUp={() => { stepPaint.current = undefined; }}
-                    onClick={(event) => { if (event.detail === 0) onChange(toggleSequencerStep(settings, rowIndex, step)); }} />
+                    onClick={(event) => { if (event.detail === 0) {
+                      setSelectedStep({ row: rowIndex, step });
+                      onChange(toggleSequencerStep(settings, rowIndex, step));
+                    } }} />
                   );
                 })}
               </div>
+              <button type="button" className="card-action sequencer-row-audition"
+                aria-label={`Audition ${label} row`}
+                title="Hear this row's card once, without starting the Sequencer"
+                onClick={() => onAudition?.(rowIndex)}>▶</button>
+              <button type="button" className="card-action sequencer-row-solo"
+                aria-label={`Solo ${label} row`} aria-pressed={Boolean(row.solo)}
+                title={row.solo ? "Soloed — click to hear every row again" : "Solo: only solo rows sound"}
+                onClick={() => onChange(toggleSequencerRowSolo(settings, rowIndex))}>S</button>
               <button type="button" className="card-action sequencer-row-mute"
                 aria-label={`Mute ${label} row`} aria-pressed={Boolean(row.muted)}
                 title={row.muted ? "Muted — click to unmute" : "Mute just this row"}
                 onClick={() => onChange(toggleSequencerRowMuted(settings, rowIndex))}>M</button>
-              <button type="button" className="card-action" aria-label={`Duplicate ${label} row`}
+              <button type="button" className="card-action sequencer-row-duplicate" aria-label={`Duplicate ${label} row`}
                 title="Duplicate this row as an independent copy"
                 onClick={() => onChange(duplicateSequencerRow(settings, rowIndex))}>⧉</button>
               <button type="button" className="card-action sequencer-row-remove" aria-label={`Remove ${label} row`}
@@ -387,7 +480,10 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
         to right on a sound row, pads left to right on a drum-rack row;
         drag down to lengthen, right-click deletes) and replaces that
         row's step triggering until you Clear it. Arm for MIDI — note
-        36 is row 1.
+        36 is row 1. S solos a row (only solo rows sound), ▶ auditions it;
+        click a step to edit its Vel/Gate below the row. Chance/Every
+        thin a row per step/cycle — set a Seed and the rolls repeat
+        every Play and in fast export. Steps takes any length 1–64.
       </p>
     </article>
   );

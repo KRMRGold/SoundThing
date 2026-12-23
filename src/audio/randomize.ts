@@ -253,7 +253,7 @@ export function randomizeSequencer(settings: SequencerSettings, rng: Rng = Math.
       ? { ...row.effect, lockValue: int(rng, 15, 95),
           locks: steps.map((on) => on ? int(rng, 5, 100) : null) }
       : row.effect;
-    return { ...row, length, muted: undefined, steps, euclid,
+    return { ...row, length, muted: undefined, solo: undefined, gates: undefined, steps, euclid,
       velocities: undefined, offsets: undefined, durations: undefined, roll: undefined,
       ...(effect && { effect }) };
   });

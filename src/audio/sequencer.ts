@@ -108,6 +108,17 @@ export type SequencerRow = {
   /** Per-step held length in beats from captured playing. */
   durations?: (number | null)[];
   muted?: boolean;
+  /** Solo: when any row solos, only solo rows sound. */
+  solo?: boolean;
+  /** Probability 0-100 each on-step sounds (omit = 100). With `seed`
+   * the rolls repeat every Play / fast export; without, live random. */
+  chance?: number;
+  /** Conditional: sounds only every Nth row cycle (omit = every). */
+  every?: number;
+  /** Seed making Chance repeatable (omit = live random). */
+  seed?: number;
+  /** Per-step gate % of the step that sounds (null = full step). */
+  gates?: (number | null)[];
   /** Captured-event rows: trigger this MIDI note (instrument/Synth/
    * Resonator) or this pad (drum rack) instead of root/groove. */
   note?: number;
@@ -160,18 +171,52 @@ export function grooveStepDelayMs(groove: GrooveSettings | undefined, step: numb
 
 export const defaultSequencerSettings: SequencerSettings = { rows: [], length: defaultStepLength };
 
-/** One row's cycle length: its own when set, else the shared length. */
-/** Absolute step counter wrap: 192 is the LCM of every step length,
- * so polymeter rows (24 against 16, say) keep their phase forever
- * instead of jumping when the longest row wraps. */
-export const sequencerStepCycle = 192;
-export function advanceSequencerStep(step: number): number {
-  return (step + 1) % sequencerStepCycle;
+/** Sequencer rows take any cycle length 1-64 (odd lengths like 5/7
+ * are the point of polymeter). Rack pads keep the stepLengths menu. */
+export function isRowStepLength(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 64;
+}
+export function normalizeRowStepLength(value: unknown, fallback = defaultStepLength): number {
+  return isRowStepLength(value) ? value
+    : typeof value === "number" && Number.isFinite(value)
+      ? Math.max(1, Math.min(64, Math.round(value))) : fallback;
 }
 
+/** Absolute step counter: never wraps, so polymeter rows of any
+ * lengths (5 against 7, say) keep their phase forever instead of
+ * jumping when the longest row wraps. Each row reads step % length. */
+export function advanceSequencerStep(step: number): number {
+  return step + 1;
+}
+
+/** One row's cycle length: its own when set, else the shared length. */
 export function sequencerRowLength(settings: SequencerSettings, row: SequencerRow): number {
-  return row.length && (stepLengths as readonly number[]).includes(row.length)
-    ? row.length : settings.length;
+  return isRowStepLength(row.length) ? row.length : settings.length;
+}
+
+/** Solo logic: a row sounds when unmuted and (no row solos, or it does). */
+export function sequencerRowAudible(settings: SequencerSettings, row: SequencerRow): boolean {
+  return !row.muted && (!settings.rows.some((entry) => entry.solo) || Boolean(row.solo));
+}
+
+/** Deterministic Chance roll 0-100 for a seed: same Play, same pattern. */
+export function seededRowRoll(seed: number, step: number, cycle: number): number {
+  let hash = (seed * 2654435761 + step * 65599 + cycle * 12207031) >>> 0;
+  hash ^= hash << 13; hash ^= hash >>> 17; hash ^= hash << 5;
+  return (hash >>> 0) % 10000 / 100;
+}
+
+/** Does this row sound on this absolute step? Every gates whole row
+ * cycles; Chance rolls per step (seeded when a seed is set, else the
+ * caller's live roll 0-100). Piano-roll rows use it per cycle too. */
+export function sequencerRowStepSounds(row: SequencerRow, absoluteStep: number,
+  rowLength: number, liveRoll = Math.random() * 100): boolean {
+  const cycle = Math.floor(absoluteStep / rowLength);
+  if (row.every !== undefined && cycle % row.every !== 0) return false;
+  if (row.chance === undefined) return true;
+  const roll = row.seed !== undefined
+    ? seededRowRoll(row.seed, absoluteStep % rowLength, cycle) : liveRoll;
+  return roll < row.chance;
 }
 
 export function normalizeStepLength(value: unknown): number {
@@ -440,11 +485,10 @@ export function updateSequencerRoll(settings: SequencerSettings, rowIndex: numbe
 
 export function normalizeSequencerSettings(value: unknown): SequencerSettings {
   if (!isRecord(value)) return { rows: [], length: defaultStepLength };
-  const sharedLength = normalizeStepLength(value.length);
+  const sharedLength = isRowStepLength(value.length) ? value.length : defaultStepLength;
   const rows = (Array.isArray(value.rows) ? value.rows : []).flatMap((row): SequencerRow[] => {
     if (!isRecord(row) || typeof row.cardId !== "string" || !row.cardId || !Array.isArray(row.steps)) return [];
-    const length = typeof row.length === "number"
-      && (stepLengths as readonly number[]).includes(row.length) ? row.length : sharedLength;
+    const length = isRowStepLength(row.length) ? row.length : sharedLength;
     const rawSteps = row.steps as unknown[];
     const effect = normalizeSequencerEffectRow(row.effect, length);
     const euclid = normalizeEuclidean(row.euclid, length);
@@ -467,14 +511,31 @@ export function normalizeSequencerSettings(value: unknown): SequencerSettings {
           return typeof raw === "number" && Number.isFinite(raw) && raw > 0
             ? Math.min(16, raw) : null;
         }) : undefined;
+    const gates = Array.isArray(row.gates)
+      ? Array.from({ length }, (_, step) => {
+          const raw = (row.gates as unknown[])[step];
+          return typeof raw === "number" && Number.isFinite(raw)
+            ? Math.max(5, Math.min(100, Math.round(raw))) : null;
+        }) : undefined;
+    const chance = typeof row.chance === "number" && Number.isFinite(row.chance)
+      ? Math.max(0, Math.min(100, Math.round(row.chance))) : undefined;
+    const every = typeof row.every === "number" && Number.isFinite(row.every)
+      ? Math.max(1, Math.min(8, Math.round(row.every))) : undefined;
+    const seed = typeof row.seed === "number" && Number.isFinite(row.seed) && row.seed >= 1
+      ? Math.min(9999, Math.round(row.seed)) : undefined;
     return [{
       cardId: row.cardId,
       length,
       steps: Array.from({ length }, (_, step) => rawSteps[step] === true),
+      ...(gates?.some((gate) => gate !== null && gate < 100) && { gates }),
+      ...(chance !== undefined && chance < 100 && { chance }),
+      ...(every !== undefined && every > 1 && { every }),
+      ...(seed !== undefined && { seed }),
       ...(velocities?.some((velocity) => velocity !== null) && { velocities }),
       ...(offsets?.some((offset) => offset !== null && offset !== 0) && { offsets }),
       ...(durations?.some((duration) => duration !== null) && { durations }),
       ...(row.muted === true && { muted: true }),
+      ...(row.solo === true && { solo: true }),
       ...(note !== undefined && pad === undefined && { note }),
       ...(pad !== undefined && { pad }),
       ...(effect && { effect }),
@@ -496,20 +557,26 @@ export function normalizeSequencerSettings(value: unknown): SequencerSettings {
 
 export function isSequencerSettings(value: unknown): value is SequencerSettings {
   if (!isRecord(value) || !Array.isArray(value.rows)) return false;
-  if (!(stepLengths as readonly number[]).includes(value.length as number)) return false;
+  if (!isRowStepLength(value.length)) return false;
   if (value.rows.length > maxSequencerRows) return false;
   if (value.djSync !== undefined && !isDjSync(value.djSync)) return false;
   if (value.groove !== undefined && !isGroove(value.groove, value.length as number)) return false;
   if (value.timing !== undefined && !isTiming(value.timing)) return false;
   return value.rows.every((row) => {
     if (!isRecord(row)) return false;
-    const length = typeof row.length === "number"
-      && (stepLengths as readonly number[]).includes(row.length) ? row.length
+    const length = isRowStepLength(row.length) ? row.length
       : row.length === undefined ? value.length as number : -1;
     return typeof row.cardId === "string" && row.cardId.length > 0
     && Array.isArray(row.steps) && row.steps.length === length
     && row.steps.every((step) => typeof step === "boolean")
     && (row.muted === undefined || typeof row.muted === "boolean")
+    && (row.solo === undefined || typeof row.solo === "boolean")
+    && (row.chance === undefined || (typeof row.chance === "number" && row.chance >= 0 && row.chance < 100))
+    && (row.every === undefined || (typeof row.every === "number" && Number.isInteger(row.every) && row.every >= 2 && row.every <= 8))
+    && (row.seed === undefined || (typeof row.seed === "number" && Number.isInteger(row.seed) && row.seed >= 1 && row.seed <= 9999))
+    && (row.gates === undefined || (Array.isArray(row.gates) && row.gates.length === length
+      && row.gates.every((gate) => gate === null
+        || (typeof gate === "number" && gate >= 5 && gate <= 100))))
     && (row.note === undefined || (typeof row.note === "number" && Number.isInteger(row.note) && row.note >= 0 && row.note <= 127))
     && (row.pad === undefined || (typeof row.pad === "number" && Number.isInteger(row.pad) && row.pad >= 0 && row.pad < 512))
     && !(row.note !== undefined && row.pad !== undefined)
@@ -578,6 +645,105 @@ export function toggleSequencerRowMuted(settings: SequencerSettings, rowIndex: n
     : { ...entry, muted: entry.muted ? undefined : true }) };
 }
 
+export function toggleSequencerRowSolo(settings: SequencerSettings, rowIndex: number): SequencerSettings {
+  if (!settings.rows[rowIndex]) return settings;
+  return { ...settings, rows: settings.rows.map((entry, index) => index !== rowIndex ? entry
+    : { ...entry, solo: entry.solo ? undefined : true }) };
+}
+
+/** Chance/Every/Seed knobs for a row (defaults clear the field). */
+export function updateSequencerRowControl(settings: SequencerSettings, rowIndex: number,
+  control: "chance" | "every" | "seed", value: number): SequencerSettings {
+  const row = settings.rows[rowIndex];
+  if (!row) return settings;
+  const next = { ...row };
+  if (control === "chance") {
+    const v = Math.max(0, Math.min(100, Math.round(value)));
+    if (v < 100) next.chance = v; else delete next.chance;
+  } else if (control === "every") {
+    const v = Math.max(1, Math.min(8, Math.round(value)));
+    if (v > 1) next.every = v; else delete next.every;
+  } else {
+    const v = Math.max(0, Math.min(9999, Math.round(value)));
+    if (v >= 1) next.seed = v; else delete next.seed;
+  }
+  if (JSON.stringify(next) === JSON.stringify(row)) return settings;
+  return { ...settings, rows: settings.rows.map((entry, index) => index === rowIndex ? next : entry) };
+}
+
+/** Visible per-step velocity (0..1) / gate (%): null clears to full. */
+export function setSequencerStepMeta(settings: SequencerSettings, rowIndex: number, step: number,
+  meta: { velocity?: number | null; gate?: number | null }): SequencerSettings {
+  const row = settings.rows[rowIndex];
+  const length = row ? sequencerRowLength(settings, row) : 0;
+  if (!row || step < 0 || step >= length) return settings;
+  const patch = <T,>(values: (T | null)[] | undefined, value: T | null) => {
+    const next = Array.from({ length }, (_, at) => at === step ? value : values?.[at] ?? null);
+    return next.some((entry) => entry !== null) ? next : undefined;
+  };
+  return { ...settings, rows: settings.rows.map((entry, index) => index !== rowIndex ? entry : {
+    ...entry,
+    ...(meta.velocity !== undefined && { velocities: patch(entry.velocities,
+      meta.velocity === null || meta.velocity >= 1 ? null
+        : Math.max(0.05, Math.min(1, meta.velocity))) }),
+    ...(meta.gate !== undefined && { gates: patch(entry.gates,
+      meta.gate === null || meta.gate >= 100 ? null
+        : Math.max(5, Math.min(100, Math.round(meta.gate)))) }),
+  }) };
+}
+
+const rotate = <T,>(values: T[] | undefined, by: number): T[] | undefined => {
+  if (!values?.length) return values;
+  const shift = ((by % values.length) + values.length) % values.length;
+  return values.map((_, at) => values[(at - shift + values.length) % values.length]);
+};
+
+/** Shift a row's pattern (steps + feel + locks + roll) by one step. */
+export function rotateSequencerRow(settings: SequencerSettings, rowIndex: number,
+  direction: -1 | 1): SequencerSettings {
+  const row = settings.rows[rowIndex];
+  if (!row) return settings;
+  const length = sequencerRowLength(settings, row);
+  return { ...settings, rows: settings.rows.map((entry, index) => index !== rowIndex ? entry : {
+    ...entry,
+    steps: rotate(entry.steps, direction)!,
+    velocities: rotate(entry.velocities, direction),
+    offsets: rotate(entry.offsets, direction),
+    durations: rotate(entry.durations, direction),
+    gates: rotate(entry.gates, direction),
+    ...(entry.effect && { effect: { ...entry.effect, locks: rotate(entry.effect.locks, direction) } }),
+    ...(entry.roll && { roll: entry.roll.map((note) => ({
+      ...note, step: (note.step + direction + length) % length,
+      length: Math.min(note.length, length - ((note.step + direction + length) % length)) })) }),
+  }) };
+}
+
+/** Empty a row's steps (and roll/locks/feel); the row itself stays. */
+export function clearSequencerRow(settings: SequencerSettings, rowIndex: number): SequencerSettings {
+  const row = settings.rows[rowIndex];
+  if (!row) return settings;
+  const length = sequencerRowLength(settings, row);
+  return { ...settings, rows: settings.rows.map((entry, index) => index !== rowIndex ? entry : {
+    ...entry, steps: Array.from({ length }, () => false), roll: undefined,
+    velocities: undefined, offsets: undefined, durations: undefined, gates: undefined,
+    ...(entry.effect && { effect: { ...entry.effect,
+      locks: entry.effect.locks?.map(() => null) } }),
+  }) };
+}
+
+/** Flip every step; locks paint onto the new on-steps. */
+export function invertSequencerRow(settings: SequencerSettings, rowIndex: number): SequencerSettings {
+  const row = settings.rows[rowIndex];
+  if (!row) return settings;
+  const steps = row.steps.map((on) => !on);
+  const paint = row.effect?.lockValue ?? 75;
+  return { ...settings, rows: settings.rows.map((entry, index) => index !== rowIndex ? entry : {
+    ...entry, steps, roll: undefined,
+    ...(entry.effect?.mode === "lock" && { effect: { ...entry.effect,
+      locks: steps.map((on) => on ? paint : null) } }),
+  }) };
+}
+
 /**
  * Set one row's cycle length, independently of every other row.
  * Extending adds empty steps (never tiled); shortening drops only
@@ -586,7 +752,7 @@ export function toggleSequencerRowMuted(settings: SequencerSettings, rowIndex: n
 export function resizeSequencerRow(settings: SequencerSettings, rowIndex: number,
   length: number): SequencerSettings {
   const row = settings.rows[rowIndex];
-  const next = normalizeStepLength(length);
+  const next = normalizeRowStepLength(length);
   if (!row || sequencerRowLength(settings, row) === next) return settings;
   const rows = settings.rows.map((entry, index) => {
     const entryLength = sequencerRowLength(settings, entry);
@@ -600,6 +766,7 @@ export function resizeSequencerRow(settings: SequencerSettings, rowIndex: number
       ...(entry.velocities && { velocities: extend(entry.velocities, null) }),
       ...(entry.offsets && { offsets: extend(entry.offsets, null) }),
       ...(entry.durations && { durations: extend(entry.durations, null) }),
+      ...(entry.gates && { gates: extend(entry.gates, null) }),
       ...(entry.effect && { effect: normalizeSequencerEffectRow({
         ...entry.effect, locks: extend(entry.effect.locks, null),
       }, next) }),
@@ -619,7 +786,7 @@ export function resizeSequencerRow(settings: SequencerSettings, rowIndex: number
 }
 
 export function resizeSequencer(settings: SequencerSettings, length: number): SequencerSettings {
-  const next = normalizeStepLength(length);
+  const next = normalizeRowStepLength(length);
   if (next === settings.length
     && settings.rows.every((row) => sequencerRowLength(settings, row) === next)) return settings;
   return {
@@ -640,6 +807,8 @@ export function resizeSequencer(settings: SequencerSettings, length: number): Se
         row.offsets![step % rowLength] ?? null) }),
       ...(row.durations && { durations: Array.from({ length: next }, (_, step) =>
         row.durations![step % rowLength] ?? null) }),
+      ...(row.gates && { gates: Array.from({ length: next }, (_, step) =>
+        row.gates![step % rowLength] ?? null) }),
       ...(row.effect && { effect: normalizeSequencerEffectRow({
         ...row.effect,
         locks: Array.from({ length: next }, (_, step) => row.effect?.locks?.[step % rowLength] ?? null),

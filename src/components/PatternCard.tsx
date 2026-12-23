@@ -44,7 +44,7 @@ function PatternNumberInput({ label, value, min, max, step, onCommit }: {
     onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />;
 }
 
-export default function PatternCard({ id, name, settings, playing, currentCells, currentCycles, progress, bpm, cueState, onCueExit, onChange, onPlay, onStop, onDuplicate, onDjNudge, onDjBend, onLaunchLane }: {
+export default function PatternCard({ id, name, settings, playing, currentCells, currentCycles, progress, bpm, cueState, onCueExit, onChange, onPlay, onStop, onDuplicate, onDjNudge, onDjBend, onLaunchLane, queuedLanes, onLaunchAll }: {
   id: string;
   name: string;
   settings: PatternSettings;
@@ -62,8 +62,13 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
   onDuplicate: () => void;
   onDjNudge?: (direction: -1 | 1) => void;
   onDjBend?: (factor: number) => void;
-  /** Clip-launch one lane: start the Chain with only it, or unstop it live. */
+  /** Clip-launch one lane: start the Chain with only it; while
+   * playing, queue a quantized relaunch from its Clip start. */
   onLaunchLane?: (lane: number) => void;
+  /** Lanes with a queued relaunch waiting for their next segment. */
+  queuedLanes?: readonly boolean[];
+  /** Launch every lane from its Clip start (queued while playing). */
+  onLaunchAll?: () => void;
 }) {
   const { deleteElements } = useReactFlow();
   const { compact } = useContext(CardIdentity);
@@ -195,6 +200,13 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
           disabled={!settings.columns.length && !playing} onClick={() => playing ? onStop() : onPlay()}>
           {playing ? "Stop" : "Play"}
         </button>
+        {settings.columns.length > 1 && (
+          <button type="button" className="transport-button"
+            title={playing
+              ? "Relaunch every lane from its Clip start, each at its next step boundary"
+              : "Play every lane from its Clip start"}
+            onClick={() => onLaunchAll?.()}>Launch all</button>
+        )}
         {playing && settings.cue && (
           <button type="button" className="transport-button" aria-pressed={cueState === "exiting"}
             title={cueState === "exiting"
@@ -323,9 +335,14 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                   onClick={() => onChange(togglePatternColumnStopped(settings, columnIndex))}>
                   {column.stopped ? "▶" : "■"}
                 </button>
-                <button type="button" className="card-action pattern-lane-launch"
-                  aria-label={`Launch lane ${columnIndex + 1}`}
-                  title="Clip-launch this lane on its own (other lanes stop; while playing, brings it back in)"
+                <button type="button" className={`card-action pattern-lane-launch${queuedLanes?.[columnIndex] ? " pattern-lane-queued" : ""}`}
+                  aria-label={queuedLanes?.[columnIndex]
+                    ? `Lane ${columnIndex + 1} queued to relaunch — click to cancel`
+                    : `Launch lane ${columnIndex + 1}`}
+                  aria-pressed={Boolean(queuedLanes?.[columnIndex])}
+                  title={queuedLanes?.[columnIndex]
+                    ? "Queued: relaunches from Clip start at the next step boundary — click to cancel"
+                    : "Clip-launch this lane (stopped: plays it alone; playing: queues a relaunch from Clip start at the next step boundary)"}
                   onClick={() => onLaunchLane ? onLaunchLane(columnIndex)
                     : onChange({ ...settings, columns: settings.columns.map((entry, at) =>
                         ({ ...entry, stopped: at === columnIndex ? undefined : true })) })}>▶</button>
