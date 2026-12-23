@@ -16,8 +16,8 @@ import type { BusSettings } from "./bus";
 import { syncLiveInputChannel } from "./liveInput";
 import { createFreqShift, createGranularDelay, createRepeater, createSpectral, createWavefolder, type FreqShiftSettings, type GranularDelaySettings, type RepeaterSettings, type SpectralSettings, type WavefolderSettings } from "./experimentalEffects";
 import { effectGainLinear } from "./effectGain";
-import { envelopeStep, lfoBaseRate, type EnvelopeSettings, type ModulationClock, type ModulationRoute, type ModulationSourceSettings, type ParameterId } from "./modulation";
-import { ModulationEngine, type ParameterBinding } from "./modulationEngine";
+import { envelopeStep, lfoBaseRate, modulationTargetKey, type EnvelopeSettings, type ModulationClock, type ModulationRoute, type ModulationSourceSettings, type ParameterId } from "./modulation";
+import { ModulationEngine, readModulationFeedback, type ParameterBinding } from "./modulationEngine";
 import { createReverbBuffer, maxReverbPreDelay } from "./reverb";
 import { defaultBpm } from "./tempo";
 import { blendGains, type Crossfader } from "./crossfader";
@@ -96,28 +96,28 @@ class EffectChannel implements MixerOutput {
   private readonly shuffler?: ReturnType<typeof createShuffler>;
   private shufflerLive?: Pick<ShufflerSettings, "chance" | "reverse">;
   private readonly granulator?: ReturnType<typeof createGranulator>;
-  private granulatorLive?: Pick<GranulatorSettings, "size" | "density" | "position" | "pitch" | "swell">;
+  private granulatorLive?: Pick<GranulatorSettings, "size" | "density" | "position" | "pitch" | "swell" | "feedback" | "variation" | "spread">;
   private readonly vocoder?: ReturnType<typeof createVocoder>;
-  private vocoderLive?: Pick<VocoderSettings, "pitch" | "formant">;
+  private vocoderLive?: Pick<VocoderSettings, "pitch" | "formant" | "drive" | "release">;
   private readonly spectral?: ReturnType<typeof createSpectral>;
   private spectralLive?: Pick<SpectralSettings, "time" | "spread" | "feedback">;
   private readonly wavefolder?: ReturnType<typeof createWavefolder>;
-  private wavefolderLive?: Pick<WavefolderSettings, "drive" | "symmetry">;
+  private wavefolderLive?: Pick<WavefolderSettings, "drive" | "symmetry" | "tone">;
   private readonly repeater?: ReturnType<typeof createRepeater>;
-  private repeaterLive?: Pick<RepeaterSettings, "chance" | "repeats">;
+  private repeaterLive?: Pick<RepeaterSettings, "chance" | "repeats" | "reverse">;
   private readonly freqShift?: ReturnType<typeof createFreqShift>;
   private freqShiftLive?: Pick<FreqShiftSettings, "shiftHz" | "feedback">;
   private readonly granularDelay?: ReturnType<typeof createGranularDelay>;
   private readonly crossSynth?: ReturnType<typeof createCrossSynth>;
-  private crossSynthLive?: Pick<CrossSynthSettings, "amount">;
+  private crossSynthLive?: Pick<CrossSynthSettings, "amount" | "release">;
   private readonly physical?: ReturnType<typeof createPhysical>;
   private readonly busPan?: StereoPannerNode;
   private readonly busWidth?: ReturnType<typeof connectStereoWidth>;
   private busLive?: Pick<BusSettings, "levelDb" | "pan" | "width">;
-  private physicalLive?: Pick<PhysicalSettings, "pitch" | "decay" | "brightness">;
-  private granularDelayLive?: Pick<GranularDelaySettings, "time" | "size" | "pitch" | "spray" | "feedback">;
+  private physicalLive?: Pick<PhysicalSettings, "pitch" | "decay" | "brightness" | "excite">;
+  private granularDelayLive?: Pick<GranularDelaySettings, "time" | "size" | "pitch" | "spray" | "feedback" | "density">;
   private readonly multitap?: ReturnType<typeof createMultitap>;
-  private multitapLive?: Pick<MultitapSettings, "spacing" | "decay" | "feedback">;
+  private multitapLive?: Pick<MultitapSettings, "spacing" | "decay" | "feedback" | "taps" | "spread">;
   private readonly bitcrush?: ReturnType<typeof createBitcrush>;
   private bitcrushLive?: Pick<BitcrushSettings, "rate" | "bits">;
   private readonly noisify?: ReturnType<typeof createNoisify>;
@@ -302,28 +302,28 @@ class EffectChannel implements MixerOutput {
       this.shufflerLive = { chance: settings.chance, reverse: settings.reverse };
       this.shuffler.update(settings, bpm);
     } else if (settings.type === "vocoder" && this.vocoder) {
-      this.vocoderLive = { pitch: settings.pitch, formant: settings.formant };
+      this.vocoderLive = { pitch: settings.pitch, formant: settings.formant, drive: settings.drive, release: settings.release };
       this.vocoder.update(settings);
     } else if (settings.type === "spectral" && this.spectral) {
       this.spectralLive = { time: settings.time, spread: settings.spread, feedback: settings.feedback };
       this.spectral.update(settings);
     } else if (settings.type === "wavefolder" && this.wavefolder) {
-      this.wavefolderLive = { drive: settings.drive, symmetry: settings.symmetry };
+      this.wavefolderLive = { drive: settings.drive, symmetry: settings.symmetry, tone: settings.tone };
       this.wavefolder.update(settings);
     } else if (settings.type === "repeater" && this.repeater) {
-      this.repeaterLive = { chance: settings.chance, repeats: settings.repeats };
+      this.repeaterLive = { chance: settings.chance, repeats: settings.repeats, reverse: settings.reverse };
       this.repeater.update(settings, bpm);
     } else if (settings.type === "freqShift" && this.freqShift) {
       this.freqShiftLive = { shiftHz: settings.shiftHz, feedback: settings.feedback };
       this.freqShift.update(settings);
     } else if (settings.type === "granularDelay" && this.granularDelay) {
-      this.granularDelayLive = { time: settings.time, size: settings.size, pitch: settings.pitch, spray: settings.spray, feedback: settings.feedback };
+      this.granularDelayLive = { time: settings.time, size: settings.size, pitch: settings.pitch, spray: settings.spray, feedback: settings.feedback, density: settings.density };
       this.granularDelay.update(settings);
     } else if (settings.type === "crossSynth" && this.crossSynth) {
-      this.crossSynthLive = { amount: settings.amount };
+      this.crossSynthLive = { amount: settings.amount, release: settings.release };
       this.crossSynth.update(settings);
     } else if (settings.type === "physical" && this.physical) {
-      this.physicalLive = { pitch: settings.pitch, decay: settings.decay, brightness: settings.brightness };
+      this.physicalLive = { pitch: settings.pitch, decay: settings.decay, brightness: settings.brightness, excite: settings.excite };
       this.physical.update(settings);
     } else if (settings.type === "bus" && this.busPan && "gain" in this.processor) {
       this.busLive = { levelDb: settings.levelDb, pan: settings.pan, width: settings.width };
@@ -331,10 +331,10 @@ class EffectChannel implements MixerOutput {
       apply(this.busPan.pan, settings.pan / 100, 0.01);
       this.busWidth?.adjust(settings.width, !previous);
     } else if (settings.type === "granulator" && this.granulator) {
-      this.granulatorLive = { size: settings.size, density: settings.density, position: settings.position, pitch: settings.pitch, swell: settings.swell };
+      this.granulatorLive = { size: settings.size, density: settings.density, position: settings.position, pitch: settings.pitch, swell: settings.swell, feedback: settings.feedback, variation: settings.variation, spread: settings.spread };
       this.granulator.update(settings);
     } else if (settings.type === "multitap" && this.multitap) {
-      this.multitapLive = { spacing: settings.spacing, decay: settings.decay, feedback: settings.feedback };
+      this.multitapLive = { spacing: settings.spacing, decay: settings.decay, feedback: settings.feedback, taps: settings.taps, spread: settings.spread };
       this.multitap.update(settings, bpm);
     } else if (settings.type === "bitcrush" && this.bitcrush) {
       this.bitcrushLive = { rate: settings.rate, bits: settings.bits };
@@ -558,8 +558,9 @@ class EffectChannel implements MixerOutput {
         } };
     }
     if (settings.type === "vocoder" && this.vocoder
-      && (id === "vocoderPitch" || id === "vocoderFormant")) {
-      const key = id === "vocoderPitch" ? "pitch" : "formant";
+      && (id === "vocoderPitch" || id === "vocoderFormant" || id === "vocoderDrive" || id === "vocoderRelease")) {
+      const key = id === "vocoderPitch" ? "pitch" : id === "vocoderFormant" ? "formant"
+        : id === "vocoderDrive" ? "drive" : "release";
       return { base: settings[key], outputs: [], enabled: !settings.bypass,
         apply: (value) => {
           this.vocoderLive = { ...(this.vocoderLive ?? settings), [key]: Math.round(value) };
@@ -576,8 +577,8 @@ class EffectChannel implements MixerOutput {
         } };
     }
     if (settings.type === "wavefolder" && this.wavefolder
-      && (id === "foldDrive" || id === "foldSymmetry")) {
-      const key = id === "foldDrive" ? "drive" : "symmetry";
+      && (id === "foldDrive" || id === "foldSymmetry" || id === "tone")) {
+      const key = id === "foldDrive" ? "drive" : id === "tone" ? "tone" : "symmetry";
       return { base: settings[key], outputs: [], enabled: !settings.bypass,
         apply: (value) => {
           this.wavefolderLive = { ...(this.wavefolderLive ?? settings), [key]: value };
@@ -585,8 +586,8 @@ class EffectChannel implements MixerOutput {
         } };
     }
     if (settings.type === "repeater" && this.repeater
-      && (id === "repeatChance" || id === "repeatCount")) {
-      const key = id === "repeatChance" ? "chance" : "repeats";
+      && (id === "repeatChance" || id === "repeatCount" || id === "repeatReverse")) {
+      const key = id === "repeatChance" ? "chance" : id === "repeatReverse" ? "reverse" : "repeats";
       return { base: settings[key], outputs: [], enabled: !settings.bypass,
         apply: (value) => {
           this.repeaterLive = { ...(this.repeaterLive ?? settings), [key]: Math.round(value) };
@@ -603,25 +604,28 @@ class EffectChannel implements MixerOutput {
         } };
     }
     if (settings.type === "granularDelay" && this.granularDelay
-      && (id === "grainDelayTime" || id === "grainDelaySize" || id === "grainDelayPitch" || id === "grainDelaySpray" || id === "feedback")) {
+      && (id === "grainDelayTime" || id === "grainDelaySize" || id === "grainDelayPitch" || id === "grainDelaySpray" || id === "grainDelayDensity" || id === "feedback")) {
       const key = id === "grainDelayTime" ? "time" : id === "grainDelaySize" ? "size"
-        : id === "grainDelayPitch" ? "pitch" : id === "grainDelaySpray" ? "spray" : "feedback";
+        : id === "grainDelayPitch" ? "pitch" : id === "grainDelaySpray" ? "spray"
+        : id === "grainDelayDensity" ? "density" : "feedback";
       return { base: settings[key], outputs: [], enabled: !settings.bypass,
         apply: (value) => {
           this.granularDelayLive = { ...(this.granularDelayLive ?? settings), [key]: value };
           this.granularDelay?.update({ ...settings, ...this.granularDelayLive });
         } };
     }
-    if (settings.type === "crossSynth" && this.crossSynth && id === "crossAmount") {
-      return { base: settings.amount, outputs: [], enabled: !settings.bypass,
+    if (settings.type === "crossSynth" && this.crossSynth && (id === "crossAmount" || id === "crossRelease")) {
+      const key = id === "crossAmount" ? "amount" : "release";
+      return { base: settings[key], outputs: [], enabled: !settings.bypass,
         apply: (value) => {
-          this.crossSynthLive = { amount: Math.round(value) };
+          this.crossSynthLive = { ...(this.crossSynthLive ?? settings), [key]: Math.round(value) };
           this.crossSynth?.update({ ...settings, ...this.crossSynthLive });
         } };
     }
     if (settings.type === "physical" && this.physical
-      && (id === "physicalPitch" || id === "physicalDecay" || id === "physicalBright")) {
-      const key = id === "physicalPitch" ? "pitch" : id === "physicalDecay" ? "decay" : "brightness";
+      && (id === "physicalPitch" || id === "physicalDecay" || id === "physicalBright" || id === "physicalExcite")) {
+      const key = id === "physicalPitch" ? "pitch" : id === "physicalDecay" ? "decay"
+        : id === "physicalExcite" ? "excite" : "brightness";
       return { base: settings[key], outputs: [], enabled: !settings.bypass,
         apply: (value) => {
           this.physicalLive = { ...(this.physicalLive ?? settings),
@@ -649,10 +653,11 @@ class EffectChannel implements MixerOutput {
         } };
     }
     if (settings.type === "granulator" && this.granulator
-      && (id === "grainSize" || id === "grainDensity" || id === "grainPosition" || id === "grainPitch" || id === "grainSwell" || id === "grainFeedback")) {
+      && (id === "grainSize" || id === "grainDensity" || id === "grainPosition" || id === "grainPitch" || id === "grainSwell" || id === "grainFeedback" || id === "grainVariation" || id === "grainSpread")) {
       const key = id === "grainSize" ? "size" : id === "grainDensity" ? "density"
         : id === "grainPosition" ? "position" : id === "grainSwell" ? "swell"
-        : id === "grainFeedback" ? "feedback" : "pitch";
+        : id === "grainFeedback" ? "feedback" : id === "grainVariation" ? "variation"
+        : id === "grainSpread" ? "spread" : "pitch";
       return { base: settings[key] ?? (key === "feedback" ? 70 : 60), outputs: [], enabled: !settings.bypass,
         apply: (value) => {
           this.granulatorLive = { ...(this.granulatorLive ?? settings), [key]: Math.round(value) };
@@ -660,8 +665,9 @@ class EffectChannel implements MixerOutput {
         } };
     }
     if (settings.type === "multitap" && this.multitap
-      && (id === "feedback" || id === "tapSpacing" || id === "tapDecay")) {
-      const key = id === "feedback" ? "feedback" : id === "tapSpacing" ? "spacing" : "decay";
+      && (id === "feedback" || id === "tapSpacing" || id === "tapDecay" || id === "tapCount" || id === "tapSpread")) {
+      const key = id === "feedback" ? "feedback" : id === "tapSpacing" ? "spacing"
+        : id === "tapCount" ? "taps" : id === "tapSpread" ? "spread" : "decay";
       return { base: settings[key], outputs: [], enabled: !settings.bypass,
         apply: (value) => {
           this.multitapLive = { ...(this.multitapLive ?? settings), [key]: value };
@@ -696,12 +702,13 @@ class EffectChannel implements MixerOutput {
         } };
     }
     if (settings.type === "eq" && this.eq) {
-      const match = /^eqBand([1-4])(Frequency|Gain)$/.exec(id);
+      const match = /^eqBand([1-4])(Frequency|Gain|Q)$/.exec(id);
       if (match) {
         const index = Number(match[1]) - 1;
         const band = settings.bands[index];
         return match[2] === "Frequency"
           ? { ...bindParameter(band.frequency, this.eq.bands[index].frequency), ceiling: this.context.sampleRate / 2, enabled: !settings.bypass }
+          : match[2] === "Q" ? { ...bindParameter(band.q, this.eq.bands[index].Q), enabled: !settings.bypass }
           : { ...bindParameter(band.gainDb, this.eq.bands[index].gain), enabled: !settings.bypass };
       }
     }
@@ -1139,8 +1146,15 @@ class CardMixer {
     let sum = 0;
     for (const sample of envelope.samples) sum += sample * sample;
     const rms = Math.sqrt(sum / envelope.samples.length);
+    // Attack/Release/Gain can themselves be automated: live feedback
+    // overrides the saved settings without rewriting them.
+    const live = (parameter: ParameterId, fallback: number) =>
+      readModulationFeedback(modulationTargetKey({ targetId: id, parameter })) ?? fallback;
     envelope.value = envelope.settings.bypass ? 0
-      : envelopeStep(envelope.value, rms, envelope.settings, elapsed);
+      : envelopeStep(envelope.value, rms, { ...envelope.settings,
+        attackMs: live("envFollowerAttack", envelope.settings.attackMs),
+        releaseMs: live("envFollowerRelease", envelope.settings.releaseMs),
+        gain: live("envFollowerGain", envelope.settings.gain) }, elapsed);
     return envelope.value;
   }
 
@@ -1166,11 +1180,17 @@ class CardMixer {
         const base = this.mix.get(targetId)?.width ?? defaultStereoWidth;
         channel.width ??= connectStereoWidth(this.context, channel.level, channel.pan, base);
         binding = { base, outputs: channel.width.outputs };
-      } else if (parameter === "lfoRate" || parameter === "lfoDepth") {
+      } else if (parameter === "lfoRate" || parameter === "lfoDepth" || parameter === "lfoSmooth") {
         const target = sources.get(targetId);
         if (target?.type === "lfo") {
-          binding = { base: parameter === "lfoRate" ? lfoBaseRate(target, plan.clock.bpm) : target.depth, outputs: [] };
+          binding = { base: parameter === "lfoRate" ? lfoBaseRate(target, plan.clock.bpm)
+            : parameter === "lfoSmooth" ? target.smooth ?? 0 : target.depth, outputs: [] };
         }
+      } else if (parameter === "samplePitch" && plan.values?.get(targetId)?.has(parameter)) {
+        const channel = this.channel(targetId);
+        binding = { base: plan.values.get(targetId)!.get(parameter)!.base, outputs: [],
+          apply: (value) => this.setSamplePitch(channel,
+            Math.round(value) + (this.activeLock(targetId)?.pitch ?? 0)) };
       } else if (plan.values?.get(targetId)?.has(parameter)) {
         const value = plan.values.get(targetId)!.get(parameter)!;
         binding = { base: value.base, min: value.min, max: value.max, outputs: [] };

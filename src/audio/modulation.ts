@@ -1,7 +1,7 @@
 import { maxReverbPreDelay } from "./reverb";
 import { isCardColor, validBookmarks, type CardPresentation } from "./cardPresentation";
 
-export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "noteEcho" | "vocoder" | "noteFx" | "spectral" | "wavefolder" | "repeater" | "freqShift" | "granularDelay" | "crossSynth" | "physical" | "bus" | "liveInput" | "modulator" | "morph" | "macroXy" | "device";
+export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "noteEcho" | "vocoder" | "noteFx" | "spectral" | "wavefolder" | "repeater" | "freqShift" | "granularDelay" | "crossSynth" | "physical" | "bus" | "liveInput" | "modulator" | "envelope" | "chain" | "morph" | "macroXy" | "device";
 
 type ParameterSpec = {
   label: string;
@@ -75,7 +75,7 @@ export const parameterRegistry = {
   amount: { label: "Amount", min: 0, max: 100, scale: "linear", unit: "%", targets: ["ducker"] },
   release: { label: "Release", min: 30, max: 1_000, scale: "linear", unit: "ms", targets: ["ducker"] },
   drive: { label: "Drive", min: 0, max: 36, scale: "linear", unit: "dB", targets: ["distortion"] },
-  tone: { label: "Tone", min: 300, max: 20_000, scale: "log", unit: "Hz", targets: ["distortion"] },
+  tone: { label: "Tone", min: 300, max: 20_000, scale: "log", unit: "Hz", targets: ["distortion", "wavefolder"] },
   threshold: { label: "Threshold", min: -60, max: 0, scale: "linear", unit: "dB", targets: ["compressor"] },
   ratio: { label: "Ratio", min: 1, max: 20, scale: "linear", unit: ":1", targets: ["compressor"] },
   dynamicsAttack: { label: "Attack", min: 0, max: 200, scale: "linear", unit: "ms", targets: ["compressor"] },
@@ -156,6 +156,31 @@ export const parameterRegistry = {
   macro1: { label: "Macro 1", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device", "macroXy"] },
   macro2: { label: "Macro 2", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device", "macroXy"] },
   macro3: { label: "Macro 3", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device", "macroXy"] },
+  chainSpeed: { label: "Chain speed", min: 25, max: 200, scale: "linear", unit: "%", targets: ["chain"] },
+  chainChance: { label: "Chain chance", min: 0, max: 100, scale: "linear", unit: "%", targets: ["chain"] },
+  chainSwing: { label: "Chain swing", min: 0, max: 50, scale: "linear", unit: "%", targets: ["chain"] },
+  chainGate: { label: "Chain gate", min: 5, max: 100, scale: "linear", unit: "%", targets: ["chain"] },
+  samplePitch: { label: "Pitch", min: -12, max: 12, scale: "linear", unit: "st", targets: ["sound"] },
+  tapCount: { label: "Taps", min: 1, max: 8, scale: "linear", unit: "", targets: ["multitap"] },
+  tapSpread: { label: "Tap spread", min: 0, max: 100, scale: "linear", unit: "%", targets: ["multitap"] },
+  grainVariation: { label: "Variation", min: 0, max: 100, scale: "linear", unit: "%", targets: ["granulator"] },
+  grainSpread: { label: "Grain spread", min: 0, max: 100, scale: "linear", unit: "%", targets: ["granulator"] },
+  vocoderDrive: { label: "Vocoder drive", min: 10, max: 300, scale: "linear", unit: "%", targets: ["vocoder"] },
+  vocoderRelease: { label: "Vocoder release", min: 5, max: 400, scale: "linear", unit: "ms", targets: ["vocoder"] },
+  repeatReverse: { label: "Reverse chance", min: 0, max: 100, scale: "linear", unit: "%", targets: ["repeater"] },
+  grainDelayDensity: { label: "Density", min: 1, max: 100, scale: "linear", unit: "%", targets: ["granularDelay"] },
+  crossRelease: { label: "Cross release", min: 5, max: 600, scale: "linear", unit: "ms", targets: ["crossSynth"] },
+  physicalExcite: { label: "Excite", min: 0, max: 200, scale: "linear", unit: "%", targets: ["physical"] },
+  noteFxStrum: { label: "Strum", min: 0, max: 250, scale: "linear", unit: "ms", targets: ["noteFx"] },
+  noteFxVelocity: { label: "Velocity curve", min: -100, max: 100, scale: "linear", unit: "", targets: ["noteFx"] },
+  eqBand1Q: { label: "Band 1 Q", min: 0.1, max: 10, scale: "log", unit: "Q", targets: ["eq"] },
+  eqBand2Q: { label: "Band 2 Q", min: 0.1, max: 10, scale: "log", unit: "Q", targets: ["eq"] },
+  eqBand3Q: { label: "Band 3 Q", min: 0.1, max: 10, scale: "log", unit: "Q", targets: ["eq"] },
+  eqBand4Q: { label: "Band 4 Q", min: 0.1, max: 10, scale: "log", unit: "Q", targets: ["eq"] },
+  lfoSmooth: { label: "Smooth", min: 0, max: 100, scale: "linear", unit: "%", targets: ["modulator"] },
+  envFollowerAttack: { label: "Envelope attack", min: 0, max: 500, scale: "linear", unit: "ms", targets: ["envelope"] },
+  envFollowerRelease: { label: "Envelope release", min: 10, max: 2000, scale: "log", unit: "ms", targets: ["envelope"] },
+  envFollowerGain: { label: "Envelope gain", min: 0, max: 400, scale: "linear", unit: "%", targets: ["envelope"] },
   macro4: { label: "Macro 4", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device", "macroXy"] },
 } satisfies Record<string, ParameterSpec>;
 
@@ -404,13 +429,14 @@ export function effectiveModulators(sources: ReadonlyMap<string, ModulationSourc
   links: readonly ModulationRoute[], clock: ModulationClock, time: number,
   envelopeValues?: ReadonlyMap<string, number>): Map<string, ModulationSourceSettings> {
   const effective = new Map(sources);
-  const modulatorLinks = links.filter(({ parameter }) => parameter === "lfoRate" || parameter === "lfoDepth");
+  const modulatorLinks = links.filter(({ parameter }) => parameter === "lfoRate" || parameter === "lfoDepth" || parameter === "lfoSmooth");
   if (!modulatorLinks.length) return effective;
   for (let pass = 0; pass < 4; pass++) {
     for (const [id, base] of sources) {
       if (base.type !== "lfo") continue;
       let rate = lfoBaseRate(base, clock.bpm);
       let depth = base.depth;
+      let smooth = base.smooth ?? 0;
       let rateTouched = false;
       for (const route of modulatorLinks) {
         if (route.targetId !== id) continue;
@@ -425,13 +451,17 @@ export function effectiveModulators(sources: ReadonlyMap<string, ModulationSourc
         if (route.parameter === "lfoRate") {
           rateTouched = true;
           rate += valueAt(lfoBaseRate(base, clock.bpm)) - lfoBaseRate(base, clock.bpm);
+        } else if (route.parameter === "lfoSmooth") {
+          smooth += valueAt(base.smooth ?? 0) - (base.smooth ?? 0);
         } else {
           depth += valueAt(base.depth) - base.depth;
         }
       }
       const hz = Math.max(minLfoHz, Math.min(maxLfoHz, Number.isFinite(rate) ? rate : base.hz));
       const clampedDepth = Math.max(0, Math.min(100, Number.isFinite(depth) ? depth : base.depth));
-      effective.set(id, rateTouched ? { ...base, rateMode: "hz", hz, depth: clampedDepth } : { ...base, depth: clampedDepth });
+      const clampedSmooth = Math.max(0, Math.min(100, Number.isFinite(smooth) ? smooth : base.smooth ?? 0));
+      effective.set(id, { ...base, ...(rateTouched && { rateMode: "hz" as const, hz }),
+        depth: clampedDepth, smooth: clampedSmooth || undefined });
     }
   }
   return effective;

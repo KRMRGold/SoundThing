@@ -11,6 +11,20 @@ const keySteps = new Map([["ArrowLeft", -1], ["ArrowDown", -1], ["ArrowRight", 1
 
 export type KnobBookmarkControl = { positions?: number[]; onChange: (positions: number[]) => void };
 
+/** Right-click (or ContextMenu key) on any knob asks the app shell for
+ * the knob menu: automate (when the knob is a modulation target),
+ * bookmark/recall, and reset. The knob supplies its own callbacks so
+ * pad/fade bookmarks and resets work wherever the knob lives. */
+export const knobMenuEvent = "soundthing-knob-menu";
+export type KnobMenuDetail = {
+  x: number; y: number; control: HTMLInputElement; label: string;
+  parameter?: string; nodeId?: string;
+  canBookmark: boolean; bookmarked: boolean; bookmarks: number[];
+  readout: string; format: (value: number) => string;
+  toggleBookmark: () => void; recallBookmark: (point: number) => void;
+  clearBookmarks: () => void; reset: () => void;
+};
+
 export default function CardKnob({ id, label, ariaLabel, min, max, step, value, display, valueText, renderValue, dragRange, exactValue, commitOnRelease,
   fineStep, fineStepPerPixel, pageStep, resetValue, modulationParameter, modulationScale = 1, bookmark, disabled, title = "Drag up or down (Alt-drag for fine). Arrow keys adjust; double-click or press 0 to reset.", onChange }: {
   id?: string;
@@ -74,7 +88,12 @@ export default function CardKnob({ id, label, ariaLabel, min, max, step, value, 
       : `${Math.round(live)}${spec.unit === "%" ? "" : " "}${spec.unit}`
     : undefined;
   const identity = useContext(CardIdentity);
-  const bookmarkKey = (modulationParameter === "pan" || modulationParameter === "width" ? label : modulationParameter) ?? (["Rate", "Pitch", "Pan", "Width", "Depth", "Dry", "Decay", "Start", "End", "Fade In", "Fade Out"].includes(label) ? label : undefined);
+  // Every knob can bookmark: key by modulation parameter when it has
+  // one (Pan/Width keep their label keys for existing bookmarks),
+  // otherwise by its accessible name so same-label knobs on one card
+  // (Chain step Chance vs Chain Chance) stay separate.
+  const bookmarkKey = (modulationParameter === "pan" || modulationParameter === "width" ? label : modulationParameter)
+    ?? (ariaLabel ?? label).replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 40);
   const canBookmark = Boolean(bookmark || bookmarkKey && identity.setBookmarks);
   const positions = bookmark ? bookmark.positions ?? [] : bookmarkKey ? identity.bookmarks?.[bookmarkKey] ?? [] : [];
   const bookmarks = positions.filter(point => point >= min && point <= max);
@@ -95,6 +114,22 @@ export default function CardKnob({ id, label, ariaLabel, min, max, step, value, 
   }
   function removeBookmark(point: number) {
     setPositions(positions.filter(value => value !== point));
+  }
+  function openKnobMenu(control: HTMLInputElement, x?: number, y?: number) {
+    const rect = control.getBoundingClientRect();
+    const detail: KnobMenuDetail = {
+      x: x ?? rect.right, y: y ?? rect.bottom, control,
+      label: ariaLabel ?? label, parameter: modulationParameter, nodeId: nodeId ?? undefined,
+      canBookmark, bookmarked: positions.includes(value), bookmarks,
+      readout, format: (point) => typeof display === "function" ? display(point) : `${point}`,
+      toggleBookmark: () => positions.includes(value) ? removeBookmark(value) : saveBookmark(),
+      recallBookmark: (point) => onChange(point),
+      clearBookmarks: () => setPositions([]),
+      reset,
+    };
+    const event = new CustomEvent<KnobMenuDetail>(knobMenuEvent, { detail, cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
   }
   const Wrapper = renderValue || canBookmark ? "div" : "label";
 
@@ -177,9 +212,19 @@ export default function CardKnob({ id, label, ariaLabel, min, max, step, value, 
       {liveReadout !== undefined && <span className="card-knob-live-indicator" aria-hidden="true" />}
       <input id={id} type="range" disabled={disabled} min={min} max={max} step={exactValue ? "any" : step} value={displayedValue} aria-label={ariaLabel ?? label}
         aria-valuetext={valueText ?? readout} data-modulation-parameter={modulationParameter}
-        aria-haspopup={modulationParameter ? "dialog" : undefined} title={modulationParameter ? `${title} Right-click for modulation.` : title}
+        aria-haspopup="dialog" data-knob="true"
+        title={`${title} Right-click for ${modulationParameter ? "automation, bookmark, and reset" : "bookmark and reset"}.`}
         onChange={(event) => onChange(event.currentTarget.valueAsNumber)}
+        onContextMenu={event => {
+          if (openKnobMenu(event.currentTarget, event.clientX, event.clientY)) {
+            event.preventDefault(); event.stopPropagation();
+          }
+        }}
         onKeyDown={event => {
+          if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+            if (openKnobMenu(event.currentTarget)) { event.preventDefault(); event.stopPropagation(); }
+            return;
+          }
           if (canBookmark && event.altKey && event.key.toLowerCase() === "b") {
             event.preventDefault(); event.stopPropagation(); saveBookmark(); return;
           }

@@ -437,6 +437,7 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
   }
   for (const modulator of modulators ?? []) {
     if (modulator.settings.type === "lfo") parameterTargets.set(modulator.id, "modulator");
+    if (modulator.settings.type === "envelope") parameterTargets.set(modulator.id, "envelope");
   }
   const mapped = new Set<string>();
   for (const link of modulations ?? []) {

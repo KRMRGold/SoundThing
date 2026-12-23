@@ -12,7 +12,9 @@ export function parameterTarget(data?: SoundThingData) {
   if (data?.macroXy) return "macroXy" as const;
   if (data?.device) return "device" as const;
   if (data?.effect) return effectParameterTarget(data.effect);
+  if (data?.pattern) return "chain" as const;
   if (data?.modulator?.type === "lfo") return "modulator" as const;
+  if (data?.modulator?.type === "envelope") return "envelope" as const;
   if (data?.sourceId) return "sound" as const;
 }
 
@@ -67,15 +69,31 @@ export function applyParameterPositionToData(data: SoundThingData, parameter: Pa
     return { ...data, device: { ...data.device,
       macros: data.device.macros.map((macro, i) => i === index ? { ...macro, value: at } : macro) } };
   }
+  if (data.pattern && parameter.startsWith("chain")) {
+    const pattern = { ...data.pattern };
+    if (parameter === "chainSpeed") pattern.speed = Math.round(value("chainSpeed")) === 100 ? undefined : Math.round(value("chainSpeed"));
+    else if (parameter === "chainChance") pattern.chance = Math.round(at) >= 100 ? undefined : Math.round(at);
+    else if (parameter === "chainSwing") pattern.swing = Math.round(at / 2) || undefined;
+    else if (parameter === "chainGate") pattern.gate = Math.round(value("chainGate")) >= 100 ? undefined : Math.round(value("chainGate"));
+    return { ...data, pattern };
+  }
   if (data.effect) return { ...data, effect: applyEffectParameter(data.effect, parameter, at) };
   if (data.modulator?.type === "lfo") {
     return { ...data, modulator: parameter === "lfoRate"
       ? { ...data.modulator, rateMode: "hz" as const, hz: value("lfoRate") }
+      : parameter === "lfoSmooth" ? { ...data.modulator, smooth: Math.round(at) || undefined }
       : { ...data.modulator, depth: at } };
+  }
+  if (data.modulator?.type === "envelope") {
+    return { ...data, modulator: parameter === "envFollowerAttack"
+      ? { ...data.modulator, attackMs: Math.round(value("envFollowerAttack")) }
+      : parameter === "envFollowerRelease" ? { ...data.modulator, releaseMs: Math.round(value("envFollowerRelease")) }
+      : { ...data.modulator, gain: Math.round(value("envFollowerGain")) } };
   }
   if (!data.sourceId) return data;
   switch (parameter) {
     case "level": return { ...data, volumeDb: Math.round(value("level")) };
+    case "samplePitch": return { ...data, samplePitch: Math.round(value("samplePitch")) || undefined };
     case "pan": return { ...data, pan: value("pan") };
     case "width": return { ...data, width: Math.round(at * 2) };
     case "sampleStart": return { ...data,
@@ -138,11 +156,15 @@ export function currentParameterPosition(data: SoundThingData, parameter: MacroP
       physicalPitch: "pitch", physicalDecay: "decay", physicalBright: "brightness",
       busLevel: "levelDb", busPan: "pan", busWidth: "width",
       liveGain: "gainDb", liveGate: "gateDb", liveMonitor: "monitorDb",
+      tapCount: "taps", tapSpread: "spread", grainVariation: "variation", grainSpread: "spread",
+      vocoderDrive: "drive", vocoderRelease: "release", repeatReverse: "reverse",
+      grainDelayDensity: "density", crossRelease: "release", physicalExcite: "excite",
+      noteFxStrum: "strumMs", noteFxVelocity: "velocityCurve",
     };
-    const eq = /^eqBand([1-4])(Frequency|Gain)$/.exec(param);
+    const eq = /^eqBand([1-4])(Frequency|Gain|Q)$/.exec(param);
     if (eq && Array.isArray(effect.bands)) {
-      const band = effect.bands[Number(eq[1]) - 1] as { frequency: number; gainDb: number };
-      return pos(eq[2] === "Frequency" ? band?.frequency : band?.gainDb);
+      const band = effect.bands[Number(eq[1]) - 1] as { frequency: number; gainDb: number; q: number };
+      return pos(eq[2] === "Frequency" ? band?.frequency : eq[2] === "Q" ? band?.q : band?.gainDb);
     }
     if (param === "combFrequency" || param === "combFeedback" || param === "combDamping") {
       const comb = effect.comb as Record<string, number> | undefined;
@@ -155,11 +177,23 @@ export function currentParameterPosition(data: SoundThingData, parameter: MacroP
     const key = field[param];
     return key ? pos(effect[key] as number) : 50;
   }
+  if (data.pattern && param.startsWith("chain")) {
+    if (param === "chainSpeed") return pos(data.pattern.speed ?? 100);
+    if (param === "chainChance") return data.pattern.chance ?? 100;
+    if (param === "chainSwing") return (data.pattern.swing ?? 0) * 2;
+    return pos(data.pattern.gate ?? 100);
+  }
   if (data.modulator?.type === "lfo") {
-    return param === "lfoRate" ? pos(data.modulator.hz) : data.modulator.depth;
+    return param === "lfoRate" ? pos(data.modulator.hz)
+      : param === "lfoSmooth" ? data.modulator.smooth ?? 0 : data.modulator.depth;
+  }
+  if (data.modulator?.type === "envelope") {
+    return param === "envFollowerAttack" ? pos(data.modulator.attackMs)
+      : param === "envFollowerRelease" ? pos(data.modulator.releaseMs) : pos(data.modulator.gain);
   }
   switch (param) {
     case "level": return pos(data.volumeDb);
+    case "samplePitch": return pos(data.samplePitch ?? 0);
     case "pan": return pos(data.pan ?? 0);
     case "width": return (data.width ?? defaultStereoWidth) / 2;
     case "sampleStart": return data.duration ? data.sampleStart / data.duration * 100 : 0;

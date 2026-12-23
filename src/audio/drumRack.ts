@@ -21,7 +21,7 @@ export const minimumSlice = 0.008;
 export type SliceMode = "transient" | "beat" | "region" | "manual";
 export type PadTriggerMode = "trigger" | "gate" | "loop";
 // Existing archives use true for Gate, false for Trigger and omission for the rack default.
-const padBookmarkKeys = ["level", "pitch", "fadeIn", "fadeOut"] as const;
+const padBookmarkKeys = ["level", "pitch", "fadeIn", "fadeOut", "gate", "start", "end"] as const;
 export type PadBookmarks = Partial<Record<typeof padBookmarkKeys[number], number[]>>;
 export type PadVoiceSettings = SampleFades & { envelope?: AmpEnvelope; gate?: boolean | "loop"; gateLength?: number; tune?: number; bookmarks?: PadBookmarks; muted?: boolean; solo?: boolean };
 export type DrumPad = PadVoiceSettings & { start: number; volumeDb: number; choke: number };

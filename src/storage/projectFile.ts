@@ -292,11 +292,12 @@ function validateSoundThings(value: unknown): StoredSoundThing[] {
 }
 
 function validateRoutingForCards(value: unknown, cards: StoredSoundThing[]) {
-  const extraTargets = new Map<string, "morph" | "macroXy" | "device">();
+  const extraTargets = new Map<string, "morph" | "macroXy" | "device" | "chain">();
   for (const card of cards) {
     if (card.morph) extraTargets.set(card.id, "morph");
     else if (card.macroXy) extraTargets.set(card.id, "macroXy");
     else if (card.device) extraTargets.set(card.id, "device");
+    else if (card.pattern) extraTargets.set(card.id, "chain");
   }
   const soundIds = new Set(cards.filter((card) => card.sourceId).map((card) => card.id));
   return validateRouting(value, soundIds, new Set(cards.map((card) => card.id)), soundIds, extraTargets);

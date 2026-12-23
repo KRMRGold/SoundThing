@@ -55,6 +55,29 @@ export function mixerInputs(cards: readonly SoundThingNode[], routing: RoutingGr
       values.set(id, new Map<ParameterId, BaseValue>(data.device.macros.map((macro, index) =>
         [`macro${index + 1}` as ParameterId, { base: macro.value, min: 0, max: 100 }])));
     }
+    if (links.length && data.pattern) {
+      values.set(id, new Map<ParameterId, BaseValue>([
+        ["chainSpeed", { base: data.pattern.speed ?? 100 }],
+        ["chainChance", { base: data.pattern.chance ?? 100 }],
+        ["chainSwing", { base: data.pattern.swing ?? 0 }],
+        ["chainGate", { base: data.pattern.gate ?? 100 }],
+      ]));
+    }
+    if (links.length && data.modulator?.type === "envelope") {
+      values.set(id, new Map<ParameterId, BaseValue>([
+        ["envFollowerAttack", { base: data.modulator.attackMs }],
+        ["envFollowerRelease", { base: data.modulator.releaseMs }],
+        ["envFollowerGain", { base: data.modulator.gain }],
+      ]));
+    }
+    if (links.length && data.effect?.type === "noteFx") {
+      values.set(id, new Map<ParameterId, BaseValue>([
+        ["noteFxOctaves", { base: data.effect.octaves }],
+        ["noteFxGate", { base: data.effect.gate }],
+        ["noteFxStrum", { base: data.effect.strumMs ?? 45 }],
+        ["noteFxVelocity", { base: data.effect.velocityCurve ?? 0 }],
+      ]));
+    }
     if (!data.sourceId) continue;
     active.add(id);
     const rate = data.loop && data.tempo?.sync === "repitch"
@@ -72,6 +95,7 @@ export function mixerInputs(cards: readonly SoundThingNode[], routing: RoutingGr
       ["playheadStart", { base: data.playheadStart ?? data.sampleStart, min: data.sampleStart, max: data.sampleEnd }],
       ["cardBpm", { base: (data.tempo?.originalBpm ?? masterBpm) * rate }],
       ["beatOffset", { base: data.tempo?.offsetBeats ?? 0 }],
+      ["samplePitch", { base: data.samplePitch ?? 0 }],
     ]);
     (data.playheads ?? []).forEach((head, index) => {
       const h = index + 2;
@@ -88,7 +112,7 @@ export function mixerInputs(cards: readonly SoundThingNode[], routing: RoutingGr
       params.set("attack", { base: instrument.attack * 1000 });
       params.set("decay", { base: instrument.decay * 1000 });
       params.set("sustain", { base: instrument.sustain * 100 });
-      params.set("envRelease", { base: instrument.release * 1000 });
+      params.set("envFollowerRelease", { base: instrument.release * 1000 });
       params.set("gateLength", { base: instrument.gateLength ?? 100 });
     }
     values.set(id, params);

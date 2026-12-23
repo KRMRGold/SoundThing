@@ -182,11 +182,11 @@ export function EqEditor({ settings, onChange, spectrumCardId, modulation = fals
         min={-maxEqGainDb} max={maxEqGainDb} step={0.5} resetValue={0} value={band.gainDb}
         display={value => `${value > 0 ? "+" : ""}${value} dB`}
         onChange={gainDb => onBand(selected, { gainDb })} />
-      <CardKnob label="Q" min={minEqQ} max={maxEqQ} step={0.1} resetValue={defaults.q}
+      <CardKnob label="Q" ariaLabel={`Band ${selected + 1} Q`} modulationParameter={modulation ? `eqBand${selected + 1}Q` as ParameterId : undefined} min={minEqQ} max={maxEqQ} step={0.1} resetValue={defaults.q}
         value={peaking ? band.q : 0.7} display={peaking ? band.q.toFixed(1) : "fixed"}
         disabled={!peaking} title={peaking ? undefined : "Shelf slope is fixed by the WebAudio biquad"}
         onChange={q => onBand(selected, { q })} />
-      {showGain && <CardKnob label="Gain" min={-24} max={24} step={0.5} resetValue={0}
+      {showGain && <CardKnob label="Gain" ariaLabel="EQ output gain" modulationParameter={modulation ? "outputGain" : undefined} min={-24} max={24} step={0.5} resetValue={0}
         value={settings.outputGainDb ?? 0} display={value => `${value > 0 ? "+" : ""}${value} dB`}
         onChange={outputGainDb => onChange({ ...settings, outputGainDb })} />}
       <EffectGainKnob />

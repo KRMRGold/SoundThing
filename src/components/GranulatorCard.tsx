@@ -51,11 +51,11 @@ export default function GranulatorCard({ settings, onChange, ...ports }: EffectC
         display={`${settings.pitch > 0 ? "+" : ""}${Math.round(settings.pitch)} st`}
         title="Grain pitch in semitones"
         onChange={(pitch) => onChange({ pitch: Math.round(pitch) })} />
-      <CardKnob label="Variation" resetValue={defaultGranulator.variation}
+      <CardKnob label="Variation" modulationParameter="grainVariation" resetValue={defaultGranulator.variation}
         min={0} max={100} step={1} value={settings.variation} display={`${Math.round(settings.variation)}%`}
         title="Random pitch and position spray per grain"
         onChange={(variation) => onChange({ variation: Math.round(variation) })} />
-      <CardKnob label="Spread" resetValue={defaultGranulator.spread}
+      <CardKnob label="Spread" modulationParameter="grainSpread" resetValue={defaultGranulator.spread}
         min={0} max={100} step={1} value={settings.spread} display={`${Math.round(settings.spread)}%`}
         title="Random stereo placement per grain"
         onChange={(spread) => onChange({ spread: Math.round(spread) })} />

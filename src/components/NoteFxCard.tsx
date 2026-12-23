@@ -114,11 +114,11 @@ export default function NoteFxCard({ id, name, settings, bpm, armed, playing, on
         display={`${Math.round(settings.octaves)}`}
         title="How many octaves the chord tones span"
         onChange={(octaves) => onChange({ octaves: Math.round(octaves) })} />
-      <CardKnob label="Strum" resetValue={45} min={0} max={250} step={5} value={settings.strumMs ?? 45}
+      <CardKnob label="Strum" modulationParameter="noteFxStrum" resetValue={45} min={0} max={250} step={5} value={settings.strumMs ?? 45}
         display={`${settings.strumMs ?? 45} ms`}
         title="Strum spread: time between chord tones in Strum mode"
         onChange={(strumMs) => onChange({ strumMs: Math.round(strumMs) })} />
-      <CardKnob label="Velocity" resetValue={0} min={-100} max={100} step={5} value={settings.velocityCurve ?? 0}
+      <CardKnob label="Velocity" modulationParameter="noteFxVelocity" resetValue={0} min={-100} max={100} step={5} value={settings.velocityCurve ?? 0}
         display={(settings.velocityCurve ?? 0) === 0 ? "Linear" : (settings.velocityCurve ?? 0) > 0 ? `Soft ${settings.velocityCurve}` : `Hard ${-(settings.velocityCurve ?? 0)}`}
         title="Velocity curve: Soft boosts quiet notes, Hard squashes them"
         onChange={(velocityCurve) => onChange({ velocityCurve: Math.round(velocityCurve) || undefined })} />

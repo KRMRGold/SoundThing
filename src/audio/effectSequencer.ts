@@ -136,6 +136,8 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
       if (parameter === "feedback") return { ...base, feedback: value };
       if (parameter === "tapSpacing") return { ...base, spacing: value };
       if (parameter === "tapDecay") return { ...base, decay: value };
+      if (parameter === "tapCount") return { ...base, taps: Math.round(value) };
+      if (parameter === "tapSpread") return { ...base, spread: Math.round(value) };
       return base;
     case "bitcrush":
       if (parameter === "crushRate") return { ...base, rate: Math.round(value) };
@@ -153,6 +155,8 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
     case "vocoder":
       if (parameter === "vocoderPitch") return { ...base, pitch: Math.round(value) };
       if (parameter === "vocoderFormant") return { ...base, formant: Math.round(value) };
+      if (parameter === "vocoderDrive") return { ...base, drive: Math.round(value) };
+      if (parameter === "vocoderRelease") return { ...base, release: Math.round(value) };
       return base;
     case "spectral":
       if (parameter === "spectralTime") return { ...base, time: Math.round(value) };
@@ -162,10 +166,12 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
     case "wavefolder":
       if (parameter === "foldDrive") return { ...base, drive: Math.round(value) };
       if (parameter === "foldSymmetry") return { ...base, symmetry: Math.round(value) };
+      if (parameter === "tone") return { ...base, tone: Math.round(value) };
       return base;
     case "repeater":
       if (parameter === "repeatChance") return { ...base, chance: Math.round(value) };
       if (parameter === "repeatCount") return { ...base, repeats: Math.round(value) };
+      if (parameter === "repeatReverse") return { ...base, reverse: Math.round(value) };
       return base;
     case "freqShift":
       if (parameter === "shiftHz") return { ...base, shiftHz: Math.round(value) };
@@ -176,15 +182,18 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
       if (parameter === "grainDelaySize") return { ...base, size: Math.round(value) };
       if (parameter === "grainDelayPitch") return { ...base, pitch: Math.round(value) };
       if (parameter === "grainDelaySpray") return { ...base, spray: Math.round(value) };
+      if (parameter === "grainDelayDensity") return { ...base, density: Math.round(value) };
       if (parameter === "feedback") return { ...base, feedback: value };
       return base;
     case "crossSynth":
       if (parameter === "crossAmount") return { ...base, amount: Math.round(value) };
+      if (parameter === "crossRelease") return { ...base, release: Math.round(value) };
       return base;
     case "physical":
       if (parameter === "physicalPitch") return { ...base, pitch: Math.round(value) };
       if (parameter === "physicalDecay") return { ...base, decay: value };
       if (parameter === "physicalBright") return { ...base, brightness: Math.round(value) };
+      if (parameter === "physicalExcite") return { ...base, excite: Math.round(value) };
       return base;
     case "liveInput":
       if (parameter === "liveGain") return { ...base, gainDb: Math.round(value) };
@@ -199,6 +208,8 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
     case "noteFx":
       if (parameter === "noteFxOctaves") return { ...base, octaves: Math.round(value) };
       if (parameter === "noteFxGate") return { ...base, gate: Math.round(value) };
+      if (parameter === "noteFxStrum") return { ...base, strumMs: Math.round(value) };
+      if (parameter === "noteFxVelocity") return { ...base, velocityCurve: Math.round(value) || undefined };
       return base;
     case "granulator":
       if (parameter === "grainSwell") return { ...base, swell: Math.round(value) };
@@ -207,13 +218,16 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
       if (parameter === "grainDensity") return { ...base, density: Math.round(value) };
       if (parameter === "grainPosition") return { ...base, position: Math.round(value) };
       if (parameter === "grainPitch") return { ...base, pitch: Math.round(value) };
+      if (parameter === "grainVariation") return { ...base, variation: Math.round(value) };
+      if (parameter === "grainSpread") return { ...base, spread: Math.round(value) };
       return base;
     case "eq": {
-      const match = /^eqBand([1-4])(Frequency|Gain)$/.exec(parameter);
+      const match = /^eqBand([1-4])(Frequency|Gain|Q)$/.exec(parameter);
       if (!match) return base;
       const index = Number(match[1]) - 1;
       const bands = base.bands.map((band, at) => at !== index ? band
-        : match[2] === "Frequency" ? { ...band, frequency: value } : { ...band, gainDb: value });
+        : match[2] === "Frequency" ? { ...band, frequency: value }
+        : match[2] === "Q" ? { ...band, q: value } : { ...band, gainDb: value });
       return { ...base, bands: bands as typeof base.bands };
     }
     default:

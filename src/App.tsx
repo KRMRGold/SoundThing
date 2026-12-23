@@ -139,7 +139,7 @@ import { buildDemoWorkspace } from "./demoProject";
 import { defaultCreationState, normalizeCreationState, type CreationState } from "./audio/creationState";
 import { randomizedCard, type RandomizeMode } from "./audio/randomize";
 import { imageSoundModes, imageToSound, isImageFile, regenerateImageSound, type ImageSoundMode, type ImageSoundSettings } from "./audio/imageSound";
-import CardKnob from "./components/CardKnob";
+import CardKnob, { knobMenuEvent, type KnobMenuDetail } from "./components/CardKnob";
 import FadeControls from "./components/FadeControls";
 import { OverdubControl } from "./components/LoopCaptureControl";
 import LoopMidiControl, { loopMidiContext } from "./components/LoopMidiControl";
@@ -244,6 +244,21 @@ type CanvasEdit = { nodes: SoundThingNode[]; bpm: number };
 
 const playbackFields = ["playbackRate", "volumeDb", "loop", "sampleStart", "sampleEnd", "loopStart", "loopEnd",
   "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "loopCrossfadeMs", "playheads", "sectionAutomation", "playheadStart", "reversePlayback", "spectralEdits"] as const;
+
+// Live modulation override for knobs read at trigger/step time (Chain,
+// Note Player): feedback wins over the saved setting, which is never
+// rewritten by automation.
+function liveKnobValue(id: string, parameter: ParameterId, fallback: number): number {
+  return readModulationFeedback(modulationTargetKey({ targetId: id, parameter })) ?? fallback;
+}
+function liveNoteFxSpec(settings: Parameters<typeof noteFxSpec>[0], bpm: number, id: string) {
+  return noteFxSpec({ ...settings,
+    octaves: Math.round(liveKnobValue(id, "noteFxOctaves", settings.octaves)),
+    gate: liveKnobValue(id, "noteFxGate", settings.gate),
+    strumMs: liveKnobValue(id, "noteFxStrum", settings.strumMs ?? 45),
+    velocityCurve: liveKnobValue(id, "noteFxVelocity", settings.velocityCurve ?? 0) || undefined,
+  }, bpm, id);
+}
 
 function changedPlayback(current: PlaybackSettings, next: PlaybackSettings): Partial<PlaybackSettings> {
   return Object.fromEntries(playbackFields.filter((key) => current[key] !== next[key]).map((key) => [key, next[key]]));
@@ -764,7 +779,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         <BeatOffsetControl value={data.tempo?.offsetBeats ?? 0}
           onChange={(offsetBeats) => data.onTempoChange(id, { ...(data.tempo ?? { originalBpm: masterBpm, sync: "off" as const, quantize: "none" as const }),
             offsetBeats: offsetBeats || undefined })} />
-        <CardKnob label="Pitch" min={-maxSamplePitch} max={maxSamplePitch} step={1} resetValue={0}
+        <CardKnob label="Pitch" modulationParameter="samplePitch" min={-maxSamplePitch} max={maxSamplePitch} step={1} resetValue={0}
           value={data.samplePitch ?? 0} display={value => `${value > 0 ? "+" : ""}${value} st`}
           title="Shift pitch in semitones without changing Rate or BPM"
           onChange={samplePitch => data.onCardChange(id, { samplePitch: samplePitch || undefined })} />
@@ -1531,7 +1546,7 @@ function Canvas() {
   const [storageSummary, setStorageSummary] = useState<AudioStorageSummary | null>(null);
   const [storageError, setStorageError] = useState(false);
   const [pendingMapping, setPendingMapping] = useState<{ sourceId: string; targetId: string }>();
-  const [parameterMenu, setParameterMenu] = useState<{ target: { targetId: string; parameter: MacroParameter }; x: number; y: number; control: HTMLInputElement }>();
+  const [parameterMenu, setParameterMenu] = useState<{ target?: { targetId: string; parameter: MacroParameter }; knob?: KnobMenuDetail; x: number; y: number; control: HTMLInputElement }>();
   const parameterMenuRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (parameterMenu) parameterMenuRef.current?.querySelector("button")?.focus(); }, [parameterMenu]);
   const [workspaceNeedsFit, setWorkspaceNeedsFit] = useState(false);
@@ -1643,7 +1658,7 @@ function Canvas() {
         return;
       }
       if (data.effect?.type === "noteFx") {
-        const spec = noteFxSpec(data.effect, masterBpmRef.current, id);
+        const spec = liveNoteFxSpec(data.effect, masterBpmRef.current, id);
         const nextFx = spec ? [...fx, spec] : fx;
         for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, echo, nextFx, depth + 1);
         return;
@@ -1678,7 +1693,7 @@ function Canvas() {
         return;
       }
       if (data.effect?.type === "noteFx") {
-        const spec = noteFxSpec(data.effect, masterBpmRef.current, id);
+        const spec = liveNoteFxSpec(data.effect, masterBpmRef.current, id);
         const nextFx = spec ? [...fx, spec] : fx;
         for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, echo, nextFx, depth + 1);
         return;
@@ -2167,7 +2182,7 @@ function Canvas() {
         return;
       }
       if (data.effect?.type === "noteFx") {
-        const spec = noteFxSpec(data.effect, masterBpm, id);
+        const spec = liveNoteFxSpec(data.effect, masterBpm, id);
         const nextFx = spec ? [...fx, spec] : fx;
         for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, echo, nextFx, depth + 1);
         return;
@@ -3039,7 +3054,7 @@ function Canvas() {
             return;
           }
           if (target.effect?.type === "noteFx") {
-            const spec = noteFxSpec(target.effect, masterBpmRef.current, id);
+            const spec = liveNoteFxSpec(target.effect, masterBpmRef.current, id);
             const nextFx = spec ? [...fx, spec] : fx;
             for (const targetId of target.noteOutputIds ?? []) walk(targetId, echo, nextFx, depth + 1);
             return;
@@ -3163,7 +3178,7 @@ function Canvas() {
         const rawSegment = segments[cue
           ? Math.min(columnRun.segmentIndex, segments.length - 1)
           : columnRun.segmentIndex % segments.length];
-        const chancePct = (chainSettings.chance ?? 100) * (rawSegment.chance ?? 100) / 100;
+        const chancePct = liveKnobValue(id, "chainChance", chainSettings.chance ?? 100) * (rawSegment.chance ?? 100) / 100;
         const conditional = rawSegment.every === undefined || (columnRun.cycle - 1) % rawSegment.every === 0;
         const roll = chainSettings.seed !== undefined
           ? seededChanceRoll(chainSettings.seed, columnIndex, rawSegment.cellIndex, columnRun.cycle)
@@ -3246,9 +3261,9 @@ function Canvas() {
             : candidate);
         });
         columnRun.startedAt = columnRun.nextAt;
-        const bpm = patternBpm(chainSettings, masterBpmRef.current) * (chainSettings.speed ?? 100) / 100;
+        const bpm = patternBpm(chainSettings, masterBpmRef.current) * liveKnobValue(id, "chainSpeed", chainSettings.speed ?? 100) / 100;
         const durationMs = patternStepSeconds(segment.beats, bpm) * 1000;
-        const gatePct = segment.gate ?? chainSettings.gate ?? 100;
+        const gatePct = segment.gate ?? liveKnobValue(id, "chainGate", chainSettings.gate ?? 100);
         if (segment.cardId && gatePct < 100 && columnRun.release) {
           const release = columnRun.release;
           columnRun.gateTimer = scheduler.scheduleAt(columnRun.nextAt + durationMs * gatePct / 100, () => {
@@ -3261,7 +3276,7 @@ function Canvas() {
             if (columnRun.release === release) { columnRun.release = undefined; columnRun.cardId = null; }
           });
         }
-        const swing = (chainSettings.swing ?? 0) / 100;
+        const swing = liveKnobValue(id, "chainSwing", chainSettings.swing ?? 0) / 100;
         columnRun.nextAt += durationMs * (1 + (columnRun.segmentIndex % 2 === 0 ? swing : -swing));
         let nextIndex: number;
         let finished = false;
@@ -7251,25 +7266,49 @@ function Canvas() {
   function showParameterMenu(element: EventTarget | null, x?: number, y?: number) {
     if (!(element instanceof Element) || operationInProgress.current) return false;
     const control = element.closest<HTMLInputElement>("input[data-modulation-parameter]");
-    const id = control?.closest(".react-flow__node")?.getAttribute("data-id");
+    // Knobs open their own menu (automation + bookmark + reset) via
+    // knobMenuEvent; this path serves the Morph/Macro XY sliders.
+    if (!control || control.dataset.knob) return false;
+    const id = control.closest(".react-flow__node")?.getAttribute("data-id");
     const card = nodesRef.current.find((node) => node.id === id);
     const kind = parameterTarget(card?.data);
-    const parameter = control?.dataset.modulationParameter;
+    const parameter = control.dataset.modulationParameter;
     const macroParam = parameter === "macro1" || parameter === "macro2" || parameter === "macro3" || parameter === "macro4";
-    if (!control || !id || !parameter || !(macroParam ? card?.data.device : acceptsModulation(kind, parameter))) return false;
+    if (!id || !parameter || !(macroParam ? card?.data.device || card?.data.macroXy : acceptsModulation(kind, parameter))) return false;
     const rect = control.getBoundingClientRect();
     setParameterMenu({ target: { targetId: id, parameter: parameter as MacroParameter }, control,
       x: Math.max(8, Math.min(x ?? rect.right, window.innerWidth - 210)),
-      y: Math.max(8, Math.min(y ?? rect.bottom, window.innerHeight - 160)) });
+      y: Math.max(8, Math.min(y ?? rect.bottom, window.innerHeight - 320)) });
     return true;
   }
+  // Every knob's right-click menu. Automation items appear only when
+  // the knob is a real modulation target; bookmark/reset always do.
+  useEffect(() => {
+    const open = (event: Event) => {
+      if (operationInProgress.current) return;
+      const knob = (event as CustomEvent<KnobMenuDetail>).detail;
+      const card = nodesRef.current.find((node) => node.id === knob.nodeId);
+      const parameter = knob.parameter;
+      const macroParam = parameter === "macro1" || parameter === "macro2" || parameter === "macro3" || parameter === "macro4";
+      const accepted = Boolean(knob.nodeId && parameter
+        && (macroParam ? card?.data.device || card?.data.macroXy
+          : acceptsModulation(parameterTarget(card?.data), parameter)));
+      event.preventDefault();
+      setParameterMenu({ knob, control: knob.control,
+        ...(accepted && { target: { targetId: knob.nodeId!, parameter: parameter as MacroParameter } }),
+        x: Math.max(8, Math.min(knob.x, window.innerWidth - 210)),
+        y: Math.max(8, Math.min(knob.y, window.innerHeight - 340)) });
+    };
+    window.addEventListener(knobMenuEvent, open);
+    return () => window.removeEventListener(knobMenuEvent, open);
+  }, []);
   function closeParameterMenu(restoreFocus = true) {
     if (restoreFocus) parameterMenu?.control.focus({ preventScroll: true });
     setParameterMenu(undefined);
   }
-  const menuIsMacro = parameterMenu?.target.parameter === "macro1" || parameterMenu?.target.parameter === "macro2"
-    || parameterMenu?.target.parameter === "macro3" || parameterMenu?.target.parameter === "macro4";
-  const menuSource = parameterMenu && nodes.find(({ data }) => data.modulationTargets?.some((entry) =>
+  const menuIsMacro = parameterMenu?.target?.parameter === "macro1" || parameterMenu?.target?.parameter === "macro2"
+    || parameterMenu?.target?.parameter === "macro3" || parameterMenu?.target?.parameter === "macro4";
+  const menuSource = parameterMenu?.target && nodes.find(({ data }) => data.modulationTargets?.some((entry) =>
     modulationTargetKey(entry) === modulationTargetKey(parameterMenu.target as ModulationTarget)));
 
   // Arrange layout: sound cards grouped by named color on the left
@@ -8738,19 +8777,21 @@ function Canvas() {
           void saveProject(true, filename);
         }} />}
       {parameterMenu && (() => {
-        const targetCard = nodes.find(({ id }) => id === parameterMenu.target.targetId);
+        const target = parameterMenu.target;
+        const knob = parameterMenu.knob;
+        const targetCard = target ? nodes.find(({ id }) => id === target.targetId) : undefined;
         const parentDevice = targetCard?.data.deviceParentId
           ? nodes.find((node) => node.id === targetCard.data.deviceParentId) : undefined;
-        const label = menuIsMacro
-          ? targetCard?.data.device?.macros[Number(parameterMenu.target.parameter.slice(5)) - 1]?.name ?? "Macro"
-          : parameterRegistry[parameterMenu.target.parameter as ParameterId].label;
-        const plain = parameterMenu.target as ModulationTarget;
+        const label = knob?.label ?? (menuIsMacro
+          ? targetCard?.data.device?.macros[Number(target!.parameter.slice(5)) - 1]?.name ?? "Macro"
+          : parameterRegistry[target!.parameter as ParameterId].label);
+        const plain = target as ModulationTarget | undefined;
         return <div ref={parameterMenuRef} className="parameter-context-menu nodrag nopan nowheel" role="dialog"
-          aria-label={`${label} modulation`} style={{ left: parameterMenu.x, top: parameterMenu.y }}>
-          <strong>{label}</strong>
-          {menuIsMacro && parentDevice && <span>Open the device to assign targets to this macro.</span>}
-          {(menuSource ? <>
-            <span>{menuSource.data.sourceName}{menuSource.data.sourceId && !menuSource.data.modulator ? " · playhead" : ""}</span>
+          aria-label={`${label} knob menu`} style={{ left: parameterMenu.x, top: parameterMenu.y }}>
+          <strong>{label}{knob ? ` · ${knob.readout}` : ""}</strong>
+          {target && menuIsMacro && parentDevice && <span>Open the device to assign targets to this macro.</span>}
+          {target && plain && (menuSource ? <>
+            <span>Automated by {menuSource.data.sourceName}{menuSource.data.sourceId && !menuSource.data.modulator ? " · playhead" : ""}</span>
             {menuSource.data.sourceId && !menuSource.data.modulator && (() => {
               const entry = menuSource.data.modulationTargets?.find((item) =>
                 item.targetId === plain.targetId && item.parameter === plain.parameter);
@@ -8763,24 +8804,35 @@ function Canvas() {
             <button type="button" onClick={() => { addModulator("lfo", plain); closeParameterMenu(); }}>Add LFO</button>
             <button type="button" onClick={() => { addModulator("pattern", plain); closeParameterMenu(); }}>Add Automation</button>
           </>)}
-          {parentDevice?.data.device && parentDevice.data.device.macros.map((macro, index) => {
-            const assigned = macro.targets.some((entry) => entry.targetId === parameterMenu.target.targetId
-              && entry.parameter === parameterMenu.target.parameter);
+          {target && parentDevice?.data.device && parentDevice.data.device.macros.map((macro, index) => {
+            const assigned = macro.targets.some((entry) => entry.targetId === target.targetId
+              && entry.parameter === target.parameter);
             return <button key={index} type="button" aria-pressed={assigned}
               onClick={() => {
                 if (assigned) {
                   const targetIndex = macro.targets.findIndex((entry) =>
-                    entry.targetId === parameterMenu.target.targetId && entry.parameter === parameterMenu.target.parameter);
+                    entry.targetId === target.targetId && entry.parameter === target.parameter);
                   updateMacroTarget(parentDevice.id, index, targetIndex, null);
-                } else assignMacro(parentDevice.id, index, parameterMenu.target.targetId, parameterMenu.target.parameter);
+                } else assignMacro(parentDevice.id, index, target.targetId, target.parameter);
                 closeParameterMenu();
               }}>{assigned ? "✓ " : ""}Assign to {macro.name}</button>;
           })}
-          <button type="button" onClick={() => { startGesture(plain); closeParameterMenu(false); }}>Record movement</button>
-          {(targetCard?.data.midiCcBindings
-            ?.some((binding) => binding.parameter === parameterMenu.target.parameter)
+          {target && plain && <button type="button" onClick={() => { startGesture(plain); closeParameterMenu(false); }}>Record movement</button>}
+          {target && plain && (targetCard?.data.midiCcBindings
+            ?.some((binding) => binding.parameter === target.parameter)
             ? <button type="button" onClick={() => { clearMidiCc(plain); closeParameterMenu(); }}>Clear MIDI CC</button>
             : <button type="button" onClick={() => { startMidiLearn(plain); closeParameterMenu(false); }}>MIDI Learn CC</button>)}
+          {knob?.canBookmark && <button type="button" aria-pressed={knob.bookmarked}
+            onClick={() => { knob.toggleBookmark(); closeParameterMenu(); }}>
+            {knob.bookmarked ? "✓ Bookmarked — remove" : `Bookmark ${knob.readout}`}</button>}
+          {knob?.bookmarks.map((point, index) => <button key={point} type="button"
+            onClick={() => { knob.recallBookmark(point); closeParameterMenu(); }}>
+            Recall bookmark {index + 1} · {knob.format(point)}</button>)}
+          {knob && knob.bookmarks.length > 1 && <button type="button"
+            onClick={() => { knob.clearBookmarks(); closeParameterMenu(); }}>Clear bookmarks</button>}
+          {knob && <button type="button" onClick={() => { knob.reset(); closeParameterMenu(); }}>Reset</button>}
+          {!knob && target && plain && <button type="button"
+            onClick={() => { setParameterPosition(plain, 50); closeParameterMenu(); }}>Reset</button>}
           <button type="button" onClick={() => closeParameterMenu()}>Cancel</button>
         </div>;
       })()}

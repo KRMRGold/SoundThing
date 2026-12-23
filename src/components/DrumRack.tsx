@@ -439,8 +439,8 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
       <CardKnob label="Pad pitch" resetValue={0} min={-maxTransposeSemitones} max={maxTransposeSemitones} step={1} value={pad?.tune ?? 0}
         disabled={!pad} bookmark={pad ? padBookmark("pitch") : undefined}
         display={(value) => `${value > 0 ? "+" : ""}${value} st`} onChange={(tune) => updatePad({ tune })} />
-      <CardKnob label="Gate" resetValue={100} min={5} max={100} step={1} value={pad?.gateLength ?? 100}
-        disabled={!pad}
+      <CardKnob label="Gate" ariaLabel="Pad gate" resetValue={100} min={5} max={100} step={1} value={pad?.gateLength ?? 100}
+        disabled={!pad} bookmark={pad ? padBookmark("gate") : undefined}
         display={(value) => `${Math.round(value)}%`} valueText={`${pad?.gateLength ?? 100}% gate length`}
         onChange={(gateLength) => updatePad({ gateLength })} />
       <div className="card-mix rack-mix">{panWidth}</div>
@@ -459,7 +459,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
               label={edge === "start" ? "Pad start" : "Pad end"}
               min={0} max={Math.max(0.01, sample ? getDecodedAudio(sample.sourceId)?.duration ?? pad.end : duration)}
               step={0.001} fineStep={0.0001} exactValue resetValue={edge === "start" ? 0 : pad.end}
-              value={pad[edge]} display={(value) => `${value.toFixed(3)}s`}
+              value={pad[edge]} bookmark={padBookmark(edge)} display={(value) => `${value.toFixed(3)}s`}
               valueText={`Pad ${edge} ${pad[edge].toFixed(3)} seconds`}
               onChange={(value) => trimPad(edge, value)} />)}
           </span>

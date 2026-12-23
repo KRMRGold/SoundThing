@@ -183,7 +183,7 @@ export class ModulationEngine {
   private needsTick() {
     return this.desired.some(({ route, binding, settings }) => binding.apply || !binding.outputs.length
       || settings.type === "playhead" || settings.type === "envelope"
-      || route.parameter === "lfoRate" || route.parameter === "lfoDepth");
+      || route.parameter === "lfoRate" || route.parameter === "lfoDepth" || route.parameter === "lfoSmooth");
   }
 
   private tick() {
@@ -198,7 +198,7 @@ export class ModulationEngine {
     const effective = effectiveModulators(this.sources, links, clock, time, envelopeValues);
     // Effective settings only move when a modulator modulates another
     // (or itself); plain JS targets need no per-tick signature/reconcile.
-    if (links.some(({ parameter }) => parameter === "lfoRate" || parameter === "lfoDepth")) {
+    if (links.some(({ parameter }) => parameter === "lfoRate" || parameter === "lfoDepth" || parameter === "lfoSmooth")) {
       const signature = JSON.stringify([...effective].map(([id, settings]) => [id, settings]));
       if (signature !== this.lastEffective) {
         this.lastEffective = signature;

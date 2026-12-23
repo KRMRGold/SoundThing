@@ -82,7 +82,7 @@ export function WavefolderCard({ settings, onChange, onMode, ...ports }: EffectC
         display={`${settings.symmetry > 0 ? "+" : ""}${Math.round(settings.symmetry)}%`}
         title="Bias before folding — even harmonics and asymmetry"
         onChange={(symmetry) => onChange({ symmetry: Math.round(symmetry) })} />
-      <CardKnob label="Tone" resetValue={defaultWavefolder.tone}
+      <CardKnob label="Tone" modulationParameter="tone" resetValue={defaultWavefolder.tone}
         min={300} max={20000} step={100} value={settings.tone}
         display={`${Math.round(settings.tone / 100) / 10}kHz`}
         title="Post-fold lowpass tames the harshest harmonics"
@@ -130,7 +130,7 @@ export function RepeaterCard({ settings, onChange, onMode, ...ports }: EffectCar
         min={1} max={16} step={1} value={settings.repeats} display={`${Math.round(settings.repeats)}×`}
         title="How many times a grabbed slice repeats"
         onChange={(repeats) => onChange({ repeats: Math.round(repeats) })} />
-      <CardKnob label="Reverse" resetValue={defaultRepeater.reverse}
+      <CardKnob label="Reverse" modulationParameter="repeatReverse" resetValue={defaultRepeater.reverse}
         min={0} max={100} step={1} value={settings.reverse} display={`${Math.round(settings.reverse)}%`}
         title="Chance a stutter plays backwards"
         onChange={(reverse) => onChange({ reverse: Math.round(reverse) })} />
@@ -204,7 +204,7 @@ export function GranularDelayCard({ settings, onChange, onMode, ...ports }: Effe
         min={10} max={1000} step={5} value={settings.size} display={`${Math.round(settings.size)}ms`}
         title="Grain length — short is stuttery, long is smeared"
         onChange={(size) => onChange({ size: Math.round(size) })} />
-      <CardKnob label="Density" resetValue={defaultGranularDelay.density}
+      <CardKnob label="Density" modulationParameter="grainDelayDensity" resetValue={defaultGranularDelay.density}
         min={1} max={100} step={1} value={settings.density} display={`${Math.round(settings.density)}%`}
         title="How many grains spawn per second"
         onChange={(density) => onChange({ density: Math.round(density) })} />
@@ -269,7 +269,7 @@ export function CrossSynthCard({ settings, onChange, shapeId, shapes, onShape, .
         min={0} max={100} step={1} value={settings.amount} display={`${Math.round(settings.amount)}%`}
         title="How fully the shape sound's spectrum gates each band of the input"
         onChange={(amount) => onChange({ amount: Math.round(amount) })} />
-      <CardKnob label="Release" resetValue={defaultCrossSynth.release}
+      <CardKnob label="Release" modulationParameter="crossRelease" resetValue={defaultCrossSynth.release}
         min={5} max={600} step={5} value={settings.release} display={`${Math.round(settings.release)}ms`}
         title="Shape envelope release — slow smears the shape, fast tracks hits"
         onChange={(release) => onChange({ release: Math.round(release) })} />
@@ -312,7 +312,7 @@ export function PhysicalCard({ settings, onChange, ...ports }: EffectCardPorts &
         min={0} max={100} step={1} value={settings.brightness} display={`${Math.round(settings.brightness)}%`}
         title="Loop damping — bright rings long and glassy, dark thuds"
         onChange={(brightness) => onChange({ brightness: Math.round(brightness) })} />
-      <CardKnob label="Excite" resetValue={defaultPhysical.excite}
+      <CardKnob label="Excite" modulationParameter="physicalExcite" resetValue={defaultPhysical.excite}
         min={0} max={200} step={1} value={settings.excite} display={`${Math.round(settings.excite)}%`}
         title="How hard the input strikes, plucks, or blows the body"
         onChange={(excite) => onChange({ excite: Math.round(excite) })} />

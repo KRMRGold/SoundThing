@@ -238,8 +238,10 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
   return <article className={`sound-thing modulation-card${compact ? " card-compact" : ""}`} aria-label={name}>
     <Handle type="source" position={Position.Right} id="modulation-out" className="modulation-port"
       aria-label={`Modulation output for ${name}`} title="Drag to a card's modulation input" />
-    {settings.type === "lfo" && <Handle type="target" position={Position.Left} id="modulation-in" className="modulation-port"
-      aria-label={`Modulation input for ${name}`} title="Connect an LFO or automation pattern (including this one) to Rate/Depth" />}
+    {(settings.type === "lfo" || settings.type === "envelope") && <Handle type="target" position={Position.Left} id="modulation-in" className="modulation-port"
+      aria-label={`Modulation input for ${name}`} title={settings.type === "lfo"
+        ? "Connect an LFO or automation pattern (including this one) to Rate/Depth/Smooth"
+        : "Connect an LFO or automation pattern to Attack/Release/Gain"} />}
     {settings.type === "envelope" && <Handle type="target" position={Position.Left} id="control-in" className="control-port"
       aria-label={`Envelope input for ${name}`} title="Audio whose loudness drives the mapped knobs" />}
     <Handle type="target" position={Position.Left} id="event-in" className="event-port"
@@ -256,11 +258,11 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
       : <ModulationGraph settings={settings} bpm={bpm} active={!overview && available && !settings.bypass && mappings.length > 0} onChange={onChange} />}
     {settings.type === "envelope" ? <>
       <div className="modulation-knobs">
-        <CardKnob label="Attack" resetValue={defaultEnvelope.attackMs} min={0} max={500} step={1} value={settings.attackMs} display={`${settings.attackMs} ms`}
+        <CardKnob label="Attack" modulationParameter="envFollowerAttack" resetValue={defaultEnvelope.attackMs} min={0} max={500} step={1} value={settings.attackMs} display={`${settings.attackMs} ms`}
           onChange={(attackMs) => onChange({ ...settings, attackMs })} />
-        <CardKnob label="Release" resetValue={defaultEnvelope.releaseMs} min={10} max={2000} step={5} value={settings.releaseMs} display={`${settings.releaseMs} ms`}
+        <CardKnob label="Release" modulationParameter="envFollowerRelease" resetValue={defaultEnvelope.releaseMs} min={10} max={2000} step={5} value={settings.releaseMs} display={`${settings.releaseMs} ms`}
           onChange={(releaseMs) => onChange({ ...settings, releaseMs })} />
-        <CardKnob label="Gain" resetValue={defaultEnvelope.gain} min={0} max={400} step={5} value={settings.gain} display={`${settings.gain}%`}
+        <CardKnob label="Gain" modulationParameter="envFollowerGain" resetValue={defaultEnvelope.gain} min={0} max={400} step={5} value={settings.gain} display={`${settings.gain}%`}
           onChange={(gain) => onChange({ ...settings, gain })} />
       </div>
     </> : settings.type === "lfo" ? <>
@@ -295,7 +297,7 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
           </label>}
         <CardKnob label="Depth" modulationParameter="lfoDepth" resetValue={defaultLfo.depth} min={0} max={100} step={1} value={settings.depth} display={`${settings.depth}%`}
           onChange={(depth) => onChange({ ...settings, depth })} />
-        <CardKnob label="Smooth" resetValue={0} min={0} max={100} step={1} value={settings.smooth ?? 0} display={`${settings.smooth ?? 0}%`}
+        <CardKnob label="Smooth" modulationParameter="lfoSmooth" resetValue={0} min={0} max={100} step={1} value={settings.smooth ?? 0} display={`${settings.smooth ?? 0}%`}
           title="Smoothing: rounds steps and jumps into glides"
           onChange={(smooth) => onChange({ ...settings, smooth: smooth || undefined })} />
       </div>

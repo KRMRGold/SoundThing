@@ -165,6 +165,8 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
         addColumn(event.dataTransfer.getData(cardAudioType));
       }}
     >
+      <Handle type="target" position={Position.Left} id="modulation-in" className="modulation-port"
+        aria-label={`Modulation input for ${name}`} title="Connect an LFO or automation pattern to Speed/Chance/Swing/Gate (or right-click a knob)" />
       <Handle type="target" position={Position.Left} id="event-in" className="event-port"
         aria-label={`Event input for ${name}`} title="A loop event can play, stop, toggle or randomize this Chain" />
       <div className="sound-thing-top">
@@ -206,16 +208,16 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
       <DjSyncStrip sync={settings.djSync} onNudge={onDjNudge} onBend={onDjBend}
         onChange={(djSync) => onChange({ ...settings, djSync, ...(djSync && { sync: true }) })} />
       <div className="pattern-knobs nodrag nopan nowheel" aria-label="Chain controls">
-        <CardKnob label="Speed" min={25} max={200} step={5} resetValue={100} value={settings.speed ?? 100}
+        <CardKnob label="Speed" modulationParameter="chainSpeed" min={25} max={200} step={5} resetValue={100} value={settings.speed ?? 100}
           display={(v) => `${(v / 100).toFixed(2)}×`} title="Chain speed multiplier"
           onChange={(speed) => onChange({ ...settings, speed: speed === 100 ? undefined : speed })} />
-        <CardKnob label="Chance" min={0} max={100} step={5} resetValue={100} value={settings.chance ?? 100}
+        <CardKnob label="Chance" modulationParameter="chainChance" min={0} max={100} step={5} resetValue={100} value={settings.chance ?? 100}
           display={(v) => `${v}%`} title="Chance each step sounds"
           onChange={(chance) => onChange({ ...settings, chance: chance === 100 ? undefined : chance })} />
-        <CardKnob label="Swing" min={0} max={50} step={5} resetValue={0} value={settings.swing ?? 0}
+        <CardKnob label="Swing" modulationParameter="chainSwing" min={0} max={50} step={5} resetValue={0} value={settings.swing ?? 0}
           display={(v) => `${v}%`} title="Odd steps start late"
           onChange={(swing) => onChange({ ...settings, swing: swing === 0 ? undefined : swing })} />
-        <CardKnob label="Gate" min={5} max={100} step={5} resetValue={100} value={settings.gate ?? 100}
+        <CardKnob label="Gate" modulationParameter="chainGate" min={5} max={100} step={5} resetValue={100} value={settings.gate ?? 100}
           display={(v) => `${v}%`} title="How much of each step sounds"
           onChange={(gate) => onChange({ ...settings, gate: gate === 100 ? undefined : gate })} />
       {settings.columns.length > 0 && (() => {
@@ -473,36 +475,36 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
         return <div className="pattern-step-editor nodrag nopan nowheel" aria-label="Selected step controls">
           <span className="pattern-step-title">Step · {label}</span>
           <div className="pattern-knobs">
-            <CardKnob label="Beats" min={0.25} max={16} step={0.25} resetValue={1}
+            <CardKnob label="Beats" ariaLabel="Step beats" min={0.25} max={16} step={0.25} resetValue={1}
               value={cell.beats / (cell.repeats ?? 1)} display={(v) => `${v} bt`}
               onChange={(beats) => resize(selected.column, selected.cell, beats, cell.repeats ?? 1)} />
-            <CardKnob label="Repeats" min={1} max={16} step={1} resetValue={1} value={cell.repeats ?? 1}
+            <CardKnob label="Repeats" ariaLabel="Step repeats" min={1} max={16} step={1} resetValue={1} value={cell.repeats ?? 1}
               display={(v) => `×${v}`}
               onChange={(passes) => resize(selected.column, selected.cell, cell.beats / (cell.repeats ?? 1), passes)} />
-            <CardKnob label="Chance" min={0} max={100} step={5} resetValue={100} value={cell.chance ?? 100}
+            <CardKnob label="Chance" ariaLabel="Step chance" min={0} max={100} step={5} resetValue={100} value={cell.chance ?? 100}
               display={(v) => `${v}%`} title="Chance this step sounds each pass"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "chance", v))} />
-            <CardKnob label="Every" min={1} max={8} step={1} resetValue={1} value={cell.every ?? 1}
+            <CardKnob label="Every" ariaLabel="Step every" min={1} max={8} step={1} resetValue={1} value={cell.every ?? 1}
               display={(v) => v === 1 ? "always" : `1:${v}`} title="Sounds only every Nth pass"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "every", v))} />
-            <CardKnob label="Gate" min={5} max={100} step={5} resetValue={100} value={cell.gate ?? settings.gate ?? 100}
+            <CardKnob label="Gate" ariaLabel="Step gate" min={5} max={100} step={5} resetValue={100} value={cell.gate ?? settings.gate ?? 100}
               display={(v) => `${v}%`} title="How much of this step sounds"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "gate", v))} />
-            <CardKnob label="Region start" min={0} max={95} step={5} resetValue={0} value={cell.regionStart ?? 0}
+            <CardKnob label="Region start" ariaLabel="Step region start" min={0} max={95} step={5} resetValue={0} value={cell.regionStart ?? 0}
               display={(v) => `${v}%`} title="Slice of the card this step plays, from"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "regionStart", v))} />
-            <CardKnob label="Region end" min={5} max={100} step={5} resetValue={100} value={cell.regionEnd ?? 100}
+            <CardKnob label="Region end" ariaLabel="Step region end" min={5} max={100} step={5} resetValue={100} value={cell.regionEnd ?? 100}
               display={(v) => `${v}%`} title="Slice of the card this step plays, to"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "regionEnd", v))} />
-            <CardKnob label="Lock pitch" min={-24} max={24} step={1} resetValue={0} value={cell.lockPitch ?? 0}
+            <CardKnob label="Lock pitch" ariaLabel="Step lock pitch" min={-24} max={24} step={1} resetValue={0} value={cell.lockPitch ?? 0}
               display={(v) => v === 0 ? "off" : `${v > 0 ? "+" : ""}${v} st`}
               title="P-lock: pitch offset only while this step sounds, then restored"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "lockPitch", v))} />
-            <CardKnob label="Lock level" min={-24} max={12} step={1} resetValue={0} value={cell.lockLevel ?? 0}
+            <CardKnob label="Lock level" ariaLabel="Step lock level" min={-24} max={12} step={1} resetValue={0} value={cell.lockLevel ?? 0}
               display={(v) => v === 0 ? "off" : `${v > 0 ? "+" : ""}${v} dB`}
               title="P-lock: level offset only while this step sounds, then restored"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "lockLevel", v))} />
-            <CardKnob label="Lock pan" min={-100} max={100} step={5} resetValue={0} value={cell.lockPan ?? 0}
+            <CardKnob label="Lock pan" ariaLabel="Step lock pan" min={-100} max={100} step={5} resetValue={0} value={cell.lockPan ?? 0}
               display={(v) => v === 0 ? "off" : v > 0 ? `R${v}` : `L${-v}`}
               title="P-lock: pan offset only while this step sounds, then restored"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "lockPan", v))} />

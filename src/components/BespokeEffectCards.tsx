@@ -30,7 +30,7 @@ export function MultitapCard({ settings, onChange, onMode, ...ports }: EffectCar
       </output>
     </div>
     <EffectKnobs>
-      <CardKnob label="Taps" resetValue={defaultMultitap.taps}
+      <CardKnob label="Taps" modulationParameter="tapCount" resetValue={defaultMultitap.taps}
         min={1} max={8} step={1} value={settings.taps} display={`${Math.round(settings.taps)}`}
         title="Number of delay heads — 1 is a classic delay"
         onChange={(taps) => onChange({ taps: Math.round(taps) })} />
@@ -46,7 +46,7 @@ export function MultitapCard({ settings, onChange, onMode, ...ports }: EffectCar
         min={0} max={85} step={1} value={settings.feedback} display={`${Math.round(settings.feedback)}%`}
         title="Last head feeds back into the line"
         onChange={(feedback) => onChange({ feedback: Math.round(feedback) })} />
-      <CardKnob label="Spread" resetValue={defaultMultitap.spread}
+      <CardKnob label="Spread" modulationParameter="tapSpread" resetValue={defaultMultitap.spread}
         min={0} max={100} step={1} value={settings.spread} display={`${Math.round(settings.spread)}%`}
         title="Alternate heads pan left and right"
         onChange={(spread) => onChange({ spread: Math.round(spread) })} />

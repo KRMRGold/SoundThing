@@ -409,7 +409,11 @@ function normalizeWorkspaceRecord(record: WorkspaceRecord): WorkspaceSnapshot {
     ...(record.routing && {
       routing: validateRouting(record.routing, new Set(record.soundThings.filter((card) => card.sourceId).map((card) => card.id)),
         new Set(record.soundThings.map((card) => card.id)),
-        new Set(record.soundThings.filter((card) => card.sourceId).map((card) => card.id))),
+        new Set(record.soundThings.filter((card) => card.sourceId).map((card) => card.id)),
+        new Map<string, "morph" | "macroXy" | "device" | "chain">(record.soundThings.flatMap((card): [string, "morph" | "macroXy" | "device" | "chain"][] => card.morph ? [[card.id, "morph"]]
+          : card.macroXy ? [[card.id, "macroXy"]]
+          : card.device ? [[card.id, "device"]]
+          : card.pattern ? [[card.id, "chain"]] : []))),
     }),
     ...(projectTheme && { projectTheme }),
   });

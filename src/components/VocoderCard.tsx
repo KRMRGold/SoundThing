@@ -55,11 +55,11 @@ export default function VocoderCard({ settings, onChange, carrierId, carriers, o
         display={`${settings.formant > 0 ? "+" : ""}${Math.round(settings.formant)} st`}
         title="Shift the synthesis filterbank against the input spectrum"
         onChange={(formant) => onChange({ formant: Math.round(formant) })} />
-      <CardKnob label="Drive" resetValue={defaultVocoder.drive}
+      <CardKnob label="Drive" modulationParameter="vocoderDrive" resetValue={defaultVocoder.drive}
         min={10} max={300} step={1} value={settings.drive} display={`${Math.round(settings.drive)}%`}
         title="How hard the input opens the bands"
         onChange={(drive) => onChange({ drive: Math.round(drive) })} />
-      <CardKnob label="Release" resetValue={defaultVocoder.release}
+      <CardKnob label="Release" modulationParameter="vocoderRelease" resetValue={defaultVocoder.release}
         min={5} max={400} step={1} value={settings.release} display={`${Math.round(settings.release)}ms`}
         title="Envelope follower release"
         onChange={(release) => onChange({ release: Math.round(release) })} />
