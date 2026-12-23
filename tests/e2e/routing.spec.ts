@@ -55,11 +55,26 @@ async function dragWireToBody(page: Page, source: Locator, handleId: string, tar
     document.querySelector(".react-flow__node.wire-drop-target")
       ?.getAttribute("data-id") === id, targetId);
   for (let attempt = 0; attempt < 3; attempt++) {
-    const from = (await source.locator(`[data-handleid="${handleId}"]`).boundingBox())!;
-    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    if (attempt > 0) await fit(page);
+    const handle = source.locator(`[data-handleid="${handleId}"]`);
+    // Wait until the handle center actually hit-tests to the handle:
+    // a neighbouring card/port label over it means mouse.down drags
+    // the card instead of starting a wire (note-out, CI #473).
+    await expect.poll(async () => {
+      const box = await handle.boundingBox();
+      if (!box) return false;
+      return page.evaluate(({ x, y, id }) =>
+        document.elementFromPoint(x, y)?.closest("[data-handleid]")
+          ?.getAttribute("data-handleid") === id,
+        { x: box.x + box.width / 2, y: box.y + box.height / 2, id: handleId });
+    }, { timeout: 10_000 }).toBe(true);
+    const from = (await handle.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2, { steps: 4 });
+    await page.waitForTimeout(300);
     await page.mouse.down();
     let acknowledged = false;
-    for (let nudge = 0; nudge < 40 && !acknowledged; nudge++) {
+    const deadline = Date.now() + 12_000;
+    for (let nudge = 0; nudge < 40 && !acknowledged && Date.now() < deadline; nudge++) {
       const body = await target.boundingBox();
       if (!body) { await page.waitForTimeout(200); continue; }
       // Wander slightly inside the body so each move is a fresh

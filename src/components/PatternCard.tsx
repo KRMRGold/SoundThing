@@ -332,7 +332,7 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                       aria-current={active ? "true" : undefined} data-pattern-cell="" data-column={columnIndex} data-cell={cellIndex}
 >
                       {active && <span className="step-progress" ref={el => { bars.current[columnIndex] = el; }} />}
-                      <span className="pattern-cell-name" tabIndex={0}
+                      <span className="pattern-cell-name nodrag nopan" tabIndex={0}
                         role="button"
                         aria-label={`Drag ${label} to reorder, or Alt and arrow keys`}
                         onPointerDown={(event) => { setSelected({ column: columnIndex, cell: cellIndex }); cellPointerDown(event, columnIndex, cellIndex); }}

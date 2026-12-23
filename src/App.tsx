@@ -8571,7 +8571,7 @@ function Canvas() {
             onPointerDown={(event) => { event.preventDefault(); startKnobHold(); }}
             onPointerUp={endKnobHold} onPointerLeave={endKnobHold} onPointerCancel={endKnobHold}>Hold knobs</button>
         </div>
-        <span className="master-tempo"><label>BPM <BpmInput label="Master BPM" value={masterBpm} disabled={busy !== null || Boolean(loopCapture.status?.fixed || loopCapture.status?.countIn)} onChange={(bpm) => applyMasterBpm(bpm)} /></label>
+        <span className="master-cluster"><span className="master-tempo"><label>BPM <BpmInput label="Master BPM" value={masterBpm} disabled={busy !== null || Boolean(loopCapture.status?.fixed || loopCapture.status?.countIn)} onChange={(bpm) => applyMasterBpm(bpm)} /></label>
           <button type="button" className="tap-tempo" aria-label="Tap tempo" data-taps={tapCount}
             title="Tap in time to set master BPM (averages taps; a pause resets)"
             disabled={busy !== null || Boolean(loopCapture.status?.fixed || loopCapture.status?.countIn)}
@@ -8579,7 +8579,7 @@ function Canvas() {
         <button type="button" className="toolbar-button perf-indicator" data-perf-tier={perfTier} aria-pressed={perfInspectorOpen}
           title="Performance inspector: FPS, frame time, expensive cards"
           onClick={() => setPerfInspectorOpen(value => !value)}>Perf{perfTier > 0 ? ` · ${tierLabels[perfTier]}` : ""}</button>
-        <MasterMeter selected={scopeCard && { id: scopeCard.id, name: scopeCard.data.sourceName }} limiter={masterLimiter} onLimiterChange={applyMasterLimiter} eq={masterEq} onEqChange={applyMasterEq} />
+        <MasterMeter selected={scopeCard && { id: scopeCard.id, name: scopeCard.data.sourceName }} limiter={masterLimiter} onLimiterChange={applyMasterLimiter} eq={masterEq} onEqChange={applyMasterEq} /></span>
         {(autosaveFailed || storageProtection.atRisk) && (
           <button type="button" className="storage-warning" onClick={() => setSettingsOpen(true)}
             title="Open Settings to protect local storage or save a project file">

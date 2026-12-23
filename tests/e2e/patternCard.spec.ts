@@ -19,6 +19,17 @@ async function dragCardInto(source: Locator, target: Locator, page: Page) {
   await transfer.dispose();
 }
 
+async function fitViewStable(page: Page) {
+  await page.getByRole("button", { name: "Fit View" }).click();
+  await expect.poll(async () => {
+    const read = () => page.locator(".react-flow__viewport")
+      .evaluate((el: HTMLElement) => el.style.transform);
+    const first = await read();
+    await page.waitForTimeout(150);
+    return (await read()) === first;
+  }, { timeout: 10_000 }).toBe(true);
+}
+
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await expect.poll(() => page.evaluate(() => Boolean(window.__soundthingTest))).toBe(true);
@@ -473,6 +484,12 @@ test("dragging a cell reorders it and moves it to another column", async ({ page
   // it does; the reorder assertion is unchanged.
   const dragCell = async (fromColumn: number, toColumn: number, shot = false) => {
     for (let attempt = 0; attempt < 3; attempt++) {
+      // Adding lanes grows the Chain card past the reveal fit; on a
+      // hosted runner (taller fonts) the target cell can sit under
+      // the footer, so elementFromPoint never sees it and the
+      // indicator never shows (CI #473 burned the whole timeout
+      // nudging). Refit so both cells are inside the canvas first.
+      await fitViewStable(page);
       const low = columns.nth(fromColumn).locator(".pattern-cell-name", { hasText: "low.wav" });
       const target = columns.nth(toColumn).locator(".pattern-cell", { hasText: "high.wav" });
       const lowBox = await low.boundingBox();
@@ -480,7 +497,8 @@ test("dragging a cell reorders it and moves it to another column", async ({ page
       await page.mouse.move(lowBox.x + lowBox.width / 2, lowBox.y + lowBox.height / 2);
       await page.mouse.down();
       let acknowledged = false;
-      for (let nudge = 0; nudge < 40 && !acknowledged; nudge++) {
+      const deadline = Date.now() + 12_000;
+      for (let nudge = 0; nudge < 40 && !acknowledged && Date.now() < deadline; nudge++) {
         const targetBox = await target.boundingBox();
         if (!targetBox) { await page.waitForTimeout(200); continue; }
         const dx = (nudge % 5 - 2) * 4;

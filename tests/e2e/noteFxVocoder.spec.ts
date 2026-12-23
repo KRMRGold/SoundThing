@@ -27,7 +27,7 @@ test("arp steps through note wires and Note Player Play plays the wired card", a
   await expect(fx.getByLabel("Note FX state")).toHaveText(/Minor arp/);
   const knobNames = await fx.locator(".effect-knobs input[type=range]")
     .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
-  expect(knobNames).toEqual(["Octaves", "Gate"]);
+  expect(knobNames).toEqual(["Octaves", "Strum", "Velocity", "Gate"]);
   // Slow, single-octave arp so each step's pitch is measurable.
   await fx.getByLabel("Arp rate").selectOption("1");
   await fx.getByRole("slider", { name: "Octaves", exact: true }).press("Home");

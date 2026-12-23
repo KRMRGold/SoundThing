@@ -831,7 +831,8 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .transport-group { display: flex; align-items: center; gap: 4px; padding: 3px 6px 3px 8px; border: 1px solid #2b2723; border-radius: 9px; background: rgba(255,255,255,.015); }
 .transport-group .toolbar-button { padding: 6px 9px; font-size: 11px; }
 .transport-play { color: #a6e0c7; border-color: #4a6b5a; font-weight: 700; }
-.statusbar .master-meter { margin-left: auto; }
+.master-cluster { display: inline-flex; align-items: center; gap: 7px; flex-wrap: nowrap; margin-left: auto; }
+.statusbar .master-meter { margin-left: 0; }
 .scene-control { position: relative; }
 #scene-strip-host { flex: none; position: relative; z-index: 12; }
 .live-strip { display: flex; align-items: stretch; gap: 12px; padding: 7px 12px; border-top: 1px solid var(--design-border); background: var(--design-panel); }
