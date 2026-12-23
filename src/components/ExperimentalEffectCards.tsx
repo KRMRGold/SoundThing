@@ -1,4 +1,5 @@
 import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
+import { defaultBus, type BusSettings } from "../audio/bus";
 import CardKnob from "./CardKnob";
 import { DelayModeSelect } from "./BespokeEffectCards";
 import ModeSegmented from "./ModeSegmented";
@@ -319,6 +320,37 @@ export function PhysicalCard({ settings, onChange, ...ports }: EffectCardPorts &
         min={0} max={100} step={1} value={settings.mix} display={`${settings.mix}%`}
         title="Blend the ringing body with the dry input"
         onChange={(mix) => onChange({ mix })} />
+      <EffectGainKnob />
+    </EffectKnobs>
+  </EffectCard>;
+}
+
+export function BusCard({ settings, onChange, ...ports }: EffectCardPorts & {
+  settings: BusSettings;
+  onChange: (changes: Partial<BusSettings>) => void;
+}) {
+  return <EffectCard {...ports} kind="bus" bypass={settings.bypass} gainDb={settings.outputGainDb}
+    onGainChange={outputGainDb => onChange({ outputGainDb })}
+    onBypass={() => onChange({ bypass: !settings.bypass })}>
+    <div className="delay-time nodrag nopan nowheel">
+      <output aria-label="Bus state">
+        {settings.bypass ? "bypassed" : "group level · wire many in, send onward"}
+      </output>
+    </div>
+    <EffectKnobs>
+      <CardKnob label="Level" modulationParameter="busLevel" resetValue={defaultBus.levelDb}
+        min={-60} max={12} step={1} value={settings.levelDb} display={`${settings.levelDb} dB`}
+        title="Group level for everything wired into this bus"
+        onChange={(levelDb) => onChange({ levelDb: Math.round(levelDb) })} />
+      <CardKnob label="Pan" modulationParameter="busPan" resetValue={defaultBus.pan}
+        min={-100} max={100} step={1} value={settings.pan}
+        display={settings.pan === 0 ? "C" : settings.pan < 0 ? `L${-settings.pan}` : `R${settings.pan}`}
+        title="Group pan"
+        onChange={(pan) => onChange({ pan: Math.round(pan) })} />
+      <CardKnob label="Width" modulationParameter="busWidth" resetValue={defaultBus.width}
+        min={0} max={200} step={5} value={settings.width} display={`${settings.width}%`}
+        title="Group stereo width"
+        onChange={(width) => onChange({ width: Math.round(width) })} />
       <EffectGainKnob />
     </EffectKnobs>
   </EffectCard>;

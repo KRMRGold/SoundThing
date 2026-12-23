@@ -21,6 +21,7 @@ export function defaultEffectParameter(settings: EffectSettings): ParameterId {
     case "noteEcho": return "echoRepeats";
     case "noteFx": return "noteFxOctaves";
     case "ducker": return "amount";
+    case "bus": return "busLevel";
     case "distortion": return "drive";
     case "compressor": return "threshold";
     case "limiter": return "ceiling";
@@ -179,6 +180,11 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
       if (parameter === "physicalPitch") return { ...base, pitch: Math.round(value) };
       if (parameter === "physicalDecay") return { ...base, decay: value };
       if (parameter === "physicalBright") return { ...base, brightness: Math.round(value) };
+      return base;
+    case "bus":
+      if (parameter === "busLevel") return { ...base, levelDb: Math.round(value) };
+      if (parameter === "busPan") return { ...base, pan: Math.round(value) };
+      if (parameter === "busWidth") return { ...base, width: Math.round(value) };
       return base;
     case "noteFx":
       if (parameter === "noteFxOctaves") return { ...base, octaves: Math.round(value) };

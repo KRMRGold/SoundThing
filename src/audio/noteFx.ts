@@ -7,7 +7,7 @@
 // removed 0.238; old projects carrying them load as an arp.)
 import { validEffectGainDb } from "./effectGain";
 
-export const noteFxModes = ["arp", "chord", "scale"] as const;
+export const noteFxModes = ["arp", "chord", "scale", "strum"] as const;
 export type NoteFxMode = typeof noteFxModes[number];
 export const arpPatterns = ["up", "down", "updown", "random"] as const;
 export type ArpPattern = typeof arpPatterns[number];
@@ -49,6 +49,11 @@ export type NoteFxSettings = {
   /** Hold/latch: input notes keep arpeggiating after release until a
    * new note replaces them or Hold/Bypass/Panic stops them. Format 99. */
   hold?: boolean;
+  /** Strum spread: ms between chord tones in Strum mode. Format 103. */
+  strumMs?: number;
+  /** Velocity curve -100 (hard: quiet notes stay quiet) .. 100 (soft:
+   * quiet notes boosted). Format 103. */
+  velocityCurve?: number;
   outputGainDb?: number;
   bypass: boolean;
 };
@@ -75,6 +80,8 @@ export function isNoteFxSettings(value: unknown): value is NoteFxSettings {
     && bounded(s.root, 0, 11) && bounded(s.octaves, 1, 3) && bounded(s.gate, 10, 100)
     && (s.note === undefined || bounded(s.note, 0, 127))
     && (s.hold === undefined || typeof s.hold === "boolean")
+    && (s.strumMs === undefined || bounded(s.strumMs, 0, 250))
+    && (s.velocityCurve === undefined || bounded(s.velocityCurve, -100, 100))
     && validEffectGainDb(s.outputGainDb) && typeof s.bypass === "boolean";
 }
 
@@ -114,6 +121,8 @@ export type NoteFxSpec = {
   /** Card id, so Hold can latch/replace per card. */
   id?: string;
   hold?: boolean;
+  strumMs?: number;
+  velocityCurve?: number;
   mode: NoteFxMode;
   intervalMs: number;
   pattern: ArpPattern;
@@ -128,8 +137,9 @@ export function noteFxSpec(settings: NoteFxSettings, bpm: number, id?: string): 
   if (settings.bypass) return undefined;
   return {
     id, hold: settings.hold || undefined,
+    strumMs: settings.strumMs, velocityCurve: settings.velocityCurve,
     // Chord/Scale were removed: any legacy mode plays as an arp.
-    mode: "arp",
+    mode: settings.mode === "strum" ? "strum" : "arp",
     intervalMs: settings.beats * 60_000 / Math.max(20, bpm),
     pattern: settings.pattern, chord: settings.chord, scale: settings.scale,
     root: Math.round(settings.root), octaves: Math.round(settings.octaves),
@@ -138,6 +148,14 @@ export function noteFxSpec(settings: NoteFxSettings, bpm: number, id?: string): 
 }
 
 type Fire = (note: number, velocity: number) => (() => void) | void;
+
+/** Velocity curve: +100 soft (quiet boosted), -100 hard (quiet squashed). */
+export function shapeVelocity(velocity: number, curve?: number): number {
+  const v = Math.max(0, Math.min(1, velocity));
+  if (!curve) return v;
+  const exponent = 2 ** (-Math.max(-100, Math.min(100, curve)) / 50);
+  return Math.max(0, Math.min(1, v ** exponent));
+}
 
 // Latched (Hold) arps by card id: release is ignored, a new note on
 // the same card replaces the latch, stopHeldNoteFx ends it.
@@ -162,6 +180,37 @@ export function playTransformedNote(
     return () => { release?.(); };
   }
   const [spec, ...rest] = specs;
+  const shaped = shapeVelocity(velocity, spec.velocityCurve);
+  if (spec.mode === "strum") {
+    // Strum: chord tones land one after another like strings, each a
+    // little quieter, and ring together until release.
+    const tones = arpSequence(note, spec.chord, spec.octaves, spec.pattern === "down" ? "down" : "up");
+    const spread = Math.max(0, Math.min(250, spec.strumMs ?? 45));
+    const releases: (() => void)[] = [];
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    let stopped = false;
+    tones.forEach((tone, index) => {
+      const fireTone = () => {
+        if (stopped) return;
+        const release = playTransformedNote(rest, tone, shaped * Math.max(0.35, 1 - index * 0.07), fire, sustain);
+        releases.push(release);
+      };
+      if (index === 0 || spread === 0) fireTone();
+      else timers.push(setTimeout(fireTone, spread * index));
+    });
+    const stop = () => {
+      stopped = true;
+      timers.forEach(clearTimeout);
+      releases.splice(0).forEach((release) => release());
+    };
+    if (!sustain && !spec.hold) timers.push(setTimeout(stop, spread * tones.length + 400));
+    if (spec.hold && spec.id) {
+      heldArps.get(spec.id)?.();
+      heldArps.set(spec.id, stop);
+      return () => {};
+    }
+    return stop;
+  }
   // Arp: step through the sequence while held.
   const sequence = arpSequence(note, spec.chord, spec.octaves, spec.pattern);
   let stopped = false;
@@ -178,7 +227,7 @@ export function playTransformedNote(
       : sequence[step % sequence.length];
     step += 1;
     releaseCurrent();
-    current = playTransformedNote(rest, atNote, velocity, fire, sustain);
+    current = playTransformedNote(rest, atNote, shaped, fire, sustain);
     if (spec.gate < 1) {
       gateTimer = setTimeout(releaseCurrent, Math.max(20, spec.intervalMs * spec.gate));
     }

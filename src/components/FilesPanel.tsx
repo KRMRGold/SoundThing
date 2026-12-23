@@ -2,7 +2,7 @@ import RangeSlider from "./RangeSlider";
 import SnapshotSection from "./SnapshotPanel";
 import type { ProjectSnapshot } from "../storage/workspace";
 import { useEffect, useRef, useState } from "react";
-import { cardAudioType } from "./audioDrop";
+import { cardAudioType, deviceDragType } from "./audioDrop";
 import { canChooseExportFile, chooseExportFile, downloadFile, isCardPreset, writeFile, type FileExport } from "../storage/fileAccess";
 import { allowFolderWrites, canChooseSampleFolder, canWriteFolder, chooseSampleFolder, readChosenFolder, readDroppedFolder,
   writeFolderExport, type FolderEntry, type SampleFolder } from "../storage/sampleFolders";
@@ -17,7 +17,6 @@ type PendingExport = { file: FileExport; folder?: SampleFolder; chooseDestinatio
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const entryName = (entry: FolderEntry) => entry.kind === "file" ? entry.name : entry.folder.name;
 
-export const folderAudioType = "application/x-soundthing-folder-file";
 
 export default function FilesPanel({ open, disabled, onClose, onImport, onDragFile, onDragEnd, selected,
   exportSelection, exportCard, canvasSounds, onSelectCanvasSound, recentProjects, onOpenRecent, onClearRecent, onImportFiles,
@@ -59,6 +58,7 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
     format: ExportFormat; onFormat: (format: ExportFormat) => void;
     bars: number; onBars: (bars: number) => void;
     stems: boolean; onStems: (stems: boolean) => void;
+    fast: boolean; onFast: (fast: boolean) => void;
     onExport: () => void;
   };
 }) {
@@ -421,8 +421,10 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
       </div>
       {devices.length ? <ul className="files-list files-devices-list" aria-label="Saved devices">
         {devices.map((device) => <li className="files-device-row" key={device.id}>
-          <button type="button" className="files-entry" disabled={disabled}
-            title={`Insert a copy of ${device.name}`} onClick={() => onInsertDevice(device.id)}>
+          <button type="button" className="files-entry" disabled={disabled} draggable
+            title={`Insert a copy of ${device.name} (or drag it onto the canvas)`}
+            onDragStart={(event) => { event.dataTransfer.setData(deviceDragType, device.id); event.dataTransfer.effectAllowed = "copy"; }}
+            onClick={() => onInsertDevice(device.id)}>
             <span className="files-entry-icon" aria-hidden="true">▣</span><span>{device.name}</span>
           </button>
           <button type="button" className="files-audition" disabled={disabled}
@@ -467,6 +469,10 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
           onChange={(event) => audioExport.onBars(Number(event.currentTarget.value))}>
           {[1, 2, 4, 8, 16].map((bars) => <option key={bars} value={bars}>{bars}</option>)}
         </select>
+      </label>
+      <label className="export-stems" title="Fast render: offline, faster than realtime (loop cards through Filter/EQ/Delay/Reverb/Drive/Compressor/Limiter/Bus; anything else falls back to realtime)">
+        <input type="checkbox" checked={audioExport.fast}
+          onChange={(event) => audioExport.onFast(event.currentTarget.checked)} /> Fast render
       </label>
       <label className="export-stems">
         <input type="checkbox" checked={audioExport.stems}

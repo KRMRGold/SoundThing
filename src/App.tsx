@@ -16,7 +16,6 @@ import { panelKinds, panelSlots, type PanelSlot, defaultDevice, deviceDescendant
 import { blockedChildren, chainEdges, reachable } from "./audio/chainGraph";
 import { ScenePanel } from "./components/ScenePanel";
 import { nextScene, sceneRange, variationOffset, withSceneRange, readScenes, type Scene } from "./audio/scenes";
-import ThemeEditor from "./components/ThemeEditor";
 import { activeThemeName, importPortableTheme, includeThemeInProject, portableTheme, readThemes, themeEvent, themeStorageKey, writeThemes, type CanvasBackground, type PortableTheme } from "./themes";
 import CardOverview, { noteGestureViewportMove, noteViewportMoveEnd, noteViewportMoveStart, OverviewContext, useOverview } from "./components/CardOverview";
 import RangeSlider from "./components/RangeSlider";
@@ -41,7 +40,7 @@ import {
   type NodeProps,
   type NodeTypes,
 } from "@xyflow/react";
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
+import { createContext, lazy, memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import {
   describeAudio,
   disposeAudioEngine,
@@ -128,6 +127,7 @@ import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer
 import { addPatternColumn, updatePatternCellBeats, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, patternStructure, patternTotalBeats, chainRange, seededChanceRoll, type PatternSettings } from "./audio/patternCard";
 import { capturePrintedOutput, printChainIds, printTailSeconds, printTerminalIds } from "./audio/printToSound";
 import { encodeExport, exportFileName, type ExportFormat } from "./audio/exportAudio";
+import { offlineUnsupported, renderOffline, type OfflineCard } from "./audio/offlineExport";
 import { zipSync } from "fflate";
 import EmptySound from "./components/EmptySound";
 import { buildDemoWorkspace } from "./demoProject";
@@ -136,7 +136,6 @@ import { randomizedCard, type RandomizeMode } from "./audio/randomize";
 import { imageSoundModes, imageToSound, isImageFile, regenerateImageSound, type ImageSoundMode, type ImageSoundSettings } from "./audio/imageSound";
 import CardKnob from "./components/CardKnob";
 import FadeControls from "./components/FadeControls";
-import FilesPanel, { folderAudioType } from "./components/FilesPanel";
 import { OverdubControl } from "./components/LoopCaptureControl";
 import LoopMidiControl, { loopMidiContext } from "./components/LoopMidiControl";
 import { loopCaptureContext } from "./components/loopCaptureContext";
@@ -163,9 +162,10 @@ import NoteFxCard from "./components/NoteFxCard";
 import { defaultPlayerNote, noteFxPresets, noteFxSpec, playTransformedNote, stopHeldNoteFx, type NoteFxSpec } from "./audio/noteFx";
 import VocoderCard from "./components/VocoderCard";
 import { defaultVocoder } from "./audio/vocoder";
-import { CrossSynthCard, FreqShiftCard, GranularDelayCard, PhysicalCard, RepeaterCard, SpectralCard, WavefolderCard } from "./components/ExperimentalEffectCards";
+import { BusCard, CrossSynthCard, FreqShiftCard, GranularDelayCard, PhysicalCard, RepeaterCard, SpectralCard, WavefolderCard } from "./components/ExperimentalEffectCards";
 import { defaultFreqShift } from "./audio/experimentalEffects";
 import { defaultCrossSynth, defaultPhysical } from "./audio/crossPhysical";
+import { defaultBus } from "./audio/bus";
 
 // Note-graph processors (no audio ports): NoteEcho repeats, Note FX
 // arp/chord/scale transforms.
@@ -192,13 +192,12 @@ import { convertDelayMode, degradeToCrush, degradeToNoise, delayToMultitap, driv
 import RecordingControl from "./components/RecordingControl";
 import AudioInputsPanel from "./components/AudioInputsPanel";
 import SilenceControls from "./components/SilenceControls";
-import { cardAudioType, carriesAudio, carriesPadSequence, dragCardAudio, readDraggedPad } from "./components/audioDrop";
+import { cardAudioType, carriesAudio, carriesPadSequence, deviceDragType, dragCardAudio, folderAudioType, readDraggedPad } from "./components/audioDrop";
 import { BeatOffsetControl, BpmInput, PlaybackTempoControl, type BeatReference } from "./components/TempoControls";
 import SamplerWaveform from "./components/SamplerWaveform";
 import StorageStatus, { useStorageProtection } from "./components/StorageStatus";
 import { setAdaptiveMode, startAdaptivePerformance, tierLabels, useAdaptiveMode, usePerformanceTier } from "./adaptivePerformance";
 import { PerformanceInspector } from "./components/PerformanceInspector";
-import { PerformancePage } from "./components/PerformancePage";
 import {
   backfillSourceHashes,
   findAudioSourceByHash,
@@ -961,12 +960,19 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "crossSynth" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "physical") return <PhysicalCard {...ports} settings={data.effect}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "physical" ? { ...current, ...changes } : current)} />;
+  if (data.effect.type === "bus") return <BusCard {...ports} settings={data.effect}
+    onChange={(changes) => data.onEffectChange(id, (current) => current.type === "bus" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "eq") return <EqCard {...ports} settings={data.effect}
     onChange={(settings) => data.onEffectChange(id, (current) => current.type === "eq" ? settings : current)} />;
   return <FilterCard {...ports} settings={data.effect}
     onChange={(changes) => data.onEffectChange(id, (current) =>
       "cutoff" in current ? { ...current, ...changes } : current)} />;
 }
+
+// Panels that only appear on demand load as their own chunks.
+const FilesPanel = lazy(() => import("./components/FilesPanel"));
+const ThemeEditor = lazy(() => import("./components/ThemeEditor"));
+const PerformancePage = lazy(() => import("./components/PerformancePage").then((m) => ({ default: m.PerformancePage })));
 
 const nodeTypes: NodeTypes = { soundThing: CanvasCard };
 
@@ -1348,6 +1354,8 @@ function Canvas() {
   const projectThemeRef = useRef<PortableTheme | undefined>(undefined);
   const [pendingProjectTheme, setPendingProjectTheme] = useState<PortableTheme | undefined>(undefined);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [filesEverOpen, setFilesEverOpen] = useState(false);
+  useEffect(() => { if (filesOpen) setFilesEverOpen(true); }, [filesOpen]);
   const [projectSnapshots, setProjectSnapshots] = useState<ProjectSnapshot[]>([]);
   const [activeSnapshotId, setActiveSnapshotId] = useState<string | undefined>(
     () => localStorage.getItem("soundthing-active-snapshot") ?? undefined);
@@ -1377,6 +1385,7 @@ function Canvas() {
   }, []);
   const filesButton = useRef<HTMLButtonElement>(null);
   const folderDrag = useRef<{ id: string; read: () => Promise<File> } | null>(null);
+  const insertDeviceAt = useRef<((id: string, position: { x: number; y: number }) => void) | null>(null);
   const wireMenu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     function dismiss(event: DocumentEventMap["pointerdown"]) {
@@ -1737,6 +1746,7 @@ function Canvas() {
   const [exportFormat, setExportFormat] = useState<ExportFormat>("wav");
   const [exportBars, setExportBars] = useState(4);
   const [exportStems, setExportStems] = useState(false);
+  const [exportFast, setExportFast] = useState(false);
   const [countIn, setCountIn] = useState(() => {
     try { return localStorage.getItem("soundthing-count-in") === "1"; } catch { return false; }
   });
@@ -3918,6 +3928,65 @@ function Canvas() {
     setMessage(bypassed ? "Wire enabled." : "Wire bypassed — right-click it to enable.");
   }, [editNodes]);
 
+  // Temporary multi-knob hold: hold H (or the transport Hold knobs
+  // button) and every bookmarked knob jumps to its first bookmark;
+  // release and they all return. No undo entry — it is a performance
+  // gesture, not an edit. Bookmark keys that are parameter ids apply
+  // through the same position mapping as Morph/MIDI.
+  const knobHold = useRef<Map<string, SoundThingData> | null>(null);
+  const [knobHolding, setKnobHolding] = useState(false);
+  const startKnobHold = useCallback(() => {
+    if (knobHold.current) return;
+    const saved = new Map<string, SoundThingData>();
+    let moved = 0;
+    const next = nodesRef.current.map((node) => {
+      const bookmarks = node.data.bookmarks;
+      if (!bookmarks) return node;
+      let data = node.data;
+      for (const [key, positions] of Object.entries(bookmarks)) {
+        if (!positions?.length || !(key in parameterRegistry)) continue;
+        const parameter = key as ParameterId;
+        if (!acceptsModulation(parameterTarget(node.data), parameter)
+          && !(node.data.morph && (parameter === "morphX" || parameter === "morphY"))
+          && !(node.data.device && /^macro[1-4]$/.test(parameter))) continue;
+        data = applyParameterPositionToData(data, parameter, parameterPosition(parameter, positions[0]) * 100);
+        moved++;
+      }
+      if (data === node.data) return node;
+      saved.set(node.id, node.data);
+      return { ...node, data };
+    });
+    if (!moved) { setMessage("No knob bookmarks yet — Alt-click a knob to bookmark it, then hold H."); return; }
+    knobHold.current = saved;
+    setKnobHolding(true);
+    setNodes(next);
+    setMessage(`Holding ${moved} bookmarked knob${moved === 1 ? "" : "s"} — release to return.`);
+  }, [setNodes]);
+  const endKnobHold = useCallback(() => {
+    const saved = knobHold.current;
+    if (!saved) return;
+    knobHold.current = null;
+    setKnobHolding(false);
+    setNodes((current) => current.map((node) => {
+      const data = saved.get(node.id);
+      return data ? { ...node, data: { ...data, playing: node.data.playing, paused: node.data.paused } } : node;
+    }));
+  }, [setNodes]);
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key.toLowerCase() !== "h") return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      startKnobHold();
+    };
+    const up = (event: KeyboardEvent) => { if (event.key.toLowerCase() === "h") endKnobHold(); };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", endKnobHold);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", endKnobHold); };
+  }, [startKnobHold, endKnobHold]);
+
   // Panic silences everything: Pattern runs stop, held notes clear,
   // players/loops stop (not pause), voices choke, effect tails flush,
   // metronome stops. Card playing flags reset so UI matches silence.
@@ -4020,22 +4089,76 @@ function Canvas() {
     const wasPlaying = nodesRef.current.some(({ data }) => data.playing || data.sequencePlaying);
     exporting.current = true;
     setBusy(`Exporting ${exportBars} bars…`);
+    let fallbackNote = "";
     try {
-      if (!wasPlaying) { transportPlay(); await new Promise((resolve) => setTimeout(resolve, 350)); }
-      const captures = await Promise.all([
-        capturePrintedOutput("master", 0, seconds + tail),
-        ...stemCards.map((node) => {
-          const roots = node.data.device?.audioOutputs ?? [node.id];
-          const terminals = [...new Set(roots.flatMap((root) => printTerminalIds(routeNodes, root)))];
-          return capturePrintedOutput(terminals, 0, seconds + tail);
-        }),
-      ]);
+      // Fast render: offline reconstruction for loop cards through
+      // supported effects. Anything it cannot represent falls back to
+      // the realtime capture below, with a note in the result message.
+      let captures: { channels: Float32Array[]; sampleRate: number; peak: number }[] | undefined;
+      if (exportFast) {
+        const nodes = nodesRef.current;
+        const sounding = nodes.filter(({ data }) => data.sourceId && data.loop && !data.effect && !data.modulator
+          && !data.pattern && !data.sequencer && !data.rack && !data.deviceParentId);
+        const anyPlaying = sounding.some(({ data }) => data.playing);
+        const blockers: string[] = [];
+        if (nodes.some(({ data }) => (data.pattern || data.sequencer || data.device) && (data.playing || data.sequencePlaying))) blockers.push("Chain/Sequencer/Device playback");
+        if (nodes.some(({ data }) => data.rack?.sequence && data.sequencePlaying)) blockers.push("rack grooves");
+        if (nodes.some(({ data }) => data.modulator && data.modulationTargets?.length && !data.modulator.bypass)) blockers.push("modulation");
+        if (nodes.some(({ data }) => data.crossfader || data.morph)) blockers.push("Crossfader/Morph");
+        if (sounding.some(({ data }) => data.sectionAutomation || data.spectralEdits?.length || data.playheads?.length)) blockers.push("section/spectral/head edits");
+        if (exportStems && stemCards.some(({ data }) => !data.sourceId || data.pattern || data.sequencer || data.device || data.rack)) blockers.push("non-loop stems");
+        const descriptors: OfflineCard[] = nodes
+          .filter(({ data }) => !data.modulator && !data.pattern && !data.sequencer && !data.device && !data.deviceParentId)
+          .map(({ id, data }) => ({
+            id,
+            buffer: data.sourceId ? getDecodedAudio(data.sourceId) : undefined,
+            start: data.sampleStart, end: data.sampleEnd,
+            playheadStart: data.playheadStart, reverse: data.reversePlayback,
+            rate: cardTempoRate(data, bpm) * 2 ** ((data.samplePitch ?? 0) / 12),
+            levelDb: data.volumeDb, pan: data.pan ?? 0,
+            muted: data.muted, solo: data.solo, loop: data.loop,
+            playing: Boolean(data.sourceId && data.loop && (anyPlaying ? data.playing : true)),
+            effect: data.effect,
+            outputs: data.outputEffectIds ?? [], masterOutput: data.masterOutput,
+          }));
+        const reachable = new Set<string>();
+        const queue = descriptors.filter((card) => card.playing).flatMap((card) => card.outputs);
+        while (queue.length) {
+          const id = queue.pop()!;
+          if (reachable.has(id)) continue;
+          reachable.add(id);
+          queue.push(...(descriptors.find((card) => card.id === id)?.outputs ?? []));
+        }
+        const unsupported = offlineUnsupported(descriptors.filter((card) =>
+          card.effect && reachable.has(card.id)));
+        if (unsupported) blockers.push(unsupported);
+        if (!sounding.length) blockers.push("no loop cards");
+        if (blockers.length) {
+          fallbackNote = ` Fast render can't do ${[...new Set(blockers)].join(", ")} yet — used realtime capture.`;
+        } else {
+          captures = await Promise.all([
+            renderOffline(descriptors, seconds + tail, bpm),
+            ...stemCards.map((node) => renderOffline(descriptors, seconds + tail, bpm, node.id)),
+          ]);
+        }
+      }
+      if (!captures) {
+        if (!wasPlaying) { transportPlay(); await new Promise((resolve) => setTimeout(resolve, 350)); }
+        captures = await Promise.all([
+          capturePrintedOutput("master", 0, seconds + tail),
+          ...stemCards.map((node) => {
+            const roots = node.data.device?.audioOutputs ?? [node.id];
+            const terminals = [...new Set(roots.flatMap((root) => printTerminalIds(routeNodes, root)))];
+            return capturePrintedOutput(terminals, 0, seconds + tail);
+          }),
+        ]);
+      }
       const [mix, ...stems] = captures;
       if (mix.peak < 0.0005) { setMessage("Export captured silence — play something first, then export."); return; }
       const mixBlob = await encodeExport(mix.channels, mix.sampleRate, exportFormat);
       if (!exportStems || !stemCards.length) {
         downloadFile(mixBlob, exportFileName("soundthing mix", exportFormat));
-        setMessage(`Exported mix (${exportBars} bars, ${exportFormat.toUpperCase()}).`);
+        setMessage(`Exported mix (${exportBars} bars, ${exportFormat.toUpperCase()}${exportFast && !fallbackNote ? ", fast render" : ""}).${fallbackNote}`);
       } else {
         const files: Record<string, Uint8Array> = {
           [exportFileName("mix", exportFormat)]: new Uint8Array(await mixBlob.arrayBuffer()),
@@ -4048,17 +4171,18 @@ function Canvas() {
         const zipped = zipSync(files, { level: 0 });
         downloadFile(new Blob([zipped as BlobPart], { type: "application/zip" }),
           exportFileName("soundthing stems", "wav").replace(/\.wav$/, ".zip"));
-        setMessage(`Exported mix + ${stemCards.length} stems (${exportBars} bars, ${exportFormat.toUpperCase()}).`);
+        setMessage(`Exported mix + ${stemCards.length} stems (${exportBars} bars, ${exportFormat.toUpperCase()}${exportFast && !fallbackNote ? ", fast render" : ""}).${fallbackNote}`);
       }
       setExportOpen(false);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not export audio.");
     } finally {
-      if (!wasPlaying) transportStop();
+      if (!wasPlaying && fallbackNote !== undefined && !exportFast) transportStop();
+      else if (!wasPlaying && exportFast && fallbackNote) transportStop();
       exporting.current = false;
       setBusy(null);
     }
-  }, [exportBars, exportFormat, exportStems, transportPlay, transportStop]);
+  }, [exportBars, exportFast, exportFormat, exportStems, transportPlay, transportStop]);
 
   const sceneMembers = () => nodesRef.current.filter(({ id, data }) => {
     if (data.scenePinned || childRuns.current.has(id)) return false;
@@ -6388,7 +6512,7 @@ function Canvas() {
     }
   }, [beginOperation, editNodes, finishOperation, makeNode, placeCard, revealCard, updateSequencer]);
 
-  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Drive" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Synth" | "Slicer" | "Granulator" | "Degrade" | "NoteEcho" | "NotePlayer" | "Vocoder" | "FreqShift" | "CrossSynth" | "Physical") => {
+  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Drive" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Synth" | "Slicer" | "Granulator" | "Degrade" | "NoteEcho" | "NotePlayer" | "Vocoder" | "FreqShift" | "CrossSynth" | "Physical" | "Bus") => {
     if (operationInProgress.current) return;
     const names = new Set(nodesRef.current.filter((node) => node.data.effect).map((node) => node.data.sourceName));
     const displayKind = kind === "NotePlayer" ? "Note Player" : kind === "NoteEcho" ? "Note Echo"
@@ -6399,7 +6523,7 @@ function Canvas() {
     const settings = { Filter: defaultFilter, EQ: defaultEq, Delay: defaultDelay, Reverb: defaultReverb, Ducker: defaultDucker,
       Drive: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter, Resonator: defaultResonator, Tape: defaultTape, Synth: defaultSynth, Slicer: defaultShuffler, Granulator: defaultGranulator, Degrade: defaultBitcrush, NoteEcho: defaultNoteEcho,
       NotePlayer: noteFxPresets.NotePlayer, Vocoder: defaultVocoder,
-      FreqShift: defaultFreqShift, CrossSynth: defaultCrossSynth, Physical: defaultPhysical };
+      FreqShift: defaultFreqShift, CrossSynth: defaultCrossSynth, Physical: defaultPhysical, Bus: defaultBus };
     const card = makeEffect({ id: crypto.randomUUID(), name: `${displayKind} ${index}`, position: placeCard(), settings: settings[kind] });
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), { ...card, selected: true }));
     revealCard(card.id);
@@ -6831,6 +6955,8 @@ function Canvas() {
     event.preventDefault();
     if (operationInProgress.current) return;
     const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+    const deviceId = event.dataTransfer.getData(deviceDragType);
+    if (deviceId) { insertDeviceAt.current?.(deviceId, position); return; }
     const file = folderDrag.current;
     if (file && event.dataTransfer.getData(folderAudioType) === file.id) {
       folderDrag.current = null;
@@ -7373,8 +7499,8 @@ function Canvas() {
       soundThings: sounds, routing }, ...savedDevices]);
     setMessage(`Saved ${node.data.sourceName} to Files → Devices.`);
   }, [devicePatch, persistDevices, savedDevices]);
-  const insertSavedDevice = useCallback((entry: SavedDevice) => {
-    const cards = instantiateStoredPatch(entry.soundThings, entry.routing, placeCard());
+  const insertSavedDevice = useCallback((entry: SavedDevice, position?: { x: number; y: number }) => {
+    const cards = instantiateStoredPatch(entry.soundThings, entry.routing, position ?? placeCard());
     if (!cards.length) return;
     const rootId = cards[0].id;
     editNodes((current) => cards.reduce((nodes, card) => card.id === rootId
@@ -7384,6 +7510,10 @@ function Canvas() {
     setMessage(`Inserted ${entry.name} — an independent copy.`);
   }, [editNodes, instantiateStoredPatch, placeCard, revealCard]);
 
+  insertDeviceAt.current = (id, position) => {
+    const entry = savedDevices.find((candidate) => candidate.id === id);
+    if (entry) insertSavedDevice(entry, position);
+  };
   const filesSelection = filesOpen ? visibleNodes.filter((node) => node.selected) : [];
   const filesCard = filesSelection.length === 1 ? filesSelection[0] : undefined;
 
@@ -7457,7 +7587,7 @@ function Canvas() {
                 if (type === "Crossfader") return addCrossfader();
                 if (type === "Morph") return addMorph();
                 if (type === "Filter" || type === "EQ" || type === "Delay" || type === "Reverb" || type === "Ducker"
-                  || type === "Drive" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Slicer" || type === "Granulator" || type === "Degrade" || type === "NoteEcho" || type === "NotePlayer" || type === "Vocoder" || type === "FreqShift" || type === "CrossSynth" || type === "Physical") addEffect(type);
+                  || type === "Drive" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Slicer" || type === "Granulator" || type === "Degrade" || type === "NoteEcho" || type === "NotePlayer" || type === "Vocoder" || type === "FreqShift" || type === "CrossSynth" || type === "Physical" || type === "Bus") addEffect(type);
               }}>
               <option value="" disabled hidden>Effect</option>
               <optgroup label="Tone">
@@ -7480,7 +7610,7 @@ function Canvas() {
               </optgroup>
               <optgroup label="Dynamics &amp; mix">
                 <option value="Ducker">Ducker</option><option value="Compressor">Compressor</option>
-                <option value="Limiter">Limiter</option><option value="Crossfader">Crossfader</option><option value="Morph">Morph</option>
+                <option value="Limiter">Limiter</option><option value="Bus">Bus</option><option value="Crossfader">Crossfader</option><option value="Morph">Morph</option>
               </optgroup>
             </select>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addPattern}>Chain</button>
@@ -7535,13 +7665,13 @@ function Canvas() {
       </header>
 
       <div className="workspace-body">
-      <FilesPanel open={filesOpen} disabled={busy !== null}
+      {filesEverOpen && <Suspense fallback={null}><FilesPanel open={filesOpen} disabled={busy !== null}
         selected={filesCard && { id: filesCard.id, canExportSelection: Boolean(filesCard.data.sourceId && !filesCard.data.rack) }}
         exportSelection={(id, transfer) => selectionExport(nodesRef.current.find((node) => node.id === id)?.data, transfer)}
         exportCard={cardExport}
         audioExport={{ open: exportOpen, onToggle: () => setExportOpen((open) => !open),
           format: exportFormat, onFormat: setExportFormat, bars: exportBars, onBars: setExportBars,
-          stems: exportStems, onStems: setExportStems, onExport: () => void exportAudio() }}
+          stems: exportStems, onStems: setExportStems, fast: exportFast, onFast: setExportFast, onExport: () => void exportAudio() }}
         onClose={() => { setFilesOpen(false); filesButton.current?.focus(); }}
         devices={savedDevices.map((entry) => ({ id: entry.id, name: entry.name }))}
         canSaveDevice={Boolean(filesCard?.data.device)}
@@ -7589,7 +7719,7 @@ function Canvas() {
           .catch(() => setMessage("Couldn't save that snapshot — storage may be full."))}
         onRestoreSnapshot={(entry) => void restoreSnapshot(entry, false)}
         onBranchSnapshot={(entry) => void restoreSnapshot(entry, true)}
-        onDeleteSnapshot={(entry) => void deleteSnapshot(entry)} />
+        onDeleteSnapshot={(entry) => void deleteSnapshot(entry)} /></Suspense>}
       <section className="canvas-wrap" data-performance-mode={performanceMode || undefined} data-fitting-workspace={workspaceNeedsFit} onDrop={onDrop} onDragOver={onDragOver} onWheelCapture={onCanvasWheel}
         onPointerDownCapture={(event) => {
           const port = event.button === 0 ? portAt(event.target) : undefined;
@@ -8112,7 +8242,7 @@ function Canvas() {
         </section>
         <section className="settings-group" aria-label="Appearance">
           <h2>Appearance</h2>
-          <ThemeEditor />
+          <Suspense fallback={null}><ThemeEditor /></Suspense>
           <div className="settings-field"><span>Background</span>
             <div className="settings-segmented" role="group" aria-label="Canvas background">
               {(["grid", "dots", "poles", "none"] as CanvasBackground[]).map((value) => (
@@ -8229,7 +8359,7 @@ function Canvas() {
           waveform: node.data.waveform?.filter((_, i, all) => i % Math.max(1, Math.floor(all.length / 48)) === 0).slice(0, 48),
         }));
         const morphNode = nodes.find(node => node.data.morph);
-        return <PerformancePage
+        return <Suspense fallback={null}><PerformancePage
           scenes={scenes} activeScene={activeScene}
           launchScene={scene => void launchScene(scene)}
           morph={morphNode?.data.morph ? { id: morphNode.id, name: morphNode.data.sourceName, value: morphNode.data.morph } : undefined}
@@ -8266,7 +8396,7 @@ function Canvas() {
           undo={() => applyHistory("undo")}
           canUndo={historyControls === "undo" || historyControls === "both"}
           panic={panic} bpm={masterBpm} onBpm={bpm => applyMasterBpm(bpm)}
-          close={() => setPerformanceMode(false)} />;
+          close={() => setPerformanceMode(false)} /></Suspense>;
       })()}
       </div>
       {downloadSuggestion !== undefined && <ProjectDownloadDialog suggestion={downloadSuggestion}
@@ -8436,6 +8566,10 @@ function Canvas() {
           <button type="button" className="toolbar-button" aria-pressed={performanceMode}
             title="Performance page: scene pads, DJ decks, footswitch (hides detailed editing controls)"
             onClick={() => setPerformanceMode(value => !value)}>Perform</button>
+          <button type="button" className={knobHolding ? "toolbar-button is-active" : "toolbar-button"} aria-pressed={knobHolding}
+            title="Hold: bookmarked knobs jump to their first bookmark while held (or hold H); release to return"
+            onPointerDown={(event) => { event.preventDefault(); startKnobHold(); }}
+            onPointerUp={endKnobHold} onPointerLeave={endKnobHold} onPointerCancel={endKnobHold}>Hold knobs</button>
         </div>
         <span className="master-tempo"><label>BPM <BpmInput label="Master BPM" value={masterBpm} disabled={busy !== null || Boolean(loopCapture.status?.fixed || loopCapture.status?.countIn)} onChange={(bpm) => applyMasterBpm(bpm)} /></label>
           <button type="button" className="tap-tempo" aria-label="Tap tempo" data-taps={tapCount}

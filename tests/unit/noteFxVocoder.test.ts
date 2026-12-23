@@ -64,7 +64,7 @@ test("playTransformedNote: legacy chord/scale load as arp, arp steps and stops",
 
 test("noteFx/vocoder/sea settings validate, modulate, lock, randomize", () => {
   expect(isNoteFxSettings(defaultNoteFx)).toBe(true);
-  expect(isNoteFxSettings({ ...defaultNoteFx, mode: "strum" })).toBe(false);
+  expect(isNoteFxSettings({ ...defaultNoteFx, mode: "strum" })).toBe(true);
   expect(isNoteFxSettings({ ...defaultNoteFx, root: 12 })).toBe(false);
   expect(isNoteFxSettings({ ...defaultNoteFx, note: 57 })).toBe(true);
   expect(isNoteFxSettings({ ...defaultNoteFx, note: 128 })).toBe(false);

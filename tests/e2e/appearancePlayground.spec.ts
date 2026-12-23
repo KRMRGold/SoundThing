@@ -23,7 +23,7 @@ test("appearance playground is separate from the audio workspace",async({page})=
   // Arrange fits every card, which lands in overview-tile zoom; zoom back
   // in past the hysteresis band so full-card controls return.
   await expect(preview.locator(".card-overview").first()).toBeVisible();
-  for(let i=0;i<6;i++) await preview.getByRole("button",{name:"Zoom In"}).click();
+  for(let i=0;i<10;i++) await preview.getByRole("button",{name:"Zoom In"}).click();
   await expect(preview.locator(".card-overview")).toHaveCount(0);
   await filter.getByRole("combobox",{name:"Filter type"}).selectOption("highpass");
   await preview.reload();
@@ -109,12 +109,12 @@ test("playground colors and filter geometry update actual previews and persist",
 test("adding a preview card does not move existing nodes", async ({page})=>{
   await page.goto("/?playground=1");
   const nodes=page.locator(".playground-canvas .react-flow__node");
-  await expect(nodes).toHaveCount(40);
+  await expect(nodes).toHaveCount(41);
   await page.getByRole("button",{name:"Arrange",exact:true}).click();
   const positions = () => nodes.evaluateAll(elements=>Object.fromEntries(elements.map(el=>[el.getAttribute("data-id"),(el as HTMLElement).style.transform])));
   const before=await positions();
   await page.getByRole("button",{name:"Add card",exact:true}).click();
-  await expect(nodes).toHaveCount(41);
+  await expect(nodes).toHaveCount(42);
   const after=await positions();
   for(const [id,position] of Object.entries(before)) expect(after[id]).toBe(position);
 });
@@ -125,7 +125,7 @@ test("playground cards never overlap at defaults or slider extremes", async ({pa
   await page.goto("/?playground=1");
   await page.getByRole("button",{name:"Reset appearance",exact:true}).click();
   const nodes=page.locator(".playground-canvas .react-flow__node");
-  await expect(nodes).toHaveCount(40);
+  await expect(nodes).toHaveCount(41);
   const overlaps=()=>nodes.evaluateAll(elements=>{
     const boxes=elements.map(el=>{
       const match=/translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec((el as HTMLElement).style.transform)!;

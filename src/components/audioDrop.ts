@@ -1,4 +1,6 @@
 export const cardAudioType = "application/x-soundthing-card";
+export const folderAudioType = "application/x-soundthing-folder-file";
+export const deviceDragType = "application/x-soundthing-device";
 const padAudioType = "application/x-soundthing-pad";
 
 export function dragCardAudio(data: DataTransfer, id: string, pad?: number) {

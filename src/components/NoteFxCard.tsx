@@ -38,6 +38,7 @@ export default function NoteFxCard({ id, name, settings, bpm, armed, playing, on
   useLayoutEffect(() => { updateNodeInternals(id); }, [id, updateNodeInternals]);
   const rootNote = settings.note ?? defaultPlayerNote;
   const state = settings.bypass ? "bypassed"
+    : settings.mode === "strum" ? `${chordLabels[settings.chord]} strum · ${settings.strumMs ?? 45} ms apart`
     : `${chordLabels[settings.chord]} arp · ${Math.round(settings.beats * 60_000 / Math.max(20, bpm))} ms`;
   return <article className={`sound-thing effect-card noteFx-card${compact ? " card-compact" : ""}`} aria-label={name}>
     <Handle type="target" position={Position.Left} id="note-in" className="note-port"
@@ -76,6 +77,15 @@ export default function NoteFxCard({ id, name, settings, bpm, armed, playing, on
       <output aria-label="Note FX state">{settings.hold ? `holding · ${state}` : state}</output>
     </div>
     <div className="delay-time nodrag nopan nowheel">
+      <span className="segmented mode-segmented" role="group" aria-label="Note Player mode">
+        <button type="button" aria-pressed={settings.mode !== "strum"}
+          className={settings.mode !== "strum" ? "toolbar-button is-active" : "toolbar-button"}
+          onClick={() => onChange({ mode: "arp" })}>Arp</button>
+        <button type="button" aria-pressed={settings.mode === "strum"}
+          className={settings.mode === "strum" ? "toolbar-button is-active" : "toolbar-button"}
+          title="Strum: chord tones land one after another like strings"
+          onClick={() => onChange({ mode: "strum" })}>Strum</button>
+      </span>
       <label className="effect-option">Rate
         <select aria-label="Arp rate" value={settings.beats} onChange={(event) => {
           const division = noteFxDivisions.find(({ beats }) => beats === Number(event.currentTarget.value));
@@ -104,6 +114,14 @@ export default function NoteFxCard({ id, name, settings, bpm, armed, playing, on
         display={`${Math.round(settings.octaves)}`}
         title="How many octaves the chord tones span"
         onChange={(octaves) => onChange({ octaves: Math.round(octaves) })} />
+      <CardKnob label="Strum" resetValue={45} min={0} max={250} step={5} value={settings.strumMs ?? 45}
+        display={`${settings.strumMs ?? 45} ms`}
+        title="Strum spread: time between chord tones in Strum mode"
+        onChange={(strumMs) => onChange({ strumMs: Math.round(strumMs) })} />
+      <CardKnob label="Velocity" resetValue={0} min={-100} max={100} step={5} value={settings.velocityCurve ?? 0}
+        display={(settings.velocityCurve ?? 0) === 0 ? "Linear" : (settings.velocityCurve ?? 0) > 0 ? `Soft ${settings.velocityCurve}` : `Hard ${-(settings.velocityCurve ?? 0)}`}
+        title="Velocity curve: Soft boosts quiet notes, Hard squashes them"
+        onChange={(velocityCurve) => onChange({ velocityCurve: Math.round(velocityCurve) || undefined })} />
       <CardKnob label="Gate" modulationParameter="noteFxGate"
         resetValue={defaultNoteFx.gate} min={10} max={100} step={1} value={settings.gate}
         display={`${Math.round(settings.gate)}%`}

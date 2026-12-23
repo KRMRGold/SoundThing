@@ -5,7 +5,7 @@ import * as Tone from "tone";
 import { createPortal } from "react-dom";
 import { getModulationClock } from "../audio/engine";
 import { isModulationAvailable, subscribeModulationAvailability } from "../audio/modulationEngine";
-import { defaultEnvelope, defaultLfo, lfoDivisions, lfoShapes, lfoSeed, lfoWave, maxLfoHz, minLfoHz, modulationTargetKey, parameterRegistry, patternBars, patternResolutions, resizePattern,
+import { defaultEnvelope, defaultLfo, lfoDivisions, lfoShapes, lfoSeed, maxLfoHz, minLfoHz, modulationTargetKey, parameterRegistry, patternBars, patternResolutions, resizePattern, smoothedLfoWave,
   type ModulationTarget, type ModulatorSettings, type ParameterId } from "../audio/modulation";
 import CardKnob from "./CardKnob";
 import RangeSlider from "./RangeSlider";
@@ -14,7 +14,7 @@ import { readEnvelopeLevel } from "../audio/cardMixer";
 import { OverviewContext } from "./CardOverview";
 
 export type ModulationDestination = { id: string; name: string; parameters: ParameterId[] };
-const shapeLabels = { sine: "Sine", triangle: "Triangle", square: "Square", saw: "Saw", random: "Smooth random", sampleHold: "Sample & hold" };
+const shapeLabels = { sine: "Sine", triangle: "Triangle", square: "Square", saw: "Saw", random: "Smooth random", sampleHold: "Sample & hold", envelope: "Envelope (triggered)" };
 
 const graphWidth = 320;
 const graphHeight = 100;
@@ -41,7 +41,7 @@ function ModulationGraph({ settings, active, bpm, onChange }: {
     });
   } else {
     const random = settings.shape === "random" || settings.shape === "sampleHold";
-    const wave = (phase: number) => lfoWave(settings.shape, phase * (random ? 4 : 1), lfoSeed("preview"));
+    const wave = (phase: number) => smoothedLfoWave(settings, phase * (random ? 4 : 1), lfoSeed("preview"));
     path = Array.from({ length: 129 }, (_, index) => {
       const phase = index / 128;
       return `${index ? "L" : "M"} ${phase * graphWidth} ${point(50 + wave(phase) * settings.depth / 2)}`;
@@ -295,6 +295,9 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
           </label>}
         <CardKnob label="Depth" modulationParameter="lfoDepth" resetValue={defaultLfo.depth} min={0} max={100} step={1} value={settings.depth} display={`${settings.depth}%`}
           onChange={(depth) => onChange({ ...settings, depth })} />
+        <CardKnob label="Smooth" resetValue={0} min={0} max={100} step={1} value={settings.smooth ?? 0} display={`${settings.smooth ?? 0}%`}
+          title="Smoothing: rounds steps and jumps into glides"
+          onChange={(smooth) => onChange({ ...settings, smooth: smooth || undefined })} />
       </div>
     </> : <>
       <div className="modulation-options">

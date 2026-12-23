@@ -16,6 +16,9 @@ function wave(shape, cycles, seed) {
     const from = randomLfoValue(cycle, seed), to = randomLfoValue(cycle + 1, seed);
     return from + (to - from) * phase * phase * (3 - 2 * phase);
   }
+  if (shape === "envelope") {
+    return phase < 0.05 ? -1 + 2 * (phase / 0.05) : 2 * Math.exp(-3.2 * (phase - 0.05)) - 1;
+  }
   if (shape === "square") return phase < 0.5 ? 1 : -1;
   if (shape === "triangle") return 1 - 4 * Math.abs(phase - 0.5);
   if (shape === "saw") return 2 * phase - 1;
@@ -57,6 +60,7 @@ class SoundThingModulation extends AudioWorkletProcessor {
     this.config = processorOptions;
     this.factors = processorOptions.factors;
     this.smooth = 1 - Math.exp(-1 / (sampleRate * 0.004));
+    this.slew = this.smooth;
     this.current = 0;
     this.nextReport = 0;
     this.hzCycles = 0;
@@ -73,6 +77,14 @@ class SoundThingModulation extends AudioWorkletProcessor {
       this.hzCycles += dt * Math.max(0.05, Math.min(20, settings.hz || 0));
     }
     this.lastTime = currentTime;
+    const smoothAmount = settings && settings.type === "lfo" ? Math.max(0, Math.min(100, settings.smooth || 0)) : 0;
+    const rateHz = settings && settings.type === "lfo"
+      ? settings.rateMode === "sync" ? (this.config.clock ? this.config.clock.bpm / (60 * settings.beats) : 1) : settings.hz
+      : 1;
+    const tauSeconds = smoothAmount
+      ? (0.002 + (smoothAmount / 100) ** 2 * 0.45) / Math.max(0.01, rateHz)
+      : 0.004;
+    this.slew = 1 - Math.exp(-1 / (sampleRate * Math.max(0.0005, tauSeconds)));
     for (let frame = 0; frame < frames; frame++) {
       if (frame % 16 === 0) {
         const frameCycles = settings && settings.type === "lfo" && settings.rateMode === "hz"
@@ -80,7 +92,7 @@ class SoundThingModulation extends AudioWorkletProcessor {
           : this.hzCycles;
         desired = offsetAt(this.config, currentTime + frame / sampleRate, frameCycles);
       }
-      this.current += (desired - this.current) * this.smooth;
+      this.current += (desired - this.current) * this.slew;
       for (let index = 0; index < outputs.length; index++) {
         if (outputs[index][0]) outputs[index][0][frame] = this.current * this.factors[index];
       }

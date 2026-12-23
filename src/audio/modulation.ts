@@ -1,7 +1,7 @@
 import { maxReverbPreDelay } from "./reverb";
 import { isCardColor, validBookmarks, type CardPresentation } from "./cardPresentation";
 
-export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "recorder" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "noteEcho" | "vocoder" | "noteFx" | "spectral" | "wavefolder" | "repeater" | "freqShift" | "granularDelay" | "crossSynth" | "physical" | "modulator" | "morph" | "device";
+export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "recorder" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "noteEcho" | "vocoder" | "noteFx" | "spectral" | "wavefolder" | "repeater" | "freqShift" | "granularDelay" | "crossSynth" | "physical" | "bus" | "modulator" | "morph" | "device";
 
 type ParameterSpec = {
   label: string;
@@ -12,7 +12,7 @@ type ParameterSpec = {
   targets: readonly ParameterTarget[];
 };
 
-const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter", "eq", "resonator", "tape", "recorder", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "noteEcho", "vocoder", "noteFx", "spectral", "wavefolder", "repeater", "freqShift", "granularDelay", "crossSynth", "physical"] as const;
+const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter", "eq", "resonator", "tape", "recorder", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "noteEcho", "vocoder", "noteFx", "spectral", "wavefolder", "repeater", "freqShift", "granularDelay", "crossSynth", "physical", "bus"] as const;
 export const parameterRegistry = {
   level: { label: "Level", min: -60, max: 6, scale: "linear", unit: "dB", targets: ["sound"] },
   pan: { label: "Pan", min: -1, max: 1, scale: "linear", unit: "", targets: ["sound"] },
@@ -142,6 +142,9 @@ export const parameterRegistry = {
   physicalPitch: { label: "Pitch", min: 24, max: 84, scale: "linear", unit: "", targets: ["physical"] },
   physicalDecay: { label: "Decay", min: 0.1, max: 12, scale: "log", unit: "s", targets: ["physical"] },
   physicalBright: { label: "Brightness", min: 0, max: 100, scale: "linear", unit: "%", targets: ["physical"] },
+  busLevel: { label: "Bus level", min: -60, max: 12, scale: "linear", unit: "dB", targets: ["bus"] },
+  busPan: { label: "Bus pan", min: -100, max: 100, scale: "linear", unit: "", targets: ["bus"] },
+  busWidth: { label: "Bus width", min: 0, max: 200, scale: "linear", unit: "%", targets: ["bus"] },
   outputGain: { label: "Gain", min: -24, max: 24, scale: "linear", unit: "dB", targets: effectTargets },
   lfoRate: { label: "Rate", min: 0.05, max: 20, scale: "log", unit: "Hz", targets: ["modulator"] },
   lfoDepth: { label: "Depth", min: 0, max: 100, scale: "linear", unit: "%", targets: ["modulator"] },
@@ -187,7 +190,7 @@ export function targetParameters(target: ParameterTarget) {
 }
 
 export const legacyLfoShapes = ["sine", "triangle", "square", "saw"] as const;
-export const lfoShapes = [...legacyLfoShapes, "random", "sampleHold"] as const;
+export const lfoShapes = [...legacyLfoShapes, "random", "sampleHold", "envelope"] as const;
 export function lfoSeed(id: string) {
   let hash = 2166136261;
   for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
@@ -207,6 +210,11 @@ export function lfoWave(shape: typeof lfoShapes[number], cycles: number, seed: n
   if (shape === "random") {
     const from = randomLfoValue(cycle, seed), to = randomLfoValue(cycle + 1, seed);
     return from + (to - from) * phase * phase * (3 - 2 * phase);
+  }
+  if (shape === "envelope") {
+    // Triggered envelope: fast attack, exponential decay, retriggered
+    // every cycle — a one-shot control gesture per period.
+    return phase < 0.05 ? -1 + 2 * (phase / 0.05) : 2 * Math.exp(-3.2 * (phase - 0.05)) - 1;
   }
   if (shape === "square") return phase < 0.5 ? 1 : -1;
   if (shape === "triangle") return 1 - 4 * Math.abs(phase - 0.5);
@@ -244,6 +252,8 @@ export type LfoSettings = {
   hz: number;
   beats: typeof lfoDivisions[number]["beats"];
   depth: number;
+  /** Smoothing (slew) 0..100: rounds steps/jumps. Format 103. */
+  smooth?: number;
   bypass: boolean;
 };
 export type PatternSettings = {
@@ -302,7 +312,8 @@ export function isStoredModulator(value: unknown): value is StoredModulator {
   if (settings.type === "lfo") {
     return lfoShapes.includes(settings.shape) && (settings.rateMode === "hz" || settings.rateMode === "sync")
       && isBounded(settings.hz, minLfoHz, maxLfoHz) && lfoDivisions.some(({ beats }) => beats === settings.beats)
-      && isBounded(settings.depth, 0, 100);
+      && isBounded(settings.depth, 0, 100)
+      && (settings.smooth === undefined || isBounded(settings.smooth, 0, 100));
   }
   if (settings.type === "envelope") {
     return isBounded(settings.attackMs, 0, 500) && isBounded(settings.releaseMs, 10, 2_000)
@@ -328,6 +339,23 @@ const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 // vowel/shift). Returns the modulated value in the parameter's units,
 // clamped to [min, max] (registry range unless overridden, e.g. a card's
 // own duration for Start/End). Bypassed sources return the base value.
+/** LFO wave with optional smoothing: a deterministic one-pole slew
+ * integrated over the last cycle of phase, mirroring the worklet. */
+export function smoothedLfoWave(settings: LfoSettings, cycles: number, seed: number): number {
+  const smooth = Math.max(0, Math.min(100, settings.smooth ?? 0));
+  if (!smooth) return lfoWave(settings.shape, cycles, seed);
+  const tau = 0.002 + (smooth / 100) ** 2 * 0.45; // cycles
+  const steps = 48;
+  const span = Math.min(2, tau * 6);
+  let value = lfoWave(settings.shape, cycles - span, seed);
+  for (let i = 1; i <= steps; i++) {
+    const at = cycles - span + span * i / steps;
+    const blend = 1 - Math.exp(-(span / steps) / tau);
+    value += (lfoWave(settings.shape, at, seed) - value) * blend;
+  }
+  return value;
+}
+
 export function modulationValueAt(route: ModulationRoute, settings: ModulationSourceSettings, base: number,
   clock: ModulationClock, time: number, range?: { min: number; max: number }): number {
   const spec = parameterRegistry[route.parameter];
@@ -343,7 +371,7 @@ export function modulationValueAt(route: ModulationRoute, settings: ModulationSo
   if (settings.type === "lfo") {
     const cycles = settings.rateMode === "sync" ? beat / settings.beats : time * settings.hz;
     position = clamp01(basePosition
-      + lfoWave(settings.shape, cycles, lfoSeed(route.sourceId)) * settings.depth / 200 * amount * (route.inverted ? -1 : 1));
+      + smoothedLfoWave(settings, cycles, lfoSeed(route.sourceId)) * settings.depth / 200 * amount * (route.inverted ? -1 : 1));
   } else {
     const slot = (beat % (settings.bars * 4)) / (settings.bars * 4) * settings.steps.length;
     const index = Math.min(settings.steps.length - 1, Math.floor(slot));

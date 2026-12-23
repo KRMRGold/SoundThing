@@ -1498,6 +1498,27 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .react-flow__handle:is(.audio-port,.sync-port,.control-port,.modulation-port,.note-port,.event-port):hover {
   box-shadow: 0 0 0 4px rgb(255 243 223 / .22), 0 1px 4px rgb(0 0 0 / .55);
 }
+/* Port kind labels: always-visible tiny pills outside the card edge so
+   first-time users can tell audio/note/mod/sync/control/event apart
+   without hovering for a tooltip. */
+.react-flow__handle:is(.audio-port,.sync-port,.control-port,.modulation-port,.note-port,.event-port)::after {
+  position: absolute; top: 50%; transform: translateY(-50%);
+  padding: 0 5px; border-radius: 999px; pointer-events: none; white-space: nowrap;
+  font-size: 9px; font-weight: 700; line-height: 15px; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--port-color, #a2c1a5); background: rgb(20 17 14 / .82);
+  border: 1px solid var(--port-color, #a2c1a5);
+}
+.react-flow__handle-left:is(.audio-port,.sync-port,.control-port,.modulation-port,.note-port,.event-port)::after { right: calc(100% + 5px); }
+.react-flow__handle-right:is(.audio-port,.sync-port,.control-port,.modulation-port,.note-port,.event-port)::after { left: calc(100% + 5px); }
+.react-flow__handle.audio-port::after { content: "audio"; }
+.react-flow__handle.note-port::after { content: "note"; }
+.react-flow__handle.modulation-port::after { content: "mod"; }
+.react-flow__handle.sync-port::after { content: "sync"; }
+.react-flow__handle.control-port::after { content: "ctrl"; }
+.react-flow__handle.event-port::after { content: "event"; }
+.react-flow__handle-left.event-port::after { transform: translateY(-50%) rotate(-45deg); transform-origin: center; }
+.react-flow__handle-right.event-port::after { transform: translateY(-50%) rotate(-45deg); transform-origin: center; }
+.card-compact .react-flow__handle::after, .overview-tile .react-flow__handle::after { display: none; }
 .react-flow__handle.connectingto, .react-flow__handle.valid {
   box-shadow: 0 0 0 5px rgb(166 224 199 / .45), 0 1px 4px rgb(0 0 0 / .55);
 }

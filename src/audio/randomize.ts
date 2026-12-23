@@ -129,6 +129,8 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
       return { ...settings, ...base, model: pick(rng, ["string", "string", "plate", "tube"] as const),
         pitch: pick(rng, [36, 41, 43, 45, 48, 50, 53, 55]), decay: int(rng, 5, 60) / 10,
         brightness: int(rng, 25, 95), excite: int(rng, 60, 160), mix: int(rng, 60, 100) };
+    case "bus":
+      return { ...settings, ...base, levelDb: int(rng, -12, 3), pan: int(rng, -60, 60), width: int(rng, 50, 160) };
     case "noteFx":
       return { ...settings, ...base,
         pattern: pick(rng, ["up", "down", "updown", "random"] as const),

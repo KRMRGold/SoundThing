@@ -885,7 +885,7 @@ Explore these capabilities in existing Sound cards, effects, modulators or edita
 - **Physical modeling:** Shipped 0.258.0 as its own card: input excites String/Plate/Tube feedback-comb bodies at a chosen pitch (format 102).
 - **Envelope follower:** Shipped 0.235.0 (Attack/Release/Gain, live meter, Map to knob, Invert = ducking, format 84). Envelope → LFO Rate/Depth remains open.
 
-**Exploration priority (2026-12-22, after the 0.255.2 audit):** the items above have largely shipped; remaining candidate is offline export rendering (Chain p-locks/wait-for-cue, Vocoder external carrier, spectral Stretch/Morph, cross-synthesis and physical modeling shipped 0.256.0–0.258.0). Priorities guide exploration, not implementation commitments. Consider existing capabilities, musical usefulness, audio performance, saved-project compatibility and interface consolidation before introducing additional complexity.
+**Exploration priority (2026-12-22, after the 0.255.2 audit):** the items above have largely shipped; offline export rendering shipped 0.259.0 as Fast render (loop cards through supported effects; realtime fallback with a note for the rest), along with port kind labels, bundle splitting, Bus cards, Note Player Strum/velocity, LFO Envelope shape + Smooth, drag-to-insert Devices, and temporary multi-knob hold (Chain p-locks/wait-for-cue, Vocoder external carrier, spectral Stretch/Morph, cross-synthesis and physical modeling shipped 0.256.0–0.258.0). Priorities guide exploration, not implementation commitments. Consider existing capabilities, musical usefulness, audio performance, saved-project compatibility and interface consolidation before introducing additional complexity.
 
 ## 15. Open Design Questions
 
