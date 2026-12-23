@@ -447,6 +447,7 @@ test("six columns scroll horizontally inside the card with no seventh", async ({
 });
 
 test("dragging a cell reorders it and moves it to another column", async ({ page }, info) => {
+  test.setTimeout(60_000);
   await dropAudio(page, [
     { name: "low.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 2 }] })) },
     { name: "high.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 880, seconds: 2 }] })) },
@@ -462,36 +463,50 @@ test("dragging a cell reorders it and moves it to another column", async ({ page
     columns.nth(column).locator(".pattern-cell-name").allTextContents();
   expect(await names(0)).toEqual(["low.wav", "high.wav"]);
 
-  // Real mouse drag, retrying the synthetic drag if it misses: on a
-  // slow CI runner the reveal/separation layout can still be moving
-  // the card when the bounding boxes are read (CI #461/#467). Each
-  // attempt waits for stable boxes, confirms the drop indicator
-  // before releasing, and re-reads fresh boxes; the reorder
-  // assertion is unchanged.
+  // Real mouse drag. On a slow CI runner pointermove events can be
+  // coalesced or processed late and the reveal/separation layout can
+  // still be moving the card (CI #461/#467/#471, where five blind
+  // retries burned the whole test timeout). So do not release until
+  // the app acknowledges the exact insert point: the target cell
+  // itself must show the drop-after indicator. Keep nudging inside
+  // the target's lower half — re-reading its box each time — until
+  // it does; the reorder assertion is unchanged.
   const dragCell = async (fromColumn: number, toColumn: number, shot = false) => {
-    for (let attempt = 0; attempt < 5; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       const low = columns.nth(fromColumn).locator(".pattern-cell-name", { hasText: "low.wav" });
       const target = columns.nth(toColumn).locator(".pattern-cell", { hasText: "high.wav" });
-      await expect.poll(async () => {
-        const read = async () => JSON.stringify([await low.boundingBox(), await target.boundingBox()]);
-        const first = await read();
-        await page.waitForTimeout(200);
-        return (await read()) === first;
-      }, { timeout: 10_000 }).toBe(true).catch(() => undefined);
       const lowBox = await low.boundingBox();
-      const targetBox = await target.boundingBox();
-      if (!lowBox || !targetBox) { await page.waitForTimeout(300); continue; }
+      if (!lowBox) { await page.waitForTimeout(300); continue; }
       await page.mouse.move(lowBox.x + lowBox.width / 2, lowBox.y + lowBox.height / 2);
       await page.mouse.down();
-      await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height - 3, { steps: 20 });
-      const indicated = await expect.poll(
-        () => pattern.locator(".pattern-cell-drop-before, .pattern-cell-drop-after").count(),
-        { timeout: 3_000 },
-      ).toBeGreaterThan(0).then(() => true, () => false);
-      if (!indicated) {
-        await page.mouse.move(targetBox.x + targetBox.width / 2 + 3, targetBox.y + targetBox.height - 6, { steps: 4 });
-        await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height - 3, { steps: 4 });
-        await page.waitForTimeout(300);
+      let acknowledged = false;
+      for (let nudge = 0; nudge < 40 && !acknowledged; nudge++) {
+        const targetBox = await target.boundingBox();
+        if (!targetBox) { await page.waitForTimeout(200); continue; }
+        const dx = (nudge % 5 - 2) * 4;
+        // Lower quarter of the cell: safely past its midpoint (insert
+        // after), not on its bottom edge.
+        await page.mouse.move(
+          targetBox.x + targetBox.width / 2 + dx,
+          targetBox.y + targetBox.height * 0.75,
+          { steps: 8 },
+        );
+        acknowledged = await expect.poll(
+          () => target.evaluate((el) => el.classList.contains("pattern-cell-drop-after")),
+          { timeout: 500 },
+        ).toBe(true).then(() => true, () => false);
+      }
+      // Settle before release (see routing dragWireToBody): releasing
+      // immediately after the indicator poll can leave the drag
+      // dangling on a slow runner.
+      const settleBox = await target.boundingBox();
+      if (settleBox) {
+        await page.mouse.move(settleBox.x + settleBox.width / 2 + 2,
+          settleBox.y + settleBox.height * 0.75, { steps: 4 });
+        await page.waitForTimeout(400);
+        await page.mouse.move(settleBox.x + settleBox.width / 2,
+          settleBox.y + settleBox.height * 0.75, { steps: 4 });
+        await page.waitForTimeout(200);
       }
       if (shot) await page.screenshot({ path: info.outputPath("chain-step-drag.png") });
       await page.mouse.up();

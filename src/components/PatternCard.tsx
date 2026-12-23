@@ -110,9 +110,12 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
       window.removeEventListener("pointermove", move, true);
       window.removeEventListener("pointerup", up, true);
       window.removeEventListener("pointercancel", up, true);
-      // Drop where the indicator showed if the release point no longer
-      // resolves (layout shifted under load between move and release).
-      const at = active ? locate(e.clientX, e.clientY) ?? lastAt : null;
+      // Drop where the indicator showed: it is what the user saw as
+      // the insert point. The release point can resolve to a
+      // different cell if layout shifted under load between the last
+      // move and release (CI #471), silently turning the move into a
+      // no-op; only fall back to it if no indicator ever showed.
+      const at = active ? lastAt ?? locate(e.clientX, e.clientY) : null;
       setCellDrag(null); setDropAt(null);
       if (at) onChange(movePatternCellTo(settings, column, cell, at.column, at.index));
     };

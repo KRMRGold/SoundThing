@@ -3835,20 +3835,22 @@ function Canvas() {
   const handleIdAtPoint = useCallback((x: number, y: number) =>
     document.elementFromPoint(x, y)?.closest("[data-handleid]")?.getAttribute("data-handleid") ?? null, []);
   const trackWireDrag = useCallback((x: number, y: number) => {
-    setWireDrag((current) => {
-      if (!current) return current;
-      const overId = cardIdAtPoint(x, y);
-      // Over an exact port of a different kind the body-drop would not
-      // apply (see onConnectEnd), so don't highlight the card either.
-      const overHandle = handleIdAtPoint(x, y);
-      const matching = `${current.handleId.replace(/-(?:in|out)$/, "")}-${current.handleType === "source" ? "in" : "out"}`;
-      const accepts = overId && (!overHandle || overHandle === matching) &&
-        wireDropConnection(current.nodeId, current.handleId, current.handleType, overId)
-        ? overId : null;
-      const next = accepts === current.overId ? current : { ...current, overId: accepts };
-      wireDragRef.current = next;
-      return next;
-    });
+    // Read/update the ref synchronously instead of inside a setState
+    // updater: onConnectEnd must see the last highlighted card even if
+    // React has not rendered the final pointermove yet (slow runner).
+    const current = wireDragRef.current;
+    if (!current) return;
+    const overId = cardIdAtPoint(x, y);
+    // Over an exact port of a different kind the body-drop would not
+    // apply (see onConnectEnd), so don't highlight the card either.
+    const overHandle = handleIdAtPoint(x, y);
+    const matching = `${current.handleId.replace(/-(?:in|out)$/, "")}-${current.handleType === "source" ? "in" : "out"}`;
+    const accepts = overId && (!overHandle || overHandle === matching) &&
+      wireDropConnection(current.nodeId, current.handleId, current.handleType, overId)
+      ? overId : null;
+    if (accepts === current.overId) return;
+    wireDragRef.current = { ...current, overId: accepts };
+    setWireDrag(wireDragRef.current);
   }, [cardIdAtPoint, handleIdAtPoint, wireDropConnection]);
 
   // One removal path for every wire kind: the x on a hovered/selected
@@ -7596,7 +7598,7 @@ function Canvas() {
           if (!(event.target instanceof Element && event.target.closest(".wire-context-menu"))) setWireContextMenu(null);
           if (!(event.target instanceof Element && event.target.closest(".card-context-menu"))) setCardContextMenu(null);
         }}
-        onPointerMoveCapture={(event) => { if (wireDrag) trackWireDrag(event.clientX, event.clientY); }}
+        onPointerMoveCapture={(event) => { trackWireDrag(event.clientX, event.clientY); }}
         onPointerUpCapture={(event) => {
           const press = portPress.current;
           portPress.current = null;
@@ -7768,16 +7770,18 @@ function Canvas() {
                 // Dropped on an exact port: a valid drop already connected
                 // via onConnect, and an invalid one (e.g. audio onto a
                 // control port) stays invalid — body-drop must not reroute
-                // it to the matching port instead.
-                if (handleIdAtPoint(point.clientX, point.clientY)) return;
-                const overId = cardIdAtPoint(point.clientX, point.clientY);
+                // it to the matching port instead. But if a card was
+                // highlighted as the drop target, the drop lands there:
+                // tracking clears the highlight over a wrong-kind port,
+                // so a live highlight means layout shifted a port under
+                // the release point after the highlight showed.
+                const overHandle = handleIdAtPoint(point.clientX, point.clientY);
+                const overId = overHandle ? null : cardIdAtPoint(point.clientX, point.clientY);
                 const wire = overId
                   ? wireDropConnection(state.fromNode.id, state.fromHandle.id ?? "",
                     state.fromHandle.type, overId)
                   : null;
                 if (wire) { connectWire(wire); return; }
-                // Fall back to the highlighted card: it is what the user
-                // saw as the drop target while dragging.
                 if (highlighted?.overId) {
                   const fallback = wireDropConnection(highlighted.nodeId, highlighted.handleId,
                     highlighted.handleType, highlighted.overId);
@@ -7819,7 +7823,6 @@ function Canvas() {
               panOnDrag={[1]}
               minZoom={0.1}
               maxZoom={2}
-              proOptions={{ hideAttribution: true }}
             >
               {canvasTiled && <CanvasTiles dark="var(--design-tileDark, #121112)" light="var(--design-tileLight, #b1b3b8)" />}
               {canvasBackground === "poles"

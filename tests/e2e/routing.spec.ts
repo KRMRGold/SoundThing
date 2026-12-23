@@ -39,41 +39,48 @@ async function fit(page: Page) {
   }, { timeout: 10_000 }).toBe(true);
 }
 
-// Drag a port onto a card body, retrying the whole synthetic drag if
-// it does not produce a wire (stale coordinates under CI load: the
-// highlight can show yet the release land after layout shifted).
-// The assertion stays the same: highlight, then a live wire.
+// Drag a port onto a card body. On a slow CI runner pointermove
+// events can be coalesced or processed late, so do not release until
+// the app acknowledges the drop: the target card itself (not just
+// any card) must carry the wire-drop-target highlight. Keep nudging
+// inside the body — re-reading its box each time, since reveal/
+// separation layout may still be moving it — until it does. The
+// assertion stays the same: highlight, then a live wire.
 async function dragWireToBody(page: Page, source: Locator, handleId: string, target: Locator) {
   const edges = page.locator(".react-flow__edge");
   const before = await edges.count();
-  for (let attempt = 0; attempt < 5; attempt++) {
-    // Wait for both boxes to stop moving (reveal/separation layout).
-    await expect.poll(async () => {
-      const read = async () => JSON.stringify([
-        await source.locator(`[data-handleid="${handleId}"]`).boundingBox(),
-        await target.boundingBox(),
-      ]);
-      const first = await read();
-      await page.waitForTimeout(200);
-      return (await read()) === first;
-    }, { timeout: 10_000 }).toBe(true);
+  const targetId = await target.evaluate(
+    (el) => el.closest(".react-flow__node")?.getAttribute("data-id"));
+  const highlightedTarget = () => page.evaluate((id) =>
+    document.querySelector(".react-flow__node.wire-drop-target")
+      ?.getAttribute("data-id") === id, targetId);
+  for (let attempt = 0; attempt < 3; attempt++) {
     const from = (await source.locator(`[data-handleid="${handleId}"]`).boundingBox())!;
-    const body = (await target.boundingBox())!;
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
     await page.mouse.down();
-    await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2, { steps: 20 });
-    const highlighted = await expect.poll(
-      () => page.locator(".react-flow__node.wire-drop-target").count(),
-      { timeout: 3_000 },
-    ).toBe(1).then(() => true, () => false);
-    if (!highlighted) {
-      // Nudge so a fresh pointermove re-evaluates the drop target.
-      await page.mouse.move(body.x + body.width / 2 + 3, body.y + body.height / 2 + 3, { steps: 4 });
+    let acknowledged = false;
+    for (let nudge = 0; nudge < 40 && !acknowledged; nudge++) {
+      const body = await target.boundingBox();
+      if (!body) { await page.waitForTimeout(200); continue; }
+      // Wander slightly inside the body so each move is a fresh
+      // pointermove the app must re-evaluate.
+      const dx = (nudge % 5 - 2) * 4;
+      const dy = (Math.floor(nudge / 5) % 5 - 2) * 4;
+      await page.mouse.move(body.x + body.width / 2 + dx, body.y + body.height / 2 + dy,
+        { steps: 8 });
+      acknowledged = await expect.poll(highlightedTarget, { timeout: 500 })
+        .toBe(true).then(() => true, () => false);
+    }
+    // Settle: a final small move + pause lets React Flow process the
+    // drag state before release; releasing immediately after the
+    // highlight poll can leave the connection drag dangling on a
+    // slow runner (pointerup never ends it, CI #471).
+    const body = await target.boundingBox();
+    if (body) {
+      await page.mouse.move(body.x + body.width / 2 + 2, body.y + body.height / 2 + 2, { steps: 4 });
+      await page.waitForTimeout(400);
       await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2, { steps: 4 });
-      await expect.poll(
-        () => page.locator(".react-flow__node.wire-drop-target").count(),
-        { timeout: 3_000 },
-      ).toBe(1).catch(() => undefined);
+      await page.waitForTimeout(200);
     }
     await page.mouse.up();
     const connected = await expect.poll(() => edges.count(), { timeout: 3_000 })
