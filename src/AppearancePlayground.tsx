@@ -664,6 +664,8 @@ function Playground() {
                 <button type="button" className="toolbar-button primary" onClick={()=>showToast("Record (preview)")}>Start recording</button>
               </div>
             </details>
+            <button type="button" className="toolbar-button" title="Moments: recent audio and recent actions (preview)"
+              onClick={()=>showToast("Moments (preview)")}>↺ Moments</button>
             <button type="button" className="toolbar-button panic-button"
               onClick={()=>{setTransportPlaying(false);showToast("Panic — all sound stopped");}}>Panic</button>
             <button type="button" className="toolbar-button" aria-pressed={perform}

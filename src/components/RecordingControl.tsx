@@ -6,9 +6,7 @@ import { openSelectedAudioInputs, type OpenAudioInputs } from "../audio/audioInp
 
 type Input = "master" | "mic" | "share";
 
-export default function RecordingControl({ disabled, onRecorded, onError, onHistory, onEvents }: {
-  onHistory?: () => void;
-  onEvents?: () => void;
+export default function RecordingControl({ disabled, onRecorded, onError }: {
   disabled: boolean;
   onRecorded: (take: File) => Promise<boolean>;
   onError: (message: string) => void;
@@ -129,14 +127,6 @@ export default function RecordingControl({ disabled, onRecorded, onError, onHist
       </select></label>
       {input !== "master" && <label><input type="checkbox" checked={includeMaster} onChange={(event) => setIncludeMaster(event.target.checked)} /> Include SoundThing</label>}
       <button type="button" className="toolbar-button primary" disabled={disabled} onClick={() => void start()}>Start recording</button>
-      {onHistory && <button className="toolbar-button" type="button" onClick={event => {
-        event.currentTarget.closest("details")!.open = false;
-        onHistory();
-      }}>Recent audio</button>}
-      {onEvents && <button className="toolbar-button" type="button" onClick={event => {
-        event.currentTarget.closest("details")!.open = false;
-        onEvents();
-      }}>Recent actions</button>}
     </div>
   </details>;
 }

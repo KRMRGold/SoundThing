@@ -10,8 +10,7 @@ test("recover and play a recent selection, duplicate a selection and undo", asyn
   await riff.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeGreaterThan(.005);
   await page.waitForTimeout(1700);
-  await page.locator(".record-menu summary").click();
-  await page.getByRole("button", { name: "Recent audio" }).click();
+  await page.getByRole("button", { name: "↺ Moments" }).click();
   const panel = page.locator(".mix-history");
   const wave = panel.locator(".waveform-editor");
   await expect(wave).toBeVisible();

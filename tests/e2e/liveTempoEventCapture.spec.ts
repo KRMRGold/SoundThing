@@ -76,7 +76,7 @@ test("Recent actions captures played notes and pads into an editable Sequencer",
   await page.waitForTimeout(250);
   await rack.getByRole("button", { name: /^Pad 2,/ }).click();
 
-  await page.locator(".record-button").click();
+  await page.getByRole("button", { name: "↺ Moments" }).click();
   await page.getByRole("button", { name: "Recent actions", exact: true }).click();
   const panel = page.getByRole("region", { name: "Recent actions" });
   await expect(panel).toContainText("4 notes/pads · 4 rows");

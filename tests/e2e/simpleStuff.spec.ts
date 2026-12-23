@@ -170,7 +170,7 @@ test("background watermark stays fixed when Scenes and Record panels open", asyn
   const afterScenes = (await watermark.boundingBox())!;
   expect(Math.abs(afterScenes.y - before.y)).toBeLessThan(1);
   expect(Math.abs(afterScenes.x - before.x)).toBeLessThan(1);
-  await page.locator("summary.record-button").click();
+  await page.getByRole("button", { name: "↺ Moments" }).click();
   await page.getByRole("button", { name: "Recent actions", exact: true }).click();
   const afterRecord = (await watermark.boundingBox())!;
   expect(Math.abs(afterRecord.y - before.y)).toBeLessThan(1);

@@ -25,7 +25,7 @@ test("Actions timeline captures note, knob and mute, edits, and replays audibly"
   await page.waitForTimeout(300);
   await card.getByRole("button", { name: "Mute", exact: true }).click();
 
-  await page.locator(".record-button").click();
+  await page.getByRole("button", { name: "↺ Moments" }).click();
   await page.getByRole("button", { name: "Recent actions", exact: true }).click();
   const panel = page.getByRole("region", { name: "Recent actions" });
   const timeline = panel.getByLabel("Actions timeline");

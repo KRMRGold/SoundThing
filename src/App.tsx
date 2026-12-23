@@ -6002,6 +6002,19 @@ function Canvas() {
   const refreshEventView = useCallback(() => {
     setEventView({ actions: recentActions(), nowBeat: masterBeatPhase().beat });
   }, []);
+  // Moments (Alex: second button beside Record): Recent audio and
+  // Recent actions live in one tabbed panel, not behind Record.
+  const [momentsTab, setMomentsTab] = useState<"audio" | "actions" | null>(null);
+  const [lastMomentsTab, setLastMomentsTab] = useState<"audio" | "actions">("audio");
+  const openMoments = useCallback((tab: "audio" | "actions") => {
+    setMomentsTab(tab);
+    setLastMomentsTab(tab);
+    if (tab === "audio") { setEventView(null); setHistoryView(captureMix()); }
+    else { setHistoryView(null); refreshEventView(); }
+  }, [refreshEventView]);
+  const closeMoments = useCallback(() => {
+    setMomentsTab(null); setHistoryView(null); setEventView(null);
+  }, []);
   const stopActionsReplay = useCallback(() => {
     for (const timer of actionsReplay.current.timers) window.clearTimeout(timer);
     for (const cleanup of actionsReplay.current.cleanups) cleanup();
@@ -6525,7 +6538,7 @@ function Canvas() {
       waveform: [], ...normalizePlaybackSettings({}, 0), mode: "sequencer",
       sequencer: captured.settings, position: placeCard() });
     editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
-    setEventView(null);
+    setEventView(null); setMomentsTab(null);
     revealCard(node.id);
     setMessage(`Captured ${captured.eventCount} played ${captured.eventCount === 1 ? "event" : "events"} into a Sequencer — press Play on it, paint steps to edit.`);
   }, [makeNode, placeCard, editNodes, revealCard]);
@@ -8581,18 +8594,26 @@ function Canvas() {
           </div>
         </div>
       )}
-      {eventView !== null && <EventHistoryPanel actions={eventView.actions} nowBeat={eventView.nowBeat}
-        names={new Map(nodes.map((node) => [node.id, node.data.sourceName]))}
-        refresh={refreshEventView} close={() => setEventView(null)} disabled={busy !== null}
-        onCapture={captureEventsToSequencer}
-        replaying={actionsReplaying}
-        onReplay={replayActions} onStopReplay={stopActionsReplay}
-        onDelete={(id) => { deleteRecentAction(id); refreshEventView(); }}
-        onShift={(id, steps) => { shiftRecentAction(id, steps); refreshEventView(); }}
-        onClear={() => { clearRecentActions(); refreshEventView(); }} />}
-      {historyView !== null && <MixHistoryPanel snapshot={historyView} refresh={() => setHistoryView(captureMix())}
-        close={() => setHistoryView(null)} disabled={busy !== null} onRecorded={addRecording}
-        onDragFile={startFileDrag} onDragEnd={() => { folderDrag.current = null; }} />}
+      {momentsTab !== null && <section className="moments-panel" aria-label="Moments">
+        <div className="moments-tabs mode-segmented" role="group" aria-label="Moments tabs">
+          <button type="button" className="toolbar-button" aria-pressed={momentsTab === "audio"}
+            onClick={() => openMoments("audio")}>Recent audio</button>
+          <button type="button" className="toolbar-button" aria-pressed={momentsTab === "actions"}
+            onClick={() => openMoments("actions")}>Recent actions</button>
+        </div>
+        {momentsTab === "actions" && eventView !== null && <EventHistoryPanel actions={eventView.actions} nowBeat={eventView.nowBeat}
+          names={new Map(nodes.map((node) => [node.id, node.data.sourceName]))}
+          refresh={refreshEventView} close={closeMoments} disabled={busy !== null}
+          onCapture={captureEventsToSequencer}
+          replaying={actionsReplaying}
+          onReplay={replayActions} onStopReplay={stopActionsReplay}
+          onDelete={(id) => { deleteRecentAction(id); refreshEventView(); }}
+          onShift={(id, steps) => { shiftRecentAction(id, steps); refreshEventView(); }}
+          onClear={() => { clearRecentActions(); refreshEventView(); }} />}
+        {momentsTab === "audio" && historyView !== null && <MixHistoryPanel snapshot={historyView} refresh={() => setHistoryView(captureMix())}
+          close={closeMoments} disabled={busy !== null} onRecorded={addRecording}
+          onDragFile={startFileDrag} onDragEnd={() => { folderDrag.current = null; }} />}
+      </section>}
       <div id="scene-strip-host" />
       <footer className="statusbar">
         <div className="transport-group" role="group" aria-label="Transport">
@@ -8649,7 +8670,10 @@ function Canvas() {
             </svg></button>
           <button type="button" className="toolbar-button click-toggle" aria-label="Recording count-in" aria-pressed={countIn}
             disabled={capturing || busy !== null} title={`${countInBars} ${countInBars === 1 ? "bar" : "bars"} before recording a new loop`} onClick={() => setCountIn(value => !value)}>Count-in</button>
-          <RecordingControl onHistory={() => setHistoryView(captureMix())} onEvents={refreshEventView} disabled={busy !== null} onRecorded={addRecording} onError={setMessage} />
+          <RecordingControl disabled={busy !== null} onRecorded={addRecording} onError={setMessage} />
+          <button type="button" className={momentsTab !== null ? "toolbar-button is-active" : "toolbar-button"} aria-pressed={momentsTab !== null}
+            title="Moments: recent audio and recent actions from the last minute"
+            onClick={() => momentsTab !== null ? closeMoments() : openMoments(lastMomentsTab)}>↺ Moments</button>
           <button type="button" className="toolbar-button panic-button" title="Stop everything now: patterns, loops, held notes and effect tails"
             onClick={panic}>Panic</button>
           <button type="button" className="toolbar-button" aria-pressed={performanceMode}
