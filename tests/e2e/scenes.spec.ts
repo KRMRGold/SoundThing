@@ -13,8 +13,8 @@ test("Crossfader changes measured audio before pointer release in overview and f
   const blendCard = page.locator(".blend-card").filter({ hasText: "Crossfader 1" });
   await page.getByRole("button", { name: "Zoom to Crossfader 1" }).click();
   await page.waitForTimeout(400);
-  await blendCard.getByLabel("A · Demo bass.wav").check();
-  await blendCard.getByLabel("B · Demo hats.wav").check();
+  await blendCard.getByLabel("A · Sound card · Demo bass.wav").check();
+  await blendCard.getByLabel("B · Sound card · Demo hats.wav").check();
   await page.getByRole("button", { name: "Fit View" }).click();
   await page.waitForTimeout(400);
   await page.getByRole("button", { name: "Zoom Out" }).click();
@@ -67,17 +67,17 @@ test("crossfader assigns multiple sounds and moves members between groups", asyn
   await demoOverview(page);
   await page.getByRole("button", { name: "Zoom to Crossfader 1" }).click();
   const card = page.locator(".blend-card").filter({ hasText: "Crossfader 1" });
-  await card.getByLabel("A · Demo bass.wav").check();
-  await card.getByLabel("B · Demo hats.wav").check();
+  await card.getByLabel("A · Sound card · Demo bass.wav").check();
+  await card.getByLabel("B · Sound card · Demo hats.wav").check();
   const blend = card.getByLabel("Crossfade", { exact: true });
   await blend.fill("100");
   await expect.poll(rms).toBeLessThan(0.00001);
   await blend.fill("0");
   await expect.poll(rms).toBeGreaterThan(0.005);
   await blend.fill("25");
-  await card.getByLabel("B · Demo bass.wav").check();
-  await expect(card.getByLabel("A · Demo bass.wav")).not.toBeChecked();
-  await expect(card.getByLabel("B · Demo hats.wav")).toBeChecked();
+  await card.getByLabel("B · Sound card · Demo bass.wav").check();
+  await expect(card.getByLabel("A · Sound card · Demo bass.wav")).not.toBeChecked();
+  await expect(card.getByLabel("B · Sound card · Demo hats.wav")).toBeChecked();
 });
 
 test("scene accepts color, immediate launch and a learned MIDI note", async ({ page }) => {

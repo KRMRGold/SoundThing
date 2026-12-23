@@ -41,7 +41,7 @@ test("toasts stack capped at 3 with Undo, minimap drag pans, empty hint shows", 
   await expect(toasts).toHaveCount(2);
 
   // 5: clearing everything shows the empty-canvas hint.
-  await page.getByRole("button", { name: "Clear demo" }).click();
+  await page.getByRole("button", { name: "Clear demo", exact: true }).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(0);
   await expect(page.locator(".empty-state")).toContainText("Make a sound thing.");
   await expect(page.locator(".empty-state")).toContainText("Drop audio here");

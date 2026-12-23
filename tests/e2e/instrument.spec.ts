@@ -243,7 +243,7 @@ test("learned MIDI buttons play, overdub, and undo a loop alongside instrument n
   const loop = page.getByRole("article", { name: "tone.wav", exact: true }).first();
   const button = (name: string) => loop.getByRole("button", { name, exact: true });
   await loop.getByRole("combobox", { name: "Mode" }).selectOption("loop");
-  await loop.getByRole("combobox", { name: "Record from" }).selectOption({ label: "tone.wav (2)" });
+  await loop.getByRole("combobox", { name: "Record from" }).selectOption({ label: "Sound card · tone.wav (2)" });
   // Mode=Loop grows the card (DJ sync strip + overdub controls), pushing
   // MIDI Learn under the bottom-left minimap, which intercepts the click
   // until the test times out; open it by keyboard, as elsewhere in this
@@ -313,7 +313,7 @@ test("learned MIDI buttons play, overdub, and undo a loop alongside instrument n
     await (await chooser).setFiles(path);
     const reopened = fresh.getByRole("article", { name: "tone.wav", exact: true }).first();
     await expect(reopened.getByRole("combobox", { name: "Record from" }).locator("option:checked"))
-      .toHaveText("tone.wav (2)");
+      .toHaveText("Sound card · tone.wav (2)");
     await reopened.getByText("MIDI Learn", { exact: true }).press("Enter");
     await enableMidiInSettings(fresh, reopened);
     const learnedOverdub = reopened.getByRole("button", { name: "Learn Overdub", exact: true });

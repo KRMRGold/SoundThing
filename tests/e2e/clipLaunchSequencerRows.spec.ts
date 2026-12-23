@@ -111,8 +111,13 @@ test("chain clip-launch queues quantized relaunch; launch all; overview exit cue
   await chain.getByRole("button", { name: "Wait cue" }).click();
   await chain.getByRole("button", { name: "Play", exact: true }).click();
   await expect(chain.getByRole("button", { name: "Exit cue" })).toBeVisible();
-  await page.mouse.move(700, 400);
-  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 600);
+  // Zoom via the control, not wheel-at-a-point: the taller sound card
+  // now covers that point and swallows the wheel (nowheel), so the
+  // canvas never zoomed into overview.
+  for (let i = 0; i < 6 && !(await page.locator(".card-overview").first().isVisible().catch(() => false)); i++) {
+    await page.getByRole("button", { name: "Zoom Out" }).click();
+    await page.waitForTimeout(250);
+  }
   const tile = page.locator(".card-overview").filter({ hasText: "Chain" }).first();
   await expect(tile.getByRole("button", { name: "Exit cue" })).toBeVisible({ timeout: 10_000 });
   await tile.getByRole("button", { name: "Exit cue" }).click();

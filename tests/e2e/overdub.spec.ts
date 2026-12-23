@@ -40,7 +40,7 @@ test("overdubs the selected card while a different backing card keeps playing", 
   const backing = await importTone(page, "backing.wav", 880);
   const input = loop.getByRole("combobox", { name: "Record from" });
   await expect(input.locator("option").filter({ hasText: "target-loop.wav" })).toHaveCount(0);
-  await input.selectOption({ label: "lead.wav" });
+  await input.selectOption({ label: "Sound card · lead.wav" });
   await button(loop, "Play").press("Enter");
   await button(backing, "Play").press("Enter");
   await expect.poll(async () => (await bandLevels(page, loop)).extra).toBeGreaterThan(-35);
@@ -51,7 +51,7 @@ test("overdubs the selected card while a different backing card keeps playing", 
   await expect.poll(() => loop.getByRole("meter", { name: "Recording input level" }).evaluate((el: HTMLMeterElement) => el.value)).toBeGreaterThan(0.01);
   await expect(button(loop, "Undo last layer")).toBeVisible({ timeout: 6500 });
   await expect(button(backing, "Pause")).toBeVisible();
-  await expect(input.locator("option:checked")).toHaveText("lead.wav");
+  await expect(input.locator("option:checked")).toHaveText("Sound card · lead.wav");
   await button(lead, "Stop").press("Enter");
   await button(backing, "Stop").press("Enter");
   await expect.poll(async () => {
@@ -206,7 +206,7 @@ test("extract layer spawns its own card and multiply doubles the loop", async ({
   await page.goto("/");
   const loop = await importTone(page, "loop.wav", 440, 1);
   const lead = await importTone(page, "lead.wav", 660, 1);
-  await loop.getByRole("combobox", { name: "Record from" }).selectOption({ label: "lead.wav" });
+  await loop.getByRole("combobox", { name: "Record from" }).selectOption({ label: "Sound card · lead.wav" });
   await button(loop, "Play").press("Enter");
   await button(lead, "Play").press("Enter");
   await button(loop, "Add layer").press("Enter");

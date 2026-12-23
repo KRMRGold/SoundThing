@@ -752,7 +752,7 @@ test("a Ducker uses a separate control wire, preserves the trigger audio, and re
   await expect(page.locator(".react-flow__edge")).toHaveCount(1);
   await expect(sidechain).toHaveValue("");
   await wireCards(page, key, ducker, "control");
-  await expect(sidechain.locator("option:checked")).toHaveText("key.wav");
+  await expect(sidechain.locator("option:checked")).toHaveText("Sound card · key.wav");
   await expect(page.locator(".react-flow__edge.control-wire")).toHaveCount(1);
   await expect.poll(() => levelAt(page, 220)).toBeLessThan(bassLevel - 8);
   await expect.poll(() => levelAt(page, 880)).toBeCloseTo(keyLevel, 0);
@@ -760,7 +760,7 @@ test("a Ducker uses a separate control wire, preserves the trigger audio, and re
   await sidechain.selectOption("");
   await expect(page.locator(".react-flow__edge.control-wire")).toHaveCount(0);
   await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
-  await expect(sidechain.locator("option:checked")).toHaveText("key.wav");
+  await expect(sidechain.locator("option:checked")).toHaveText("Sound card · key.wav");
   await expect(page.locator(".react-flow__edge.control-wire")).toHaveCount(1);
 
   await bypass.press("Enter");
@@ -780,7 +780,7 @@ test("a Ducker uses a separate control wire, preserves the trigger audio, and re
   await projectAction(page, "Open project");
   await (await chooser).setFiles(path);
   await expect(page.getByText(/Opened ducker\.soundthing/)).toBeVisible();
-  await expect(sidechain.locator("option:checked")).toHaveText("key.wav");
+  await expect(sidechain.locator("option:checked")).toHaveText("Sound card · key.wav");
   await expect(ducker.getByRole("slider", { name: "Amount" })).toHaveValue("80");
   await expect(ducker.getByRole("slider", { name: "Release" })).toHaveValue("240");
   await expect(page.locator(".react-flow__edge.control-wire")).toHaveCount(1);
