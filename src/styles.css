@@ -2380,3 +2380,5 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
   border-radius: 5px; font: inherit; font-size: 11px; padding: 3px 2px; }
 .clock-rate { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
 .clock-rate select { font: inherit; }
+.linked-transform { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 9px; padding: 6px 8px; border: 1px solid var(--design-border, #51453a); border-radius: 8px; }
+.linked-transform-label { font-size: 12px; font-weight: 700; margin-right: 2px; }

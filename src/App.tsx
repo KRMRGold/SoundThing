@@ -137,6 +137,7 @@ import { analyzeSound, type SoundFeatures } from "./audio/similarSounds";
 import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer";
 import { addPatternColumn, updatePatternCellBeats, expandPatternColumn, normalizePatternSettings, patternBpm, patternEverySounds, patternStepSeconds, patternStructure, patternTotalBeats, chainRange, seededChanceRoll, type PatternSettings } from "./audio/patternCard";
 import { capturePrintedOutput, printChainIds, printTailSeconds, printTerminalIds } from "./audio/printToSound";
+import { nextBranch, remapLinkedTransform, type LinkedTransformAction } from "./audio/linkedTransform";
 import { encodeExport, exportFileName, type ExportFormat } from "./audio/exportAudio";
 import { offlineUnsupported, renderOffline, type OfflineCard } from "./audio/offlineExport";
 import { planOfflineEvents } from "./audio/offlineEvents";
@@ -587,6 +588,25 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           <button type="button" className="card-action" title="Analyze this selection (root, cycle harmonics, envelope) and spawn an editable synth card; this card stays untouched"
             onClick={() => data.onMakeSynth?.(id)}>Make synth</button>
           {data.loop && <LoopMidiControl id={id} bindings={data.midiBindings} />}
+      </div>}
+      {!empty && !rack && data.linkedTransform && <div className="linked-transform nodrag nopan nowheel" role="group" aria-label="Linked transform">
+          <span className="linked-transform-label" title="This card was printed from a live card and remembers it. Rendered plays this loop; Live switches back to the editable source. Change the original, then Re-render.">
+            Linked print · from {data.linkedTransform.sourceName}{data.linkedTransform.branch ? ` · branch ${data.linkedTransform.branch}` : ""}</span>
+          <button type="button" className="card-action" aria-pressed={!data.linkedTransform.live}
+            title="Play the rendered loop (source muted)"
+            onClick={() => data.onLinkedTransform?.(id, "rendered")}>Rendered</button>
+          <button type="button" className="card-action" aria-pressed={Boolean(data.linkedTransform.live)}
+            title="Switch to the live editable source (this loop muted)"
+            onClick={() => data.onLinkedTransform?.(id, "live")}>Live</button>
+          <button type="button" className="card-action"
+            title="Render the source again into this card, keeping its settings"
+            onClick={() => data.onLinkedTransform?.(id, "rerender")}>Re-render</button>
+          <button type="button" className="card-action"
+            title="Branch a variation: copy this render, still linked to the same source"
+            onClick={() => data.onLinkedTransform?.(id, "branch")}>Branch</button>
+          <button type="button" className="card-action"
+            title="Forget the source; this becomes a plain sound card"
+            onClick={() => data.onLinkedTransform?.(id, "unlink")}>Unlink</button>
       </div>}
       {empty ? <EmptySound previewOnly={data.previewOnly} id={id} settings={data.loopRecording} bindings={data.midiBindings}
         knobs={{ pitch: data.samplePitch ?? 0, level: data.volumeDb, pan: data.pan ?? 0, width: data.width ?? defaultStereoWidth }}
@@ -2183,6 +2203,7 @@ function Canvas() {
       applyAssignments(current, next, next.x, next.y, new Set([id])), next), action.group);
   }, [editNodes]);
   const printRef = useRef<((id: string, bars?: number) => Promise<void>) | null>(null);
+  const linkedRef = useRef<((id: string, action: LinkedTransformAction) => void) | null>(null);
   const workspaceAccess = useRef<ReturnType<typeof openWorkspaceAccess> | null>(null);
   const lastSavedWorkspace = useRef<string | null>(snapshotKey({ soundThings: [] }));
   const workspaceReady = useRef(false);
@@ -5587,6 +5608,7 @@ function Canvas() {
           rows: original.data.sequencer.rows.map((row) => ({ ...row, cardId: remap(row.cardId), steps: [...row.steps],
             effect: row.effect ? { ...row.effect, locks: row.effect.locks ? [...row.effect.locks] : undefined,
               sendSourceId: row.effect.sendSourceId ? remap(row.effect.sendSourceId) : undefined } : undefined })) } : undefined,
+        linkedTransform: remapLinkedTransform(clone(original.data.linkedTransform), remap),
         ownSequence: original.data.ownSequence ? { ...clone(original.data.ownSequence),
           rows: original.data.ownSequence.rows.map((row) => ({ ...row, cardId: remap(row.cardId),
             steps: [...row.steps], roll: row.roll?.map((note) => ({ ...note })) })) } : undefined,
@@ -6216,6 +6238,7 @@ function Canvas() {
         pattern: normalized.pattern,
         sequencer: normalized.sequencer,
         ownSequence: normalized.ownSequence,
+        linkedTransform: normalized.linkedTransform,
         creation: normalized.creation,
         imageSound: normalized.imageSound,
         device: normalized.device,
@@ -6340,6 +6363,7 @@ function Canvas() {
         onMorph: handleMorph,
         onMacroXy: handleMacroXy,
         onLiveCapture: (id: string, bars: number) => void printRef.current?.(id, bars),
+        onLinkedTransform: (id: string, action: LinkedTransformAction) => linkedRef.current?.(id, action),
       },
     };
   }, [appendOrEditParts, changeCard, changeLoopRecording, changePadPage, createInstrument, createRack, dropOnCard, duplicate, editSoundAudio, generateCardAudio,
@@ -6527,7 +6551,9 @@ function Canvas() {
   // sound card. Loops print one cycle after a warmup cycle so delay /
   // reverb tails are in steady state, plus the tail past the loop end.
   const printing = useRef(false);
-  const printToSound = useCallback(async (id: string, bars = 4) => {
+  // targetId = re-render a linked print in place instead of spawning
+  // a new card: same card, settings and link, fresh audio.
+  const printToSound = useCallback(async (id: string, bars = 4, targetId?: string) => {
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!node || printing.current || operationInProgress.current) return;
     const { data } = node;
@@ -6601,7 +6627,16 @@ function Canvas() {
     const silentCapture = data.effect?.type === "liveInput" && !data.effect.monitor;
     let restoreMaster: (() => void) | undefined;
     printing.current = true;
-    setBusy(`Printing ${data.sourceName}…`);
+    setBusy(targetId ? `Re-rendering from ${data.sourceName}…` : `Printing ${data.sourceName}…`);
+    // Re-rendering a linked print: the source is muted while Rendered
+    // plays, so unmute it for the capture and restore after.
+    const restoreMute = targetId && data.muted ? () => editNodes((current) => current.map(
+      (entry) => entry.id === id ? { ...entry, data: { ...entry.data, muted: true } } : entry)) : undefined;
+    if (restoreMute) {
+      editNodes((current) => current.map((entry) => entry.id === id
+        ? { ...entry, data: { ...entry.data, muted: undefined } } : entry));
+      await new Promise((resolve) => window.setTimeout(resolve, 60));
+    }
     try {
       if (!wasPlaying && start) await start();
       if (silentCapture) restoreMaster = muteMasterSends(terminals);
@@ -6619,6 +6654,26 @@ function Canvas() {
       const base = data.sourceName.replace(/\.[^.]+$/, "");
       const audio = await manageAudio(blob, `${base} print.wav`);
       if (!audio) return;
+      const target = targetId ? nodesRef.current.find((entry) => entry.id === targetId) : undefined;
+      if (target) {
+        // Re-render in place: keep the card's name, mix, wires and
+        // link; swap the audio and loop region for the fresh render.
+        stop(target.id);
+        editNodes((current) => current.map((entry) => entry.id === target.id ? { ...entry,
+          selected: true,
+          data: { ...entry.data, sourceId: audio.sourceId, duration: audio.duration,
+            waveform: audio.waveform, playing: false, paused: false, muted: undefined,
+            ...normalizePlaybackSettings({ ...entry.data, loop, sampleStart: 0,
+              sampleEnd: audio.duration, loopStart: 0,
+              loopEnd: Math.min(cycle, audio.duration) }, audio.duration),
+            ...(loop && { tempo: { originalBpm: tempoBpm, sync: "off" as const, quantize: "none" as const } }),
+            linkedTransform: entry.data.linkedTransform
+              && { ...entry.data.linkedTransform, sourceName: data.sourceName, bars, live: undefined } },
+        } : entry.selected ? { ...entry, selected: false } : entry));
+        revealCard(target.id);
+        setMessage(`Re-rendered ${target.data.sourceName} from ${data.sourceName} — same card, fresh audio.`);
+        return;
+      }
       const card = makeNode({
         id: crypto.randomUUID(), sourceId: audio.sourceId, sourceName: audio.sourceName,
         ...(data.color && { color: data.color }),
@@ -6627,17 +6682,20 @@ function Canvas() {
         ...normalizePlaybackSettings({ loop, sampleStart: 0, sampleEnd: audio.duration,
           loopStart: 0, loopEnd: Math.min(cycle, audio.duration) }, audio.duration),
         ...(loop && { tempo: { originalBpm: tempoBpm, sync: "off" as const, quantize: "none" as const } }),
+        // Linked transform: the print remembers its live source.
+        linkedTransform: { kind: "print" as const, sourceCardId: id, sourceName: data.sourceName, bars },
       });
       editNodes((current) => appendCard(current.map((entry) => entry.selected ? { ...entry, selected: false } : entry),
         { ...card, selected: true }));
       revealCard(card.id);
-      setMessage(`Printed ${audio.sourceName} — processed output${chainEffects.length ? " including downstream effects" : ""}${tail > 0.05 ? `, ${tail.toFixed(1)}s tail past the loop end` : ""}. Original untouched.`);
+      setMessage(`Printed ${audio.sourceName} — linked to ${data.sourceName}: switch Rendered/Live, change the original and Re-render, or Branch a variation.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not print that card.");
     } finally {
       // Close the capture feed before unmuting Master: no blip.
       if (liveCapture) endLiveCapture(id);
       restoreMaster?.();
+      restoreMute?.();
       if (!wasPlaying) stopPrinted?.();
       printing.current = false;
       setBusy(null);
@@ -6645,6 +6703,85 @@ function Canvas() {
   }, [editNodes, makeNode, play, playPattern, playRackSequence, playSequencer, revealCard,
     stop, stopPattern, stopRackSequence, stopSequencer, triggerPatternEntry]);
   printRef.current = printToSound;
+
+  // Linked transform actions on a printed card: Rendered <-> Live
+  // switch (mute the other side, carry playback over), Re-render the
+  // source into the same card, Branch a variation, or Unlink.
+  const linkedTransformAction = useCallback((id: string, action: LinkedTransformAction) => {
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    const link = node?.data.linkedTransform;
+    if (!node || !link) return;
+    if (action === "unlink") {
+      editNodes((current) => current.map((entry) => entry.id === id
+        ? { ...entry, data: { ...entry.data, linkedTransform: undefined, muted: undefined } } : entry));
+      setMessage(`${node.data.sourceName} unlinked — plain sound card now.`);
+      return;
+    }
+    if (action === "branch") {
+      const branch = nextBranch(nodesRef.current.map((entry) => entry.data.linkedTransform), link.sourceCardId);
+      const base = node.data.sourceName.replace(/\.[^.]+$/, "").replace(/ branch \d+$/, "");
+      const copy: SoundThingNode = { ...node, id: crypto.randomUUID(), selected: true,
+        position: { x: node.position.x + 48, y: node.position.y + (node.measured?.height ?? 460) + 40 },
+        data: { ...node.data, sourceName: `${base} branch ${branch}.wav`,
+          linkedTransform: { ...link, branch, live: undefined },
+          ownSequence: node.data.ownSequence ? { ...structuredClone(node.data.ownSequence),
+            rows: node.data.ownSequence.rows.map((row) => ({ ...row, cardId: "" })) } : undefined,
+          solo: undefined, midiBindings: undefined, midiCcBindings: undefined,
+          playing: false, paused: false, sequencePlaying: undefined, sequenceStep: undefined } };
+      if (copy.data.ownSequence) copy.data.ownSequence = { ...copy.data.ownSequence,
+        rows: copy.data.ownSequence.rows.map((row) => ({ ...row, cardId: copy.id })) };
+      editNodes((current) => appendCard(
+        current.map((entry) => entry.selected ? { ...entry, selected: false } : entry), copy));
+      revealCard(copy.id);
+      setMessage(`Branched ${copy.data.sourceName} — still linked to ${link.sourceName}, re-renders on its own.`);
+      return;
+    }
+    const source = nodesRef.current.find((entry) => entry.id === link.sourceCardId);
+    if (!source) {
+      setMessage(`The source card (${link.sourceName}) is gone — Unlink to keep this as a plain sound card.`);
+      return;
+    }
+    if (action === "rerender") {
+      void printToSound(link.sourceCardId, link.bars, id);
+      return;
+    }
+    const live = action === "live";
+    if (Boolean(link.live) === live) return;
+    const wasPlaying = Boolean(node.data.playing || node.data.sequencePlaying);
+    const sourcePlaying = Boolean(source.data.playing || source.data.sequencePlaying);
+    editNodes((current) => current.map((entry) => {
+      if (entry.id === id) return { ...entry, selected: !live,
+        data: { ...entry.data, muted: live ? true : undefined,
+          linkedTransform: { ...link, live: live ? true : undefined } } };
+      if (entry.id === source.id) return { ...entry, selected: live,
+        data: { ...entry.data, muted: live ? undefined : true } };
+      return entry.selected ? { ...entry, selected: false } : entry;
+    }));
+    if (live) {
+      revealCard(source.id);
+      if (wasPlaying) {
+        stop(id);
+        const data = source.data;
+        if (data.pattern) void playPattern(source.id);
+        else if (data.sequencer || data.ownSequence) void playSequencer(source.id);
+        else if (data.rack) void playRackSequence(source.id);
+        else if (data.sourceId) void play(source.id, data.sourceId, data, data.tempo);
+      }
+      setMessage(`Live: ${link.sourceName} is editable and sounding; the rendered loop is muted. Re-render when it sounds right.`);
+    } else {
+      revealCard(id);
+      if (sourcePlaying) {
+        if (source.data.pattern) stopPattern(source.id);
+        else if (source.data.sequencer || source.data.ownSequence) stopSequencer(source.id);
+        else if (source.data.rack) { stopRackSequence(source.id); stop(source.id); }
+        else stop(source.id);
+        void play(id, node.data.sourceId, node.data, node.data.tempo);
+      }
+      setMessage(`Rendered: ${node.data.sourceName} plays; ${link.sourceName} is muted.`);
+    }
+  }, [editNodes, play, playPattern, playRackSequence, playSequencer, printToSound, revealCard,
+    stop, stopPattern, stopRackSequence, stopSequencer]);
+  linkedRef.current = linkedTransformAction;
 
   // LooperRewriter: a looping sound card prints its processed output
   // (downstream effects included) back into itself every cycle, so the
@@ -6983,6 +7120,9 @@ function Canvas() {
             effect: row.effect ? { ...row.effect,
               sendSourceId: row.effect.sendSourceId && ids.has(row.effect.sendSourceId)
                 ? ids.get(row.effect.sendSourceId)! : undefined } : undefined })) } : undefined,
+      linkedTransform: card.linkedTransform ? { ...card.linkedTransform,
+        sourceCardId: ids.has(card.linkedTransform.sourceCardId)
+          ? ids.get(card.linkedTransform.sourceCardId)! : card.linkedTransform.sourceCardId } : undefined,
       ownSequence: card.ownSequence ? { ...structuredClone(card.ownSequence),
         rows: card.ownSequence.rows.map((row) => ({ ...row, cardId: ids.get(card.id)! })) } : undefined,
       crossfader: card.crossfader ? { ...card.crossfader,

@@ -60,4 +60,45 @@ test("Print to Sound captures processed output incl. effects into a new card", a
   await expect.poll(async () => Math.abs(
     await page.evaluate(() => window.__soundthingTest!.dominantFrequency()) - 440),
     { timeout: 15_000 }).toBeLessThan(25);
+
+  // Linked transform: the print remembers its live source.
+  const link = printed.getByRole("group", { name: "Linked transform" });
+  await expect(link).toContainText("Linked print · from tone.wav");
+  await expect(link.getByRole("button", { name: "Rendered", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  await page.screenshot({ path: "../../your_files/soundthing-linked-transform.png" });
+
+  // Live: switch to the editable source, rendered loop mutes.
+  await link.getByRole("button", { name: "Live", exact: true }).click();
+  await expect(link.getByRole("button", { name: "Live", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText(/Live: tone\.wav is editable/)).toBeVisible();
+
+  // Rendered: back to the loop.
+  await link.getByRole("button", { name: "Rendered", exact: true }).click();
+  await expect(link.getByRole("button", { name: "Rendered", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+
+  // Re-render: same card, fresh audio from the source.
+  await page.getByRole("button", { name: /fit view/i }).click();
+  await link.getByRole("button", { name: "Re-render", exact: true }).click();
+  await expect(page.getByText(/Re-rendered tone print\.wav from tone\.wav/))
+    .toBeVisible({ timeout: 30_000 });
+  await expect(printed.getByRole("group", { name: "Linked transform" })).toBeVisible();
+
+  // Branch: a variation copy, still linked, numbered.
+  await link.getByRole("button", { name: "Branch", exact: true }).click();
+  const branch = page.getByRole("article", { name: "tone print branch 2.wav", exact: true });
+  await expect(branch).toBeVisible();
+  await expect(branch.getByRole("group", { name: "Linked transform" }))
+    .toContainText("branch 2");
+
+  // Link survives reload; Unlink makes it a plain card.
+  await page.reload();
+  await readyCanvas(page);
+  await page.getByRole("button", { name: /fit view/i }).click();
+  const reloaded = page.getByRole("article", { name: "tone print.wav", exact: true });
+  await expect(reloaded.getByRole("group", { name: "Linked transform" })).toBeVisible();
+  await reloaded.getByRole("button", { name: "Unlink", exact: true }).click();
+  await expect(reloaded.getByRole("group", { name: "Linked transform" })).toHaveCount(0);
 });

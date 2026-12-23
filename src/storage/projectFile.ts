@@ -31,6 +31,7 @@ import { validMorph } from "../audio/morph";
 import { validMacroXy } from "../audio/macroXy";
 import { validSectionAutomation } from "../audio/sectionAutomation";
 import { validSpectralEdits } from "../audio/spectralEdit";
+import { validLinkedTransform } from "../audio/linkedTransform";
 
 const PROJECT_FORMAT = "soundthing-project";
 
@@ -159,6 +160,10 @@ function validateSoundThings(value: unknown): StoredSoundThing[] {
     if (item.ownSequence !== undefined && (!sound || !isSequencerSettings(item.ownSequence)
       || item.ownSequence.rows.some((row) => row.cardId !== item.id))) {
       throw new Error(`Sound thing ${index + 1} has an invalid embedded sequence.`);
+    }
+    if (item.linkedTransform !== undefined && (!sound || !validLinkedTransform(item.linkedTransform)
+      || item.linkedTransform.sourceCardId === item.id)) {
+      throw new Error(`Sound thing ${index + 1} has an invalid linked transform.`);
     }
     if (mode === "device" && !isDeviceSettings(item.device)) {
       throw new Error(`Sound thing ${index + 1} has invalid device settings.`);

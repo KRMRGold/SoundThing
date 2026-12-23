@@ -19,6 +19,7 @@ import type { ImageSoundMode, ImageSoundSettings } from "./audio/imageSound";
 import type { MidiCcBinding } from "./audio/performanceControls";
 import type { MorphAction } from "./audio/morph";
 import type { MacroXyAction } from "./audio/macroXy";
+import type { LinkedTransform, LinkedTransformAction } from "./audio/linkedTransform";
 
 export type SoundThingData = PlaybackSettings & CardMix & {
   narrowLayout?: boolean;
@@ -59,6 +60,8 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   sequencer?: SequencerSettings;
   /** Embedded sequencer at the bottom of a sound card (self row). */
   ownSequence?: SequencerSettings;
+  /** Printed card remembering its live source (linked transform). */
+  linkedTransform?: LinkedTransform;
   /** Rack groove or Sequencer card currently stepping, and its step. */
   sequencePlaying?: boolean;
   sequenceStep?: number;
@@ -129,6 +132,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onMacroXy?: (id: string, action: MacroXyAction) => void;
   /** Live Input Record loop (1 bar) / Print to Sound (4 bars). */
   onLiveCapture?: (id: string, bars: number) => void;
+  onLinkedTransform?: (id: string, action: LinkedTransformAction) => void;
 };
 
 export type SoundThingNode = Node<SoundThingData, "soundThing">;
