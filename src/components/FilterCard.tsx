@@ -1,12 +1,13 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { defaultFilter, filterTypes, filterUsesGain, filterUsesResonance, maxFilterGain, maxCutoff, maxResonance, minCutoff, type FilterSettings } from "../audio/routing";
-import { defaultComb, defaultFormant, maxCombFeedback, vowelNames, formantFrequencies, formantWeights, type CombSettings, type FormantSettings } from "../audio/creativeFilterSettings";
+import { defaultComb, defaultDraw, defaultFormant, drawBandCount, drawBandFrequencies, drawBandGains, flatDrawCurve, maxCombFeedback, vowelNames, formantFrequencies, formantWeights, type CombSettings, type DrawSettings, type FormantSettings } from "../audio/creativeFilterSettings";
+import ModeSegmented from "./ModeSegmented";
 import { isCombAvailable, subscribeCombAvailability } from "../audio/creativeFilters";
 import CardKnob from "./CardKnob";
 import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 
-const labels = { lowpass: "Low-pass", highpass: "High-pass", bandpass: "Band-pass", notch: "Notch", allpass: "All-pass", lowshelf: "Low shelf", highshelf: "High shelf", peaking: "Peaking EQ", comb: "Resonant comb", formant: "Formant" };
-const hints = { lowpass: "Passes low frequencies", highpass: "Passes high frequencies", bandpass: "Passes a frequency band", notch: "Removes a frequency band", allpass: "Changes phase without changing magnitude", lowshelf: "Boosts or cuts low frequencies", highshelf: "Boosts or cuts high frequencies", peaking: "Boosts or cuts a frequency band", comb: "Tuned echoes create pitched ringing", formant: "Blends vowel-like resonances" };
+const labels = { lowpass: "Low-pass", highpass: "High-pass", bandpass: "Band-pass", notch: "Notch", allpass: "All-pass", lowshelf: "Low shelf", highshelf: "High shelf", peaking: "Peaking EQ", comb: "Resonant comb", formant: "Formant", draw: "Draw (freeform)" };
+const hints = { lowpass: "Passes low frequencies", highpass: "Passes high frequencies", bandpass: "Passes a frequency band", notch: "Removes a frequency band", allpass: "Changes phase without changing magnitude", lowshelf: "Boosts or cuts low frequencies", highshelf: "Boosts or cuts high frequencies", peaking: "Boosts or cuts a frequency band", comb: "Tuned echoes create pitched ringing", formant: "Blends vowel-like resonances", draw: "Draw two response curves and morph between them" };
 
 // A disconnected OfflineAudioContext provides the actual native biquad
 // response without creating an audible node or starting the audio engine.
@@ -33,6 +34,17 @@ function FilterResponse({ settings }: { settings: FilterSettings }) {
           const imag = s.mode === "feedback" ? norm*j/d : norm*j;
           magnitude[i] = Math.hypot(1-wet+wet*real, wet*imag);
         }
+      } else if (settings.type === "draw") {
+        const draw = settings.draw ?? defaultDraw;
+        const gains = drawBandGains(draw);
+        for (let i = 0; i < frequencies.length; i++) {
+          const t = Math.log(frequencies[i] / drawBandFrequencies[0])
+            / Math.log(drawBandFrequencies[drawBandCount - 1] / drawBandFrequencies[0]) * (drawBandCount - 1);
+          const lo = Math.max(0, Math.min(drawBandCount - 1, Math.floor(t)));
+          const hi = Math.min(drawBandCount - 1, lo + 1);
+          const db = gains[lo] + (gains[hi] - gains[lo]) * Math.min(1, Math.max(0, t - lo));
+          magnitude[i] = 10 ** ((db * draw.mix / 100) / 20);
+        }
       } else if (settings.type === "formant") {
         const s = settings.formant ?? defaultFormant, wet = s.mix / 100;
         const real = new Float32Array(frequencies.length).fill(1-wet), imag = new Float32Array(frequencies.length);
@@ -54,7 +66,7 @@ function FilterResponse({ settings }: { settings: FilterSettings }) {
         return (i ? "L" : "M") + " " + (i * 2) + " " + (24 - db);
       }).join(" ");
     } catch { return ""; }
-  }, [settings.type, settings.cutoff, settings.resonance, settings.gainDb, settings.bypass, settings.comb, settings.formant]);
+  }, [settings.type, settings.cutoff, settings.resonance, settings.gainDb, settings.bypass, settings.comb, settings.formant, settings.draw]);
   if (!path) return null;
   return <svg role="img" aria-label="Filter frequency response" className="filter-response" viewBox="0 0 256 84">
     <title>Base response · 20 Hz to 20 kHz · -48 to +24 dB · excludes modulation</title>
@@ -95,6 +107,58 @@ function FormantControls({ settings, onChange }: { settings: FormantSettings; on
   </>;
 }
 
+function DrawControls({ settings, onChange }: { settings: DrawSettings; onChange: (s: DrawSettings) => void }) {
+  const edit = settings.edit ?? "a";
+  const curve = edit === "a" ? settings.a : settings.b;
+  const other = edit === "a" ? settings.b : settings.a;
+  const y = (db: number) => 42 - db * 1.6;
+  const points = (values: number[]) => values.map((db, i) => `${8 + i * 21.8},${y(db)}`).join(" ");
+  const drawAt = (event: React.PointerEvent<SVGSVGElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / rect.width * 256;
+    const yy = (event.clientY - rect.top) / rect.height * 84;
+    const band = Math.max(0, Math.min(drawBandCount - 1, Math.round((x - 8) / 21.8)));
+    const db = Math.max(-24, Math.min(18, Math.round((42 - yy) / 1.6 * 2) / 2));
+    const next = [...curve]; next[band] = db;
+    onChange({ ...settings, [edit]: next });
+  };
+  return <>
+    <ModeSegmented label="Edit curve" value={edit}
+      options={[{ value: "a", label: "Curve A" }, { value: "b", label: "Curve B" }]}
+      onChange={(next) => onChange({ ...settings, edit: next === "b" ? "b" : undefined })} />
+    <svg role="img" aria-label={`Draw filter curve ${edit.toUpperCase()}`} className="filter-response draw-filter-editor nodrag nopan nowheel"
+      viewBox="0 0 256 84" style={{ touchAction: "none", cursor: "crosshair" }}
+      onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); drawAt(event); }}
+      onPointerMove={(event) => { if (event.buttons) drawAt(event); }}>
+      <title>Drag to draw the {edit.toUpperCase()} response curve, 40 Hz to 16 kHz, -24 to +18 dB</title>
+      {[0, 42, 84].map((yy) => <line key={yy} x1="0" y1={yy} x2="256" y2={yy} stroke="currentColor" opacity={yy === 42 ? 0.4 : 0.13} />)}
+      <polyline points={points(other)} stroke="currentColor" strokeWidth="1" strokeDasharray="3 3" fill="none" opacity="0.45" />
+      <polyline points={points(drawBandGains(settings))} stroke="currentColor" strokeWidth="1" fill="none" opacity="0.35" />
+      <polyline points={points(curve)} stroke="currentColor" strokeWidth="2" fill="none" />
+      {curve.map((db, i) => <circle key={i} cx={8 + i * 21.8} cy={y(db)} r="2.4" fill="currentColor" />)}
+      <text x="2" y="82" fontSize="8" fill="currentColor">40 Hz</text>
+      <text x="254" y="82" fontSize="8" fill="currentColor" textAnchor="end">16 kHz</text>
+    </svg>
+    <div className="pattern-region-presets">
+      <button type="button" className="card-action" title="Flatten the edited curve"
+        onClick={() => onChange({ ...settings, [edit]: flatDrawCurve() })}>Flat</button>
+      <button type="button" className="card-action" title="Copy the other curve into the edited one"
+        onClick={() => onChange({ ...settings, [edit]: [...other] })}>Copy other</button>
+      <button type="button" className="card-action" title="Swap curves A and B"
+        onClick={() => onChange({ ...settings, a: settings.b, b: settings.a })}>Swap A/B</button>
+    </div>
+    <EffectKnobs>
+      <CardKnob label="Morph" modulationParameter="drawMorph" min={0} max={100} step={1} resetValue={0}
+        value={settings.morph} display={(v) => v === 0 ? "A" : v === 100 ? "B" : `${Math.round(v)}%`}
+        title="Morph between curve A and curve B (modulatable)"
+        onChange={(morph) => onChange({ ...settings, morph })} />
+      <CardKnob label="Mix" modulationParameter="mix" min={0} max={100} step={1} resetValue={100}
+        value={settings.mix} display={settings.mix + "%"} onChange={(mix) => onChange({ ...settings, mix })} />
+      <EffectGainKnob />
+    </EffectKnobs>
+  </>;
+}
+
 export default function FilterCard({ settings, onChange, ...ports }: EffectCardPorts & {
   settings: FilterSettings;
   onChange: (changes: Partial<FilterSettings>) => void;
@@ -118,7 +182,7 @@ export default function FilterCard({ settings, onChange, ...ports }: EffectCardP
       {vowelNames.map((name,i)=><option key={name} value={i}>{name}</option>)}
     </select></label>}
     </div>
-    {settings.type === "comb" ? <CombControls settings={settings.comb ?? defaultComb} onChange={comb=>onChange({comb})}/> : settings.type === "formant" ? <FormantControls settings={settings.formant ?? defaultFormant} onChange={formant=>onChange({formant})}/> : <EffectKnobs>
+    {settings.type === "draw" ? <DrawControls settings={settings.draw ?? defaultDraw} onChange={draw=>onChange({draw})}/> : settings.type === "comb" ? <CombControls settings={settings.comb ?? defaultComb} onChange={comb=>onChange({comb})}/> : settings.type === "formant" ? <FormantControls settings={settings.formant ?? defaultFormant} onChange={formant=>onChange({formant})}/> : <EffectKnobs>
       <CardKnob label="Cutoff" modulationParameter="cutoff" resetValue={Math.log10(defaultFilter.cutoff / minCutoff)} min={0} max={3} step={0.001} value={Math.log10(settings.cutoff / minCutoff)}
         display={frequency} onChange={(value) => onChange({ cutoff: Math.min(maxCutoff, Math.round(minCutoff * 10 ** value)) })} />
       {filterUsesResonance(settings.type) && <CardKnob label="Resonance" modulationParameter="resonance" resetValue={defaultFilter.resonance} min={0.1} max={maxResonance} step={0.1}
@@ -127,6 +191,6 @@ export default function FilterCard({ settings, onChange, ...ports }: EffectCardP
         value={settings.gainDb ?? 0} display={value => `${value > 0 ? "+" : ""}${value} dB`} onChange={gainDb => onChange({ gainDb })} />}
       <EffectGainKnob />
     </EffectKnobs>}
-    <FilterResponse settings={settings} />
+    {settings.type !== "draw" && <FilterResponse settings={settings} />}
   </EffectCard>;
 }

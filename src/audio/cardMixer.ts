@@ -473,7 +473,7 @@ class EffectChannel implements MixerOutput {
     }
     if (id === "mix" && "cutoff" in settings) {
       const creative = this.creative?.parameter("mix");
-      return creative ? { base: settings.comb?.mix ?? settings.formant?.mix ?? 100, enabled: !settings.bypass, outputs: creative.outputs } : undefined;
+      return creative ? { base: settings.comb?.mix ?? settings.formant?.mix ?? settings.draw?.mix ?? 100, enabled: !settings.bypass, outputs: creative.outputs } : undefined;
     }
     if (id === "mix" && "mix" in settings) {
       return { base: settings.mix, enabled: !settings.bypass && (!("buffer" in processor) || processor.buffer !== null),
@@ -690,6 +690,11 @@ class EffectChannel implements MixerOutput {
       }
     }
     if ("cutoff" in settings && isCreativeFilter(settings.type)) {
+      if (id === "drawMorph") {
+        if (settings.type !== "draw") return undefined;
+        return { base: settings.draw?.morph ?? 0, outputs: [], enabled: !settings.bypass,
+          apply: (value) => this.creative?.applyDrawMorph(value) };
+      }
       if (id === "vowel" || id === "formantShift") {
         const formant = settings.formant;
         if (!formant || settings.type !== "formant") return undefined;

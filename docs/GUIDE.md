@@ -86,6 +86,8 @@ Beat ticks show on the waveform in Loop mode (stronger every bar, from the dashe
 
 For an ongoing link, drag the purple **Sync** output on a reference loop to the purple input on a follower loop (SYNC off on the follower). Followers match its BPM and phase; remove the wire to unlink at the current BPM. Projects save the group.
 
+Dropped/imported audio (2s+) is analyzed for tempo: a confident detection seeds the card's original BPM and beat origin and shows a toast, so SYNC locks without guessing from loop length. The sync row's **Detect** button re-runs detection on the current selection; drag the beat marker on the waveform to move the beat origin by hand. Half/double-time readings are one ½×/2× click away.
+
 ## Turn a loop into drum pads
 
 1. Select a region on a sound card and choose **Create drum rack**. SoundThing places detected hits on pads in a new card.
@@ -114,6 +116,8 @@ Choose **Chain** in the toolbar, then **+ First step**. Pick a sound, rack, Sequ
 Chain knobs: **Speed** (0.25–2×), **Chance** (each step's probability), **Swing** (odd steps late) and **Gate** (how much of each step sounds before release), plus **Reverse** (steps play backwards) and **Loop** (off = play once and stop). **Start/End** bound the step selection each lane loops (steps outside dim), **Playhead** is where Play starts inside that selection (▶ start badge), and **Seed** makes Chance repeatable — same seed, same pattern every Play; **New seed** rolls another. Click a step to select it: the **Step** editor has **Beats/Repeats/Chance/Every/Gate** knobs — Every 1:2 sounds only on alternate passes and shows its pass counter while playing — plus **Region start/end** knobs and Whole/½/¼ presets: a step can play just a slice of its card's selection, so one loop becomes several arrangement pieces without duplicating cards. The editor also has **Lock pitch / Lock level / Lock pan** p-locks: offsets that apply only while that step sounds and restore the card's own values after (badges like +12st, −6dB, pan R50). **Wait cue** loops the Start–End section until you press **Exit cue** (shown while playing; press again to cancel), then each lane plays past the section to its end and stops — an event-wire **advance** into a Wait-cue Chain is the pedal cue. Badges on the step show its region/Chance/Every/Gate/locks, and the bar under its name previews its duration. **▶** on a step launches the Chain from that step. Knob edits apply live while playing.
 
 Existing Pattern cards open as Chains with the same names, lengths and parallel parts. Nested Chains, Sequencer steps inside Chains and explicit repeat counts use project format 60; Chain controls and step conditionals use format 95; step regions, Start/End/Playhead and seeded Chance use format 96; p-locks and Wait cue use format 101.
+
+**Clip-launch:** each lane has a **Clip** start–end step range (its own loop range, overriding the Chain Start–End for that lane; full range follows the Chain), a **▶ lane** button that launches just that lane (other lanes stop; while playing it brings a stopped lane back in live), **⧉** to duplicate the lane as an independent copy, and a **Reconnect…** picker on steps whose card was deleted. Dragging a waveform selection onto a lane adds it as a step playing that selection.
 
 ## Sequencer card (channel rack)
 
@@ -362,3 +366,8 @@ Record → Recent actions is a single store: its **Actions timeline** is the sam
 - **Scenes** — big colored scene pads (the active one outlined; click to launch), the Morph XY pad with **Mutate** when a Morph card exists, a tempo slider, Play/Stop and Panic.
 - **Decks** — Deck A / Deck B lists of playable cards with waveforms and round play toggles. When a Crossfader card exists its A/B groups decide the sides and a crossfader slider sits between the decks; ungrouped cards alternate A/B so it works immediately.
 - **Footswitch** — four huge pads: **Play/Stop**, **Next scene**, **Record loop** (overdubs the playing loop; it says so if none is playing) and **Panic**. Keys **1–4** trigger them hands-free, **Undo** sits underneath, and **Esc** closes the page.
+
+
+## Draw (freeform) filter
+
+Filter type **Draw (freeform)**: drag on the graph to draw a response curve (12 bands, 40 Hz–16 kHz, −24…+18 dB). **Curve A / Curve B** segmented buttons pick which curve you edit (the other shows dashed, the live morph faint); **Flat**, **Copy other** and **Swap A/B** help. The **Morph** knob blends A→B and is a modulation/MIDI-Learn/Sequencer-lock target; **Mix** blends dry/wet. Fast render export includes the draw filter.

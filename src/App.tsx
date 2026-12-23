@@ -114,6 +114,7 @@ import { createSilence, encodeWave, generateWave, joinWithSilence, maxParts, reb
 import { applyModulatedVoice, openInstrumentBank, useInstrumentPlayer, type PlayTarget } from "./audio/useInstrumentPlayer";
 import { readModulationFeedback } from "./audio/modulationEngine";
 import { useMidiInput } from "./audio/useMidiInput";
+import { detectTempo, tempoDetectThreshold } from "./audio/tempoDetect";
 import { bpmFromLoopLength, defaultBpm, deriveLoopTempo, isBeatOrigin, linkRatios, loopBeatsFor, playbackBpmsMatch, resolveBeatOrigin, tapTempoBpm, tapTempoResetMs, type SampleTempo } from "./audio/tempo";
 import InstrumentControls from "./components/InstrumentControls";
 import DrumRack from "./components/DrumRack";
@@ -621,6 +622,20 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
                 const centered = offset - Math.floor(offset + 0.5);
                 data.onTempoChange(id, { ...data.tempo, offsetBeats: Math.abs(centered) < 1e-6 ? undefined : Number(centered.toFixed(6)) });
               }}>Align</button>
+            <button type="button" className="card-action"
+              title="Detect BPM and beat origin from the selection audio"
+              onClick={() => void (async () => {
+                const buffer = await ensureAudioSource(data.sourceId).catch(() => undefined);
+                if (!buffer) return;
+                const rate = buffer.sampleRate;
+                const channels = Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, i) =>
+                  buffer.getChannelData(i).subarray(Math.floor(data.sampleStart * rate), Math.ceil(data.sampleEnd * rate)));
+                const found = detectTempo(channels, rate);
+                if (found) data.onTempoChange(id, { ...(data.tempo ?? { sync: "off" as const, quantize: "none" as const }),
+                  originalBpm: found.bpm,
+                  beatOrigin: data.sampleStart + found.beatOrigin > data.sampleStart + 0.01
+                    ? data.sampleStart + found.beatOrigin : undefined });
+              })()}>Detect</button>
           </div>;
         })()}
 
@@ -843,6 +858,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
       onChange={(settings) => data.onPatternChange(id, settings)}
       cueState={data.patternCue} onCueExit={() => data.onPatternCue?.(id)}
       onPlay={(startCell) => data.onPatternPlay(id, startCell)} onStop={() => data.onPatternStop(id)}
+      onLaunchLane={(lane) => data.onPatternLaunchLane?.(id, lane)}
       onDuplicate={() => data.onDuplicate(id)} onDjNudge={(dir) => data.onDjNudge?.(id, dir)} onDjBend={(factor) => data.onDjBend?.(id, factor)} />;
   }
   if (data.sequencer) {
@@ -1067,7 +1083,12 @@ async function manageAudio(blob: Blob, name: string) {
     contentHash, duration: decoded.duration, waveform: decoded.waveform,
   });
   retainAudioSource(sourceId, decoded);
-  return { sourceId, sourceName: name, duration: decoded.duration, waveform: decoded.waveform };
+  const detected = decoded.duration >= 2 && decoded.duration <= 180
+    ? detectTempo(Array.from({ length: Math.min(2, decoded.audio.numberOfChannels) },
+        (_, i) => decoded.audio.getChannelData(i)), decoded.audio.sampleRate)
+    : undefined;
+  return { sourceId, sourceName: name, duration: decoded.duration, waveform: decoded.waveform,
+    ...(detected && detected.confidence >= tempoDetectThreshold && { detectedTempo: detected }) };
 }
 
 type ManagedAudio = NonNullable<Awaited<ReturnType<typeof manageAudio>>>;
@@ -1095,7 +1116,10 @@ async function silenceClips(parts: AudioRegion[], start: number, end: number, sm
 }
 
 function wholeAudio(audio: ManagedAudio) {
-  return { ...audio, ...normalizePlaybackSettings({}, audio.duration) };
+  const { detectedTempo, ...rest } = audio;
+  return { ...rest, ...normalizePlaybackSettings({}, audio.duration),
+    ...(detectedTempo && { tempo: { originalBpm: detectedTempo.bpm, sync: "off" as const, quantize: "none" as const,
+      ...(detectedTempo.beatOrigin > 0.01 && { beatOrigin: detectedTempo.beatOrigin }) } }) };
 }
 
 function selectedRegion(data: SoundThingData): Omit<AudioRegion, "fadeIn" | "fadeOut"> {
@@ -5165,6 +5189,7 @@ function Canvas() {
         solo: undefined, patternCells: undefined, playing: false, paused: false },
     };
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), copy));
+    if (audio.detectedTempo) setMessage(`Detected ${audio.detectedTempo.bpm} BPM — SYNC will use it. Drag the beat marker to adjust.`);
     revealCard(copy.id, true);
   }, [editNodes, revealCard]);
 
@@ -5561,6 +5586,22 @@ function Canvas() {
           void playPattern(patternId, false, startCell);
         },
         onPatternStop: stopPattern,
+        onPatternLaunchLane: (patternId: string, lane: number) => {
+          const node = nodesRef.current.find((entry) => entry.id === patternId);
+          const pattern = node?.data.pattern;
+          if (!pattern?.columns[lane]) return;
+          if (patternRuns.current.has(patternId)) {
+            // Live clip-launch: bring the lane back in; its timer picks
+            // it up at the next segment, other lanes keep playing.
+            updatePattern(patternId, { ...pattern, columns: pattern.columns.map((column, at) =>
+              at === lane ? { ...column, stopped: undefined } : column) });
+            return;
+          }
+          updatePattern(patternId, { ...pattern, columns: pattern.columns.map((column, at) =>
+            ({ ...column, stopped: at === lane ? undefined : true })) });
+          const start = pattern.columns[lane].rangeStart ?? pattern.rangeStart ?? 0;
+          window.setTimeout(() => void playPattern(patternId, false, start), 30);
+        },
         onPatternCue: cuePatternExit,
         onSequencerChange: updateSequencer,
         onSequencerPlay: (sequencerId: string) => { void playSequencer(sequencerId); },
@@ -6354,6 +6395,8 @@ function Canvas() {
         // Overlap avoidance can shift an imported card off-screen, where
         // virtualized rendering culls it and the import looks lost.
         revealCard(batch[0].id, true);
+        const detected = batchRoots.find((card) => card.data.tempo && card.data.sourceId);
+        if (detected?.data.tempo) setMessage(`Detected ${detected.data.tempo.originalBpm} BPM on ${detected.data.sourceName} — SYNC will use it.`);
       }
     } catch {
       setMessage("Couldn't read that audio file. Refresh the folder and try again.");

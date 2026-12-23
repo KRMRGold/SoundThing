@@ -5,7 +5,7 @@
 // (card type, root note, custom impulse, cell/row references, choke and
 // mute/solo state) are kept — randomize changes how a card sounds, not
 // what it is wired to.
-import { defaultComb, defaultFormant } from "./creativeFilterSettings";
+import { defaultComb, defaultDraw, defaultFormant, drawBandCount } from "./creativeFilterSettings";
 import type { DrumRackSettings, DrumSlice, PadSample } from "./drumRack";
 import { rackSlices, withRackSlices } from "./drumRack";
 import type { EqSettings } from "./eq";
@@ -171,6 +171,10 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
           frequency: Math.round(logRange(rng, 55, 2_000)), feedback: int(rng, 40, 92),
           damping: int(rng, 5, 70), polarity: rng() < 0.5 ? 1 : -1,
           mode: rng() < 0.7 ? "feedback" : "feedforward", mix: int(rng, 30, 90) } : settings.comb,
+        draw: type === "draw" ? { ...(settings.draw ?? defaultDraw),
+          a: Array.from({ length: drawBandCount }, () => int(rng, -18, 12)),
+          b: Array.from({ length: drawBandCount }, () => int(rng, -18, 12)),
+          morph: int(rng, 0, 100), mix: int(rng, 60, 100) } : settings.draw,
         formant: type === "formant" ? { ...(settings.formant ?? defaultFormant),
           vowel: round(range(rng, 0, 4), 2), shift: semitones(rng),
           focus: round(range(rng, 3, 16), 1), mix: int(rng, 50, 100) } : settings.formant };

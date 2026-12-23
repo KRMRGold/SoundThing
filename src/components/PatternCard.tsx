@@ -2,10 +2,11 @@ import { blockedChildren, type ChainNode } from "../audio/chainGraph";
 import { Handle, Position, useReactFlow } from "@xyflow/react";
 import { createContext, useContext, useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, useRef } from "react";
 import {
-  addPatternCell, addPatternColumn, maxPatternBeats, maxLaneBeats, maxPatternEntries,
+  addPatternCell, addPatternColumn, chainRange, duplicatePatternColumn, maxPatternBeats, maxLaneBeats, maxPatternEntries,
   minPatternBeats, movePatternCellTo, movePatternColumn, patternBpm, patternEntryCount,
   removePatternCell, removePatternColumn, softMaxPatternColumns, togglePatternCellMuted,
-  togglePatternColumnStopped, updatePatternCellBeats, updatePatternCellControl, updatePatternColumnLength,
+  togglePatternColumnStopped, updatePatternCellBeats, updatePatternCellCard, updatePatternCellControl,
+  updatePatternColumnLength, updatePatternColumnRange,
   type PatternSettings,
 } from "../audio/patternCard";
 import { cardColorHex, type CardColor } from "../audio/cardPresentation";
@@ -41,7 +42,7 @@ function PatternNumberInput({ label, value, min, max, step, onCommit }: {
     onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />;
 }
 
-export default function PatternCard({ id, name, settings, playing, currentCells, currentCycles, progress, bpm, cueState, onCueExit, onChange, onPlay, onStop, onDuplicate, onDjNudge, onDjBend }: {
+export default function PatternCard({ id, name, settings, playing, currentCells, currentCycles, progress, bpm, cueState, onCueExit, onChange, onPlay, onStop, onDuplicate, onDjNudge, onDjBend, onLaunchLane }: {
   id: string;
   name: string;
   settings: PatternSettings;
@@ -59,6 +60,8 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
   onDuplicate: () => void;
   onDjNudge?: (direction: -1 | 1) => void;
   onDjBend?: (factor: number) => void;
+  /** Clip-launch one lane: start the Chain with only it, or unstop it live. */
+  onLaunchLane?: (lane: number) => void;
 }) {
   const { deleteElements } = useReactFlow();
   const { compact } = useContext(CardIdentity);
@@ -300,6 +303,15 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                   onClick={() => onChange(togglePatternColumnStopped(settings, columnIndex))}>
                   {column.stopped ? "▶" : "■"}
                 </button>
+                <button type="button" className="card-action pattern-lane-launch"
+                  aria-label={`Launch lane ${columnIndex + 1}`}
+                  title="Clip-launch this lane on its own (other lanes stop; while playing, brings it back in)"
+                  onClick={() => onLaunchLane ? onLaunchLane(columnIndex)
+                    : onChange({ ...settings, columns: settings.columns.map((entry, at) =>
+                        ({ ...entry, stopped: at === columnIndex ? undefined : true })) })}>▶</button>
+                <button type="button" className="card-action" aria-label={`Duplicate lane ${columnIndex + 1}`}
+                  title="Duplicate this lane as an independent copy"
+                  onClick={() => onChange(duplicatePatternColumn(settings, columnIndex))}>⧉</button>
                 <button type="button" className="card-action" aria-label={`Remove column ${columnIndex + 1}`}
                   onClick={() => onChange(removePatternColumn(settings, columnIndex))}>×</button>
               </header>
@@ -312,6 +324,18 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                   onCommit={(length) => onChange(updatePatternColumnLength(settings, columnIndex, length))} />
                 <span>beats</span>
               </div>
+              <div className="pattern-entry-field pattern-lane-range" title="Clip range for this lane only (steps, 1-based). Full range follows the Chain Start-End.">
+                <span>Clip</span>
+                <PatternNumberInput label={`Clip start for lane ${columnIndex + 1}`} min={1}
+                  max={column.cells.length} step={1} value={chainRange(settings, column).start + 1}
+                  onCommit={(start) => onChange(updatePatternColumnRange(settings, columnIndex,
+                    start - 1, Math.max(chainRange(settings, column).end, start - 1)))} />
+                <span>–</span>
+                <PatternNumberInput label={`Clip end for lane ${columnIndex + 1}`} min={1}
+                  max={column.cells.length} step={1} value={chainRange(settings, column).end + 1}
+                  onCommit={(end) => onChange(updatePatternColumnRange(settings, columnIndex,
+                    Math.min(chainRange(settings, column).start, end - 1), end - 1))} />
+              </div>
               <ol className="pattern-cells">
                 {column.cells.map((cell, cellIndex) => {
                   const source = cell.cardId ? names.get(cell.cardId) : undefined;
@@ -321,8 +345,8 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                   const label = occurrence ? `${baseLabel} ${occurrence + 1}` : baseLabel;
                   const active = playing && !column.stopped && currentCells?.[columnIndex] === cellIndex;
                   const clipped = cellStart >= column.lengthBeats;
-                  const outsideRange = cellIndex < (settings.rangeStart ?? 0)
-                    || cellIndex > (settings.rangeEnd ?? column.cells.length - 1);
+                  const laneRange = chainRange(settings, column);
+                  const outsideRange = cellIndex < laneRange.start || cellIndex > laneRange.end;
                   cellStart += cell.beats;
                   const tint = source?.color ? cardColorHex[source.color] : undefined;
                   return (
@@ -387,6 +411,12 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                           ×<PatternNumberInput label={"Repeat " + label} min={1} max={64} step={1} value={cell.repeats ?? 1}
                             onCommit={passes => resize(columnIndex, cellIndex, cell.beats / (cell.repeats ?? 1), passes)} />
                         </label>}
+                        {cell.cardId && !source && <select aria-label={`Reconnect ${label} in column ${columnIndex + 1}`}
+                          value="" title="This step's card is missing — reconnect it to another card"
+                          onChange={(event) => onChange(updatePatternCellCard(settings, columnIndex, cellIndex, event.currentTarget.value))}>
+                          <option value="" disabled hidden>Reconnect…</option>
+                          {sourceOptions}
+                        </select>}
                         <button type="button" className="card-action pattern-cell-mute"
                           aria-label={`Mute ${label} in column ${columnIndex + 1}`}
                           aria-pressed={Boolean(cell.muted)}

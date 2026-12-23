@@ -1,4 +1,4 @@
-import { defaultComb, defaultFormant } from "./creativeFilterSettings";
+import { defaultComb, defaultDraw, defaultFormant } from "./creativeFilterSettings";
 import { parameterRegistry, type ParameterId } from "./modulation";
 import type { EffectSettings } from "./routing";
 
@@ -56,6 +56,7 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
     if ("mix" in base) return { ...base, mix: value };
     if ("cutoff" in base && base.type === "comb") return { ...base, comb: { ...defaultComb, ...base.comb, mix: value } };
     if ("cutoff" in base && base.type === "formant") return { ...base, formant: { ...defaultFormant, ...base.formant, mix: value } };
+    if ("cutoff" in base && base.type === "draw") return { ...base, draw: { ...defaultDraw, ...base.draw, mix: value } };
     return base;
   }
   if ("cutoff" in base) {
@@ -67,6 +68,9 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
       if (parameter === "combFrequency") return { ...base, comb: { ...comb, frequency: value } };
       if (parameter === "combFeedback") return { ...base, comb: { ...comb, feedback: value } };
       if (parameter === "combDamping") return { ...base, comb: { ...comb, damping: value } };
+    }
+    if (base.type === "draw") {
+      if (parameter === "drawMorph") return { ...base, draw: { ...defaultDraw, ...base.draw, morph: value } };
     }
     if (base.type === "formant") {
       const formant = { ...defaultFormant, ...base.formant };

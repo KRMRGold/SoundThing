@@ -47,6 +47,10 @@ export type PatternColumn = {
   lengthBeats: number;
   /** Stopped columns keep looping silently; other columns keep going. */
   stopped?: boolean;
+  /** Per-lane clip range (0-based inclusive steps); overrides the
+   * Chain-wide Start-End selection for this lane only. */
+  rangeStart?: number;
+  rangeEnd?: number;
 };
 
 export type PatternSettings = {
@@ -174,8 +178,15 @@ function normalizeColumn(value: unknown): PatternColumn | undefined {
     .slice(0, maxPatternColumnCells);
   if (!cells.length) return undefined;
   const sum = cells.reduce((total, cell) => total + cell.beats, 0);
+  const step = (v: unknown) => typeof v === "number" && Number.isFinite(v)
+    ? Math.min(cells.length - 1, Math.max(0, Math.round(v))) : undefined;
+  let rangeStart = step(value.rangeStart); let rangeEnd = step(value.rangeEnd);
+  if (rangeStart !== undefined && rangeEnd !== undefined && rangeEnd < rangeStart) rangeEnd = rangeStart;
+  if (rangeStart === 0 && (rangeEnd === undefined || rangeEnd >= cells.length - 1)) { rangeStart = undefined; rangeEnd = undefined; }
   return { cells, lengthBeats: laneBeats(value.lengthBeats, sum),
-    ...(value.stopped === true && { stopped: true }) };
+    ...(value.stopped === true && { stopped: true }),
+    ...(rangeStart !== undefined && { rangeStart }),
+    ...(rangeEnd !== undefined && { rangeEnd }) };
 }
 
 function columnsFromRows(rows: unknown[]): PatternColumn[] {
@@ -326,7 +337,10 @@ export function isPatternSettings(value: unknown): value is PatternSettings {
       if (!isRecord(column) || !Array.isArray(column.cells)
         || column.cells.length === 0 || column.cells.length > maxPatternColumnCells
         || typeof column.lengthBeats !== "number" || column.lengthBeats <= 0 || laneBeats(column.lengthBeats) !== column.lengthBeats || !column.cells.every(validCell)
-        || (column.stopped !== undefined && typeof column.stopped !== "boolean")) return false;
+        || (column.stopped !== undefined && typeof column.stopped !== "boolean")
+        || (column.rangeStart !== undefined && (typeof column.rangeStart !== "number" || !Number.isInteger(column.rangeStart) || column.rangeStart < 0 || column.rangeStart >= maxPatternColumnCells))
+        || (column.rangeEnd !== undefined && (typeof column.rangeEnd !== "number" || !Number.isInteger(column.rangeEnd) || column.rangeEnd < 0 || column.rangeEnd >= maxPatternColumnCells))
+        || (typeof column.rangeStart === "number" && typeof column.rangeEnd === "number" && column.rangeEnd < column.rangeStart)) return false;
       total += column.cells.length;
       return total <= maxPatternEntries;
     });
@@ -378,8 +392,44 @@ export type PatternSegment = {
 /** Inclusive step selection for one lane, clamped to its cells. */
 export function chainRange(settings: PatternSettings, column: PatternColumn): { start: number; end: number } {
   const last = Math.max(0, column.cells.length - 1);
-  const start = Math.min(settings.rangeStart ?? 0, last);
-  return { start, end: Math.min(Math.max(settings.rangeEnd ?? last, start), last) };
+  const start = Math.min(column.rangeStart ?? settings.rangeStart ?? 0, last);
+  return { start, end: Math.min(Math.max(column.rangeEnd ?? settings.rangeEnd ?? last, start), last) };
+}
+
+/** Set one lane's clip range; full range clears back to Chain-wide. */
+export function updatePatternColumnRange(settings: PatternSettings, columnIndex: number,
+  rangeStart: number, rangeEnd: number): PatternSettings {
+  const column = settings.columns[columnIndex];
+  if (!column) return settings;
+  const lo = Math.min(column.cells.length - 1, Math.max(0, Math.round(Math.min(rangeStart, rangeEnd))));
+  const hi = Math.min(column.cells.length - 1, Math.max(lo, Math.round(Math.max(rangeStart, rangeEnd))));
+  const full = lo === 0 && hi >= column.cells.length - 1;
+  return { ...settings, columns: settings.columns.map((entry, index) => index === columnIndex
+    ? { ...entry, rangeStart: full ? undefined : lo, rangeEnd: full ? undefined : hi } : entry) };
+}
+
+/** Explicit independent copy of a lane (clip-launch duplicate). */
+export function duplicatePatternColumn(settings: PatternSettings, columnIndex: number): PatternSettings {
+  const column = settings.columns[columnIndex];
+  if (!column || settings.columns.length >= softMaxPatternColumns || !canAdd(settings)) return settings;
+  const copy = { ...column, cells: column.cells.map((cell) => ({ ...cell })) };
+  return { ...settings, columns: [...settings.columns.slice(0, columnIndex + 1), copy,
+    ...settings.columns.slice(columnIndex + 1)] };
+}
+
+/** Reconnect a missing-target step to another card. */
+export function updatePatternCellCard(settings: PatternSettings, columnIndex: number,
+  cellIndex: number, cardId: string): PatternSettings {
+  if (!cardId || !settings.columns[columnIndex]?.cells[cellIndex]) return settings;
+  return { ...settings, columns: settings.columns.map((column, index) => index === columnIndex
+    ? { ...column, cells: column.cells.map((cell, at) => at === cellIndex ? { ...cell, cardId } : cell) }
+    : column) };
+}
+
+/** True when per-lane clip ranges need format 104. */
+export function patternUsesClipLaunch(settings: PatternSettings): boolean {
+  return (settings.columns ?? []).some((column) =>
+    column.rangeStart !== undefined || column.rangeEnd !== undefined);
 }
 
 export function expandPatternColumn(column: PatternColumn, merge = true, reverse = false,
@@ -553,7 +603,7 @@ export function togglePatternColumnStopped(
 export function patternStructure(settings: PatternSettings): unknown {
   return { rangeStart: settings.rangeStart, rangeEnd: settings.rangeEnd,
     columns: settings.columns.map((column) => ({
-      lengthBeats: column.lengthBeats,
+      lengthBeats: column.lengthBeats, rangeStart: column.rangeStart, rangeEnd: column.rangeEnd,
       cells: column.cells.map((cell) => ({ cardId: cell.cardId, beats: cell.beats, repeats: cell.repeats,
         regionStart: cell.regionStart, regionEnd: cell.regionEnd })),
     })) };

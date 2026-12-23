@@ -1,5 +1,5 @@
 import * as Tone from "tone";
-import { combDampingPole, defaultComb, defaultFormant, formantFrequencies, formantWeights, type CombSettings, type FormantSettings } from "./creativeFilterSettings";
+import { combDampingPole, defaultComb, defaultDraw, defaultFormant, drawBandFrequencies, drawBandGains, formantFrequencies, formantWeights, type CombSettings, type DrawSettings, type FormantSettings } from "./creativeFilterSettings";
 import type { FilterSettings } from "./routing";
 
 const workletUrl = new URL("./comb.worklet.js?no-inline", import.meta.url);
@@ -21,6 +21,16 @@ export function createCreativeFilter(context: BaseAudioContext, initial: FilterS
   let settings = initial, disposed = false, ready = false;
   let processor: AudioWorkletNode | undefined;
   let inputConnected = false;
+  const drawBands = kind === "draw" ? drawBandFrequencies.map((frequency) => {
+    const filter = context.createBiquadFilter();
+    filter.type = "peaking"; filter.frequency.value = frequency; filter.Q.value = 1.1;
+    return filter;
+  }) : [];
+  if (drawBands.length) {
+    let head: AudioNode = input;
+    for (const filter of drawBands) { head.connect(filter); head = filter; }
+    head.connect(wet);
+  }
   const bands = kind === "formant" ? formantWeights.map(weight => {
     const filter = context.createBiquadFilter(), level = context.createGain();
     filter.type = "bandpass"; level.gain.value = weight;
@@ -52,9 +62,14 @@ export function createCreativeFilter(context: BaseAudioContext, initial: FilterS
     });
     mix(s.mix, immediate);
   }
+  function drawUpdate(s: DrawSettings, immediate: boolean, morph = s.morph) {
+    drawBandGains(s, morph).forEach((gain, i) => apply(drawBands[i].gain, gain, immediate));
+    mix(s.mix, immediate);
+  }
   function update(next: FilterSettings, immediate = false) {
     settings = next;
     if (kind === "comb") combUpdate(next.comb ?? defaultComb, immediate);
+    else if (kind === "draw") drawUpdate(next.draw ?? defaultDraw, immediate);
     else formantUpdate(next.formant ?? defaultFormant, immediate);
   }
   function disconnectProcessor() {
@@ -92,8 +107,13 @@ export function createCreativeFilter(context: BaseAudioContext, initial: FilterS
         return { outputs: [{ param, factor: id === "combFrequency" ? 1 : id === "combFeedback" ? 0.01 : 0.0095 }] };
       }
       if (id === "mix") return { outputs: [{ param: dry.gain, factor: -0.01 }, { param: wet.gain, factor: 0.01 }] };
+      if (kind === "draw") return undefined;
       if (id === "formantFocus") return { outputs: bands.map(({ filter }) => ({ param: filter.Q, factor: 1 })) };
       return undefined;
+    },
+    applyDrawMorph(morph: number) {
+      if (kind !== "draw") return;
+      drawUpdate(settings.draw ?? defaultDraw, false, morph);
     },
     applyFormant(vowel: number, shift: number) {
       if (kind !== "formant") return;
@@ -103,5 +123,6 @@ export function createCreativeFilter(context: BaseAudioContext, initial: FilterS
     dispose() {
     disposed = true; disconnectProcessor(); input.disconnect(); dry.disconnect(); wet.disconnect(); output.disconnect();
     for (const { filter, level } of bands) { filter.disconnect(); level.disconnect(); }
+    for (const filter of drawBands) filter.disconnect();
   } };
 }

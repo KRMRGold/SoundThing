@@ -25,3 +25,42 @@ export function formantFrequencies(s: FormantSettings) {
   return vowels[lo].map((freq, i) => freq * (vowels[hi][i] / freq) ** t * 2 ** (s.shift / 12));
 }
 export function combDampingPole(damping: number) { return 0.95 * damping / 100; }
+
+/** Freeform draw filter: two drawn response curves (dB per band,
+ * log-spaced 40 Hz-16 kHz) and a Morph between them. */
+export const drawBandCount = 12;
+export const drawBandFrequencies = Array.from({ length: drawBandCount },
+  (_, i) => Math.round(40 * (16000 / 40) ** (i / (drawBandCount - 1))));
+export type DrawSettings = { a: number[]; b: number[]; morph: number; mix: number; edit?: "a" | "b" };
+const flatCurve = () => Array.from({ length: drawBandCount }, () => 0);
+export const defaultDraw: DrawSettings = {
+  a: [6, 4, 2, 0, -2, -4, -6, -8, -10, -12, -14, -16],
+  b: [-16, -14, -12, -10, -8, -6, -4, -2, 0, 2, 4, 6],
+  morph: 0, mix: 100,
+};
+export function validDraw(value: unknown): value is DrawSettings {
+  if (!value || typeof value !== "object") return false;
+  const s = value as Partial<DrawSettings>;
+  const curve = (v: unknown) => Array.isArray(v) && v.length === drawBandCount
+    && v.every((n) => typeof n === "number" && Number.isFinite(n) && n >= -24 && n <= 18);
+  return curve(s.a) && curve(s.b) && range(s.morph, 0, 100) && range(s.mix, 0, 100)
+    && (s.edit === undefined || s.edit === "a" || s.edit === "b");
+}
+export function normalizeDraw(value: Partial<DrawSettings> | undefined): DrawSettings {
+  const clampCurve = (v: number[] | undefined, fallback: number[]) =>
+    Array.from({ length: drawBandCount }, (_, i) => {
+      const n = v?.[i];
+      return typeof n === "number" && Number.isFinite(n)
+        ? Math.min(18, Math.max(-24, Math.round(n * 2) / 2)) : fallback[i];
+    });
+  return { a: clampCurve(value?.a, defaultDraw.a), b: clampCurve(value?.b, defaultDraw.b),
+    morph: Math.min(100, Math.max(0, value?.morph ?? 0)),
+    mix: Math.min(100, Math.max(0, value?.mix ?? 100)),
+    ...(value?.edit === "b" && { edit: "b" as const }) };
+}
+/** Interpolated band gains (dB) at a morph position 0-100. */
+export function drawBandGains(s: DrawSettings, morph = s.morph): number[] {
+  const t = Math.min(100, Math.max(0, morph)) / 100;
+  return s.a.map((gain, i) => gain + ((s.b[i] ?? 0) - gain) * t);
+}
+export { flatCurve as flatDrawCurve };

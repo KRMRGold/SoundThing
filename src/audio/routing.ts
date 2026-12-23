@@ -1,4 +1,4 @@
-import { validComb, validFormant, type CombSettings, type FormantSettings } from "./creativeFilterSettings";
+import { validComb, validDraw, validFormant, type CombSettings, type DrawSettings, type FormantSettings } from "./creativeFilterSettings";
 import { minBpm } from "./tempo";
 import { isCardColor, validBookmarks, type CardPresentation } from "./cardPresentation";
 import { isReverbSettings, type ReverbSettings } from "./reverb";
@@ -25,8 +25,8 @@ import { acceptsModulation, expandedParameters, isStoredModulator, modulationRou
 
 export const legacyFilterTypes = ["lowpass", "highpass", "bandpass"] as const;
 export const standardFilterTypes = [...legacyFilterTypes, "notch", "allpass", "lowshelf", "highshelf", "peaking"] as const;
-export const filterTypes = [...standardFilterTypes, "comb", "formant"] as const;
-export function isCreativeFilter(type: typeof filterTypes[number]) { return type === "comb" || type === "formant"; }
+export const filterTypes = [...standardFilterTypes, "comb", "formant", "draw"] as const;
+export function isCreativeFilter(type: typeof filterTypes[number]) { return type === "comb" || type === "formant" || type === "draw"; }
 export const maxFilterGain = 18;
 export function filterUsesGain(type: typeof filterTypes[number]) { return type === "lowshelf" || type === "highshelf" || type === "peaking"; }
 export function filterUsesResonance(type: typeof filterTypes[number]) { return !isCreativeFilter(type) && type !== "lowshelf" && type !== "highshelf"; }
@@ -42,6 +42,7 @@ export type FilterSettings = {
   outputGainDb?: number;
   comb?: CombSettings;
   formant?: FormantSettings;
+  draw?: DrawSettings;
   bypass: boolean;
 };
 
@@ -335,13 +336,13 @@ function hasSignalCycle(outputs: SignalOutputs) {
 
 function isFilterSettings(value: unknown): value is FilterSettings {
   if (!value || typeof value !== "object") return false;
-  const { type, cutoff, resonance, bypass, gainDb, outputGainDb, comb, formant } = value as Partial<FilterSettings>;
+  const { type, cutoff, resonance, bypass, gainDb, outputGainDb, comb, formant, draw } = value as Partial<FilterSettings>;
   return type !== undefined && filterTypes.includes(type)
     && typeof cutoff === "number" && cutoff >= minCutoff && cutoff <= maxCutoff
     && typeof resonance === "number" && resonance >= 0.1 && resonance <= maxResonance
     && (gainDb === undefined || (typeof gainDb === "number" && Number.isFinite(gainDb) && Math.abs(gainDb) <= maxFilterGain))
     && validEffectGainDb(outputGainDb)
-    && (comb === undefined || validComb(comb)) && (formant === undefined || validFormant(formant))
+    && (comb === undefined || validComb(comb)) && (formant === undefined || validFormant(formant)) && (draw === undefined || validDraw(draw))
     && typeof bypass === "boolean";
 }
 

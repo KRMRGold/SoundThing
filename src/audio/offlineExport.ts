@@ -9,6 +9,7 @@
 // rendering something different.
 import type { EffectSettings } from "./routing";
 import { delaySeconds } from "./routing";
+import { defaultDraw, drawBandFrequencies, drawBandGains } from "./creativeFilterSettings";
 
 export type OfflineCard = {
   id: string;
@@ -30,7 +31,7 @@ export type OfflineCard = {
 };
 
 const supportedEffects = new Set(["delay", "reverb", "eq", "distortion", "compressor", "limiter", "bus",
-  "lowpass", "highpass", "bandpass", "notch", "allpass", "lowshelf", "highshelf", "peaking"]);
+  "lowpass", "highpass", "bandpass", "notch", "allpass", "lowshelf", "highshelf", "peaking", "draw"]);
 
 /** Why fast render cannot represent this set of cards, or undefined. */
 export function offlineUnsupported(cards: readonly OfflineCard[]): string | undefined {
@@ -155,6 +156,18 @@ function effectChain(context: OfflineAudioContext, settings: EffectSettings, bpm
       const pan = context.createStereoPanner();
       pan.pan.value = settings.pan / 100;
       input.connect(level).connect(pan).connect(output);
+      break;
+    }
+    case "draw": {
+      const draw = settings.draw ?? defaultDraw;
+      let head: AudioNode = input;
+      drawBandGains(draw).forEach((gain, index) => {
+        const filter = context.createBiquadFilter();
+        filter.type = "peaking"; filter.frequency.value = drawBandFrequencies[index];
+        filter.Q.value = 1.1; filter.gain.value = gain;
+        head.connect(filter); head = filter;
+      });
+      wetDry(head, draw.mix);
       break;
     }
     default: {

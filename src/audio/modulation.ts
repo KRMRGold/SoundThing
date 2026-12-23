@@ -66,6 +66,7 @@ export const parameterRegistry = {
   vowel: { label: "Vowel morph", min: 0, max: 4, scale: "linear", unit: "", targets: ["filter"] },
   formantShift: { label: "Formant shift", min: -12, max: 12, scale: "linear", unit: "st", targets: ["filter"] },
   formantFocus: { label: "Formant focus", min: 2, max: 20, scale: "linear", unit: "Q", targets: ["filter"] },
+  drawMorph: { label: "Draw morph", min: 0, max: 100, scale: "linear", unit: "%", targets: ["filter"] },
   feedback: { label: "Feedback", min: 0, max: 85, scale: "linear", unit: "%", targets: ["delay", "multitap", "spectral", "freqShift", "granularDelay"] },
   delayTime: { label: "Delay time", min: 0.01, max: 2, scale: "log", unit: "s", targets: ["delay"] },
   mix: { label: "Mix", min: 0, max: 100, scale: "linear", unit: "%", targets: ["delay", "reverb", "filter", "distortion", "resonator", "tape", "recorder", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "vocoder", "spectral", "wavefolder", "repeater", "freqShift", "granularDelay", "crossSynth", "physical"] },
@@ -160,7 +161,7 @@ export const parameterRegistry = {
 export const expandedParameters = new Set<ParameterId>([
   "sampleStart", "sampleEnd", "attack", "decay", "sustain", "envRelease", "gateLength", "playheadStart", "cardBpm", "beatOffset",
   ...([2, 3, 4, 5] as const).flatMap((h) => ["Start", "End", "Phase", "Speed", "Pan", "Pitch", "SpeedEnd"].map((n) => `head${h}${n}` as ParameterId)),
-  "filterGain", "combFrequency", "combFeedback", "combDamping", "vowel", "formantShift", "formantFocus",
+  "filterGain", "combFrequency", "combFeedback", "combDamping", "vowel", "formantShift", "formantFocus", "drawMorph",
   "delayTime", "dry", "drive", "tone", "threshold", "ratio", "dynamicsAttack", "dynamicsRelease",
   "makeup", "ceiling", "outputGain", "lfoRate", "lfoDepth",
   "eqBand1Frequency", "eqBand1Gain", "eqBand2Frequency", "eqBand2Gain",
