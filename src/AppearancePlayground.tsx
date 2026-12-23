@@ -378,7 +378,6 @@ function Playground() {
     <header className="topbar playground-topbar">
       <div className="toolbar">
         <div className="toolbar-group toolbar-project" role="group" aria-label="Project">
-          <span className="toolbar-group-label" aria-hidden="true">Project</span>
           <button type="button" className="toolbar-button" title="New project" onClick={()=>showToast("New project (preview)")}>New</button>
           <button type="button" className="toolbar-button" onClick={()=>showToast("Saved (preview)")}>Save</button>
           <button type="button" className="toolbar-button" onClick={()=>showToast("Open project (preview)")}>Open</button>
@@ -390,7 +389,6 @@ function Playground() {
           </div>
         </div>
         <div className="toolbar-group toolbar-add" role="group" aria-label="Add">
-          <span className="toolbar-group-label" aria-hidden="true">Add</span>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-blank")}>Sound</button>
           <select className="toolbar-button" aria-label="Add effects or modulation" value=""
             onChange={event=>{const type=event.currentTarget.value;
@@ -405,7 +403,6 @@ function Playground() {
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-automation")}>Automation</button>
         </div>
         <div className="toolbar-group toolbar-view" role="group" aria-label="View">
-          <span className="toolbar-group-label" aria-hidden="true">View</span>
           <button type="button" className="toolbar-button" onClick={arrange}>Arrange</button>
           <button type="button" className="toolbar-button" title="Select all cards (Ctrl or Command + A)"
             disabled={!nodes.length || nodes.every(n=>n.selected)}
@@ -644,7 +641,6 @@ function Playground() {
         <div id="scene-strip-host" />
         <footer className="statusbar playground-statusbar">
           <div className="transport-group" role="group" aria-label="Transport">
-            <span className="toolbar-group-label" aria-hidden="true">Transport</span>
             <button type="button" className="toolbar-button transport-play" aria-label="Play all" aria-pressed={transportPlaying}
               onClick={()=>{setTransportPlaying(true);showToast("Playing all (preview)");}}>▶ Play</button>
             <button type="button" className="toolbar-button" aria-label="Stop all"

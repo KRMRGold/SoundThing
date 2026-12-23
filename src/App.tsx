@@ -7829,7 +7829,6 @@ function Canvas() {
       <header className="topbar">
         <div className="toolbar">
           <div className="toolbar-group toolbar-project" role="group" aria-label="Project">
-            <span className="toolbar-group-label" aria-hidden="true">Project</span>
             <button type="button" className="toolbar-button" title="New project"
               disabled={busy !== null || capturing} onClick={() => void newProject()}>New</button>
             <button type="button" className="toolbar-button" title="Save (Ctrl or Command + S)"
@@ -7846,7 +7845,6 @@ function Canvas() {
             </div>
           </div>
           <div className="toolbar-group toolbar-add" role="group" aria-label="Add">
-            <span className="toolbar-group-label" aria-hidden="true">Add</span>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={newCard}>Sound</button>
             <select className="toolbar-button" aria-label="Add effects or modulation" value="" disabled={busy !== null}
               onChange={(event) => {
@@ -7890,7 +7888,6 @@ function Canvas() {
               disabled={busy !== null || !visibleNodes.some((node) => node.selected)} onClick={createDevice}>Create Device</button>
           </div>
           <div className="toolbar-group toolbar-view" role="group" aria-label="View">
-            <span className="toolbar-group-label" aria-hidden="true">View</span>
             <button type="button" className="toolbar-button" title="Arrange: sounds by color group left, modulators right, effects below"
               disabled={busy !== null || !visibleNodes.length} onClick={arrangeCards}>Arrange</button>
             <button type="button" className="toolbar-button" title="Select all cards (Ctrl or Command + A)"
@@ -8453,7 +8450,7 @@ function Canvas() {
           <div className="empty-state">
             <div className="empty-icon">↳</div>
             <h1>{openDevice ? `Inside ${openDevice.data.sourceName}.` : "Make a sound thing."}</h1>
-            <p>{openDevice ? "Add or drop cards here — they land inside this device." : "Drop audio here, or use Add above / browse a sample folder."}</p>
+            <p>{openDevice ? "Add or drop cards here — they land inside this device." : "Drop audio here, or add a card above / browse a sample folder."}</p>
             <button className="toolbar-button primary" disabled={busy !== null} onClick={() => setFilesOpen(true)}>Browse files</button>
           </div>
         )}
@@ -8833,7 +8830,6 @@ function Canvas() {
       <div id="scene-strip-host" />
       <footer className="statusbar">
         <div className="transport-group" role="group" aria-label="Transport">
-          <span className="toolbar-group-label" aria-hidden="true">Transport</span>
           <button type="button" className="toolbar-button transport-play" aria-label="Play all" title="Play all loops, Chains, Sequencers and rack grooves"
             disabled={busy !== null} onClick={transportPlay}>▶ Play</button>
           <button type="button" className="toolbar-button" aria-label="Stop all" title="Stop loops, Chains, Sequencers and grooves (effect tails keep ringing; Panic silences everything)"
