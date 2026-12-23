@@ -110,7 +110,7 @@ import { defaultReverb, type ReverbImpulse } from "./audio/reverb";
 import { appendCard, canvasDotOffset, canvasDotSize, canvasGridPitch, constrainCardMoves, defaultCardWidth, rackCardWidth, wideCardWidth, separateMeasuredCards, snapCardsToGrid, snapCardsToPoles, snapToGrid, snapToPoles, canvasPolePitch } from "./cardLayout";
 import { EditHistory, type HistoryDirection } from "./editHistory";
 import { defaultInstrument, normalizeInstrumentSettings, type InstrumentSettings } from "./audio/instrumentSettings";
-import { normalizeDrumRack, padsPerPage, padVoiceSettings, rackPadCount, rackPadSequence, rackSlice, sameRackVoiceSettings, sliceRack, type DrumRackSettings } from "./audio/drumRack";
+import { normalizeDrumRack, padsPerPage, padStepAction, padTriggerMode, padVoiceSettings, rackPadCount, rackPadSequence, rackSlice, sameRackVoiceSettings, sliceRack, type DrumRackSettings, type PadTriggerMode } from "./audio/drumRack";
 import { createSilence, encodeWave, generateWave, joinWithSilence, maxParts, rebaseAudioParts, renderAudioRange, renderParts,
   renderNormalizedAudio, renderSequence, renderDrawnAudio, renderSilencedAudio, rangeAfterGap, splitSequenceForSilence, trimSilenceRange,
   type AudioEdit, type AudioRegion, type WaveShape } from "./audio/sampleEditing";
@@ -2940,6 +2940,8 @@ function Canvas() {
       && (data.sourceId || data.pattern || data.sequencer || data.effect || data.device) && !data.modulator
       ? [{ id, name: data.sourceName, kind: data.device ? "Device" : data.effect ? "Effect" : data.pattern ? "Chain" : data.sequencer ? "Sequencer" : data.rack ? "Drum rack" : "Sound",
         pattern: data.pattern, sequencer: data.sequencer, color: data.color,
+        padModes: data.rack ? Array.from({ length: rackPadCount(data.rack) }, (_, pad) =>
+          padTriggerMode(data.rack!, data.rack!.samples?.[pad] ?? rackSlice(data.rack!, pad, data.sampleEnd))) : undefined,
         effect: data.effect, parameters: data.effect ? availableTargetParameters(data) : undefined,
         cycle: data.device ? 4 : data.pattern ? Math.max(0, ...data.pattern.columns.map(c => c.lengthBeats)) * masterBpm / patternBpm(data.pattern, masterBpm)
           : data.sequencer ? data.sequencer.length / 4 : data.rack?.sequence ? data.rack.sequence.length / 4
@@ -3414,7 +3416,9 @@ function Canvas() {
   // drift-corrected timer chains like Pattern columns. Step voices
   // release at the next step (step gate); live playing is untouched.
   type StepRun = { timer?: number; step: number; nextAt: number; releases: (() => void)[]; owner?: string;
-    effectToggles?: Map<number, boolean>; timers?: number[]; held?: (() => void)[] };
+    effectToggles?: Map<number, boolean>; timers?: number[]; held?: (() => void)[];
+    /** Gate/Loop pads held across consecutive on-steps, by row/pad key. */
+    heldPads?: Map<string, { release: () => void; mode: PadTriggerMode }> };
   const rackRuns = useRef(new Map<string, StepRun>());
   const sequencerRuns = useRef(new Map<string, StepRun>());
 
@@ -3436,6 +3440,7 @@ function Canvas() {
     window.clearTimeout(run.timer);
     for (const timer of run.timers ?? []) window.clearTimeout(timer);
     for (const release of run.releases) { try { release(); } catch { /* voice gone */ } }
+    for (const held of run.heldPads?.values() ?? []) { try { held.release(); } catch { /* voice gone */ } }
     setSequenceState(id, false, undefined);
   }, [setSequenceState]);
 
@@ -3461,10 +3466,28 @@ function Canvas() {
       for (const release of run.releases) { try { release(); } catch { /* voice gone */ } }
       run.releases = [];
       const step = run.step % sequence.length;
-      for (const pad of sequence.steps[step] ?? []) {
+      // Follow each pad's trigger mode: Trigger fires every on-step;
+      // Gate/Loop hold across consecutive on-steps and release on the
+      // first off-step (or if the mode changed under the hold).
+      const rack = current.data.rack!;
+      const onPads = new Set(sequence.steps[step] ?? []);
+      run.heldPads ??= new Map();
+      for (const [key, held] of [...run.heldPads]) {
+        const pad = Number(key);
+        const mode = padTriggerMode(rack, rack.samples?.[pad] ?? rackSlice(rack, pad, current.data.sampleEnd));
+        if (padStepAction(mode, true, onPads.has(pad)) !== "hold" || mode !== held.mode) {
+          try { held.release(); } catch { /* voice gone */ }
+          run.heldPads.delete(key);
+        }
+      }
+      for (const pad of onPads) {
+        if (run.heldPads.has(String(pad))) continue; // tied step: keep holding
         try {
-          const release = triggerDrumPad({ ...current.data, id, rack: current.data.rack! }, pad, 1);
-          if (release) run.releases.push(release);
+          const release = triggerDrumPad({ ...current.data, id, rack }, pad, 1);
+          if (release) {
+            const mode = padTriggerMode(rack, rack.samples?.[pad] ?? rackSlice(rack, pad, current.data.sampleEnd));
+            run.heldPads.set(String(pad), { release, mode });
+          }
         } catch { /* pad bank disposed */ }
       }
       setSequenceState(id, true, step);
@@ -3486,6 +3509,7 @@ function Canvas() {
       window.clearTimeout(run.timer);
       for (const timer of run.timers ?? []) window.clearTimeout(timer);
       for (const release of [...run.releases, ...(run.held ?? [])]) { try { release(); } catch { /* voice gone */ } }
+      for (const held of run.heldPads?.values() ?? []) { try { held.release(); } catch { /* voice gone */ } }
     }
     for (const [rackId, rackRun] of [...rackRuns.current]) {
       if (rackRun.owner === id) stopRackSequence(rackId);
@@ -3585,6 +3609,24 @@ function Canvas() {
       for (const release of run.releases) { try { release(); } catch { /* voice gone */ } }
       run.releases = [];
       const step = run.step % settings.length;
+      // Gate/Loop pad rows hold across consecutive on-steps: release a
+      // held pad when its row's step turns off, mutes, or goes away.
+      if (run.heldPads?.size) {
+        for (const [key, held] of [...run.heldPads]) {
+          const row = settings.rows[Number(key.split(":")[0])];
+          const target = row ? nodesRef.current.find((entry) => entry.id === row.cardId) : undefined;
+          const mode = row?.pad !== undefined && target?.data.rack
+            ? padTriggerMode(target.data.rack,
+              target.data.rack.samples?.[row.pad] ?? rackSlice(target.data.rack, row.pad, target.data.sampleEnd))
+            : undefined;
+          const on = Boolean(row && !row.muted && !row.roll?.length && row.steps[step]
+            && !row.durations?.[step]);
+          if (!mode || mode !== held.mode || padStepAction(mode, true, on) !== "hold") {
+            try { held.release(); } catch { /* voice gone */ }
+            run.heldPads.delete(key);
+          }
+        }
+      }
       const gridAt = run.nextAt;
       const bpm = masterBpmRef.current;
       const grooveOffset = (settings.groove?.offsets[step] ?? 0) * (settings.groove?.amount ?? 0);
@@ -3628,10 +3670,29 @@ function Canvas() {
               return;
             }
             if (!row.steps[step]) return;
+            const duration = row.durations?.[step];
+            // Pad rows follow the pad's trigger mode: Gate/Loop tie
+            // across consecutive on-steps instead of retriggering
+            // (a captured duration keeps its own explicit length).
+            const padTarget = row.pad !== undefined && !duration
+              ? nodesRef.current.find((entry) => entry.id === row.cardId) : undefined;
+            if (padTarget?.data.rack && row.pad !== undefined) {
+              const mode = padTriggerMode(padTarget.data.rack,
+                padTarget.data.rack.samples?.[row.pad]
+                ?? rackSlice(padTarget.data.rack, row.pad, padTarget.data.sampleEnd));
+              if (mode !== "trigger") {
+                const key = `${rowIndex}:${row.cardId}:${row.pad}`;
+                run.heldPads ??= new Map();
+                if (run.heldPads.has(key)) return; // tied step: keep holding
+                const release = triggerSequencerTarget(id, row.cardId, row,
+                  row.velocities?.[step] ?? 1);
+                if (release) run.heldPads.set(key, { release, mode });
+                return;
+              }
+            }
             const release = triggerSequencerTarget(id, row.cardId, row,
               row.velocities?.[step] ?? 1);
             if (!release) return;
-            const duration = row.durations?.[step];
             if (duration) {
               run.held ??= [];
               run.held.push(release);

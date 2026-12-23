@@ -19,6 +19,8 @@ import CardKnob from "./CardKnob";
 export type PatternSource = ChainNode & { cycle?: number; name: string; kind: string; color?: CardColor;
   /** Effect cards: Sequencer rows only (Chains never trigger effects). */
   effect?: import("../audio/routing").EffectSettings;
+  /** Drum racks: each pad's trigger mode, for tied-step display. */
+  padModes?: readonly string[];
   parameters?: readonly import("../audio/modulation").ParameterId[] };
 
 /** Potential sources shared by Chains and Sequencers. */

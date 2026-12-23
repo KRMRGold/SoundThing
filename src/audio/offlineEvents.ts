@@ -7,7 +7,7 @@
 import type { SoundThingNode } from "../cardTypes";
 import { grooveStepDelayMs, stepSeconds, timingStepDelayMs } from "./sequencer";
 import { chainRange, patternBpm, seededChanceRoll } from "./patternCard";
-import { rackSlice } from "./drumRack";
+import { padTriggerMode, rackSlice, type PadTriggerMode } from "./drumRack";
 import { cardTempoRate } from "./loopTiming";
 import { lfoSeed, lfoWave, parameterRegistry, type ParameterId } from "./modulation";
 import type { OfflineAutomation, OfflineEvent } from "./offlineExport";
@@ -35,6 +35,27 @@ function soundEvent(node: SoundThingNode, bufferFor: BufferFor, bpm: number,
     levelDb: data.volumeDb, pan: data.pan ?? 0,
     reverse: data.reversePlayback, ...extra,
   };
+}
+
+/** Runs of consecutive on-steps over the export timeline (the pattern
+ * repeats, so a run can cross the cycle boundary). Gate/Loop pads are
+ * held for a whole run; Trigger pads fire per step instead. */
+function stepRuns(on: readonly boolean[], seconds: number, step: number):
+  { atStep: number; steps: number }[] {
+  const total = Math.max(0, Math.ceil(seconds / step));
+  const runs: { atStep: number; steps: number }[] = [];
+  for (let at = 0; at < total; at++) {
+    if (!on[at % on.length] || (at > 0 && on[(at - 1) % on.length])) continue;
+    let steps = 1;
+    while (at + steps < total && on[(at + steps) % on.length]) steps++;
+    runs.push({ atStep: at, steps });
+  }
+  return runs;
+}
+
+function padMode(node: SoundThingNode, padIndex: number): PadTriggerMode {
+  const rack = node.data.rack!;
+  return padTriggerMode(rack, rack.samples?.[padIndex] ?? rackSlice(rack, padIndex, node.data.duration));
 }
 
 export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: number,
@@ -75,6 +96,23 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
             }
             continue;
           }
+          if (target.data.rack && row.pad !== undefined && !row.durations?.some(Boolean)
+            && padMode(target, row.pad) !== "trigger") {
+            // Gate/Loop pad: one held event per run of on-steps,
+            // looping the slice in Loop mode, like the live sequencer.
+            // Runs already span cycles, so plan them once.
+            if (cycleStart > 0) continue;
+            for (const run of stepRuns(row.steps, seconds, step)) {
+              const index = run.atStep % seq.length;
+              const delay = (grooveStepDelayMs(seq.groove, index, bpm)
+                + timingStepDelayMs(seq.timing, index, row.offsets?.[index] ?? 0, bpm)) / 1000;
+              const time = run.atStep * step + delay;
+              if (time >= seconds) continue;
+              pushRackPad(target, row.pad, time, row.velocities?.[index] ?? 1,
+                run.steps * step, bufferFor, events, blockers, node.id);
+            }
+            continue;
+          }
           row.steps.forEach((on, index) => {
             if (!on) return;
             const delay = (grooveStepDelayMs(seq.groove, index, bpm)
@@ -104,15 +142,30 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
     if (data.rack?.sequence && (anyPlaying ? data.sequencePlaying : true)
       && !nodes.some((other) => other.data.sequencer?.rows.some((row) => row.cardId === node.id))) {
       const seq = data.rack.sequence;
-      for (let cycleStart = 0; cycleStart < seconds; cycleStart += seq.length * step) {
-        seq.steps.forEach((pads, index) => {
-          const delay = (grooveStepDelayMs(seq.groove, index, bpm)
-            + timingStepDelayMs(seq.timing, index, 0, bpm)) / 1000;
-          for (const pad of pads) {
-            pushRackPad(node, pad, cycleStart + index * step + delay, 1, undefined,
+      const groovePads = [...new Set(seq.steps.flat())];
+      for (const pad of groovePads) {
+        const on = seq.steps.map((pads) => pads.includes(pad));
+        if (padMode(node, pad) !== "trigger") {
+          for (const run of stepRuns(on, seconds, step)) {
+            const index = run.atStep % seq.length;
+            const delay = (grooveStepDelayMs(seq.groove, index, bpm)
+              + timingStepDelayMs(seq.timing, index, 0, bpm)) / 1000;
+            const time = run.atStep * step + delay;
+            if (time >= seconds) continue;
+            pushRackPad(node, pad, time, 1, run.steps * step,
               bufferFor, events, blockers);
           }
-        });
+          continue;
+        }
+        for (let cycleStart = 0; cycleStart < seconds; cycleStart += seq.length * step) {
+          seq.steps.forEach((pads, index) => {
+            if (!pads.includes(pad)) return;
+            const delay = (grooveStepDelayMs(seq.groove, index, bpm)
+              + timingStepDelayMs(seq.timing, index, 0, bpm)) / 1000;
+            pushRackPad(node, pad, cycleStart + index * step + delay, 1, undefined,
+              bufferFor, events, blockers);
+          });
+        }
       }
     }
     // --- Chain card ---
@@ -193,6 +246,7 @@ function pushRackPad(node: SoundThingNode, padIndex: number, time: number,
   if (!buffer) { blockers.push("rack pads without decoded audio"); return; }
   events.push({
     cardId: node.id, sourceId: sourceId ?? node.id, buffer, start: slice.start, end: slice.end, time, duration,
+    loop: duration !== undefined && padMode(node, padIndex) === "loop",
     rate: 2 ** ((slice.tune ?? 0) / 12),
     levelDb: data.volumeDb + slice.volumeDb
       + 20 * Math.log10(Math.max(0.05, velocity)),

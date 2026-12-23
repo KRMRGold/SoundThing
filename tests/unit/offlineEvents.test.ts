@@ -43,6 +43,32 @@ describe("offline event planning", () => {
     expect(plan.events[0].rate).toBeCloseTo(2, 5);
   });
 
+  it("holds Gate/Loop pads across tied steps, fires Trigger pads per step", () => {
+    const rackWith = (gate: boolean | "loop" | undefined, sequence?: unknown) => node("rack", {
+      sourceId: "a",
+      rack: { mode: "region", sensitivity: 60, bpm: 120, beatDivision: 1, regions: 1,
+        pads: [{ start: 0, volumeDb: 0, choke: 0, ...(gate !== undefined && { gate }) }],
+        ...(sequence && { sequence }) },
+    });
+    const steps = [true, true, true, false, false, false, false, false,
+      false, false, false, false, false, false, false, false];
+    const seqFor = () => node("seq", { sequencer: { length: 16, rows: [
+      { cardId: "rack", pad: 0, steps }] } });
+    // Gate pad row: one held event for the 3-step run (3 x 0.125s).
+    const gate = planOfflineEvents([rackWith(true), seqFor()], 2, 120, bufferFor, false);
+    expect(gate.events).toHaveLength(1);
+    expect(gate.events[0]).toMatchObject({ time: 0, duration: 0.375, loop: false });
+    // Trigger pad row: a fire per on-step, ringing through.
+    const trigger = planOfflineEvents([rackWith(undefined), seqFor()], 2, 120, bufferFor, false);
+    expect(trigger.events).toHaveLength(3);
+    expect(trigger.events.every((event) => event.duration === undefined)).toBe(true);
+    // Loop pad in its own groove: one looping held event per run.
+    const groove = { length: 16, steps: steps.map((on) => on ? [0] : []) };
+    const loop = planOfflineEvents([rackWith("loop", groove)], 2, 120, bufferFor, false);
+    expect(loop.events).toHaveLength(1);
+    expect(loop.events[0]).toMatchObject({ time: 0, duration: 0.375, loop: true });
+  });
+
   it("reports effect rows and envelope modulation as blockers", () => {
     const seq = node("seq", { sequencer: { length: 16, rows: [
       { cardId: "fx", steps: Array(16).fill(true), effect: { mode: "gate" } }] } });

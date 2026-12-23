@@ -71,6 +71,17 @@ export function padUsesGate(rack: DrumRackSettings, pad: PadVoiceSettings | unde
   return padTriggerMode(rack, pad) !== "trigger";
 }
 
+/** How a sequencer step treats a pad, following its trigger mode:
+ * Trigger fires on every on-step and rings through; Gate / Loop fire
+ * on the first of a run of on-steps, hold across the rest (the slice
+ * sustains / keeps looping), and release on the first off-step. */
+export function padStepAction(mode: PadTriggerMode, held: boolean, on: boolean):
+  "fire" | "hold" | "release" | "none" {
+  if (mode === "trigger") return on ? "fire" : "none";
+  if (on) return held ? "hold" : "fire";
+  return held ? "release" : "none";
+}
+
 export function makePad(start: number): DrumPad {
   return { start, volumeDb: 0, choke: 0 };
 }

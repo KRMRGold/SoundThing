@@ -211,9 +211,14 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
               <div className="step-grid" role="group" aria-label={`Steps for ${label}`}>
                 {row.steps.map((on, step) => {
                   const lock = effectRow?.mode === "lock" ? effectRow.locks?.[step] ?? null : null;
+                  // Gate/Loop pad rows hold across consecutive on-steps.
+                  const tied = on && row.pad !== undefined && !row.durations?.some(Boolean)
+                    && source?.padModes?.[row.pad] !== undefined
+                    && source.padModes[row.pad] !== "trigger"
+                    && row.steps[(step + row.steps.length - 1) % row.steps.length];
                   return (
                   <button key={step} type="button"
-                    className={`step-button${step % 4 === 0 ? " step-beat" : ""}${playing && currentStep === step ? " step-current" : ""}${lock !== null ? " step-lock" : ""}`}
+                    className={`step-button${step % 4 === 0 ? " step-beat" : ""}${tied ? " step-tie" : ""}${playing && currentStep === step ? " step-current" : ""}${lock !== null ? " step-lock" : ""}`}
                     style={lock !== null ? { "--lock-height": `${Math.max(12, lock)}%` } as CSSProperties : undefined}
                     aria-label={`${label} step ${step + 1}`} aria-pressed={on}
                     title={lock !== null

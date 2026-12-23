@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { detectOnsets, makePad, midiNoteForPad, normalizeDrumRack, padAudible, sameRackVoiceSettings, moveRackPad, insertRackSlice, rackSlices, padForMidiNote, padsPerPage, padUsesGate, rackPadCount, sliceRack, visibleDrumPads } from "../../src/audio/drumRack";
+import { detectOnsets, makePad, midiNoteForPad, normalizeDrumRack, padAudible, sameRackVoiceSettings, moveRackPad, insertRackSlice, rackSlices, padForMidiNote, padsPerPage, padStepAction, padUsesGate, rackPadCount, sliceRack, visibleDrumPads } from "../../src/audio/drumRack";
 
 test("detects isolated click attacks across channels to within 10 ms and ignores silence", () => {
   for (const rate of [24_000, 44_100, 48_000]) {
@@ -71,6 +71,19 @@ test("pads inherit the rack mode unless they explicitly choose Trigger or Gate",
   expect(padUsesGate({ ...rack, triggerMode: "gate" }, { gate: false })).toBe(false);
 });
 
+
+test("sequencer steps follow the pad trigger mode", () => {
+  // Trigger: fire every on-step, ring through off-steps.
+  expect([true, true, false].map((on) => padStepAction("trigger", false, on)))
+    .toEqual(["fire", "fire", "none"]);
+  // Gate/Loop: fire once, hold across tied on-steps, release on off.
+  for (const mode of ["gate", "loop"] as const) {
+    expect(padStepAction(mode, false, true)).toBe("fire");
+    expect(padStepAction(mode, true, true)).toBe("hold");
+    expect(padStepAction(mode, true, false)).toBe("release");
+    expect(padStepAction(mode, false, false)).toBe("none");
+  }
+});
 
 test("pad solo is rack-local, mute wins, and mix settings move with the sound", () => {
   const rack = sliceRack({ ...normalizeDrumRack(undefined, 0, 4), mode: "region", regions: 2 }, 0, 4);

@@ -582,11 +582,16 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
         <TimingControls timing={rack.sequence?.timing}
           onChange={(timing) => onChange({ ...rack, sequence: { ...(rack.sequence ?? emptyRackSequence()), timing } })} />
         <div className="step-grid" role="group" aria-label={`Sequence steps for pad ${index + 1}`}>
-          {(rack.sequence ?? emptyRackSequence()).steps.map((pads, step) => (
+          {(rack.sequence ?? emptyRackSequence()).steps.map((pads, step, allSteps) => {
+            // Gate/Loop pads hold across consecutive on-steps: tie the
+            // continuation steps to the step that fired the pad.
+            const tied = pads.includes(index) && padTriggerMode(rack, pad) !== "trigger"
+              && allSteps[(step + allSteps.length - 1) % allSteps.length].includes(index);
+            return (
             <button key={step} type="button"
-              className={`step-button${step % 4 === 0 ? " step-beat" : ""}${pads.length && !pads.includes(index) ? " step-other" : ""}${sequencePlaying && sequenceStep === step ? " step-current" : ""}`}
+              className={`step-button${step % 4 === 0 ? " step-beat" : ""}${pads.length && !pads.includes(index) ? " step-other" : ""}${tied ? " step-tie" : ""}${sequencePlaying && sequenceStep === step ? " step-current" : ""}`}
               aria-label={`Pad ${index + 1} step ${step + 1}`} aria-pressed={pads.includes(index)}
-              title={pads.length ? `Step ${step + 1} · pads ${pads.map((pad) => pad + 1).join(", ")}` : `Step ${step + 1}`}
+              title={pads.length ? `Step ${step + 1} · pads ${pads.map((pad) => pad + 1).join(", ")}${tied ? " · held from the previous step" : ""}` : `Step ${step + 1}`}
               onPointerDown={(event) => {
                 if (event.button !== 0) return;
                 const on = !pads.includes(index);
@@ -599,7 +604,8 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
               }}
               onPointerUp={() => { stepPaint.current = undefined; }}
               onClick={(event) => { if (event.detail === 0) onChange({ ...rack, sequence: toggleRackStep(rack.sequence, step, index) }); }} />
-          ))}
+            );
+          })}
         </div>
       </div>
     </>

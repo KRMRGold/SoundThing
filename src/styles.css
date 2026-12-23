@@ -755,6 +755,10 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .step-button[aria-pressed="true"] { background: var(--pg-accent, var(--design-accent, #c99a75)); border-color: var(--pg-accent, var(--design-accent, #e8c87e)); }
 .step-button.step-other { box-shadow: inset 0 -4px 0 var(--pg-muted, var(--design-muted, #9d9185)); }
 .step-button.step-current { outline: 2px solid var(--pg-text, var(--design-text, #eee8df)); outline-offset: -2px; }
+/* Tied step: a Gate/Loop pad held from the previous step — bridge the
+   gap so a run of on-steps reads as one held note. */
+.step-button.step-tie { border-top-left-radius: 0; border-bottom-left-radius: 0;
+  box-shadow: -4px 0 0 var(--pg-accent, var(--design-accent, #c99a75)); }
 .rack-sequence { margin-top: 8px; display: grid; gap: 5px; }
 .rack-sequence-head { display: flex; align-items: center; gap: 8px; color: var(--pg-muted, var(--design-muted, #c9b7a6)); font-size: 11px; }
 .rack-sequence-head .transport-button { min-width: 54px; padding: 4px 10px; }

@@ -196,3 +196,54 @@ test("effect row gates and parameter-locks a filter per step, stop restores it",
   await expect(filter.getByRole("button", { name: "Bypass" })).toHaveAttribute("aria-pressed", "false");
   await expect(filter.getByRole("slider", { name: "Cutoff" })).toHaveAttribute("aria-valuetext", "20 Hz");
 });
+
+test("groove steps follow the pad trigger mode: Gate ties, Trigger retriggers", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => Boolean(window.__soundthingTest))).toBe(true);
+  await readyCanvas(page);
+  // Pad 1's slice starts at 440 Hz and turns 880 Hz after 0.25s: a held
+  // pad reaches the 880 part, a pad retriggered every 16th never does.
+  await dropAudio(page, {
+    name: "tie.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [
+      { freq: 440, seconds: 0.25 }, { freq: 880, seconds: 1.75 }, { freq: 660, seconds: 2 }] })),
+  });
+  await page.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await page.getByRole("button", { name: /fit view/i }).click();
+  const rack = page.getByRole("article", { name: "Drum rack tie.wav" });
+  await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
+  await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
+  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+  await rack.getByRole("combobox", { name: "Pad trigger mode" }).selectOption("gate");
+  for (let step = 1; step <= 8; step++) {
+    await rack.getByRole("button", { name: `Pad 1 step ${step}`, exact: true }).click();
+  }
+  // Continuation steps read as tied to the step that fired the pad.
+  await expect(rack.getByRole("button", { name: "Pad 1 step 1", exact: true }))
+    .not.toHaveClass(/step-tie/);
+  await expect(rack.getByRole("button", { name: "Pad 1 step 2", exact: true }))
+    .toHaveClass(/step-tie/);
+  if (process.env.SCREENSHOT === "1") {
+    await rack.screenshot({ path: "../../your_files/soundthing-pad-sequencer-tie.png" });
+  }
+  const freq = () => page.evaluate(() => window.__soundthingTest!.dominantFrequency());
+  await rack.getByRole("button", { name: "Play rack sequence", exact: true }).click();
+  // Held across the tied steps: playback reaches the 880 Hz part...
+  await expect.poll(freq, { timeout: 5000 }).toBeGreaterThan(700);
+  // ...and releases on the off-steps.
+  await expectRms(page, false);
+  await rack.getByRole("button", { name: "Stop rack sequence", exact: true }).click();
+  await expectRms(page, false);
+
+  // Trigger mode: every on-step refires, so it never leaves 440 Hz,
+  // and the steps no longer read as tied.
+  await rack.getByRole("combobox", { name: "Pad trigger mode" }).selectOption("trigger");
+  await expect(rack.getByRole("button", { name: "Pad 1 step 2", exact: true }))
+    .not.toHaveClass(/step-tie/);
+  await rack.getByRole("button", { name: "Play rack sequence", exact: true }).click();
+  await expectRms(page, true);
+  await page.waitForTimeout(450);
+  expect(await freq()).toBeLessThan(550);
+  await rack.getByRole("button", { name: "Stop rack sequence", exact: true }).click();
+});
