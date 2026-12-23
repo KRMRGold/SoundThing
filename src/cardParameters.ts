@@ -300,7 +300,7 @@ export function applyMorphCardState(
       // rebuild only the roll-owning pads' notes.
       roll: next.rack.sequence.rollPads?.length
         ? rackRollFromSteps(rackSteps).filter((note) =>
-            next.rack!.sequence!.rollPads!.includes(note.midi - 36))
+            next.rack!.sequence!.rollPads!.includes(note.pad ?? -1))
         : undefined }) } };
   }
   return next;

@@ -463,7 +463,9 @@ export function subscribeToNoteActivity(id: string, listener: () => void) {
   };
 }
 
-export function triggerDrumPad(target: DrumTarget, index: number, velocity: number) {
+/** Trigger a pad, optionally pitched: pitch 60 (C4) is the pad
+ * as-is, other notes pitch the pad sample like a piano-roll key. */
+export function triggerDrumPad(target: DrumTarget, index: number, velocity: number, pitch = 60) {
   const { id, sourceId, sampleEnd, volumeDb, rack } = target;
   if (index < 0 || index >= rackPadCount(rack)) return;
   const sample = rack.samples?.[index];
@@ -478,7 +480,7 @@ export function triggerDrumPad(target: DrumTarget, index: number, velocity: numb
     let cancelled = false;
     let release: (() => void) | undefined;
     void ensureAudioSource(padSourceId).then(() => {
-      if (!cancelled) release = triggerDrumPad(target, index, velocity);
+      if (!cancelled) release = triggerDrumPad(target, index, velocity, pitch);
     }).catch(() => undefined);
     return () => { cancelled = true; release?.(); };
   }
@@ -503,7 +505,7 @@ export function triggerDrumPad(target: DrumTarget, index: number, velocity: numb
   }
   bank.output.gain.setTargetAtTime(padAudible(rack, index, sampleEnd) ? 10 ** ((volumeDb + pad.volumeDb) / 20) : 0,
     bank.output.context.currentTime, 0.004);
-  const voice = bank.noteOn(60, velocity);
+  const voice = bank.noteOn(Math.max(0, Math.min(127, Math.round(pitch))), velocity);
   return mode === "trigger" ? undefined : voice.release;
 }
 

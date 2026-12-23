@@ -126,7 +126,7 @@ import PatternCard, { patternSourcesContext, type PatternSource } from "./compon
 import DjSyncStrip, { SyncPhaseMeter } from "./components/DjSyncStrip";
 import SequencerCard from "./components/SequencerCard";
 import EmbeddedSequence from "./components/EmbeddedSequence";
-import { normalizeSequencerSettings, rackPadHasRoll, rackPadLength, rackPadsAtStep, sequencerRowAudible, sequencerRowLength, sequencerRowStepSounds, advanceSequencerStep, stepSeconds, timingStepDelayMs, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
+import { normalizeSequencerSettings, rackPadHasRoll, rackRollNotePad, rackRollNotePitch, rackPadLength, rackPadsAtStep, sequencerRowAudible, sequencerRowLength, sequencerRowStepSounds, advanceSequencerStep, stepSeconds, timingStepDelayMs, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
 import { extractGroove } from "./audio/groove";
 import { analyzeSound, type SoundFeatures } from "./audio/similarSounds";
 import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer";
@@ -3127,7 +3127,8 @@ function Canvas() {
     if (data.rack) {
       const rack = data.rack;
       if (stepNote?.pad !== undefined) {
-        try { return triggerDrumPad({ ...data, id: cardId, rack }, stepNote.pad, velocity); }
+        try { return triggerDrumPad({ ...data, id: cardId, rack }, stepNote.pad, velocity,
+          stepNote.note ?? 60); }
         catch { return undefined; }
       }
       const sequence = rackPadSequence(rack, data.sampleEnd, data.sourceId);
@@ -3620,16 +3621,16 @@ function Canvas() {
       // pad loops at its own length, so on-pads come from the
       // absolute step, not the longest cycle.
       const rack = current.data.rack!;
-      // Each pad's roll is its own: roll pads sound their notes at
-      // their starts for their drawn length, pads without a roll
-      // keep sounding their groove steps below — both loop at
-      // their own cycle length (pads stored as MIDI 36 + pad).
+      // Each pad's roll is its own pitch roll: roll pads sound
+      // their notes at their pitch (C4 = pad as-is) for their
+      // drawn length, pads without a roll keep sounding their
+      // groove steps below — both loop at their own cycle length.
       if (sequence.roll?.length) {
         for (const note of sequence.roll.filter((entry) =>
-          run.step % rackPadLength(sequence, Math.max(0, entry.midi - 36)) === entry.step)) {
+          run.step % rackPadLength(sequence, rackRollNotePad(entry)) === entry.step)) {
           try {
             const release = triggerDrumPad({ ...current.data, id, rack },
-              Math.max(0, note.midi - 36), note.velocity ?? 1);
+              rackRollNotePad(note), note.velocity ?? 1, rackRollNotePitch(note));
             if (!release) continue;
             run.held ??= [];
             run.held.push(release);
@@ -3784,7 +3785,10 @@ function Canvas() {
     if (target.data.rack) {
       const pad = row?.pad ?? (row?.note !== undefined ? Math.max(0, row.note - 36) : undefined);
       if (pad !== undefined) {
-        try { return triggerDrumPad({ ...target.data, id: cardId, rack: target.data.rack }, pad, velocity); }
+        // A pad row's note is its roll pitch; a whole-rack note
+        // names the pad itself and plays it as-is.
+        const pitch = row?.pad !== undefined ? row.note ?? 60 : 60;
+        try { return triggerDrumPad({ ...target.data, id: cardId, rack: target.data.rack }, pad, velocity, pitch); }
         catch { return undefined; }
       }
       if (target.data.rack.sequence) void playRackSequence(cardId, sequencerId);
@@ -3873,11 +3877,15 @@ function Canvas() {
             // step sound at their pitch for their drawn length.
             if (row.roll?.length) {
               for (const note of row.roll.filter((entry) => entry.step === rowStep)) {
-                // Drum-rack rolls store pads as MIDI 36 + pad, like
-                // rack Arm; sound rolls store pitch.
+                // Pad rows are pitch rolls for that pad (C4 = as-is);
+                // whole-rack rows store pad columns as MIDI 36 + pad.
                 const rackTarget = nodesRef.current.find((entry) => entry.id === row.cardId)?.data.rack;
                 const release = triggerSequencerTarget(id, row.cardId,
-                  rackTarget ? { ...row, note: undefined, pad: Math.max(0, note.midi - 36) }
+                  rackTarget ? { ...row,
+                      pad: note.pad ?? row.pad ?? Math.max(0, note.midi - 36),
+                      note: note.pad !== undefined || row.pad !== undefined
+                        ? (note.pad === undefined && note.midi === 36 + (row.pad ?? -1) ? 60 : note.midi)
+                        : undefined }
                     : { ...row, note: note.midi, pad: undefined }, note.velocity ?? 1);
                 if (!release) continue;
                 run.held ??= [];

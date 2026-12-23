@@ -582,7 +582,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
           </select></label>
           <button type="button" className="card-action rack-roll-toggle"
             aria-label={`Piano roll for pad ${index + 1}`} aria-pressed={rollOpen}
-            title={`Pad ${index + 1}'s own piano roll: time falls down, same pattern as this pad's steps — editing either edits both, other pads untouched`}
+            title={`Pad ${index + 1}'s own piano roll: time falls down, pitch left to right (C4 = pad as-is, other keys pitch it), same pattern as this pad's steps — editing either edits both, other pads untouched`}
             onClick={() => setRollOpen(!rollOpen)}>
             Roll{rackPadRoll(rack.sequence, index).length
               ? ` ${rackPadRoll(rack.sequence, index).length}` : ""}</button>
@@ -606,7 +606,8 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
             // continuation steps to the step that fired the pad.
             const padLength = rackPadLength(rack.sequence, index);
             const held = !pads.includes(index) && sequence.roll?.some((note) =>
-              note.midi === 36 + index && step > note.step && step < note.step + note.length);
+              (note.pad ?? Math.max(0, note.midi - 36)) === index
+              && step > note.step && step < note.step + note.length);
             const tied = pads.includes(index) && padTriggerMode(rack, pad) !== "trigger"
               && (sequence.steps[(step + padLength - 1) % padLength] ?? []).includes(index);
             const current = sequencePlaying && sequenceStep !== undefined

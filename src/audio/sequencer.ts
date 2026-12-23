@@ -31,10 +31,14 @@ export type RackSequence = {
   euclid?: Record<number, EuclideanSettings>;
   groove?: GrooveSettings;
   timing?: TimingSettings;
-  /** Per-pad piano rolls, stored together with pads as MIDI 36 + pad.
-   * Each pad in `rollPads` owns its roll: its groove steps mirror
-   * that pad's note starts, while pads without a roll keep playing
-   * their steps. Editing one pad's roll never touches another pad. */
+  /** Per-pad piano rolls, stored together: each note's `pad` says
+   * whose roll it is and `midi` is its pitch (60 = the pad as-is,
+   * other keys pitch the pad sample, FL-style). Each pad in
+   * `rollPads` owns its roll: its groove steps mirror that pad's
+   * note starts, while pads without a roll keep playing their
+   * steps. Editing one pad's roll never touches another pad.
+   * Legacy notes (no `pad`) stored the pad as MIDI 36 + pad and
+   * normalize to pitch 60 on that pad. */
   roll?: PianoRollNote[];
   /** Pads whose pattern is roll-owned (including an empty roll). */
   rollPads?: number[];
@@ -103,7 +107,17 @@ export type GrooveSettings = {
 
 /** Piano-roll note (A3 top-down tracker): step falls top→bottom,
  * midi runs low→high left→right, length in steps. */
-export type PianoRollNote = { step: number; midi: number; length: number; velocity?: number };
+export type PianoRollNote = { step: number; midi: number; length: number; velocity?: number;
+  /** Drum pad whose own roll this note belongs to (rack rolls and
+   * pad rows); `midi` is then the pitch the pad plays at. */ pad?: number };
+/** Which pad a rack roll note belongs to (legacy: MIDI 36 + pad). */
+export function rackRollNotePad(note: PianoRollNote): number {
+  return note.pad ?? Math.max(0, note.midi - 36);
+}
+/** Pitch a rack roll note plays its pad at (legacy notes: natural). */
+export function rackRollNotePitch(note: PianoRollNote): number {
+  return note.pad !== undefined ? note.midi : 60;
+}
 /** Roll division in 16th-steps: 1=1/16, 2=1/8, 4=1/4, 8=1/2, 16=1/1. */
 export type RollDivision = 1 | 2 | 4 | 8 | 16;
 export const rollDivisions: readonly { steps: RollDivision; label: string }[] = [
@@ -268,14 +282,15 @@ export function normalizeRackSequence(value: unknown): RackSequence | undefined 
   let length = padLengths
     ? Math.max(defaultStepLength, ...Object.values(padLengths))
     : normalizeStepLength(value.length);
-  const roll = normalizePianoRoll(value.roll, length);
+  const roll = normalizePianoRoll(value.roll, length)?.map((note) => note.pad !== undefined
+    ? note : { ...note, midi: 60, pad: Math.max(0, note.midi - 36) });
   const legacyRollDivision = normalizeRollDivision(value.rollDivision);
   // Each pad owns its roll. Legacy files stored one shared roll;
   // the pads with notes in it become the roll-owning pads.
   const rollPads = [...new Set([
     ...(Array.isArray(value.rollPads) ? value.rollPads.filter((pad): pad is number =>
       typeof pad === "number" && Number.isInteger(pad) && pad >= 0 && pad < 512) : []),
-    ...(roll ?? []).map((note) => Math.max(0, note.midi - 36)),
+    ...(roll ?? []).map(rackRollNotePad),
   ])].sort((a, b) => a - b);
   let padRollDivisions = normalizePadRollDivisions(value.padRollDivisions);
   if (!padRollDivisions && legacyRollDivision && rollPads.length) {
@@ -286,7 +301,7 @@ export function normalizeRackSequence(value: unknown): RackSequence | undefined 
     // A note drawn past its pad's cycle extends that pad to cover
     // it, so the step grid and the roll show the same pattern.
     for (const note of roll) {
-      const pad = Math.max(0, note.midi - 36);
+      const pad = rackRollNotePad(note);
       if (note.step >= (padLengths[pad] ?? defaultStepLength)) {
         padLengths = { ...padLengths,
           [pad]: stepLengths.find((entry) => entry > note.step) ?? 64 };
@@ -309,7 +324,7 @@ export function normalizeRackSequence(value: unknown): RackSequence | undefined 
       : [];
     const starts = (roll ?? [])
       .filter((note) => note.step === step)
-      .map((note) => Math.max(0, note.midi - 36))
+      .map(rackRollNotePad)
       .filter((pad) => step < padLength(pad));
     return [...new Set([...kept, ...starts])].sort((a, b) => a - b);
   });
@@ -369,7 +384,7 @@ export function rackPadLength(sequence: RackSequence | undefined, pad: number): 
  * one play their groove steps; roll pads play their notes. */
 export function rackPadHasRoll(sequence: RackSequence | undefined, pad: number): boolean {
   return Boolean(sequence?.rollPads?.includes(pad)
-    || sequence?.roll?.some((note) => note.midi === 36 + pad));
+    || sequence?.roll?.some((note) => rackRollNotePad(note) === pad));
 }
 
 /** One pad's own roll notes. A pad without a roll yet shows its
@@ -378,7 +393,8 @@ export function rackPadHasRoll(sequence: RackSequence | undefined, pad: number):
 export function rackPadRoll(sequence: RackSequence | undefined, pad: number): PianoRollNote[] {
   if (!sequence) return [];
   if (rackPadHasRoll(sequence, pad)) {
-    return (sequence.roll ?? []).filter((note) => note.midi === 36 + pad);
+    return (sequence.roll ?? []).filter((note) => rackRollNotePad(note) === pad)
+      .map((note) => ({ ...note, midi: rackRollNotePitch(note), pad }));
   }
   return seedRackPadRoll(sequence, pad);
 }
@@ -492,7 +508,7 @@ export function resizeRackPadSequence(sequence: RackSequence | undefined, pad: n
     maxLength);
   // The roll is the same pattern: shortening a pad drops/clamps
   // its roll notes past the new end too.
-  const roll = current.roll?.flatMap((note) => note.midi !== 36 + pad ? [note]
+  const roll = current.roll?.flatMap((note) => rackRollNotePad(note) !== pad ? [note]
     : note.step >= next ? []
     : [{ ...note, length: Math.min(note.length, next - note.step) }]);
   return normalizeRackSequence({ ...current, length: maxLength, steps, roll,
@@ -512,7 +528,8 @@ export function shiftRackSequencePads(sequence: RackSequence | undefined, from: 
     rollPads: sequence.rollPads?.map(shift),
     padRollDivisions: sequence.padRollDivisions && Object.fromEntries(
       Object.entries(sequence.padRollDivisions).map(([pad, division]) => [shift(Number(pad)), division])),
-    roll: sequence.roll?.map((note) => ({ ...note, midi: 36 + shift(Math.max(0, note.midi - 36)) })) });
+    roll: sequence.roll?.map((note) => ({ ...note, midi: rackRollNotePitch(note),
+      pad: shift(rackRollNotePad(note)) })) });
 }
 
 /** Pad slots swapped (pad move): the groove follows the sounds. */
@@ -528,7 +545,8 @@ export function swapRackSequencePads(sequence: RackSequence | undefined, from: n
     rollPads: sequence.rollPads?.map(swap),
     padRollDivisions: sequence.padRollDivisions && Object.fromEntries(
       Object.entries(sequence.padRollDivisions).map(([pad, division]) => [swap(Number(pad)), division])),
-    roll: sequence.roll?.map((note) => ({ ...note, midi: 36 + swap(Math.max(0, note.midi - 36)) })) });
+    roll: sequence.roll?.map((note) => ({ ...note, midi: rackRollNotePitch(note),
+      pad: swap(rackRollNotePad(note)) })) });
 }
 
 const lockPosition = (value: unknown): number | null =>
@@ -574,15 +592,18 @@ export function normalizePianoRoll(value: unknown, length: number): PianoRollNot
     const step = typeof entry.step === "number" && Number.isInteger(entry.step) ? entry.step : -1;
     const midi = typeof entry.midi === "number" && Number.isInteger(entry.midi) ? entry.midi : -1;
     if (step < 0 || step >= length || midi < 0 || midi > 127) return [];
-    const key = `${step}:${midi}`;
+    const pad = typeof entry.pad === "number" && Number.isInteger(entry.pad)
+      && entry.pad >= 0 && entry.pad < 512 ? entry.pad : undefined;
+    const key = `${step}:${midi}:${pad ?? ""}`;
     if (seen.has(key)) return [];
     seen.add(key);
     const noteLength = typeof entry.length === "number" && Number.isFinite(entry.length)
       ? Math.max(1, Math.min(length - step, Math.round(entry.length))) : 1;
     const velocity = typeof entry.velocity === "number" && Number.isFinite(entry.velocity)
       ? Math.max(0.05, Math.min(1, entry.velocity)) : undefined;
-    return [{ step, midi, length: noteLength, ...(velocity !== undefined && velocity !== 1 && { velocity }) }];
-  }).sort((a, b) => a.step - b.step || a.midi - b.midi).slice(0, 512);
+    return [{ step, midi, length: noteLength, ...(pad !== undefined && { pad }),
+      ...(velocity !== undefined && velocity !== 1 && { velocity }) }];
+  }).sort((a, b) => a.step - b.step || (a.pad ?? -1) - (b.pad ?? -1) || a.midi - b.midi).slice(0, 512);
   return notes.length ? notes : undefined;
 }
 export function isPianoRoll(value: unknown, length: number): value is PianoRollNote[] {
@@ -592,8 +613,10 @@ export function isPianoRoll(value: unknown, length: number): value is PianoRollN
       && typeof entry.midi === "number" && Number.isInteger(entry.midi) && entry.midi >= 0 && entry.midi <= 127
       && typeof entry.length === "number" && Number.isInteger(entry.length) && entry.length >= 1
       && entry.step + entry.length <= length
+      && (entry.pad === undefined || (typeof entry.pad === "number" && Number.isInteger(entry.pad)
+        && entry.pad >= 0 && entry.pad < 512))
       && (entry.velocity === undefined || (typeof entry.velocity === "number" && entry.velocity >= 0.05 && entry.velocity <= 1)))
-    && new Set(value.map((entry) => `${(entry as PianoRollNote).step}:${(entry as PianoRollNote).midi}`)).size === value.length;
+    && new Set(value.map((entry) => `${(entry as PianoRollNote).step}:${(entry as PianoRollNote).midi}:${(entry as PianoRollNote).pad ?? ""}`)).size === value.length;
 }
 /** Step view of a roll: a step is on exactly where a note starts
  * (FL-style — one pattern, two views). Held-over steps stay off
@@ -624,19 +647,21 @@ function rollForSteps(steps: boolean[], existing: PianoRollNote[] | undefined,
     return kept.length ? kept : [{ step, midi, length: 1 }];
   });
 }
-/** Rack roll notes for groove steps (pads as MIDI 36 + pad). */
+/** Rack roll notes for groove steps: each pad's note at natural
+ * pitch (C4), tagged with its pad. */
 export function rackRollFromSteps(steps: number[][]): PianoRollNote[] {
   return steps.flatMap((pads, step) =>
-    pads.map((pad) => ({ step, midi: 36 + pad, length: 1 })));
+    pads.map((pad) => ({ step, midi: 60, pad, length: 1 })));
 }
 /** Seed a roll from the row's on-steps at its note (or middle C),
- * carrying per-step velocity. Drum-rack rows pass 36 + pad: roll
- * columns are pads there. An empty row seeds an empty roll —
+ * carrying per-step velocity. A pad row seeds at C4 (the pad
+ * as-is) tagged with its pad; a whole-rack row passes 36 + pad
+ * for its pad columns. An empty row seeds an empty roll —
  * opening the editor never invents a note. */
 export function seedPianoRoll(row: SequencerRow, baseMidi?: number): PianoRollNote[] {
-  const midi = baseMidi ?? row.note ?? (row.pad !== undefined ? 36 + row.pad : 60);
+  const midi = baseMidi ?? row.note ?? 60;
   return row.steps.flatMap((on, step) => on ? [{
-    step, midi, length: 1,
+    step, midi, length: 1, ...(row.pad !== undefined && { pad: row.pad }),
     ...(row.velocities?.[step] != null && { velocity: row.velocities[step]! }),
   }] : []);
 }
@@ -658,7 +683,10 @@ export function updateSequencerRoll(settings: SequencerSettings, rowIndex: numbe
   }
   const pad = row.pad;
   const normalized = normalizePianoRoll(
-    pad === undefined ? roll : roll.filter((note) => note.midi === 36 + pad), length);
+    pad === undefined ? roll : roll
+      .filter((note) => note.pad === undefined || note.pad === pad)
+      .map((note) => note.pad !== undefined ? note
+        : { ...note, pad, midi: note.midi === 36 + pad ? 60 : note.midi }), length);
   return { ...settings, rows: settings.rows.map((entry, index) => index !== rowIndex ? entry
     : { ...entry, roll: normalized, rollDivision,
         steps: rollStepStarts(normalized, length),
@@ -675,7 +703,7 @@ export function seedRackPadRoll(sequence: RackSequence | undefined, pad: number)
   if (!sequence || pad < 0) return [];
   const length = rackPadLength(sequence, pad);
   return sequence.steps.flatMap((pads, step) =>
-    step < length && pads.includes(pad) ? [{ step, midi: 36 + pad, length: 1 }] : []);
+    step < length && pads.includes(pad) ? [{ step, midi: 60, pad, length: 1 }] : []);
 }
 /**
  * Replace one pad's own roll (and its division); that pad's groove
@@ -689,8 +717,10 @@ export function updateRackPadRoll(sequence: RackSequence | undefined, pad: numbe
   if (pad < 0) return sequence;
   const length = rackPadLength(current, pad);
   const mine = normalizePianoRoll(
-    roll.filter((note) => note.midi === 36 + pad), length) ?? [];
-  const others = (current.roll ?? []).filter((note) => note.midi !== 36 + pad);
+    roll.filter((note) => note.pad === undefined || note.pad === pad)
+      .map((note) => note.pad !== undefined ? note
+        : { ...note, pad, midi: note.midi === 36 + pad ? 60 : note.midi }), length) ?? [];
+  const others = (current.roll ?? []).filter((note) => rackRollNotePad(note) !== pad);
   const nextDivision = normalizeRollDivision(division ?? rackPadRollDivision(current, pad));
   const padRollDivisions = { ...current.padRollDivisions };
   if (nextDivision) padRollDivisions[pad] = nextDivision;
@@ -718,7 +748,7 @@ export function updateRackRoll(sequence: RackSequence | undefined,
   }
   const normalized = normalizePianoRoll(roll, current.length);
   return normalizeRackSequence({ ...current, roll: normalized, rollDivision,
-    rollPads: normalized?.map((note) => Math.max(0, note.midi - 36)),
+    rollPads: normalized?.map(rackRollNotePad),
     padRollDivisions: undefined,
     ...(normalized ? {} : { steps: current.steps.map(() => []) }) });
 }
@@ -737,11 +767,17 @@ export function normalizeSequencerSettings(value: unknown): SequencerSettings {
       ? row.note : undefined;
     const pad = typeof row.pad === "number" && Number.isInteger(row.pad) && row.pad >= 0 && row.pad < 512
       ? row.pad : undefined;
-    // A row targeting one drum pad has that pad's own roll: notes
-    // for other pads don't belong in it.
+    // A row targeting one drum pad has that pad's own pitch roll:
+    // notes for other pads don't belong in it, and legacy notes
+    // (pad stored as MIDI 36 + pad) become natural pitch C4.
     const roll = effect ? undefined : normalizePianoRoll(
       pad === undefined || !Array.isArray(row.roll) ? row.roll
-        : row.roll.filter((entry) => isRecord(entry) && entry.midi === 36 + pad), length);
+        : row.roll.flatMap((entry) => {
+            if (!isRecord(entry)) return [];
+            if (entry.pad !== undefined && entry.pad !== pad) return [];
+            return [{ ...entry, pad,
+              midi: entry.pad === undefined && entry.midi === 36 + pad ? 60 : entry.midi }];
+          }), length);
     const velocities = Array.isArray(row.velocities)
       ? Array.from({ length }, (_, step) => stepVelocity((row.velocities as unknown[])[step])) : undefined;
     const offsets = Array.isArray(row.offsets)
@@ -997,7 +1033,7 @@ export function invertSequencerRow(settings: SequencerSettings, rowIndex: number
   return { ...settings, rows: settings.rows.map((entry, index) => index !== rowIndex ? entry : {
     ...entry, steps,
     ...(entry.roll && { roll: rollForSteps(steps, entry.roll,
-      entry.note ?? (entry.pad !== undefined ? 36 + entry.pad : 60)) }),
+      entry.note ?? 60) }),
     ...(entry.effect?.mode === "lock" && { effect: { ...entry.effect,
       locks: steps.map((on) => on ? paint : null) } }),
   }) };
@@ -1087,7 +1123,7 @@ export function setRackStep(sequence: RackSequence | undefined, step: number, pa
   const current = sequence ?? emptyRackSequence();
   if (step < 0 || step >= rackPadLength(current, pad) || pad < 0) return sequence;
   const owned = rackPadHasRoll(current, pad);
-  const hasNote = current.roll?.some((note) => note.step === step && note.midi === 36 + pad);
+  const hasNote = current.roll?.some((note) => note.step === step && rackRollNotePad(note) === pad);
   if (current.steps[step]?.includes(pad) === on && (!owned || hasNote === on)) {
     return sequence;
   }
@@ -1097,8 +1133,8 @@ export function setRackStep(sequence: RackSequence | undefined, step: number, pa
   // Painting a step paints the same note in that pad's own roll
   // (and back); a pad without a roll just paints its step.
   const roll = !owned ? current.roll
-    : on ? (hasNote ? current.roll : [...(current.roll ?? []), { step, midi: 36 + pad, length: 1 }])
-    : (current.roll ?? []).filter((note) => !(note.step === step && note.midi === 36 + pad));
+    : on ? (hasNote ? current.roll : [...(current.roll ?? []), { step, midi: 60, pad, length: 1 }])
+    : (current.roll ?? []).filter((note) => !(note.step === step && rackRollNotePad(note) === pad));
   return normalizeRackSequence({ ...current, steps, roll });
 }
 
@@ -1129,7 +1165,8 @@ export function setSequencerStep(settings: SequencerSettings, rowIndex: number, 
     const roll = !entry.roll?.length ? entry.roll
       : on ? (entry.roll.some((note) => note.step === step) ? entry.roll
           : [...entry.roll, { step, length: 1,
-              midi: baseMidi ?? entry.note ?? (entry.pad !== undefined ? 36 + entry.pad : 60),
+              midi: baseMidi ?? entry.note ?? 60,
+              ...(entry.pad !== undefined && { pad: entry.pad }),
               ...(entry.velocities?.[step] != null && { velocity: entry.velocities[step]! }) }])
       : entry.roll.filter((note) => note.step !== step);
     if (!locking || !entry.effect) {
@@ -1171,7 +1208,7 @@ export function fillSequencerRowEuclidean(settings: SequencerSettings, rowIndex:
       // Euclid fills the same pattern the roll shows.
       return { ...entry, steps, ...cleared,
         ...(entry.roll && { roll: rollForSteps(steps, entry.roll,
-          entry.note ?? (entry.pad !== undefined ? 36 + entry.pad : 60)) }) };
+          entry.note ?? 60) }) };
     }
     const locks = steps.map((on) => on ? paint : null);
     return { ...entry, steps, ...cleared, effect: normalizeSequencerEffectRow({ ...entry.effect, locks }, sequencerRowLength(settings, entry)) };
@@ -1203,11 +1240,11 @@ export function fillRackPadEuclidean(sequence: RackSequence | undefined, pad: nu
   // length/velocity where a hit stays); other pads are untouched,
   // and a pad without a roll just gets its steps filled.
   const roll = !rackPadHasRoll(sequence, pad) ? sequence.roll : [
-    ...(sequence.roll ?? []).filter((note) => note.midi !== 36 + pad),
+    ...(sequence.roll ?? []).filter((note) => rackRollNotePad(note) !== pad),
     ...pattern.flatMap((on, step) => {
       if (!on) return [];
-      const kept = sequence.roll?.find((note) => note.step === step && note.midi === 36 + pad);
-      return [kept ?? { step, midi: 36 + pad, length: 1 }];
+      const kept = sequence.roll?.find((note) => note.step === step && rackRollNotePad(note) === pad);
+      return [kept ? { ...kept, midi: rackRollNotePitch(kept), pad } : { step, midi: 60, pad, length: 1 }];
     }),
   ];
   return normalizeRackSequence({ ...sequence, steps, roll });

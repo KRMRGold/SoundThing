@@ -19,8 +19,9 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
   length: number;
   division?: RollDivision;
   rackRoll?: boolean;
-  /** One drum pad's own roll: a single column for just that pad,
-   * notes can never move onto another pad. */
+  /** One drum pad's own roll: proper pitch columns for just that
+   * pad (C4 = pad as-is, other keys pitch it); notes stay that
+   * pad's and can never move onto another pad. */
   fixedPad?: number;
   playing?: boolean;
   currentStep?: number;
@@ -28,9 +29,10 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
   onClear: () => void;
 }) {
   const div = division ?? 1;
+  const padRoll = fixedPad !== undefined;
   const [base, setBase] = useState(() => {
-    const seed = notes.length ? Math.min(...notes.map((note) => note.midi)) : rackRoll ? 36 : 60;
-    return rackRoll
+    const seed = notes.length ? Math.min(...notes.map((note) => note.midi)) : rackRoll && !padRoll ? 36 : 60;
+    return rackRoll && !padRoll
       ? 36 + Math.floor(Math.max(0, seed - 36) / 12) * 12
       : Math.max(12, Math.min(96, Math.floor(seed / 12) * 12 - 12));
   });
@@ -46,9 +48,10 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
   } | undefined>(undefined);
   const latest = useRef(notes);
   latest.current = notes;
-  const midis = fixedPad !== undefined ? [36 + fixedPad]
-    : Array.from({ length: 25 }, (_, index) => base + index);
-  const columnLabel = (midi: number) => rackRoll ? `Pad ${midi - 35}` : midiNoteName(midi);
+  const midis = Array.from({ length: 25 }, (_, index) => base + index);
+  const columnLabel = (midi: number) => rackRoll && !padRoll ? `Pad ${midi - 35}` : midiNoteName(midi);
+  const withPad = (note: PianoRollNote): PianoRollNote =>
+    padRoll ? { ...note, pad: fixedPad } : note;
   const selectedNote = selected
     ? notes.find((note) => note.step === selected.step && note.midi === selected.midi) : undefined;
   const setNotes = (next: PianoRollNote[]) => { latest.current = next; onChange(next, division); };
@@ -69,8 +72,8 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
     }
     const nextStep = Math.max(0, Math.min(length - active.length,
       snapRollStep(step - active.grabStep, div)));
-    const nextMidi = fixedPad !== undefined ? 36 + fixedPad
-      : Math.max(rackRoll ? 36 : 0, Math.min(127, midi - active.grabMidi));
+    const nextMidi = Math.max(rackRoll && !padRoll ? 36 : 0,
+      Math.min(127, midi - active.grabMidi));
     if (nextStep === active.step && nextMidi === active.midi) return;
     const from = { step: active.step, midi: active.midi };
     active.step = nextStep; active.midi = nextMidi;
@@ -81,14 +84,14 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
     const rest = latest.current.filter((note) =>
       !(note.step === from.step && note.midi === from.midi)
       && !(note.step === to.step && note.midi === to.midi));
-    setNotes([...rest, to]);
+    setNotes([...rest, withPad(to)]);
     setSelected({ step: to.step, midi: to.midi });
   };
 
   return (
     <div className="piano-roll" aria-label={`Piano roll editor for ${label}`}>
       <div className="piano-roll-tools">
-        <span>{fixedPad !== undefined ? `Pad ${fixedPad + 1} roll · time ↓`
+        <span>{padRoll ? `Pad ${fixedPad! + 1} roll · time ↓ · pitch → · C4 = pad`
           : `Roll · time ↓ · ${rackRoll ? "pads" : "pitch"} →`}</span>
         <span className="piano-roll-divisions" role="group" aria-label="Roll division">
           {rollDivisions.map((entry) => (
@@ -98,10 +101,10 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
               onClick={() => onChange(notes, entry.steps)}>{entry.label}</button>
           ))}
         </span>
-        {fixedPad === undefined && <><button type="button" className="card-action" aria-label={rackRoll ? "Roll pads down" : "Roll octave down"}
-          onClick={() => setBase((value) => Math.max(rackRoll ? 36 : 12, value - 12))}>{rackRoll ? "Pads −" : "Oct −"}</button>
-        <button type="button" className="card-action" aria-label={rackRoll ? "Roll pads up" : "Roll octave up"}
-          onClick={() => setBase((value) => Math.min(rackRoll ? 103 : 96, value + 12))}>{rackRoll ? "Pads +" : "Oct +"}</button></>}
+        <button type="button" className="card-action" aria-label={rackRoll && !padRoll ? "Roll pads down" : "Roll octave down"}
+          onClick={() => setBase((value) => Math.max(rackRoll && !padRoll ? 36 : 12, value - 12))}>{rackRoll && !padRoll ? "Pads −" : "Oct −"}</button>
+        <button type="button" className="card-action" aria-label={rackRoll && !padRoll ? "Roll pads up" : "Roll octave up"}
+          onClick={() => setBase((value) => Math.min(rackRoll && !padRoll ? 103 : 96, value + 12))}>{rackRoll && !padRoll ? "Pads +" : "Oct +"}</button>
         <label>Len
           <input type="number" min={1} max={length} step={div} disabled={!selectedNote}
             aria-label="Selected roll note length"
@@ -125,7 +128,7 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
           onClick={onClear}>Clear</button>
       </div>
       <div className="piano-roll-scroll nowheel">
-        <div className={`piano-roll-grid${fixedPad !== undefined ? " piano-roll-single" : ""}`} role="group" aria-label={`Roll notes for ${label}`}
+        <div className="piano-roll-grid" role="group" aria-label={`Roll notes for ${label}`}
           onPointerMove={(event) => {
             if (!drag.current || !(event.buttons & 1)) return;
             const cell = (event.target as Element).closest<HTMLElement>("[data-roll-step]");
@@ -135,8 +138,8 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
           <span className="piano-roll-corner" />
           {midis.map((midi) => (
             <span key={midi} aria-hidden="true"
-              className={`piano-roll-key${!rackRoll && [1, 3, 6, 8, 10].includes(midi % 12) ? " piano-roll-black" : ""}${!rackRoll && midi % 12 === 0 ? " piano-roll-c" : ""}`}>
-              {fixedPad !== undefined ? `Pad ${fixedPad + 1}` : rackRoll ? ((midi - 36) % 4 === 0 ? midi - 35 : "") : midi % 12 === 0 ? midiNoteName(midi) : ""}
+              className={`piano-roll-key${(padRoll || !rackRoll) && [1, 3, 6, 8, 10].includes(midi % 12) ? " piano-roll-black" : ""}${(padRoll || !rackRoll) && midi % 12 === 0 ? " piano-roll-c" : ""}${padRoll && midi === 60 ? " piano-roll-root" : ""}`}>
+              {rackRoll && !padRoll ? ((midi - 36) % 4 === 0 ? midi - 35 : "") : midi % 12 === 0 ? midiNoteName(midi) : ""}
             </span>
           ))}
           {Array.from({ length }, (_, step) => (<Fragment key={step}>
@@ -153,10 +156,8 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
                 && (start ?? covered)!.step === selected.step && midi === selected.midi);
               return (
                 <button key={`${step}-${midi}`} type="button" data-roll-step={step} data-roll-midi={midi}
-                  className={`piano-roll-cell${!rackRoll && [1, 3, 6, 8, 10].includes(midi % 12) ? " piano-roll-black" : ""}${step % 16 === 0 && step > 0 ? " piano-roll-bar" : step % div === 0 ? " piano-roll-beat" : ""}${start ? " piano-roll-note" : covered ? " piano-roll-held" : ""}${end ? " piano-roll-end" : ""}${isSelected ? " piano-roll-selected" : ""}${playing && currentStep !== undefined && currentStep % length === step ? " piano-roll-current" : ""}`}
-                  aria-label={fixedPad !== undefined
-                    ? `${label} roll step ${step + 1}`
-                    : `${label} roll step ${step + 1} ${columnLabel(midi)}`}
+                  className={`piano-roll-cell${(padRoll || !rackRoll) && [1, 3, 6, 8, 10].includes(midi % 12) ? " piano-roll-black" : ""}${padRoll && midi === 60 ? " piano-roll-root" : ""}${step % 16 === 0 && step > 0 ? " piano-roll-bar" : step % div === 0 ? " piano-roll-beat" : ""}${start ? " piano-roll-note" : covered ? " piano-roll-held" : ""}${end ? " piano-roll-end" : ""}${isSelected ? " piano-roll-selected" : ""}${playing && currentStep !== undefined && currentStep % length === step ? " piano-roll-current" : ""}`}
+                  aria-label={`${label} roll step ${step + 1} ${columnLabel(midi)}`}
                   aria-pressed={Boolean(start)}
                   title={`${columnLabel(midi)} · step ${step + 1}${start
                     ? ` · ${start.length} steps · drag moves, drag bottom edge resizes, right-click deletes`
@@ -212,8 +213,8 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
                       } else {
                         replace(hit, { ...hit,
                           step: Math.max(0, Math.min(length - hit.length, hit.step + dStep)),
-                          midi: fixedPad !== undefined ? 36 + fixedPad
-                            : Math.max(rackRoll ? 36 : 0, Math.min(127, hit.midi + dMidi)) });
+                          midi: Math.max(rackRoll && !padRoll ? 36 : 0,
+                            Math.min(127, hit.midi + dMidi)) });
                       }
                     }
                   }}

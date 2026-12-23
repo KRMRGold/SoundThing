@@ -80,14 +80,16 @@ test("each drum pad has its own piano roll", async ({ page }) => {
   const rack = page.locator(".drum-rack");
   await page.getByRole("button", { name: "Fit View" }).click();
 
-  // Pad 2's roll is a single lane for just that pad.
+  // Pad 2's roll is a proper piano roll: pitch columns (C4 = pad
+  // as-is), not a single lane.
   await rack.getByRole("button", { name: /^Pad 2,/ }).click();
   await rack.getByRole("button", { name: "Piano roll for pad 2", exact: true }).click();
   const roll = rack.locator(".piano-roll");
-  await expect(roll.getByText("Pad 2 roll · time ↓")).toBeVisible();
-  await expect(roll.locator(".piano-roll-cell")).toHaveCount(16);
+  await expect(roll.getByText("Pad 2 roll · time ↓ · pitch → · C4 = pad")).toBeVisible();
+  await expect(roll.locator(".piano-roll-cell")).toHaveCount(16 * 25);
+  await expect(roll.getByRole("button", { name: "Pad 2 roll step 1 C4", exact: true })).toBeVisible();
   await roll.getByRole("button", { name: "Roll division 1/8" }).click();
-  const pad2Step3 = roll.getByRole("button", { name: "Pad 2 roll step 3", exact: true });
+  const pad2Step3 = roll.getByRole("button", { name: "Pad 2 roll step 3 E4", exact: true });
   await pad2Step3.click();
   await expect(pad2Step3).toHaveAttribute("aria-pressed", "true");
   await expect(rack.getByRole("button", { name: "Pad 2 step 3", exact: true }))
@@ -96,16 +98,16 @@ test("each drum pad has its own piano roll", async ({ page }) => {
   // Switching pads switches rolls: Pad 1 starts empty, draws its
   // own note, and Pad 2's note is still there when we come back.
   await rack.getByRole("button", { name: /^Pad 1,/ }).click();
-  await expect(roll.getByText("Pad 1 roll · time ↓")).toBeVisible();
-  await expect(roll.getByRole("button", { name: "Pad 1 roll step 3", exact: true }))
+  await expect(roll.getByText("Pad 1 roll · time ↓ · pitch → · C4 = pad")).toBeVisible();
+  await expect(roll.getByRole("button", { name: "Pad 1 roll step 3 E4", exact: true }))
     .toHaveAttribute("aria-pressed", "false");
-  await roll.getByRole("button", { name: "Pad 1 roll step 1", exact: true }).click();
+  await roll.getByRole("button", { name: "Pad 1 roll step 1 C4", exact: true }).click();
   await expect(rack.getByRole("button", { name: "Pad 1 step 1", exact: true }))
     .toHaveAttribute("aria-pressed", "true");
   await rack.getByRole("button", { name: /^Pad 2,/ }).click();
-  await expect(roll.getByRole("button", { name: "Pad 2 roll step 3", exact: true }))
+  await expect(roll.getByRole("button", { name: "Pad 2 roll step 3 E4", exact: true }))
     .toHaveAttribute("aria-pressed", "true");
-  await expect(roll.getByRole("button", { name: "Pad 2 roll step 1", exact: true }))
+  await expect(roll.getByRole("button", { name: "Pad 2 roll step 1 C4", exact: true }))
     .toHaveAttribute("aria-pressed", "false");
 
   // Clear empties only Pad 2; Pad 1 keeps its pattern.
@@ -113,14 +115,17 @@ test("each drum pad has its own piano roll", async ({ page }) => {
   await expect(rack.getByRole("button", { name: "Pad 2 step 3", exact: true }))
     .toHaveAttribute("aria-pressed", "false");
   await rack.getByRole("button", { name: /^Pad 1,/ }).click();
-  await expect(roll.getByRole("button", { name: "Pad 1 roll step 1", exact: true }))
+  await expect(roll.getByRole("button", { name: "Pad 1 roll step 1 C4", exact: true }))
     .toHaveAttribute("aria-pressed", "true");
+  // A second pitch on Pad 1 so the screenshot shows a real roll.
+  await roll.getByRole("button", { name: "Pad 1 roll step 5 G4", exact: true }).click();
+  await roll.getByRole("button", { name: "Pad 1 roll step 9 C5", exact: true }).click();
 
   await page.getByRole("button", { name: "Fit View" }).click();
   await rack.getByRole("button", { name: "Play rack sequence" }).click();
   await expect.poll(async () => page.evaluate(() => window.__soundthingTest!.rms()),
     { timeout: 8000 }).toBeGreaterThan(0.01);
-  await page.screenshot({ path: "../../your_files/soundthing-pad-own-roll.png" });
+  await page.screenshot({ path: "../../your_files/soundthing-pad-piano-roll.png" });
   await rack.getByRole("button", { name: "Stop rack sequence" }).click();
 });
 

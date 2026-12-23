@@ -52,12 +52,14 @@ describe("offline event planning", () => {
         sequence: { length: 16, rollPads: [0],
           steps: Array.from({ length: 16 }, (_, step) =>
             [...(step === 0 ? [0] : []), ...(step === 4 ? [1] : [])]),
-          roll: [{ step: 0, midi: 36, length: 2 }] } } });
+          roll: [{ step: 0, midi: 72, pad: 0, length: 2 }] } } });
     const plan = planOfflineEvents([rack], 2, 120, bufferFor, false);
     expect(plan.blockers).toEqual([]);
     expect(plan.events).toHaveLength(2);
     expect(plan.events.map((event) => [event.time, event.start]).sort())
       .toEqual([[0, 0], [0.5, 1]]);
+    // The pad roll note at C5 renders pitched up an octave.
+    expect(plan.events.find((event) => event.time === 0)?.rate).toBeCloseTo(2, 5);
   });
 
   it("schedules chain cells with gate, region and p-locks", () => {

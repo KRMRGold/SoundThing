@@ -5,7 +5,7 @@
 // represent faithfully is reported as a blocker so the caller falls
 // back to realtime capture instead of rendering something different.
 import type { SoundThingNode } from "../cardTypes";
-import { rackPadHasRoll, rackPadLength, sequencerRowAudible, sequencerRowLength, sequencerRowStepSounds, stepSeconds, timingStepDelayMs } from "./sequencer";
+import { rackPadHasRoll, rackPadLength, rackRollNotePad, rackRollNotePitch, sequencerRowAudible, sequencerRowLength, sequencerRowStepSounds, stepSeconds, timingStepDelayMs } from "./sequencer";
 import { chainRange, patternBpm, patternEverySounds, seededChanceRoll } from "./patternCard";
 import { padTriggerMode, rackSlice, type PadTriggerMode } from "./drumRack";
 import { cardTempoRate } from "./loopTiming";
@@ -114,9 +114,13 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
               if (time >= seconds) continue;
               const velocity = note.velocity ?? 1;
               if (target.data.rack) {
-                // Rack roll columns are pads, stored as MIDI 36 + pad.
-                pushRackPad(target, Math.max(0, note.midi - 36), time, velocity,
-                  note.length * step, bufferFor, events, blockers, node.id);
+                // Pad rows: pitch columns for that pad (C4 = as-is).
+                // Whole-rack rows: pad columns, stored MIDI 36 + pad.
+                const pad = note.pad ?? row.pad ?? Math.max(0, note.midi - 36);
+                const pitch = note.pad !== undefined || row.pad !== undefined
+                  ? (note.pad === undefined && note.midi === 36 + pad ? 60 : note.midi) : 60;
+                pushRackPad(target, pad, time, velocity,
+                  note.length * step, bufferFor, events, blockers, node.id, pitch);
                 continue;
               }
               const event = soundEvent(target, bufferFor, bpm, time, {
@@ -192,13 +196,14 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
         // Each roll pad's notes loop at that pad's own cycle
         // length; pads without a roll render their steps below.
         for (const note of seq.roll) {
-          const pad = Math.max(0, note.midi - 36);
+          const pad = rackRollNotePad(note);
           const padLength = rackPadLength(seq, pad);
           for (let atStep = note.step; atStep * step < seconds; atStep += padLength) {
             const time = atStep * step + sequencerDelay(seq, atStep, undefined, bpm);
             if (time >= seconds) continue;
             pushRackPad(node, pad, time, note.velocity ?? 1,
-              note.length * step, bufferFor, events, blockers);
+              note.length * step, bufferFor, events, blockers, undefined,
+              rackRollNotePitch(note));
           }
         }
       }
@@ -340,7 +345,7 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
 
 function pushRackPad(node: SoundThingNode, padIndex: number, time: number,
   velocity: number, duration: number | undefined, bufferFor: BufferFor,
-  events: OfflineEvent[], blockers: string[], sourceId?: string) {
+  events: OfflineEvent[], blockers: string[], sourceId?: string, pitch = 60) {
   const { data } = node;
   if (!data.rack || time < 0) return;
   const sample = data.rack.samples?.[padIndex];
@@ -351,7 +356,7 @@ function pushRackPad(node: SoundThingNode, padIndex: number, time: number,
   events.push({
     cardId: node.id, sourceId: sourceId ?? node.id, buffer, start: slice.start, end: slice.end, time, duration,
     loop: duration !== undefined && padMode(node, padIndex) === "loop",
-    rate: 2 ** ((slice.tune ?? 0) / 12),
+    rate: 2 ** (((slice.tune ?? 0) + pitch - 60) / 12),
     levelDb: data.volumeDb + slice.volumeDb
       + 20 * Math.log10(Math.max(0.05, velocity)),
     pan: data.pan ?? 0,

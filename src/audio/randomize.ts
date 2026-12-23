@@ -16,7 +16,7 @@ import { reverbPresets } from "./reverb";
 import { delayDivisions, duckerDivisions, duckerShapes, filterTypes, filterUsesGain, type EffectSettings } from "./routing";
 import { resonatorModes } from "./resonator";
 import { shufflerDivisions } from "./shuffler";
-import { normalizeRackSequence, normalizeSequencerSettings, sequencerRowLength, type SequencerSettings } from "./sequencer";
+import { normalizeRackSequence, normalizeSequencerSettings, rackRollNotePad, rackRollNotePitch, sequencerRowLength, type SequencerSettings } from "./sequencer";
 import { euclideanSteps } from "./euclidean";
 import type { SampleTempo } from "./tempo";
 import type { ExtraPlayhead } from "./playheads";
@@ -337,7 +337,8 @@ export function randomizeRackPads(rack: DrumRackSettings, end: number, rng: Rng 
     euclid: rack.sequence.euclid && Object.fromEntries(Object.entries(rack.sequence.euclid)
       .map(([pad, settings]) => [newSlotOf.get(Number(pad)) ?? Number(pad), settings])),
     roll: rack.sequence.roll?.map((note) => ({ ...note,
-      midi: 36 + (newSlotOf.get(Math.max(0, note.midi - 36)) ?? Math.max(0, note.midi - 36)) })),
+      midi: rackRollNotePitch(note),
+      pad: newSlotOf.get(rackRollNotePad(note)) ?? rackRollNotePad(note) })),
     rollPads: rack.sequence.rollPads?.map((pad) => newSlotOf.get(pad) ?? pad),
     padRollDivisions: rack.sequence.padRollDivisions && Object.fromEntries(
       Object.entries(rack.sequence.padRollDivisions)

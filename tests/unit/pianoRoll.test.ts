@@ -49,7 +49,7 @@ describe("top-down piano roll", () => {
     expect(rackPadRollDivision(rolled, 0)).toBe(4);
     expect(isRackSequence(rolled)).toBe(true);
     const shifted = shiftRackSequencePads(rolled, 1)!;
-    expect(shifted.roll?.some((note) => note.midi === 38)).toBe(true);
+    expect(shifted.roll?.some((note) => note.pad === 2 && note.midi === 60)).toBe(true);
     const base: StoredSoundThing = { id: "me", sourceId: "tone", sourceName: "tone.wav",
       duration: 1, waveform: [0.25], position: { x: 0, y: 0 }, playbackRate: 1, volumeDb: -6,
       loop: true, sampleStart: 0, sampleEnd: 1, loopStart: 0, loopEnd: 1 };
@@ -136,28 +136,29 @@ describe("top-down piano roll", () => {
         [...(step % 4 === 0 && step < 16 ? [0] : []), ...(step === 20 ? [1] : [])]) })!;
     // Seed does not tile the 16-step pad into the 24-step cycle.
     const seeded = seedRackRoll(groove);
-    expect(seeded.filter((note) => note.midi === 36)).toHaveLength(4);
+    expect(seeded.filter((note) => note.pad === 0)).toHaveLength(4);
+    expect(seeded.every((note) => note.midi === 60)).toBe(true);
     let sequence = updateRackRoll(groove, seeded)!;
     expect(sequence.steps[0]).toEqual([0]);
     expect(sequence.steps[20]).toEqual([1]);
     // Painting pad 1's step adds/removes its roll note only.
     sequence = setRackStep(sequence, 2, 0, true)!;
-    expect(sequence.roll).toContainEqual({ step: 2, midi: 36, length: 1 });
+    expect(sequence.roll).toContainEqual({ step: 2, midi: 60, pad: 0, length: 1 });
     sequence = setRackStep(sequence, 0, 0, false)!;
-    expect(sequence.roll?.some((note) => note.step === 0 && note.midi === 36)).toBe(false);
-    expect(sequence.roll?.some((note) => note.midi === 37)).toBe(true);
+    expect(sequence.roll?.some((note) => note.step === 0 && note.pad === 0)).toBe(false);
+    expect(sequence.roll?.some((note) => note.pad === 1)).toBe(true);
     // Drawing past a pad's cycle extends that pad so views match.
     sequence = updateRackRoll(sequence,
-      [...(sequence.roll ?? []), { step: 18, midi: 36, length: 2 }])!;
+      [...(sequence.roll ?? []), { step: 18, midi: 67, pad: 0, length: 2 }])!;
     expect(sequence.padLengths?.[0]).toBe(24);
     expect(sequence.steps[18]).toContain(0);
     expect(isRackSequence(sequence)).toBe(true);
     // Euclid fill for one pad rewrites only that pad's notes.
     sequence = fillRackPadEuclidean(updateRackEuclid(sequence, 0, { hits: 3 }), 0)!;
     const pad0Steps = sequence.steps.flatMap((pads, step) => pads.includes(0) ? [step] : []);
-    expect(sequence.roll?.filter((note) => note.midi === 36).map((note) => note.step))
+    expect(sequence.roll?.filter((note) => note.pad === 0).map((note) => note.step))
       .toEqual(pad0Steps);
-    expect(sequence.roll?.some((note) => note.midi === 37)).toBe(true);
+    expect(sequence.roll?.some((note) => note.pad === 1)).toBe(true);
     // Clear empties groove and roll together.
     sequence = updateRackRoll(sequence, [])!;
     expect(sequence.roll).toBeUndefined();
@@ -177,15 +178,18 @@ describe("each drum pad owns its piano roll", () => {
     // Draw on pad 1's roll (1/4 division): pad 2's steps survive,
     // no roll is invented for it, and painting its step stays a step.
     sequence = updateRackPadRoll(sequence, 0,
-      [...rackPadRoll(sequence, 0), { step: 6, midi: 36, length: 2, velocity: 0.5 }], 4)!;
+      [...rackPadRoll(sequence, 0), { step: 6, midi: 72, pad: 0, length: 2, velocity: 0.5 }], 4)!;
     expect(sequence.rollPads).toEqual([0]);
+    // Pitched notes stay pitched on their own pad (C5 here).
+    expect(rackPadRoll(sequence, 0)).toContainEqual(
+      { step: 6, midi: 72, pad: 0, length: 2, velocity: 0.5 });
     expect(rackPadRollDivision(sequence, 0)).toBe(4);
     expect(rackPadRollDivision(sequence, 1)).toBeUndefined();
     expect(sequence.steps[2]).toContain(1);
     expect(sequence.steps[20]).toContain(1);
     sequence = setRackStep(sequence, 4, 1, true)!;
     expect(sequence.steps[4]).toContain(1);
-    expect(sequence.roll?.some((note) => note.midi === 37)).toBe(false);
+    expect(sequence.roll?.some((note) => note.pad === 1)).toBe(false);
     // Painting pad 1's step paints its roll note; pad 2 untouched.
     sequence = setRackStep(sequence, 8, 0, false)!;
     expect(rackPadRoll(sequence, 0).some((note) => note.step === 8)).toBe(false);
@@ -213,6 +217,8 @@ describe("each drum pad owns its piano roll", () => {
       steps: Array.from({ length: 16 }, (_, step) => step === 2 ? [1] : []),
       roll: [{ step: 0, midi: 36, length: 4 }] })!;
     expect(sequence.rollPads).toEqual([0]);
+    // Legacy MIDI 36+pad becomes natural pitch C4 on that pad.
+    expect(sequence.roll).toEqual([{ step: 0, midi: 60, pad: 0, length: 4 }]);
     expect(rackPadRollDivision(sequence, 0)).toBe(4);
     expect(sequence.rollDivision).toBeUndefined();
     expect(sequence.steps[2]).toContain(1);
