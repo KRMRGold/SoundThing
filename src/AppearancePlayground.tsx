@@ -23,6 +23,7 @@ import { defaultCrossSynth, defaultPhysical } from "./audio/crossPhysical";
 import { defaultBus } from "./audio/bus";
 import { defaultFreqShift, defaultGranularDelay, defaultRepeater, defaultSpectral, defaultWavefolder } from "./audio/experimentalEffects";
 import { defaultMorph } from "./audio/morph";
+import { defaultMacroXy } from "./audio/macroXy";
 import { defaultEnvelope, defaultLfo, defaultPattern, modulationTargetKey, type ModulationTarget } from "./audio/modulation";
 import { appendCard, canvasDotSize, separateMeasuredCards } from "./cardLayout";
 import CanvasPoles from "./components/CanvasPoles";
@@ -143,6 +144,7 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
     {cardId:"preview-delay",steps:Array.from({length:16},(_,i)=>i%4===2),effect:{mode:"send",sendSourceId:"preview-instrument"}}]}}},
   {id:"preview-crossfader",name:"Crossfader",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],crossfader:{a:["preview-sample"],b:["preview-rack"],position:35}}},
   {id:"preview-morph",name:"Morph",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],morph:{...defaultMorph,x:35,y:60,autoMutate:true,autoMutateBars:4,states:[{"preview-filter":{params:{cutoff:20}}},{"preview-filter":{params:{cutoff:85}}},null,null],original:{"preview-filter":{params:{cutoff:20}}}}}},
+  {id:"preview-macroXy",name:"Macro XY",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],macroXy:{...defaultMacroXy,x:65,y:35,xTargets:[{cardId:"preview-filter",parameter:"cutoff",min:10,max:90}],yTargets:[{cardId:"preview-delay",parameter:"mix",min:0,max:80}]}}},
   {id:"preview-pattern",name:"Chain 1",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],pattern:{swing:15,gate:90,seed:7,columns:[{cells:[{cardId:"preview-sample",beats:4,regionStart:50,regionEnd:100,chance:90,every:2},{cardId:"preview-rack",beats:2}],lengthBeats:6},{cells:[{cardId:"preview-instrument",beats:3},{cardId:null,beats:1}],lengthBeats:4}]}}}
 ];
 const noop = () => {};
@@ -164,6 +166,7 @@ function estimatedSize(data:Partial<SoundThingData>, appearance:Appearance): {wi
   } else if (data.pattern) height = 680;
   else if (data.sequencer) height = 480;
   else if (data.morph) { width = 340; height = 560; }
+  else if (data.macroXy) { width = 460; height = 640; }
   else if (data.modulator) height = 580;
   else if (data.effect) height = "cutoff" in data.effect
     ? 280 + appearance.filterGraphHeight + appearance.filterGraphPadding + appearance.filterGraphOffset
@@ -294,6 +297,7 @@ function Playground() {
         if(action.kind==="capture"){const states=[...morph.states] as typeof morph.states;states[action.corner]={"preview-filter":{params:{cutoff:50}}};return{morph:{...morph,states,original:morph.original??states[action.corner]??undefined}};}
         if(action.kind==="mutate")return{morph:{...morph,mutationGeneration:morph.mutationGeneration+1}};
         return{morph:{...morph,mutationGeneration:0}};}),
+      onMacroXy:(id,action)=>patch(id,d=>{const macro=d.macroXy??defaultMacroXy;return action.kind==="xy"?{macroXy:{...macro,x:action.x,y:action.y}}:{macroXy:{...macro,[action.axis==="x"?"xTargets":"yTargets"]:action.targets.map(({fresh,...target})=>target)}};}),
       onPatternChange:(id,pattern)=>patch(id,{pattern}),onPatternPlay:id=>patch(id,{playing:true,patternCells:[0,0]}),onPatternStop:id=>patch(id,{playing:false,patternCells:undefined}),
       onSequencerChange:(id,sequencer)=>patch(id,{sequencer}),onSequencerPlay:id=>patch(id,{sequencePlaying:true,sequenceStep:0}),onSequencerStop:id=>patch(id,{sequencePlaying:undefined,sequenceStep:undefined}),
       onRackSequencePlay:id=>patch(id,{sequencePlaying:true,sequenceStep:0}),onRackSequenceStop:id=>patch(id,{sequencePlaying:undefined,sequenceStep:undefined}),
@@ -383,10 +387,10 @@ function Playground() {
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-blank")}>Sound</button>
           <select className="toolbar-button" aria-label="Add effects or modulation" value=""
             onChange={event=>{const type=event.currentTarget.value;
-              const id={Filter:"preview-filter",EQ:"preview-eq",Delay:"preview-delay",Reverb:"preview-reverb",Ducker:"preview-ducker",Drive:"preview-distortion",Compressor:"preview-compressor",Limiter:"preview-limiter",Resonator:"preview-resonator",Tape:"preview-tape",Synth:"preview-synth",Slicer:"preview-shuffler",Granulator:"preview-granulator",Degrade:"preview-bitcrush","Note Echo":"preview-noteEcho","Note Player":"preview-noteFx",Vocoder:"preview-vocoder","Cross-synthesis":"preview-crossSynth","Physical modeling":"preview-physical",Bus:"preview-bus","Frequency shifter":"preview-freqShift",Crossfader:"preview-crossfader",Morph:"preview-morph"}[type];
+              const id={Filter:"preview-filter",EQ:"preview-eq",Delay:"preview-delay",Reverb:"preview-reverb",Ducker:"preview-ducker",Drive:"preview-distortion",Compressor:"preview-compressor",Limiter:"preview-limiter",Resonator:"preview-resonator",Tape:"preview-tape",Synth:"preview-synth",Slicer:"preview-shuffler",Granulator:"preview-granulator",Degrade:"preview-bitcrush","Note Echo":"preview-noteEcho","Note Player":"preview-noteFx",Vocoder:"preview-vocoder","Cross-synthesis":"preview-crossSynth","Physical modeling":"preview-physical",Bus:"preview-bus","Frequency shifter":"preview-freqShift",Crossfader:"preview-crossfader",Morph:"preview-morph","Macro XY":"preview-macroXy"}[type];
               if(id)addExample(id);}}>
             <option value="" disabled hidden>Effect</option>
-            {["Filter","EQ","Delay","Reverb","Ducker","Drive","Compressor","Limiter","Resonator","Tape","Synth","Slicer","Granulator","Degrade","Note Echo","Note Player","Vocoder","Cross-synthesis","Physical modeling","Bus","Frequency shifter","Crossfader","Morph"].map(type=><option key={type} value={type}>{type}</option>)}
+            {["Filter","EQ","Delay","Reverb","Ducker","Drive","Compressor","Limiter","Resonator","Tape","Synth","Slicer","Granulator","Degrade","Note Echo","Note Player","Vocoder","Cross-synthesis","Physical modeling","Bus","Frequency shifter","Crossfader","Morph","Macro XY"].map(type=><option key={type} value={type}>{type}</option>)}
           </select>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-pattern")}>Chain</button>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-sequencer")}>Sequencer</button>

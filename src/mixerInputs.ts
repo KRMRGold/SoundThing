@@ -43,6 +43,12 @@ export function mixerInputs(cards: readonly SoundThingNode[], routing: RoutingGr
         ["morphY", { base: data.morph.y, min: 0, max: 100 }],
       ]));
     }
+    if (links.length && data.macroXy) {
+      values.set(id, new Map<ParameterId, BaseValue>([
+        ["macroX", { base: data.macroXy.x, min: 0, max: 100 }],
+        ["macroY", { base: data.macroXy.y, min: 0, max: 100 }],
+      ]));
+    }
     if (links.length && data.device) {
       values.set(id, new Map<ParameterId, BaseValue>(data.device.macros.map((macro, index) =>
         [`macro${index + 1}` as ParameterId, { base: macro.value, min: 0, max: 100 }])));

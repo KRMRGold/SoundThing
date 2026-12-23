@@ -9,6 +9,7 @@ import type { MorphCardState, MorphState } from "./audio/morph";
 
 export function parameterTarget(data?: SoundThingData) {
   if (data?.morph) return "morph" as const;
+  if (data?.macroXy) return "macroXy" as const;
   if (data?.device) return "device" as const;
   if (data?.effect) return effectParameterTarget(data.effect);
   if (data?.modulator?.type === "lfo") return "modulator" as const;
@@ -53,6 +54,9 @@ export function applyParameterPositionToData(data: SoundThingData, parameter: Pa
   if (data.morph && (parameter === "morphX" || parameter === "morphY")) {
     return { ...data, morph: { ...data.morph, [parameter === "morphX" ? "x" : "y"]: at } };
   }
+  if (data.macroXy && (parameter === "macroX" || parameter === "macroY")) {
+    return { ...data, macroXy: { ...data.macroXy, [parameter === "macroX" ? "x" : "y"]: at } };
+  }
   if (data.device && /^macro[1-4]$/.test(parameter)) {
     const index = Number(parameter.slice(5)) - 1;
     return { ...data, device: { ...data.device,
@@ -94,6 +98,8 @@ export function currentParameterPosition(data: SoundThingData, parameter: MacroP
   }
   if (parameter === "morphX") return data.morph?.x ?? 50;
   if (parameter === "morphY") return data.morph?.y ?? 50;
+  if (parameter === "macroX") return data.macroXy?.x ?? 50;
+  if (parameter === "macroY") return data.macroXy?.y ?? 50;
   const param = parameter as ParameterId;
   const pos = (value: number | undefined) => value === undefined || !Number.isFinite(value)
     ? 50 : parameterPosition(param, value) * 100;
@@ -168,7 +174,9 @@ export function macroRangeFor(current: number, value: number): { min: number; ma
   if (v >= 100) return { min: 0, max: p };
   const width = Math.min(100, p * 100 / v, (100 - p) * 100 / (100 - v));
   const min = p - width * v / 100;
-  return { min, max: min + width };
+  // Round so float dust (max 100.0000001) never fails range validation.
+  const round2 = (value: number) => Math.round(value * 100) / 100;
+  return { min: round2(Math.max(0, min)), max: round2(Math.min(100, min + width)) };
 }
 
 // --- Preset morph capture / apply ---
@@ -177,7 +185,7 @@ export function macroRangeFor(current: number, value: number): { min: number; ma
  * positions, Device macros, or mutable steps. Morph/Crossfader/Chain and
  * pattern/envelope modulators have neither and are skipped. */
 export function morphCaptureCard(data: SoundThingData): MorphCardState | undefined {
-  if (data.morph || data.crossfader || data.pattern) return undefined;
+  if (data.morph || data.macroXy || data.crossfader || data.pattern) return undefined;
   const params: MorphCardState["params"] = {};
   for (const parameter of availableTargetParameters(data)) {
     params[parameter] = Math.round(currentParameterPosition(data, parameter) * 100) / 100;

@@ -159,6 +159,7 @@ export function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.width !== undefined && { width: node.data.width }),
     ...(node.data.crossfader && { crossfader: node.data.crossfader }),
     ...(node.data.morph && { morph: node.data.morph }),
+    ...(node.data.macroXy && { macroXy: node.data.macroXy }),
     ...(node.data.stretch && { stretch: true }),
     ...(node.data.playheads?.length && { playheads: node.data.playheads }),
     ...(node.data.sectionAutomation && !node.data.rack && { sectionAutomation: node.data.sectionAutomation }),

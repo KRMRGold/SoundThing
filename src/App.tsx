@@ -2,11 +2,13 @@ import { useCardMeasurement } from "./components/useCardMeasurement";
 import { applyDeviceMacro, changeMacroTarget, changePanel, editDeviceMacro, withMacroTarget, type TargetEdit } from "./deviceControls";
 import { useCanvasMixer } from "./useCanvasMixer";
 import type { SoundThingData, SoundThingNode } from "./cardTypes";
-import { parameterTarget, availableTargetParameters, applyParameterPositionToData, currentParameterPosition, captureMorphState, morphCaptureCard, applyMorphCardState } from "./cardParameters";
+import { parameterTarget, availableTargetParameters, applyParameterPositionToData, currentParameterPosition, captureMorphState, morphCaptureCard, applyMorphCardState, macroRangeFor } from "./cardParameters";
 import { sameTempoClock, changedBeatPlacement, sampleLoopTempo, runningLoopTempo, loopPlaybackBpm,
   cardTempoRate, proposedSyncLink, reconcileLinkedLoops } from "./audio/loopTiming";
 import { CrossfaderCard } from "./components/CrossfaderCard";
 import { MorphCard } from "./components/MorphCard";
+import { MacroXyCard } from "./components/MacroXyCard";
+import { defaultMacroXy, macroAssignments, remapMacroXy, type MacroXyAction, type MacroXySettings } from "./audio/macroXy";
 import { blendMorphStates, defaultMorph, morphStateStats, mutateMorphState, remapMorph, type MorphAction, type MorphSettings, type MorphState } from "./audio/morph";
 import DeviceCard from "./components/DeviceCard";
 import { canvasRouting, snapshotKey, storedSoundThings } from "./storage/canvasSnapshot";
@@ -819,7 +821,7 @@ export const CanvasCard = memo(function CanvasCard(props: NodeProps<SoundThingNo
     scenePinned: data.scenePinned,
     toggleScenePin: (data.pattern || data.sequencer || data.rack || (data.sourceId && data.loop))
       ? () => data.onCardChange(id, { scenePinned: !data.scenePinned }) : undefined,
-    randomize: data.rack || data.morph || !data.onRandomize ? undefined : () => data.onRandomize!(id),
+    randomize: data.rack || data.morph || data.macroXy || !data.onRandomize ? undefined : () => data.onRandomize!(id),
     setBookmarks: bookmarks => data.onCardChange(id, { bookmarks: Object.keys(bookmarks).length ? bookmarks : undefined }),
     rename: sourceName => data.onCardChange(id, { sourceName }),
     recolor: color => data.onCardChange(id, { color }) }}>
@@ -851,6 +853,9 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     onMacroName={(index, name) => device.macroName(id, index, name)} />;
   if (data.morph) return <MorphCard id={id} name={data.sourceName} value={data.morph}
     onMorph={action => data.onMorph?.(id, action)} />;
+  if (data.macroXy) return <MacroXyCard id={id} name={data.sourceName} value={data.macroXy}
+    destinations={destinations}
+    onMacro={action => data.onMacroXy?.(id, action)} />;
   if (data.crossfader) return <CrossfaderCard id={id} name={data.sourceName} value={data.crossfader}
     sources={signalSources.filter(source => !effects.some(effect => effect.id === source.id))}
     change={crossfader => data.onCardChange(id, { crossfader })} />;
@@ -1968,6 +1973,69 @@ function Canvas() {
       { ...morph, mutationGeneration: 0 }));
     setMessage("Back to the original state.");
   }, [editNodes]);
+
+  // Macro XY control card: the pad directly drives assigned knobs.
+  // Assigning a target seeds its Min-Max range around the knob's
+  // current position at the current axis value, so nothing jumps;
+  // dragging applies every assignment as one undo group per drag.
+  // Targets may be Device macros, Morph axes, or another Macro XY
+  // card's axes (chained once per card, cycles stop).
+  const handleMacroXy = useCallback((id: string, action: MacroXyAction) => {
+    if (operationInProgress.current) return;
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    if (!node?.data.macroXy) return;
+    const macro = node.data.macroXy;
+    const withMacro = (current: SoundThingNode[], next: MacroXySettings) =>
+      current.map((entry) => entry.id === id ? { ...entry, data: { ...entry.data, macroXy: next } } : entry);
+    if (action.kind === "targets") {
+      const axisValue = action.axis === "x" ? macro.x : macro.y;
+      const targets = action.targets.map(({ fresh, ...target }) => {
+        if (!fresh) return target;
+        const targetNode = nodesRef.current.find((entry) => entry.id === target.cardId);
+        if (!targetNode) return target;
+        const effective = target.invert ? 100 - axisValue : axisValue;
+        return { ...target, ...macroRangeFor(currentParameterPosition(targetNode.data, target.parameter), effective) };
+      });
+      editNodes((current) => withMacro(current,
+        { ...macro, [action.axis === "x" ? "xTargets" : "yTargets"]: targets }));
+      return;
+    }
+    const applyAssignments = (current: SoundThingNode[], settings: MacroXySettings,
+      x: number, y: number, seen: ReadonlySet<string>): SoundThingNode[] => {
+      let next = current;
+      for (const assignment of macroAssignments(settings, x, y)) {
+        const entry = next.find((candidate) => candidate.id === assignment.cardId);
+        if (!entry) continue;
+        next = next.map((candidate) => candidate.id === assignment.cardId
+          ? { ...candidate, data: applyParameterPositionToData(candidate.data, assignment.parameter, assignment.position) }
+          : candidate);
+        if (entry.data.device && /^macro[1-4]$/.test(assignment.parameter)) {
+          next = applyDeviceMacro(next, assignment.cardId,
+            Number(assignment.parameter.slice(5)) - 1, assignment.position);
+        } else if (entry.data.morph && (assignment.parameter === "morphX" || assignment.parameter === "morphY")) {
+          const morphNext = { ...entry.data.morph,
+            [assignment.parameter === "morphX" ? "x" : "y"]: assignment.position };
+          const blended = blendMorphStates(morphNext.states, morphNext.x, morphNext.y);
+          next = next.map((candidate) => {
+            const applied = blended[candidate.id]
+              ? { ...candidate, data: applyMorphCardState(candidate.data, blended[candidate.id]) } : candidate;
+            return candidate.id === assignment.cardId
+              ? { ...applied, data: { ...applied.data, morph: morphNext } } : applied;
+          });
+        } else if (entry.data.macroXy && (assignment.parameter === "macroX" || assignment.parameter === "macroY")
+          && !seen.has(assignment.cardId)) {
+          const chained = { ...entry.data.macroXy,
+            [assignment.parameter === "macroX" ? "x" : "y"]: assignment.position };
+          next = applyAssignments(next, chained, chained.x, chained.y,
+            new Set([...seen, assignment.cardId]));
+        }
+      }
+      return next;
+    };
+    const next = { ...macro, x: action.x, y: action.y };
+    editNodes((current) => withMacro(applyAssignments(current, macro, action.x, action.y, new Set([id])), next),
+      action.group);
+  }, [editNodes]);
   const workspaceAccess = useRef<ReturnType<typeof openWorkspaceAccess> | null>(null);
   const lastSavedWorkspace = useRef<string | null>(snapshotKey({ soundThings: [] }));
   const workspaceReady = useRef(false);
@@ -2271,6 +2339,12 @@ function Canvas() {
         y: target.parameter === "morphY" ? position : node.data.morph.y });
       return;
     }
+    if (node?.data.macroXy && (target.parameter === "macroX" || target.parameter === "macroY")) {
+      handleMacroXy(target.targetId, { kind: "xy", group,
+        x: target.parameter === "macroX" ? position : node.data.macroXy.x,
+        y: target.parameter === "macroY" ? position : node.data.macroXy.y });
+      return;
+    }
     if (node?.data.device && /^macro[1-4]$/.test(target.parameter)) {
       editNodes((current) => applyDeviceMacro(current, target.targetId,
         Number(target.parameter.slice(5)) - 1, position), group);
@@ -2278,7 +2352,7 @@ function Canvas() {
     }
     editNodes((current) => current.map((entry) => entry.id === target.targetId
       ? { ...entry, data: applyParameterPositionToData(entry.data, target.parameter, position) } : entry), group);
-  }, [editNodes, handleMorph]);
+  }, [editNodes, handleMorph, handleMacroXy]);
   const [learningCc, setLearningCc] = useState<ModulationTarget | null>(null);
   const learningCcRef = useRef<ModulationTarget | null>(null);
   const startMidiLearn = useCallback((target: ModulationTarget) => {
@@ -2370,6 +2444,19 @@ function Canvas() {
             }
           }
         }
+        if (node.data.macroXy) {
+          const x = readModulationFeedback(modulationTargetKey({ targetId: node.id, parameter: "macroX" }));
+          const y = readModulationFeedback(modulationTargetKey({ targetId: node.id, parameter: "macroY" }));
+          const nextX = x ?? node.data.macroXy.x, nextY = y ?? node.data.macroXy.y;
+          if ((x !== undefined || y !== undefined)
+            && (Math.abs(nextX - node.data.macroXy.x) > 0.5 || Math.abs(nextY - node.data.macroXy.y) > 0.5)) {
+            if (!morphModGroup.current || now - morphModGroup.current.at > 1000) {
+              morphModGroup.current = { group: Symbol(), at: now };
+            }
+            morphModGroup.current.at = now;
+            handleMacroXy(node.id, { kind: "xy", x: nextX, y: nextY, group: morphModGroup.current.group });
+          }
+        }
         if (node.data.device) {
           node.data.device.macros.forEach((macro, index) => {
             const parameter = `macro${index + 1}` as ParameterId;
@@ -2386,7 +2473,7 @@ function Canvas() {
       }
     }, 50);
     return () => window.clearInterval(timer);
-  }, [handleMorph, setParameterPosition]);
+  }, [handleMorph, handleMacroXy, setParameterPosition]);
   const hasModulators = cardContents.some(({ data }) => (data.modulator || (data.sourceId && !data.rack))
     && (data.deviceParentId ?? undefined) === openDeviceId);
   const hasEnvelope = cardContents.some(({ data }) => data.modulator?.type === "envelope"
@@ -4969,6 +5056,7 @@ function Canvas() {
         crossfader: original.data.crossfader && { ...original.data.crossfader,
           a: original.data.crossfader.a.map(remap), b: original.data.crossfader.b.map(remap) },
         morph: original.data.morph && remapMorph(original.data.morph, remap),
+        macroXy: original.data.macroXy && remapMacroXy(original.data.macroXy, remap),
         creation: clone(original.data.creation),
         effect: clone(original.data.effect),
         modulator: clone(original.data.modulator),
@@ -5569,7 +5657,7 @@ function Canvas() {
         sourceName: normalized.sourceName,
         color: normalized.color, bookmarks: normalized.bookmarks, pan: normalized.pan, width: normalized.width,
         muted: normalized.muted, solo: normalized.solo, scenePinned: normalized.scenePinned,
-        crossfader: normalized.crossfader, morph: normalized.morph, stretch: normalized.stretch,
+        crossfader: normalized.crossfader, morph: normalized.morph, macroXy: normalized.macroXy, stretch: normalized.stretch,
         samplePitch: normalized.samplePitch ?? (normalized.instrument?.tune || undefined),
         onCardChange: changeCard,
         duration: normalized.duration,
@@ -5664,10 +5752,11 @@ function Canvas() {
         onImageModeChange: (id: string, mode: ImageSoundMode) => void changeImageMode(id, mode),
         onRandomize: randomizeCard,
         onMorph: handleMorph,
+        onMacroXy: handleMacroXy,
       },
     };
   }, [appendOrEditParts, changeCard, changeLoopRecording, changePadPage, createInstrument, createRack, dropOnCard, duplicate, editSoundAudio, generateCardAudio,
-    loadImpulse, overdub, pause, play, playPad, randomizeCard, handleMorph, playPattern, playRackSequence, playSequencer, setOverdubSource, stageCardFile, makeStaged, changeCreation, changeImageMode, stop, stopPattern, stopRackSequence, stopSequencer, djNudge, djBend, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSequencer, updateSettings, updateTempo]);
+    loadImpulse, overdub, pause, play, playPad, randomizeCard, handleMorph, handleMacroXy, playPattern, playRackSequence, playSequencer, setOverdubSource, stageCardFile, makeStaged, changeCreation, changeImageMode, stop, stopPattern, stopRackSequence, stopSequencer, djNudge, djBend, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSequencer, updateSettings, updateTempo]);
 
 
   // Render every audible pad in order into one editable waveform card.
@@ -6284,6 +6373,7 @@ function Canvas() {
         a: card.crossfader.a.filter((id) => ids.has(id)).map(remap),
         b: card.crossfader.b.filter((id) => ids.has(id)).map(remap) } : undefined,
       morph: card.morph ? remapMorph(card.morph, remap, new Set(ids.keys())) : undefined,
+      macroXy: card.macroXy ? remapMacroXy(card.macroXy, remap, new Set(ids.keys())) : undefined,
       tempo: card.tempo ? { ...card.tempo,
         linkReferenceId: card.tempo.linkReferenceId && ids.has(card.tempo.linkReferenceId)
           ? ids.get(card.tempo.linkReferenceId) : undefined,
@@ -6513,6 +6603,18 @@ function Canvas() {
     while (names.has("Morph " + index)) index++;
     const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: "Morph " + index, duration: 0,
       waveform: [], ...normalizePlaybackSettings({}, 0), mode: "empty", morph: structuredClone(defaultMorph), position: placeCard() });
+    editNodes(current => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card),
+      { ...node, selected: true }));
+    revealCard(node.id);
+  };
+
+  const addMacroXy = () => {
+    if (operationInProgress.current) return;
+    const names = new Set(nodesRef.current.map(node => node.data.sourceName));
+    let index = 1;
+    while (names.has("Macro XY " + index)) index++;
+    const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: "Macro XY " + index, duration: 0,
+      waveform: [], ...normalizePlaybackSettings({}, 0), mode: "empty", macroXy: structuredClone(defaultMacroXy), position: placeCard() });
     editNodes(current => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card),
       { ...node, selected: true }));
     revealCard(node.id);
@@ -7693,6 +7795,7 @@ function Canvas() {
                 const type = event.currentTarget.value;
                 if (type === "Crossfader") return addCrossfader();
                 if (type === "Morph") return addMorph();
+                if (type === "MacroXY") return addMacroXy();
                 if (type === "Filter" || type === "EQ" || type === "Delay" || type === "Reverb" || type === "Ducker"
                   || type === "Drive" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Slicer" || type === "Granulator" || type === "Degrade" || type === "NoteEcho" || type === "NotePlayer" || type === "Vocoder" || type === "FreqShift" || type === "CrossSynth" || type === "Physical" || type === "Bus") addEffect(type);
               }}>
@@ -7717,7 +7820,7 @@ function Canvas() {
               </optgroup>
               <optgroup label="Dynamics &amp; mix">
                 <option value="Ducker">Ducker</option><option value="Compressor">Compressor</option>
-                <option value="Limiter">Limiter</option><option value="Bus">Bus</option><option value="Crossfader">Crossfader</option><option value="Morph">Morph</option>
+                <option value="Limiter">Limiter</option><option value="Bus">Bus</option><option value="Crossfader">Crossfader</option><option value="Morph">Morph</option><option value="MacroXY">Macro XY</option>
               </optgroup>
             </select>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addPattern}>Chain</button>

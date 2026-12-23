@@ -1,7 +1,7 @@
 import { maxReverbPreDelay } from "./reverb";
 import { isCardColor, validBookmarks, type CardPresentation } from "./cardPresentation";
 
-export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "noteEcho" | "vocoder" | "noteFx" | "spectral" | "wavefolder" | "repeater" | "freqShift" | "granularDelay" | "crossSynth" | "physical" | "bus" | "modulator" | "morph" | "device";
+export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "noteEcho" | "vocoder" | "noteFx" | "spectral" | "wavefolder" | "repeater" | "freqShift" | "granularDelay" | "crossSynth" | "physical" | "bus" | "modulator" | "morph" | "macroXy" | "device";
 
 type ParameterSpec = {
   label: string;
@@ -148,6 +148,8 @@ export const parameterRegistry = {
   lfoDepth: { label: "Depth", min: 0, max: 100, scale: "linear", unit: "%", targets: ["modulator"] },
   morphX: { label: "Morph X", min: 0, max: 100, scale: "linear", unit: "%", targets: ["morph"] },
   morphY: { label: "Morph Y", min: 0, max: 100, scale: "linear", unit: "%", targets: ["morph"] },
+  macroX: { label: "Macro X", min: 0, max: 100, scale: "linear", unit: "%", targets: ["macroXy"] },
+  macroY: { label: "Macro Y", min: 0, max: 100, scale: "linear", unit: "%", targets: ["macroXy"] },
   macro1: { label: "Macro 1", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device"] },
   macro2: { label: "Macro 2", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device"] },
   macro3: { label: "Macro 3", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device"] },

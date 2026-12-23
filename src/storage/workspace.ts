@@ -2,6 +2,7 @@ import { normalizePlayheads, type ExtraPlayhead } from "../audio/playheads";
 import { readScenes, type Scene } from "../audio/scenes";
 import { validCrossfader } from "../audio/crossfader";
 import { validMorph } from "../audio/morph";
+import { validMacroXy } from "../audio/macroXy";
 import { defaultStereoWidth, isCardColor, normalizeColorGroups, validSamplePitch, validStereoWidth, validBookmarks, type CardPresentation, type CardMix, type ColorGroups } from "../audio/cardPresentation";
 import { referencedSourceIds, remapRoutingSources, remapSources, unreferencedSourceIds } from "./sourceReferences";
 import { defaultInstrument, normalizeInstrumentSettings, type InstrumentSettings } from "../audio/instrumentSettings";
@@ -117,7 +118,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
   const sampleEnd = Math.min(Math.max(Number.isFinite(value.sampleEnd) ? value.sampleEnd : duration, sampleStart + minimumRegion), duration);
   const loopStart = Math.min(Math.max(Number.isFinite(value.loopStart) ? value.loopStart : sampleStart, sampleStart), sampleEnd - minimumRegion);
   const loopEnd = Math.min(Math.max(Number.isFinite(value.loopEnd) ? value.loopEnd : sampleEnd, loopStart + minimumRegion), sampleEnd);
-  const { crossfader, morph, stretch, playheads, sectionAutomation, playheadStart, reversePlayback, spectralEdits, rack, parts, overdubs, overdubSource, overdubMode, midiBindings, loopRecording, pattern, sequencer, creation, imageSound, device, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
+  const { crossfader, morph, macroXy, stretch, playheads, sectionAutomation, playheadStart, reversePlayback, spectralEdits, rack, parts, overdubs, overdubSource, overdubMode, midiBindings, loopRecording, pattern, sequencer, creation, imageSound, device, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
   const blank = value.mode === "empty";
   const patternCard = value.mode === "pattern";
   const sequencerCard = value.mode === "sequencer";
@@ -148,6 +149,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     ...(sound && stretch === true && { stretch }),
     ...(blank && validCrossfader(crossfader) && { crossfader }),
     ...(blank && validMorph(morph) && { morph }),
+    ...(blank && validMacroXy(macroXy) && { macroXy }),
     color: isCardColor(value.color) ? value.color : undefined,
     deviceParentId: typeof value.deviceParentId === "string" && value.deviceParentId ? value.deviceParentId : undefined,
     ...(deviceCard && normalizeDevice(device) && { device: normalizeDevice(device) }),
@@ -157,7 +159,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     samplePitch: pitch,
     muted: value.muted === true ? true : undefined,
     solo: value.solo === true ? true : undefined,
-    scenePinned: value.scenePinned === true && !blank && !value.crossfader && !value.morph ? true : undefined,
+    scenePinned: value.scenePinned === true && !blank && !value.crossfader && !value.morph && !value.macroXy ? true : undefined,
     sampleStart,
     sampleEnd,
     loopStart,
@@ -182,7 +184,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     ...(blank && isBlankLoopSettings(loopRecording) && { loopRecording }),
     ...(patternCard && { pattern: normalizePatternSettings(pattern) }),
     ...(sequencerCard && { sequencer: normalizeSequencerSettings(sequencer) }),
-    ...(blank && !validMorph(morph) && normalizeCreationState(creation) && { creation: normalizeCreationState(creation) }),
+    ...(blank && !validMorph(morph) && !validMacroXy(macroXy) && normalizeCreationState(creation) && { creation: normalizeCreationState(creation) }),
     ...((sample || value.mode === "drumRack") && normalizeImageSound(imageSound) && { imageSound: normalizeImageSound(imageSound) }),
   };
 }

@@ -975,6 +975,20 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .morph-mutation label:first-child input { flex: 1; min-width: 0; }
 .morph-mutation input[type="number"] { width: 76px; }
 .morph-mutation small { opacity: .8; text-align: right; }
+.macro-card { --card-width: 460px; }
+.macro-card input, .macro-card select { accent-color: var(--design-accent); vertical-align: middle; }
+.macro-axis-label { position: absolute; font-weight: 800; font-size: 13px; opacity: .65; pointer-events: none; color: var(--design-accent); }
+.macro-axis-y { left: 8px; top: 6px; }
+.macro-axis-x { right: 8px; bottom: 6px; }
+.macro-crosshair-y { position: absolute; height: 1px; width: 100%; left: 0; background: color-mix(in srgb, var(--design-accent) 45%, transparent); transform: translateY(-.5px); pointer-events: none; }
+.macro-targets { border-top: 1px solid var(--design-border); padding-top: 8px; margin-top: 8px; }
+.macro-targets-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.macro-target { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto auto auto auto; gap: 4px; align-items: center; margin-bottom: 4px; }
+.macro-target select { min-width: 0; width: 100%; }
+.macro-range { display: flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 700; }
+.macro-range input { width: 44px; }
+.macro-target .card-action[aria-pressed="true"] { background: var(--design-accent); color: var(--design-panel, #111); font-weight: 700; }
+.macro-empty { display: block; opacity: .75; margin-bottom: 4px; }
 .status-toasts {
   position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 70;
   display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;

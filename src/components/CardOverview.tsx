@@ -1,5 +1,6 @@
 import { CrossfadeSlider } from "./CrossfaderCard";
 import { MorphPad } from "./MorphCard";
+import { MacroXyPad } from "./MacroXyCard";
 import { useReactFlow, useStoreApi } from "@xyflow/react";
 import { createContext, memo, useSyncExternalStore } from "react";
 import type { SoundThingData } from "../cardTypes";
@@ -106,10 +107,10 @@ export default function CardOverview({ id, data, armed }: { id: string; data: So
     : rack ? (running ? data.onRackSequenceStop : data.onRackSequencePlay)
     : sample ? (running ? data.onStop : () => data.onPlay(id, sourceId, data, data.tempo))
     : undefined;
-  const kind = data.device ? "Device" : data.morph ? "Morph" : data.crossfader ? "Crossfader" : pattern ? "Chain" : sequencer ? "Sequencer" : rack ? "Drum rack"
+  const kind = data.device ? "Device" : data.morph ? "Morph" : data.macroXy ? "Macro XY" : data.crossfader ? "Crossfader" : pattern ? "Chain" : sequencer ? "Sequencer" : rack ? "Drum rack"
      : effect ? "Effect" : modulator ? (modulator.type === "lfo" ? "LFO" : "Automation")
     : sample ? (data.loop ? "Loop" : "Sample") : "Sound";
-  return <div className={`card-overview${data.morph ? " morph-overview" : ""}`} role="group" aria-label={sourceName} data-running={running || undefined}
+  return <div className={`card-overview${data.morph || data.macroXy ? " morph-overview" : ""}`} role="group" aria-label={sourceName} data-running={running || undefined}
     style={{ color: data.color ? cardColorHex[data.color] : "var(--accent)" }}>
     <span>{kind}</span>
     <button type="button" className="overview-name nodrag nopan" title={`Zoom to ${sourceName}`}
@@ -118,6 +119,8 @@ export default function CardOverview({ id, data, armed }: { id: string; data: So
     {(sample || rack || instrument) && data.waveform.length > 0 && <Peaks values={data.waveform} />}
     {data.morph && <MorphPad overview value={data.morph}
       onMorph={action => data.onMorph?.(id, action)} />}
+    {data.macroXy && <MacroXyPad overview value={data.macroXy}
+      onMacro={action => data.onMacroXy?.(id, action)} />}
     {data.crossfader && <CrossfadeSlider id={id} overview position={data.crossfader.position}
       change={position => data.onCardChange(id, { crossfader: { ...data.crossfader!, position } })} />}
     {(toggle || instrument || rack || sequencer || effect || pattern || data.device || data.morph) && <div className="overview-actions">

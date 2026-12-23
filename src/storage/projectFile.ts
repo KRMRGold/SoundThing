@@ -28,6 +28,7 @@ import { normalizeImageSound } from "../audio/imageSound";
 import { isDeviceSettings, validateDeviceTree } from "../audio/device";
 import { parsePortableTheme, type PortableTheme } from "../themes";
 import { validMorph } from "../audio/morph";
+import { validMacroXy } from "../audio/macroXy";
 import { validSectionAutomation } from "../audio/sectionAutomation";
 import { validSpectralEdits } from "../audio/spectralEdit";
 
@@ -118,6 +119,9 @@ function validateSoundThings(value: unknown): StoredSoundThing[] {
     }
     if (item.morph !== undefined && !validMorph(item.morph)) {
       throw new Error("Invalid preset morph settings.");
+    }
+    if (item.macroXy !== undefined && !validMacroXy(item.macroXy)) {
+      throw new Error("Invalid macro XY settings.");
     }
     // Merged sound card is the only playable audio mode; modeless cards
     // from the earliest files read as sound cards too.
@@ -288,9 +292,10 @@ function validateSoundThings(value: unknown): StoredSoundThing[] {
 }
 
 function validateRoutingForCards(value: unknown, cards: StoredSoundThing[]) {
-  const extraTargets = new Map<string, "morph" | "device">();
+  const extraTargets = new Map<string, "morph" | "macroXy" | "device">();
   for (const card of cards) {
     if (card.morph) extraTargets.set(card.id, "morph");
+    else if (card.macroXy) extraTargets.set(card.id, "macroXy");
     else if (card.device) extraTargets.set(card.id, "device");
   }
   const soundIds = new Set(cards.filter((card) => card.sourceId).map((card) => card.id));
