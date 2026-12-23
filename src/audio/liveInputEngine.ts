@@ -51,11 +51,9 @@ async function openStream(settings: LiveInputSettings, deviceId: string): Promis
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error("Audio input is unavailable in this browser.");
   }
-  // Guitar/interface wants the raw signal; voice/mic keeps the
-  // browser's echo/noise handling so speakers feed back less.
-  const processing = settings.source === "guitar"
-    ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
-    : { echoCancellation: true, noiseSuppression: true, autoGainControl: false };
+  // Any incoming audio (mic, instrument, interface) is taken raw:
+  // browser echo/noise processing would mangle instruments and loops.
+  const processing = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
   const audio: MediaTrackConstraints = deviceId && deviceId !== "default"
     ? { ...processing, deviceId: { exact: deviceId } }
     : processing;
@@ -95,7 +93,7 @@ export async function startLiveInput(id: string, settings: LiveInputSettings, de
   if (settings.channel === "stereo") {
     source.connect(inputGain);
   } else {
-    // One side of an interface (guitar on input 1) to both ears.
+    // One side of an interface (e.g. input 1) to both ears.
     splitter = context.createChannelSplitter(2);
     merger = context.createChannelMerger(2);
     const side = settings.channel === "left" ? 0 : 1;

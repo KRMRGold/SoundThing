@@ -54,10 +54,12 @@ test("live input meters, monitors through a filter, Panic kills monitor", async 
   await expect(monitor).toHaveAttribute("aria-pressed", "true");
   await expect.poll(rms).toBeGreaterThan(0.05);
 
-  // Source tabs highlight the active one.
-  const guitar = live.getByRole("button", { name: "Guitar", exact: true });
-  await guitar.click();
-  await expect(guitar).toHaveAttribute("aria-pressed", "true");
+  // Only two sources: any mic/line input, or tab audio. No Guitar tab —
+  // Mic / Line already takes any incoming audio raw.
+  await expect(live.getByRole("button", { name: "Guitar", exact: true })).toHaveCount(0);
+  await expect(live.getByRole("button", { name: "Mic / Line", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect(live.getByRole("button", { name: "Tab audio", exact: true })).toBeVisible();
   await expect.poll(rms).toBeGreaterThan(0.05);
 
   await live.screenshot({ path: "../../your_files/soundthing-live-input.png" });
@@ -74,7 +76,7 @@ test("live input meters, monitors through a filter, Panic kills monitor", async 
   await readyCanvas(page);
   const restored = page.getByRole("article", { name: "Live Input 1", exact: true });
   await expect(restored).toBeVisible();
-  await expect(restored.getByRole("button", { name: "Guitar", exact: true }))
+  await expect(restored.getByRole("button", { name: "Mic / Line", exact: true }))
     .toHaveAttribute("aria-pressed", "true");
   await expect(restored.getByRole("button", { name: "Monitor", exact: true }))
     .toHaveAttribute("aria-pressed", "false");

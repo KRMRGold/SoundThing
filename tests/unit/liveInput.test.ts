@@ -26,7 +26,7 @@ describe("live input settings", () => {
       routes: [],
     }, new Set());
     expect(routing.liveInputs?.[0].settings.monitor).toBe(false);
-    expect(routing.liveInputs?.[0].settings.source).toBe("guitar");
+    expect(routing.liveInputs?.[0].settings.source).toBe("mic"); // legacy Guitar source folds into Mic / Line
     expect(() => validateRouting({
       filters: [],
       liveInputs: [{ id: "live1", name: "Live Input 1", position: { x: 0, y: 0 },

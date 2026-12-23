@@ -9,7 +9,7 @@ import {
   isLiveInputRunning, readLiveInputLevel, startLiveInput, stopLiveInput, updateLiveInput,
 } from "../audio/liveInputEngine";
 
-// Live Input: guitar / voice / mic / tab audio as a wireable card.
+// Live Input: any mic/line/interface audio or tab audio as a wireable card.
 // Start opens the stream (meter only); Monitor lets it through the
 // wires — off by default so speakers do not feed back on open.
 // The device choice is local to this browser, never saved in projects.
@@ -102,8 +102,7 @@ export default function LiveInputCard({ settings, onChange, onCapture, ...ports 
     <div className="live-input-top nodrag nopan nowheel">
       <ModeSegmented label="Live input source" value={settings.source} onChange={changeSource}
         options={[
-          { value: "mic", label: "Mic / Voice", title: "Microphone with echo/noise handling" },
-          { value: "guitar", label: "Guitar", title: "Raw interface input, no browser processing" },
+          { value: "mic", label: "Mic / Line", title: "Any microphone, instrument, or interface input — raw signal, no browser processing" },
           { value: "tab", label: "Tab audio", title: "Share a tab's audio (what's playing)" },
         ]} />
       {settings.source !== "tab" && <label className="effect-option">Device

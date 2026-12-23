@@ -1,10 +1,10 @@
-// Live Input card settings: a guitar, voice, mic, or tab/system audio
-// source that wires into effects like any other card. The chosen
+// Live Input card settings: any mic/line/interface audio or tab/system
+// audio source that wires into effects like any other card. The chosen
 // device id is a local browser preference (kept in localStorage by
 // the card), never project data — ids mean nothing on another machine.
 import { validEffectGainDb } from "./effectGain";
 
-export const liveInputSources = ["mic", "guitar", "tab"] as const;
+export const liveInputSources = ["mic", "tab"] as const;
 export type LiveInputSource = typeof liveInputSources[number];
 export const liveInputChannels = ["stereo", "left", "right"] as const;
 export type LiveInputChannel = typeof liveInputChannels[number];
@@ -39,7 +39,7 @@ export function isLiveInputSettings(value: unknown): value is LiveInputSettings 
   if (!value || typeof value !== "object") return false;
   const s = value as Partial<LiveInputSettings>;
   return s.type === "liveInput"
-    && liveInputSources.includes(s.source as LiveInputSource)
+    && (liveInputSources.includes(s.source as LiveInputSource) || (s.source as string) === "guitar")
     && liveInputChannels.includes(s.channel as LiveInputChannel)
     && bounded(s.gainDb, -24, 24) && bounded(s.gateDb, -60, -6)
     && bounded(s.monitorDb, -24, 0) && typeof s.monitor === "boolean"
