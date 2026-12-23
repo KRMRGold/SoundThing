@@ -934,6 +934,9 @@ class CardMixer {
   private masterSends = new Set<string>();
   // Cards whose routes are all bypassed: routed but silent, no master fallback.
   private silentRouted = new Set<string>();
+  // Temporary Master-send holds (silent Live Input capture): the send
+  // still feeds capture taps and downstream wires, just not Master.
+  private readonly silentMaster = new Map<string, number>();
   private readonly modulation: ModulationEngine;
   private modulationPlan?: ModulationPlan;
 
@@ -1003,9 +1006,35 @@ class CardMixer {
   }
 
   private desiredDestinations(id: string): Map<string, boolean> {
-    const desired = this.destinations.get(id) ?? new Map<string, boolean>();
+    const desired = new Map(this.destinations.get(id));
     if ((!desired.size && !this.silentRouted.has(id)) || this.masterSends.has(id)) desired.set("master", false);
+    if (this.silentMaster.has(id)) desired.delete("master");
     return desired;
+  }
+
+  /** Hold these cards' Master sends silent until the returned restore
+   * runs. Capture taps and downstream wires keep carrying the signal;
+   * only the audible Master route disconnects. Graph updates during
+   * the hold respect it (desiredDestinations). */
+  muteMasterSends(ids: readonly string[]) {
+    const held = [...new Set(ids)];
+    for (const id of held) {
+      this.silentMaster.set(id, (this.silentMaster.get(id) ?? 0) + 1);
+      const channel = this.effects.get(id) ?? this.channels.get(id);
+      if (channel) this.syncConnections(id, channel);
+    }
+    let restored = false;
+    return () => {
+      if (restored) return;
+      restored = true;
+      for (const id of held) {
+        const count = (this.silentMaster.get(id) ?? 1) - 1;
+        if (count > 0) this.silentMaster.set(id, count);
+        else this.silentMaster.delete(id);
+        const channel = this.effects.get(id) ?? this.channels.get(id);
+        if (channel) this.syncConnections(id, channel);
+      }
+    };
   }
 
   private syncConnections(id: string, channel: MixerOutput) {
@@ -1367,6 +1396,13 @@ export function captureCardOutputs(ids: readonly string[]) {
   const mixer = mixers.get(context);
   if (!mixer) throw new Error("The card mixer is unavailable.");
   return mixer.captureOutputs(ids);
+}
+
+/** Silence these cards' audible Master sends until restore runs
+ * (silent Live Input capture); taps/wires keep carrying signal. */
+export function muteMasterSends(ids: readonly string[]) {
+  const context = Tone.getContext().rawContext as BaseAudioContext;
+  return mixers.get(context)?.muteMasterSends(ids) ?? (() => {});
 }
 
 export function setResonatorNotes(id: string, notes: readonly number[]) {

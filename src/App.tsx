@@ -99,7 +99,7 @@ import { reverseSpectralEdits, shiftSpectralEdits, shiftSpectralEditsAfter } fro
 import { extractLayerDifference, maxOverdubs, renderOverdub, type OverdubMode, type OverdubSource } from "./audio/overdub";
 import { allLoopMidiActions, loopMidiActions, midiTriggerKey, recordMidiActions, type LoopMidiAction, type MidiTrigger } from "./audio/loopMidi";
 import { defaultBlankLoop, type BlankLoopSettings } from "./audio/loopRecordingSettings";
-import { auditionRegion, clearCardParameterLocks, clearRouteSendGates, readCardLevel, setCardParameterLock, setResonatorNotes, setRouteSendGate, synthNote } from "./audio/cardMixer";
+import { auditionRegion, clearCardParameterLocks, clearRouteSendGates, muteMasterSends, readCardLevel, setCardParameterLock, setResonatorNotes, setRouteSendGate, synthNote } from "./audio/cardMixer";
 import { cardColorHex, cardColors, defaultStereoWidth, maxSamplePitch, maxStereoWidth, normalizeColorGroups, type CardColor, type CardMix, type ColorGroups, type KnobBookmarks } from "./audio/cardPresentation";
 import CardHeading, { CardIdentity } from "./components/CardHeading";
 import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, eventLinkKey, eventTriggerLabel, normalizeEventLink, noteLinkTargets, routingEffects, signalOutputs,
@@ -173,7 +173,7 @@ import { defaultCrossSynth, defaultPhysical } from "./audio/crossPhysical";
 import { defaultBus } from "./audio/bus";
 import LiveInputCard from "./components/LiveInputCard";
 import { defaultLiveInput } from "./audio/liveInput";
-import { killLiveMonitors } from "./audio/liveInputEngine";
+import { beginLiveCapture, endLiveCapture, isLiveInputRunning, killLiveMonitors } from "./audio/liveInputEngine";
 
 // Note-graph processors (no audio ports): NoteEcho repeats, Note FX
 // arp/chord/scale transforms.
@@ -6036,6 +6036,10 @@ function Canvas() {
     } else if (data.effect) {
       // An effect prints whatever feeds it (Live Input Record loop
       // asks for one bar, Print for four) at master tempo.
+      if (data.effect.type === "liveInput" && !isLiveInputRunning(id)) {
+        setMessage("Start the Live Input first, then Record loop or Print to Sound — Monitor can stay off.");
+        return;
+      }
       cycle = bars * 4 * 60 / bpm;
     } else if (data.sourceId) {
       const rate = cardTempoRate(data, bpm);
@@ -6058,14 +6062,25 @@ function Canvas() {
     });
     const tail = printTailSeconds(chainEffects, bpm);
     const wasPlaying = Boolean(data.playing || data.sequencePlaying);
+    // Live Input captures without Monitor: open a capture feed at the
+    // Monitor level and hold the chain's Master sends silent for the
+    // capture, so downstream effects print but nothing is heard (and
+    // speakers cannot feed back). Monitor already on = audible as before.
+    const liveCapture = data.effect?.type === "liveInput";
+    const silentCapture = data.effect?.type === "liveInput" && !data.effect.monitor;
+    let restoreMaster: (() => void) | undefined;
     printing.current = true;
     setBusy(`Printing ${data.sourceName}…`);
     try {
       if (!wasPlaying && start) await start();
+      if (silentCapture) restoreMaster = muteMasterSends(terminals);
+      if (liveCapture) beginLiveCapture(id);
       const warmup = loop && !data.effect && !data.device ? cycle : 0;
       const { blob, peak } = await capturePrintedOutput(terminals, warmup, cycle + tail);
       if (peak < 0.0005) {
-        setMessage(data.device ? "Play the device or feed it audio, then print again." : data.effect
+        setMessage(data.device ? "Play the device or feed it audio, then print again."
+          : liveCapture ? "Live capture was silent — check the input level, Gate, Trim, and bypass, then try again."
+          : data.effect
           ? "Nothing reached that effect while printing — play something through it, then print again."
           : "Print captured silence — check mute/solo and the card's output, then print again.");
         return;
@@ -6089,6 +6104,9 @@ function Canvas() {
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not print that card.");
     } finally {
+      // Close the capture feed before unmuting Master: no blip.
+      if (liveCapture) endLiveCapture(id);
+      restoreMaster?.();
       if (!wasPlaying) stopPrinted?.();
       printing.current = false;
       setBusy(null);

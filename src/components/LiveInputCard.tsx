@@ -12,6 +12,8 @@ import {
 // Live Input: any mic/line/interface audio or tab audio as a wireable card.
 // Start opens the stream (meter only); Monitor lets it through the
 // wires — off by default so speakers do not feed back on open.
+// Record loop / Print to Sound work with Monitor off: the capture
+// feeds the downstream chain silently (Master sends held muted).
 // The device choice is local to this browser, never saved in projects.
 export default function LiveInputCard({ settings, onChange, onCapture, ...ports }: EffectCardPorts & {
   settings: LiveInputSettings;
@@ -93,7 +95,7 @@ export default function LiveInputCard({ settings, onChange, onCapture, ...ports 
   const state = error ? error
     : !running ? "stopped — Start opens the input, Monitor lets it through"
     : settings.monitor ? "live through the wires — headphones recommended"
-    : "input open, meter only — Monitor lets it through";
+    : "input open, meter only — Record/Print capture silently, Monitor lets it through";
 
   return <EffectCard {...ports} kind="liveInput" bypass={settings.bypass}
     gainDb={settings.outputGainDb}
@@ -142,13 +144,13 @@ export default function LiveInputCard({ settings, onChange, onCapture, ...ports 
         onClick={() => onChange({ monitor: !settings.monitor })}>
         Monitor
       </button>
-      <button type="button" className="card-action" disabled={!running || !settings.monitor}
-        title="Capture one bar of the processed live output into a new sound card"
+      <button type="button" className="card-action" disabled={!running}
+        title="Capture one bar of the processed live output into a new sound card — works with Monitor off (silent capture)"
         onClick={() => onCapture?.(1)}>
         Record loop
       </button>
-      <button type="button" className="card-action" disabled={!running || !settings.monitor}
-        title="Capture four bars of the processed live output, downstream effects included"
+      <button type="button" className="card-action" disabled={!running}
+        title="Capture four bars of the processed live output, downstream effects included — works with Monitor off (silent capture)"
         onClick={() => onCapture?.(4)}>
         Print to Sound
       </button>
@@ -170,7 +172,7 @@ export default function LiveInputCard({ settings, onChange, onCapture, ...ports 
       <CardKnob label="Monitor" modulationParameter="liveMonitor" resetValue={defaultLiveInput.monitorDb}
         min={-24} max={0} step={1} value={settings.monitorDb}
         display={`${settings.monitorDb} dB`}
-        title="Level through the wires while Monitor is on"
+        title="Level through the wires while Monitor is on, and the silent Record/Print capture level while it is off"
         onChange={(monitorDb) => onChange({ monitorDb: Math.round(monitorDb) })} />
       <EffectGainKnob />
     </EffectKnobs>

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readyCanvas } from "../fixtures/canvasActions";
 
-test("live input meters, monitors through a filter, Panic kills monitor", async ({ page }) => {
+test("live input records silently without Monitor, monitors through a filter, Panic kills monitor", async ({ page }) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => {
     const context = new AudioContext();
@@ -49,7 +49,22 @@ test("live input meters, monitors through a filter, Panic kills monitor", async 
   await page.waitForTimeout(400);
   expect(await rms()).toBeLessThan(0.01);
 
+  // Record loop / Print to Sound work without Monitor: capture feeds
+  // the Filter silently — master stays silent while it records, and
+  // the printed card still lands with the processed signal.
   const monitor = live.getByRole("button", { name: "Monitor", exact: true });
+  await expect(monitor).toHaveAttribute("aria-pressed", "false");
+  await expect(live.getByRole("button", { name: "Print to Sound", exact: true })).toBeEnabled();
+  await live.getByRole("button", { name: "Record loop", exact: true }).click();
+  await page.waitForTimeout(700);
+  expect(await rms()).toBeLessThan(0.01);
+  await expect(monitor).toHaveAttribute("aria-pressed", "false");
+  const printed = page.getByRole("article", { name: "Live Input 1 print.wav", exact: true });
+  await expect(printed).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/Printed Live Input 1 print\.wav/)).toBeVisible();
+  expect(await rms()).toBeLessThan(0.01);
+  await page.screenshot({ path: "../../your_files/soundthing-live-input-silent-capture.png" });
+
   await monitor.click();
   await expect(monitor).toHaveAttribute("aria-pressed", "true");
   await expect.poll(rms).toBeGreaterThan(0.05);

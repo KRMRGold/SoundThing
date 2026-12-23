@@ -1,7 +1,10 @@
 // Live Input streams: one MediaStream per card, feeding that card's
 // mixer input so wires carry it through filters/delay/vocoder/etc.
 // Start opens the stream (meter only); Monitor lets it through.
-// Panic kills every monitor. Streams stop when the card goes away.
+// Record/Print opens a capture feed at the Monitor level without
+// turning Monitor on (the caller mutes the chain's Master sends, so
+// capture stays silent). Panic kills monitors and capture feeds.
+// Streams stop when the card goes away.
 import * as Tone from "tone";
 import { getEffectInput } from "./cardMixer";
 import { liveGateOpen, registerLiveInputChannel, unregisterLiveInputChannel, type LiveInputSettings } from "./liveInput";
@@ -18,6 +21,7 @@ type LiveEntry = {
   monitorGain: GainNode;
   destination: AudioNode;
   settings: LiveInputSettings;
+  capturing: boolean;
   gateOpen: boolean;
   timer: number;
 };
@@ -30,7 +34,8 @@ function applySettings(entry: LiveEntry, settings: LiveInputSettings) {
   const time = context.currentTime;
   entry.inputGain.gain.setTargetAtTime(10 ** (settings.gainDb / 20), time, 0.01);
   entry.monitorGain.gain.setTargetAtTime(
-    settings.monitor && !settings.bypass ? 10 ** (settings.monitorDb / 20) : 0, time, 0.01);
+    (settings.monitor || entry.capturing) && !settings.bypass
+      ? 10 ** (settings.monitorDb / 20) : 0, time, 0.01);
 }
 
 async function openStream(settings: LiveInputSettings, deviceId: string): Promise<MediaStream> {
@@ -108,7 +113,7 @@ export async function startLiveInput(id: string, settings: LiveInputSettings, de
   const entry: LiveEntry = {
     stream, source, splitter, merger, inputGain, analyser,
     samples: new Float32Array(analyser.fftSize), gateGain, monitorGain,
-    destination, settings, gateOpen: true, timer: 0,
+    destination, settings, capturing: false, gateOpen: true, timer: 0,
   };
   entry.timer = window.setInterval(() => {
     const peak = readLiveInputLevel(id);
@@ -162,13 +167,33 @@ export function updateLiveInput(id: string, settings: LiveInputSettings) {
   if (entry) applySettings(entry, settings);
 }
 
+/** Record loop / Print to Sound: feed the wires at the Monitor level
+ * for the capture even while Monitor is off. Returns false when the
+ * input is not running. The caller keeps it silent by muting the
+ * downstream chain's Master sends for the same span. */
+export function beginLiveCapture(id: string): boolean {
+  const entry = entries.get(id);
+  if (!entry) return false;
+  entry.capturing = true;
+  applySettings(entry, entry.settings);
+  return true;
+}
 
-/** Panic: every monitor closes now. Streams keep running (meter
- * alive) so the player can re-enable deliberately. */
+export function endLiveCapture(id: string) {
+  const entry = entries.get(id);
+  if (!entry) return;
+  entry.capturing = false;
+  applySettings(entry, entry.settings);
+}
+
+
+/** Panic: every monitor and capture feed closes now. Streams keep
+ * running (meter alive) so the player can re-enable deliberately. */
 export function killLiveMonitors() {
   const context = Tone.getContext().rawContext as AudioContext;
   for (const entry of entries.values()) {
     entry.settings = { ...entry.settings, monitor: false };
+    entry.capturing = false;
     entry.monitorGain.gain.setTargetAtTime(0, context.currentTime, 0.005);
   }
 }
