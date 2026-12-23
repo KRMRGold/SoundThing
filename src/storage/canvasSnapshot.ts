@@ -110,8 +110,12 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
   const eventLinks: EventLink[] = [];
   const seenEventLinks = new Set<string>();
   for (const { id, data } of nodes) {
-    if (!data.sourceId || data.rack || data.pattern || data.sequencer) continue;
+    if (data.rack || data.sequencer || (!data.sourceId && !data.pattern)) continue;
     for (const entry of data.eventOutputs ?? []) {
+      const chainTrigger = entry.trigger === "chainWrap" || entry.trigger === "cueExit"
+        || entry.trigger === "finished";
+      if (data.pattern !== undefined && !chainTrigger) continue;
+      if (!data.pattern && chainTrigger) continue;
       if (!allIds.has(entry.targetId) || !eventTriggers.includes(entry.trigger)
         || !eventActions.includes(entry.action)) continue;
       const link = normalizeEventLink({ sourceId: id, ...entry });

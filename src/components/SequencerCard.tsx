@@ -62,7 +62,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
   const { deleteElements } = useReactFlow();
   const { compact } = useContext(CardIdentity);
   const sources = useContext(patternSourcesContext)
-    .filter((source) => source.kind === "Drum rack" || source.kind === "Sound" || source.kind === "Effect" || source.kind === "Device");
+    .filter((source) => source.kind === "Drum rack" || source.kind === "Sound" || source.kind === "Effect" || source.kind === "Device" || source.playable);
   const names = new Map(sources.map((source) => [source.id, source]));
   const available = sources; // already-added cards stay pickable: duplicate rows are allowed
   const stepPaint = useRef<boolean | undefined>(undefined);
@@ -85,8 +85,11 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
   const addRow = (cardId: string) => {
     const source = names.get(cardId);
     if (!source) return;
+    // Playable effects (Synth/Resonator/Cross/Physical) and Devices
+    // are note rows with a Roll, not effect-gate rows.
     onChange(addSequencerRow(settings, cardId,
-      source.effect ? { mode: "gate", parameter: defaultEffectParameter(source.effect) } : undefined));
+      source.effect && !source.playable
+        ? { mode: "gate", parameter: defaultEffectParameter(source.effect) } : undefined));
   };
 
   return (
@@ -220,12 +223,12 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                     if (openRoll === rowIndex) { setOpenRoll(null); return; }
                     const rack = source?.kind === "Drum rack";
                     if (!row.roll?.length) onChange(updateSequencerRoll(settings, rowIndex,
-                      seedPianoRoll(row, rack ? 36 + (row.pad ?? 0) : undefined)));
+                      seedPianoRoll(row, rack ? 36 + (row.pad ?? 0) : source?.rootNote)));
                     // Open on the notes that exist (captured rows can
                     // sit far from C3), not a fixed octave.
                     const seedMidi = row.roll?.length
                       ? Math.min(...row.roll.map((note) => note.midi))
-                      : rack ? 36 + (row.pad ?? 0) : row.note ?? 60;
+                      : rack ? 36 + (row.pad ?? 0) : row.note ?? source?.rootNote ?? 60;
                     setRollBase(rack
                       ? 36 + Math.floor(Math.max(0, seedMidi - 36) / 12) * 12
                       : Math.max(12, Math.min(96, Math.floor(seedMidi / 12) * 12 - 12)));
@@ -459,7 +462,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
         })}
         {settings.rows.length < maxSequencerRows && (
           <select aria-label="Add row" value="" disabled={available.length === 0}
-            title={available.length ? "Add a drum rack, sound, or effect row" : "No drum racks, sounds, or effects yet"}
+            title={available.length ? "Add a drum rack, sound, Synth/Resonator/Device note row, or effect row" : "No drum racks, sounds, or effects yet"}
             onChange={(event) => addRow(event.currentTarget.value)}>
             <option value="" disabled hidden>+ Row</option>
             {available.map((source) => (
@@ -476,8 +479,9 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
         Lock paints the slider value per step). Timing Tightness/Swing shape
         recorded feel without rewriting it. Euclid Fill spreads
         hits evenly over the steps; Prob thins them by Seed, repeatably.
-        Roll opens a top-down piano roll (time falls down; pitch left
-        to right on a sound row, pads left to right on a drum-rack row;
+        Roll opens a top-down piano roll on sound, drum-rack,
+        Synth/Resonator/Cross-synthesis/Physical and Device rows
+        (time falls down; pitch left to right, pads on a rack row;
         drag down to lengthen, right-click deletes) and replaces that
         row's step triggering until you Clear it. Arm for MIDI — note
         36 is row 1. S solos a row (only solo rows sound), ▶ auditions it;

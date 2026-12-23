@@ -3,11 +3,11 @@ import { Handle, Position, useReactFlow } from "@xyflow/react";
 import { createContext, useContext, useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, useRef } from "react";
 import {
   addPatternCell, addPatternColumn, chainRange, duplicatePatternCell, duplicatePatternColumn, maxPatternBeats, maxLaneBeats, maxPatternEntries,
-  minPatternBeats, movePatternCellTo, movePatternColumn, patternBpm, patternEntryCount,
+  insertPatternCells, minPatternBeats, movePatternCellTo, movePatternColumn, pastePatternColumn, patternBpm, patternEntryCount,
   removePatternCell, removePatternColumn, softMaxPatternColumns, togglePatternCellMuted,
   togglePatternColumnStopped, updatePatternCellBeats, updatePatternCellCard, updatePatternCellControl,
-  updatePatternColumnLength, updatePatternColumnRange,
-  type PatternSettings,
+  updatePatternColumnControl, updatePatternColumnLength, updatePatternColumnRange,
+  type PatternCell, type PatternColumn, type PatternSettings,
 } from "../audio/patternCard";
 import { cardColorHex, type CardColor } from "../audio/cardPresentation";
 import { cardAudioType, carriesAudio } from "./audioDrop";
@@ -21,6 +21,9 @@ export type PatternSource = ChainNode & { cycle?: number; name: string; kind: st
   effect?: import("../audio/routing").EffectSettings;
   /** Drum racks: each pad's trigger mode, for tied-step display. */
   padModes?: readonly string[];
+  /** Synth/Resonator/Cross-synthesis/Physical: playable with notes. */
+  playable?: boolean;
+  rootNote?: number;
   parameters?: readonly import("../audio/modulation").ParameterId[] };
 
 /** Potential sources shared by Chains and Sequencers. */
@@ -82,11 +85,39 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
   }, [playing, progress, compact, id]);
   const candidates = useContext(patternSourcesContext);
   const blocked = blockedChildren(candidates, id);
-  const sources = candidates.filter(card => !blocked.has(card.id) && !card.effect);
+  const sources = candidates.filter(card => !blocked.has(card.id) && (!card.effect || card.playable));
   const names = new Map(sources.map((source) => [source.id, source]));
   const entryCount = patternEntryCount(settings);
   const [cellDrag, setCellDrag] = useState<{ column: number; cell: number } | null>(null);
   const [selected, setSelected] = useState<{ column: number; cell: number }>({ column: 0, cell: 0 });
+  const [multi, setMulti] = useState<ReadonlySet<string>>(new Set());
+  const [clipboard, setClipboard] = useState<
+    { kind: "steps"; cells: PatternCell[] } | { kind: "lane"; column: PatternColumn } | null>(null);
+  const cellKey = (column: number, cell: number) => `${column}:${cell}`;
+  const selectCell = (column: number, cell: number, toggleMulti = false) => {
+    setSelected({ column, cell });
+    if (toggleMulti) setMulti((current) => {
+      const next = new Set(current);
+      if (next.has(cellKey(column, cell))) next.delete(cellKey(column, cell));
+      else next.add(cellKey(column, cell));
+      return next;
+    });
+    else setMulti(new Set([cellKey(column, cell)]));
+  };
+  const copySteps = () => {
+    const keys = multi.size ? [...multi] : [cellKey(selected.column, selected.cell)];
+    const cells = keys.map((key) => key.split(":").map(Number))
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+      .flatMap(([column, cell]) => settings.columns[column]?.cells[cell]
+        ? [{ ...settings.columns[column].cells[cell] }] : []);
+    if (cells.length) setClipboard({ kind: "steps", cells });
+  };
+  const pasteClipboard = () => {
+    if (!clipboard) return;
+    if (clipboard.kind === "steps") {
+      onChange(insertPatternCells(settings, selected.column, selected.cell + 1, clipboard.cells));
+    } else onChange(pastePatternColumn(settings, clipboard.column, selected.column));
+  };
   // Keep the selected-step editor on a real step after remove/undo/load
   // shrinks the Chain, instead of the editor vanishing.
   useEffect(() => {
@@ -183,7 +214,9 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
       <Handle type="target" position={Position.Left} id="modulation-in" className="modulation-port"
         aria-label={`Modulation input for ${name}`} title="Connect an LFO or automation pattern to Speed/Chance/Swing/Gate (or right-click a knob)" />
       <Handle type="target" position={Position.Left} id="event-in" className="event-port"
-        aria-label={`Event input for ${name}`} title="A loop event can play, stop, toggle or randomize this Chain" />
+        aria-label={`Event input for ${name}`} title="A loop event can play, stop, toggle, randomize or advance this Chain (one lane or all)" />
+      <Handle type="source" position={Position.Right} id="event-out" className="event-port"
+        aria-label={`Event output for ${name}`} title="When this Chain wraps, exits its cue, or finishes, trigger another card" />
       <div className="sound-thing-top">
         <CardHeading name={name} actions={<>
           <button type="button" className="header-glyph nodrag nopan nowheel" title="Create another chain card"
@@ -373,6 +406,28 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                   onCommit={(end) => onChange(updatePatternColumnRange(settings, columnIndex,
                     Math.min(chainRange(settings, column).start, end - 1), end - 1))} />
               </div>
+              <div className="pattern-lane-controls nodrag nopan nowheel" aria-label={`Lane ${columnIndex + 1} controls`}>
+                <label title="Lane speed divider: 2 = steps take twice as long">÷
+                  <select aria-label={`Divider for lane ${columnIndex + 1}`} value={column.divider ?? 1}
+                    onChange={(event) => onChange(updatePatternColumnControl(settings, columnIndex, "divider", Number(event.currentTarget.value)))}>
+                    {[1, 2, 3, 4, 6, 8].map((divider) => <option key={divider} value={divider}>{divider}</option>)}
+                  </select>
+                </label>
+                <label title="Lane Chance: probability each step sounds">%
+                  <PatternNumberInput label={`Chance for lane ${columnIndex + 1}`} min={0} max={100} step={5}
+                    value={column.chance ?? 100}
+                    onCommit={(value) => onChange(updatePatternColumnControl(settings, columnIndex, "chance", value))} />
+                </label>
+                <label title="Lane Gate: how much of each step sounds">Gate
+                  <PatternNumberInput label={`Gate for lane ${columnIndex + 1}`} min={5} max={100} step={5}
+                    value={column.gate ?? settings.gate ?? 100}
+                    onCommit={(value) => onChange(updatePatternColumnControl(settings, columnIndex, "gate", value))} />
+                </label>
+                <button type="button" className="card-action" aria-pressed={Boolean(column.reverse)}
+                  aria-label={`Reverse lane ${columnIndex + 1}`}
+                  title="Play this lane's steps in reverse order"
+                  onClick={() => onChange(updatePatternColumnControl(settings, columnIndex, "reverse", !column.reverse))}>Rev</button>
+              </div>
               <ol className="pattern-cells nowheel">
                 {column.cells.map((cell, cellIndex) => {
                   const source = cell.cardId ? names.get(cell.cardId) : undefined;
@@ -388,21 +443,31 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                   const tint = source?.color ? cardColorHex[source.color] : undefined;
                   return (
                     <li key={cellIndex}
-                      className={`pattern-cell${selected.column === columnIndex && selected.cell === cellIndex ? " pattern-cell-selected" : ""}${active ? " pattern-cell-active" : ""}${cell.cardId === null ? " pattern-cell-pause" : ""}${cell.muted ? " pattern-cell-muted" : ""}${clipped || outsideRange ? " pattern-cell-clipped" : ""}${cellDrag?.column === columnIndex && cellDrag.cell === cellIndex ? " pattern-cell-dragging" : ""}${dropAt?.column === columnIndex && dropAt.index === cellIndex ? " pattern-cell-drop-before" : ""}${dropAt?.column === columnIndex && dropAt.index === cellIndex + 1 && cellIndex === column.cells.length - 1 ? " pattern-cell-drop-after" : ""}`}
+                      className={`pattern-cell${selected.column === columnIndex && selected.cell === cellIndex ? " pattern-cell-selected" : ""}${multi.has(cellKey(columnIndex, cellIndex)) && multi.size > 1 ? " pattern-cell-multi" : ""}${active ? " pattern-cell-active" : ""}${cell.cardId === null ? " pattern-cell-pause" : ""}${cell.muted ? " pattern-cell-muted" : ""}${clipped || outsideRange ? " pattern-cell-clipped" : ""}${cellDrag?.column === columnIndex && cellDrag.cell === cellIndex ? " pattern-cell-dragging" : ""}${dropAt?.column === columnIndex && dropAt.index === cellIndex ? " pattern-cell-drop-before" : ""}${dropAt?.column === columnIndex && dropAt.index === cellIndex + 1 && cellIndex === column.cells.length - 1 ? " pattern-cell-drop-after" : ""}`}
                       style={tint ? { "--cell-tint": tint } as CSSProperties : undefined}
                       aria-current={active ? "true" : undefined} data-pattern-cell="" data-column={columnIndex} data-cell={cellIndex}
-                      onPointerDown={() => setSelected({ column: columnIndex, cell: cellIndex })}>
+                      onPointerDown={(event) => selectCell(columnIndex, cellIndex, event.shiftKey || event.metaKey || event.ctrlKey)}>
                       {active && <span className="step-progress" ref={el => { bars.current[columnIndex] = el; }} />}
                       <span className="pattern-cell-name nodrag nopan" tabIndex={0}
                         role="button"
                         aria-pressed={selected.column === columnIndex && selected.cell === cellIndex}
                         aria-label={`Select ${label} step, drag to reorder, or Alt and arrow keys`}
-                        onPointerDown={(event) => { setSelected({ column: columnIndex, cell: cellIndex }); cellPointerDown(event, columnIndex, cellIndex); }}
+                        onPointerDown={(event) => {
+                          const toggle = event.shiftKey || event.metaKey || event.ctrlKey;
+                          selectCell(columnIndex, cellIndex, toggle);
+                          if (!toggle) cellPointerDown(event, columnIndex, cellIndex);
+                        }}
                         onKeyDown={(event) => {
                           if (event.key === "Enter" || event.key === " ") {
                             event.preventDefault(); event.stopPropagation();
                             setSelected({ column: columnIndex, cell: cellIndex });
                             return;
+                          }
+                          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "c") {
+                            event.preventDefault(); event.stopPropagation(); copySteps(); return;
+                          }
+                          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v") {
+                            event.preventDefault(); event.stopPropagation(); pasteClipboard(); return;
                           }
                           if (!event.altKey) return;
                           const moves: Record<string, [number, number]> = {
@@ -427,12 +492,16 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                       {(cell.chance !== undefined || cell.every !== undefined || cell.gate !== undefined
                         || cell.regionStart !== undefined || settings.playheadStep === cellIndex
                         || cell.lockPitch !== undefined || cell.lockLevel !== undefined || cell.lockPan !== undefined
+                        || cell.note !== undefined || cell.pad !== undefined || cell.velocity !== undefined
                         || (playing && cell.every !== undefined)) &&
                         <span className="pattern-cell-badges">
                           {settings.playheadStep === cellIndex && <span>▶ start</span>}
                           {cell.regionStart !== undefined && <span>{cell.regionStart}–{cell.regionEnd}%</span>}
                           {cell.chance !== undefined && <span>{cell.chance}%</span>}
-                          {cell.every !== undefined && <span>1:{cell.every}</span>}
+                          {cell.every !== undefined && <span>1:{cell.every}{cell.everyOffset ? `+${cell.everyOffset}` : ""}</span>}
+                          {cell.note !== undefined && <span>note {cell.note}</span>}
+                          {cell.pad !== undefined && <span>pad {cell.pad + 1}</span>}
+                          {cell.velocity !== undefined && <span>vel {cell.velocity}%</span>}
                           {playing && cell.every !== undefined && <span>pass {currentCycles?.[columnIndex] ?? 1}</span>}
                           {cell.gate !== undefined && <span>gate {cell.gate}%</span>}
                           {cell.lockPitch !== undefined && <span>{cell.lockPitch > 0 ? "+" : ""}{cell.lockPitch}st</span>}
@@ -514,10 +583,30 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
         const source = cell.cardId ? names.get(cell.cardId) : undefined;
         const label = cell.cardId === null ? "Pause" : source ? source.name : "Missing card";
         return <div className="pattern-step-editor nodrag nopan nowheel" aria-label="Selected step controls">
-          <span className="pattern-step-title">Step · {label}
+          <span className="pattern-step-title">Step · {label}{multi.size > 1 ? ` · ${multi.size} selected` : ""}
             <button type="button" className="card-action" aria-label="Duplicate selected step"
               title="Duplicate this step right after itself"
               onClick={() => onChange(duplicatePatternCell(settings, selected.column, selected.cell))}>⧉</button>
+            <button type="button" className="card-action" aria-label="Copy selected steps"
+              title="Copy the selected step(s) — Shift-click steps to select several (Ctrl/Cmd+C)"
+              onClick={copySteps}>Copy</button>
+            <button type="button" className="card-action" aria-label="Paste after selected step"
+              title={clipboard ? "Paste after the selected step (Ctrl/Cmd+V)" : "Copy steps or a lane first"}
+              disabled={!clipboard} onClick={pasteClipboard}>Paste</button>
+            <button type="button" className="card-action" aria-label="Copy lane"
+              title="Copy this whole lane; Paste inserts it after this lane"
+              onClick={() => setClipboard({ kind: "lane", column: { ...column, cells: column.cells.map((entry) => ({ ...entry })) } })}>Copy lane</button>
+            <select aria-label="Insert step at selection" value=""
+              title="Insert a step before the selected step"
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                onChange(insertPatternCells(settings, selected.column, selected.cell,
+                  [{ cardId: value === "__pause" ? null : value, beats: 1 }]));
+              }}>
+              <option value="" disabled hidden>+ Insert</option>
+              <option value="__pause">Pause</option>
+              {sourceOptions}
+            </select>
           </span>
           <div className="pattern-knobs">
             <CardKnob label="Beats" ariaLabel="Step Beats" min={0.25} max={64} step={0.25} resetValue={1}
@@ -533,6 +622,21 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
             <CardKnob label="Every" ariaLabel="Step Every" min={1} max={8} step={1} resetValue={1} value={cell.every ?? 1}
               display={(v) => v === 1 ? "always" : `1:${v}`} title="Sounds only every Nth pass"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "every", v))} />
+            {(cell.every ?? 1) > 1 && <CardKnob label="Every offset" ariaLabel="Step Every offset" min={0} max={(cell.every ?? 1) - 1} step={1} resetValue={0} value={cell.everyOffset ?? 0}
+              display={(v) => `+${v}`} title="Every phase: offset 1 sounds on passes 2, 4, 6... for Every 2"
+              onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "everyOffset", v))} />}
+            {source?.kind === "Drum rack"
+              ? <CardKnob label="Pad" ariaLabel="Step Pad" min={0} max={32} step={1} resetValue={0} value={(cell.pad ?? -1) + 1}
+                  display={(v) => v === 0 ? "rack" : `pad ${v}`}
+                  title="Play just this pad on this step (rack = whole groove/pads in order)"
+                  onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "pad", v - 1))} />
+              : <CardKnob label="Note" ariaLabel="Step Note" min={-1} max={127} step={1} resetValue={-1} value={cell.note ?? -1}
+                  display={(v) => v < 0 ? "root" : `${v}`}
+                  title="Play this MIDI note on this step (root = loop/root note)"
+                  onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "note", v))} />}
+            <CardKnob label="Velocity" ariaLabel="Step Velocity" min={5} max={100} step={5} resetValue={100} value={cell.velocity ?? 100}
+              display={(v) => `${v}%`} title="How hard this step plays its note/pad"
+              onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "velocity", v))} />
             <CardKnob label="Gate" ariaLabel="Step Gate" min={5} max={100} step={5} resetValue={100} value={cell.gate ?? settings.gate ?? 100}
               display={(v) => `${v}%`} title="How much of this step sounds"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "gate", v))} />
@@ -569,7 +673,7 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
         </div>;
       })()}
       <p className="pattern-hint nodrag nopan nowheel">
-        {entryCount ? "Steps play down. Columns loop together at their own lengths."
+        {entryCount ? "Steps play down. Columns loop together at their own lengths. Shift-click steps to copy several; Paste inserts after the selected step."
           : "Choose a sound, rack, Sequencer or another Chain."}
       </p>
     </article>

@@ -2332,3 +2332,10 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .group-name { flex: 1; }
 .group-empty { font-size: 12px; opacity: 0.75; white-space: nowrap; }
 .group-assign { display: flex; gap: 6px; align-items: center; font-size: 12px; white-space: nowrap; }
+
+.pattern-lane-controls { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 10px; }
+.pattern-lane-controls label { display: inline-flex; gap: 2px; align-items: center; }
+.pattern-lane-controls input { width: 38px; }
+.pattern-lane-controls select { width: 38px; }
+.pattern-cell-multi { outline: 1px dashed var(--design-accent, #c99a75); outline-offset: -1px; }
+.pattern-step-title { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }

@@ -112,7 +112,8 @@ export type NoteLink = { sourceId: string; targetId: string };
 // Playable targets play/stop/toggle/randomize; Chains also advance
 // to their next segment; effect/modulator targets toggle bypass or
 // randomize.
-export const eventTriggers = ["loop", "halfway", "marker", "level"] as const;
+export const eventTriggers = ["loop", "halfway", "marker", "level",
+  "chainWrap", "cueExit", "finished"] as const;
 export const eventActions = ["play", "stop", "toggle", "bypass", "randomize", "advance"] as const;
 export type EventLink = {
   sourceId: string;
@@ -125,27 +126,43 @@ export type EventLink = {
   every?: number;
   /** Level threshold 0..1 RMS (trigger "level"). */
   threshold?: number;
+  /** Chain source lane for chainWrap/finished (omit = any/whole). */
+  sourceLane?: number;
+  /** Chain target lane for advance (omit = every lane). */
+  targetLane?: number;
 };
 export function eventLinkKey(link: EventLink) {
   return JSON.stringify([link.sourceId, link.targetId, link.trigger, link.action,
-    link.marker ?? null, link.every ?? null, link.threshold ?? null]);
+    link.marker ?? null, link.every ?? null, link.threshold ?? null,
+    link.sourceLane ?? null, link.targetLane ?? null]);
 }
-export function eventTriggerLabel(link: Pick<EventLink, "trigger" | "marker" | "every" | "threshold">) {
+export function eventTriggerLabel(link: Pick<EventLink, "trigger" | "marker" | "every" | "threshold" | "sourceLane">) {
   const base = link.trigger === "loop" ? "loop end"
     : link.trigger === "halfway" ? "halfway"
     : link.trigger === "marker" ? `marker ${Math.round((link.marker ?? 0.25) * 100)}%`
+    : link.trigger === "chainWrap" ? `Chain wrap${link.sourceLane !== undefined ? ` lane ${link.sourceLane + 1}` : ""}`
+    : link.trigger === "cueExit" ? "Chain cue exit"
+    : link.trigger === "finished" ? `Chain finished${link.sourceLane !== undefined ? ` lane ${link.sourceLane + 1}` : ""}`
     : `level > ${Math.round((link.threshold ?? 0.5) * 100)}%`;
-  return link.every && link.every > 1 ? `${base}, every ${link.every} loops` : base;
+  return link.every && link.every > 1
+    ? `${base}, every ${link.every} ${link.trigger === "chainWrap" ? "wraps" : "loops"}` : base;
 }
 export function normalizeEventLink(link: EventLink): EventLink {
   return {
     sourceId: link.sourceId, targetId: link.targetId,
     trigger: link.trigger, action: link.action,
     ...(link.trigger === "marker" && { marker: Math.max(0.01, Math.min(0.99, link.marker ?? 0.25)) }),
-    ...(link.every !== undefined && link.every > 1
+    ...(link.trigger !== "cueExit" && link.trigger !== "finished"
+      && link.every !== undefined && link.every > 1
       && { every: Math.max(2, Math.min(16, Math.round(link.every))) }),
     ...(link.trigger === "level"
       && { threshold: Math.max(0.02, Math.min(0.98, link.threshold ?? 0.5)) }),
+    ...((link.trigger === "chainWrap" || link.trigger === "finished")
+      && link.sourceLane !== undefined && Number.isInteger(link.sourceLane)
+      && link.sourceLane >= 0 && link.sourceLane < 16 && { sourceLane: link.sourceLane }),
+    ...(link.action === "advance" && link.targetLane !== undefined
+      && Number.isInteger(link.targetLane) && link.targetLane >= 0 && link.targetLane < 16
+      && { targetLane: link.targetLane }),
   };
 }
 export type RoutingGraph = {
@@ -408,13 +425,17 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
   }
   const seenEventLinks = new Set<string>();
   for (const entry of eventLinks ?? []) {
-    if (!entry || typeof entry !== "object" || !soundIds.has(entry.sourceId)
+    if (!entry || typeof entry !== "object"
+      || !(soundIds.has(entry.sourceId)
+        || extraParameterTargets?.get(entry.sourceId) === "chain")
       || (!cardIds.has(entry.targetId) && !effectIds.has(entry.targetId)
         && !(modulators ?? []).some(({ id }) => id === entry.targetId))
       || !eventTriggers.includes(entry.trigger) || !eventActions.includes(entry.action)
       || (entry.marker !== undefined && !(typeof entry.marker === "number" && entry.marker > 0 && entry.marker < 1))
       || (entry.every !== undefined && !(Number.isInteger(entry.every) && entry.every >= 2 && entry.every <= 16))
       || (entry.threshold !== undefined && !(typeof entry.threshold === "number" && entry.threshold > 0 && entry.threshold < 1))
+      || (entry.sourceLane !== undefined && !(Number.isInteger(entry.sourceLane) && entry.sourceLane >= 0 && entry.sourceLane < 16))
+      || (entry.targetLane !== undefined && !(Number.isInteger(entry.targetLane) && entry.targetLane >= 0 && entry.targetLane < 16))
       || seenEventLinks.has(eventLinkKey(entry))) {
       throw new Error("This project has an invalid event connection.");
     }

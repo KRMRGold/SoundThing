@@ -129,7 +129,7 @@ import { normalizeSequencerSettings, rackPadsAtStep, sequencerRowAudible, sequen
 import { extractGroove } from "./audio/groove";
 import { analyzeSound, type SoundFeatures } from "./audio/similarSounds";
 import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer";
-import { addPatternColumn, updatePatternCellBeats, expandPatternColumn, normalizePatternSettings, patternBpm, patternStepSeconds, patternStructure, patternTotalBeats, chainRange, seededChanceRoll, type PatternSettings } from "./audio/patternCard";
+import { addPatternColumn, updatePatternCellBeats, expandPatternColumn, normalizePatternSettings, patternBpm, patternEverySounds, patternStepSeconds, patternStructure, patternTotalBeats, chainRange, seededChanceRoll, type PatternSettings } from "./audio/patternCard";
 import { capturePrintedOutput, printChainIds, printTailSeconds, printTerminalIds } from "./audio/printToSound";
 import { encodeExport, exportFileName, type ExportFormat } from "./audio/exportAudio";
 import { offlineUnsupported, renderOffline, type OfflineCard } from "./audio/offlineExport";
@@ -2381,7 +2381,15 @@ function Canvas() {
   const validEventLink = useCallback((link: EventLink) => {
     const cards = nodesRef.current;
     const source = cards.find(({ id }) => id === link.sourceId);
-    if (!source?.data.sourceId || source.data.rack || source.data.pattern || source.data.sequencer) return false;
+    const chainTrigger = link.trigger === "chainWrap" || link.trigger === "cueExit"
+      || link.trigger === "finished";
+    if (!source || source.data.rack || source.data.sequencer) return false;
+    if (chainTrigger ? !source.data.pattern : !source.data.sourceId || Boolean(source.data.pattern)) return false;
+    if (link.sourceLane !== undefined
+      && (!source.data.pattern || link.sourceLane >= source.data.pattern.columns.length)) return false;
+    const target = cards.find(({ id }) => id === link.targetId);
+    if (link.targetLane !== undefined
+      && (!target?.data.pattern || link.targetLane >= target.data.pattern.columns.length)) return false;
     if (!eventActionsFor(link.targetId).includes(link.action)) return false;
     const normalized = normalizeEventLink(link);
     return !(source.data.eventOutputs ?? []).some((entry) =>
@@ -2659,7 +2667,7 @@ function Canvas() {
     for (const { sourceId, targetId } of routing?.noteLinks ?? []) addWire("note", sourceId, targetId);
     for (const link of routing?.eventLinks ?? []) {
       addWire("event", link.sourceId, link.targetId,
-        new Set([`${link.action} on ${eventTriggerLabel(link)}`]));
+        new Set([`${link.action}${link.targetLane !== undefined ? ` lane ${link.targetLane + 1}` : ""} on ${eventTriggerLabel(link)}`]));
     }
     for (const { sourceId, targetId, parameter } of routing?.modulations ?? []) {
       addWire("modulation", sourceId, targetId, new Set([parameterRegistry[parameter].label]));
@@ -2959,8 +2967,18 @@ function Canvas() {
   const patternSources = useMemo<PatternSource[]>(() => cardContents.flatMap(({ id, data }) =>
     (data.deviceParentId ?? undefined) === openDeviceId
       && (data.sourceId || data.pattern || data.sequencer || data.effect || data.device) && !data.modulator
-      ? [{ id, name: data.sourceName, kind: data.device ? "Device" : data.effect ? "Effect" : data.pattern ? "Chain" : data.sequencer ? "Sequencer" : data.rack ? "Drum rack" : "Sound",
+      ? [{ id, name: data.sourceName, kind: data.device ? "Device"
+          : data.effect?.type === "synth" ? "Synth"
+          : data.effect?.type === "resonator" ? "Resonator"
+          : data.effect?.type === "crossSynth" ? "Cross-synthesis"
+          : data.effect?.type === "physical" ? "Physical"
+          : data.effect ? "Effect" : data.pattern ? "Chain" : data.sequencer ? "Sequencer" : data.rack ? "Drum rack" : "Sound",
         pattern: data.pattern, sequencer: data.sequencer, color: data.color,
+        playable: isPlayableEffect(data.effect?.type) || undefined,
+        rootNote: data.effect?.type === "synth" || data.effect?.type === "resonator"
+          ? data.effect.rootNote
+          : data.effect?.type === "physical" ? data.effect.pitch
+          : data.instrument?.rootNote,
         padModes: data.rack ? Array.from({ length: rackPadCount(data.rack) }, (_, pad) =>
           padTriggerMode(data.rack!, data.rack!.samples?.[pad] ?? rackSlice(data.rack!, pad, data.sampleEnd))) : undefined,
         effect: data.effect, parameters: data.effect ? availableTargetParameters(data) : undefined,
@@ -3068,12 +3086,30 @@ function Canvas() {
     }));
   }, [setNodes]);
 
-  const triggerPatternEntry = useCallback((patternId: string, cardId: string, forceRoot = false, atNote?: number, velocity = 1, region?: { start: number; end: number }): (() => void) | undefined => {
+  const triggerPatternEntry = useCallback((patternId: string, cardId: string, forceRoot = false, atNote?: number, velocity = 1, region?: { start: number; end: number }, stepNote?: { note?: number; pad?: number }): (() => void) | undefined => {
     const target = nodesRef.current.find((node) => node.id === cardId);
     if (target?.data.device) {
       const releases = target.data.device.noteInputs
-        .map((id) => triggerPatternEntry(patternId, id, true))
+        .map((id) => triggerPatternEntry(patternId, id, true, stepNote?.note ?? atNote, velocity))
         .filter((release): release is () => void => Boolean(release));
+      return releases.length ? () => { for (const release of releases) release(); } : undefined;
+    }
+    if (target && isPlayableEffect(target.data.effect?.type)) {
+      // Synth/Resonator/Cross/Physical Chain step: play its note
+      // (step note, else the card root), plus note-wire layers.
+      const root = target.data.effect.type === "synth" || target.data.effect.type === "resonator"
+        ? target.data.effect.rootNote
+        : target.data.effect.type === "physical" ? target.data.effect.pitch : 60;
+      const note = stepNote?.note ?? atNote ?? root;
+      const releases: (() => void)[] = [];
+      const own = firePlayableNote(cardId, note, velocity);
+      if (own) releases.push(own);
+      const layers = playableNoteTargets((target.data.noteOutputIds ?? [])
+        .filter((targetId) => !target.data.bypassedWires?.includes(`note:${targetId}`)));
+      for (const layer of layers) {
+        releases.push(...scheduleNoteChain(layer.echo, layer.fx, note, velocity,
+          (at, vel) => firePlayableNote(layer.id, at, vel)));
+      }
       return releases.length ? () => { for (const release of releases) release(); } : undefined;
     }
     if (!target || target.data.effect || target.data.modulator) return undefined;
@@ -3084,6 +3120,10 @@ function Canvas() {
     const { data } = target;
     if (data.rack) {
       const rack = data.rack;
+      if (stepNote?.pad !== undefined) {
+        try { return triggerDrumPad({ ...data, id: cardId, rack }, stepNote.pad, velocity); }
+        catch { return undefined; }
+      }
       const sequence = rackPadSequence(rack, data.sampleEnd, data.sourceId);
       if (!sequence.length) return undefined;
       let timer: number | undefined;
@@ -3094,7 +3134,7 @@ function Canvas() {
         if (stopped) return;
         const entry = sequence[step];
         if (!entry) return;
-        try { releasePad = triggerDrumPad({ ...data, id: cardId, rack }, entry.index, 1); }
+        try { releasePad = triggerDrumPad({ ...data, id: cardId, rack }, entry.index, velocity); }
         catch { releasePad = undefined; }
         step += 1;
         timer = window.setTimeout(() => {
@@ -3110,11 +3150,11 @@ function Canvas() {
         try { releasePad?.(); } catch { /* Pad bank may already be disposed. */ }
       };
     }
-    if (data.instrument && forceRoot) {
+    if (data.instrument && (forceRoot || stepNote?.note !== undefined)) {
       try {
         // Note wires: linked cards sound the same root note, through
         // any NoteEcho / Note FX chain on the way.
-        const note = atNote ?? data.instrument.rootNote;
+        const note = stepNote?.note ?? atNote ?? data.instrument.rootNote;
         const releases: (() => void)[] = [];
         const seen = new Set<string>();
         const walk = (id: string, echo: NoteEchoSpec | undefined, fx: NoteFxSpec[], depth: number) => {
@@ -3205,8 +3245,13 @@ function Canvas() {
         stop(cardId);
       }
     };
-  }, [play, stop, fireEffectNote, scheduleNoteChain]);
+  }, [play, stop, fireEffectNote, firePlayableNote, playableNoteTargets, scheduleNoteChain]);
 
+  // Chain event-out firing (wrap/cue-exit/finished), assigned once
+  // runEventAction exists below; playPattern schedules through it.
+  const fireChainEventRef = useRef<(id: string,
+    trigger: "chainWrap" | "cueExit" | "finished", lane?: number) => void>(() => {});
+  const chainEventCounts = useRef(new Map<string, number>());
   const playPattern = useCallback(async (id: string, sceneLaunch = false, startCell?: number, launchAll = false) => {
     if (operationInProgress.current || patternRuns.current.has(id)) return;
     const node = nodesRef.current.find((entry) => entry.id === id);
@@ -3224,6 +3269,9 @@ function Canvas() {
       })),
     };
     patternRuns.current.set(id, run);
+    for (const key of [...chainEventCounts.current.keys()]) {
+      if (key.startsWith(`${id}|`)) chainEventCounts.current.delete(key);
+    }
     if (node.data.pattern.cue) {
       setNodes((current) => current.map((entry) => entry.id === id
         ? { ...entry, data: { ...entry.data, patternCue: "waiting" as const } } : entry));
@@ -3251,7 +3299,8 @@ function Canvas() {
         const chainSettings = current!.data.pattern!;
         const cue = chainSettings.cue === true;
         const range = chainRange(chainSettings, column);
-        const segments = expandPatternColumn(column, false, chainSettings.reverse, cue ? undefined : range);
+        const segments = expandPatternColumn(column, false,
+          Boolean(chainSettings.reverse) !== Boolean(column.reverse), cue ? undefined : range);
         const section = segments.flatMap((entry, index) =>
           entry.cellIndex >= range.start && entry.cellIndex <= range.end ? [index] : []);
         if (!segments.length) { stopPattern(id); return; }
@@ -3285,8 +3334,9 @@ function Canvas() {
         const rawSegment = segments[cue
           ? Math.min(columnRun.segmentIndex, segments.length - 1)
           : columnRun.segmentIndex % segments.length];
-        const chancePct = liveKnobValue(id, "chainChance", chainSettings.chance ?? 100) * (rawSegment.chance ?? 100) / 100;
-        const conditional = rawSegment.every === undefined || (columnRun.cycle - 1) % rawSegment.every === 0;
+        const chancePct = liveKnobValue(id, "chainChance", chainSettings.chance ?? 100)
+          * (column.chance ?? 100) / 100 * (rawSegment.chance ?? 100) / 100;
+        const conditional = patternEverySounds(rawSegment.every, rawSegment.everyOffset, columnRun.cycle);
         const roll = chainSettings.seed !== undefined
           ? seededChanceRoll(chainSettings.seed, columnIndex, rawSegment.cellIndex, columnRun.cycle)
           : Math.random() * 100;
@@ -3318,7 +3368,10 @@ function Canvas() {
         const region = segment.regionStart !== undefined
           ? { start: segment.regionStart, end: segment.regionEnd ?? 100 } : undefined;
         const regionKey = region ? `${region.start}-${region.end}` : "";
+        const stepNote = { note: segment.note, pad: segment.pad };
+        const stepVelocity = (segment.velocity ?? 100) / 100;
         const same = segment.cardId && segment.cardId === previousCardId && previousRelease
+          && segment.note === undefined && segment.pad === undefined
           && columnRun.regionKey === regionKey;
         const held = same && segment.cardId ? patternOwned.current.get(segment.cardId) : undefined;
         const sound = held ? nodesRef.current.find(node => node.id === segment.cardId)?.data : undefined;
@@ -3337,14 +3390,15 @@ function Canvas() {
           columnRun.release = previousRelease;
         } else if (segment.retrigger && segment.cardId === previousCardId && segment.cardId) {
           previousRelease?.();
-          columnRun.release = triggerPatternEntry(id, segment.cardId, false, undefined, 1, region);
+          columnRun.release = triggerPatternEntry(id, segment.cardId, false, undefined, stepVelocity, region, stepNote);
         } else if (segment.cardId !== null && segment.cardId === previousCardId && previousRelease
+          && segment.note === undefined && segment.pad === undefined
           && columnRun.regionKey === regionKey) {
           // Same card across the boundary (e.g. loop wrap): keep the
           // sounding voice, no stop and no retrigger.
           columnRun.release = previousRelease;
         } else {
-          columnRun.release = segment.cardId ? triggerPatternEntry(id, segment.cardId, false, undefined, 1, region) : undefined;
+          columnRun.release = segment.cardId ? triggerPatternEntry(id, segment.cardId, false, undefined, stepVelocity, region, stepNote) : undefined;
           previousRelease?.();
         }
         columnRun.cardId = segment.cardId;
@@ -3369,8 +3423,9 @@ function Canvas() {
         });
         columnRun.startedAt = columnRun.nextAt;
         const bpm = patternBpm(chainSettings, masterBpmRef.current) * liveKnobValue(id, "chainSpeed", chainSettings.speed ?? 100) / 100;
-        const durationMs = patternStepSeconds(segment.beats, bpm) * 1000;
-        const gatePct = segment.gate ?? liveKnobValue(id, "chainGate", chainSettings.gate ?? 100);
+        const durationMs = patternStepSeconds(segment.beats, bpm) * 1000 * (column.divider ?? 1);
+        const gatePct = segment.gate ?? column.gate
+          ?? liveKnobValue(id, "chainGate", chainSettings.gate ?? 100);
         if (segment.cardId && gatePct < 100 && columnRun.release) {
           const release = columnRun.release;
           columnRun.gateTimer = scheduler.scheduleAt(columnRun.nextAt + durationMs * gatePct / 100, () => {
@@ -3393,14 +3448,32 @@ function Canvas() {
           if (atSectionEnd && !run.cuePending) {
             nextIndex = section[0];
             columnRun.cycle += 1;
+            const at = columnRun.nextAt;
+            scheduler.scheduleAt(at, () => {
+              if (patternRuns.current.get(id) === run) fireChainEventRef.current(id, "chainWrap", columnIndex);
+            });
           } else {
-            if (atSectionEnd) columnRun.exiting = true;
+            if (atSectionEnd) {
+              columnRun.exiting = true;
+              const at = columnRun.nextAt;
+              scheduler.scheduleAt(at, () => {
+                if (patternRuns.current.get(id) === run) fireChainEventRef.current(id, "cueExit", columnIndex);
+              });
+            }
             nextIndex = columnRun.segmentIndex + 1;
             if (nextIndex >= segments.length) finished = true;
           }
         } else {
           nextIndex = (columnRun.segmentIndex + 1) % segments.length;
-          if (nextIndex === 0) columnRun.cycle += 1;
+          if (nextIndex === 0) {
+            columnRun.cycle += 1;
+            if (chainSettings.loop !== false) {
+              const at = columnRun.nextAt;
+              scheduler.scheduleAt(at, () => {
+                if (patternRuns.current.get(id) === run) fireChainEventRef.current(id, "chainWrap", columnIndex);
+              });
+            }
+          }
           finished = chainSettings.loop === false && nextIndex === 0;
         }
         columnRun.segmentIndex = nextIndex;
@@ -3413,7 +3486,11 @@ function Canvas() {
               columnRun.lockCardId = undefined;
             }
             columnRun.release?.(); columnRun.release = undefined; columnRun.cardId = null; columnRun.done = true;
-            if (run.columns.every((entry) => entry.done)) stopPattern(id);
+            fireChainEventRef.current(id, "finished", columnIndex);
+            if (run.columns.every((entry) => entry.done)) {
+              fireChainEventRef.current(id, "finished");
+              stopPattern(id);
+            }
           });
         } else {
           columnRun.timer = scheduler.scheduleAt(columnRun.nextAt, step);
@@ -3429,7 +3506,9 @@ function Canvas() {
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!node?.data.pattern) return;
     const eligible = new Set(nodesRef.current
-      .filter((entry) => (entry.data.sourceId || entry.data.pattern || entry.data.sequencer || entry.data.device) && !entry.data.effect && !entry.data.modulator)
+      .filter((entry) => (entry.data.sourceId || entry.data.pattern || entry.data.sequencer || entry.data.device
+        || isPlayableEffect(entry.data.effect?.type)) && !entry.data.modulator
+        && (!entry.data.effect || isPlayableEffect(entry.data.effect.type)))
       .map((entry) => entry.id));
     const blocked = blockedChildren(nodesRef.current.map(n => ({ id: n.id, pattern: n.data.pattern })), id);
     for (const key of blocked) eligible.delete(key);
@@ -3629,12 +3708,17 @@ function Canvas() {
     }
     if (target?.data.device) {
       const releases = target.data.device.noteInputs
-        .map((id) => triggerSequencerTarget(sequencerId, id))
+        .map((id) => triggerSequencerTarget(sequencerId, id,
+          row?.note !== undefined ? { ...row, cardId: id } : undefined, velocity))
         .filter((release): release is () => void => Boolean(release));
       return releases.length ? () => { for (const release of releases) release(); } : undefined;
     }
-    if (row?.note !== undefined && (isPlayableEffect(target?.data.effect?.type))) {
-      const note = row.note;
+    if (isPlayableEffect(target?.data.effect?.type) && !row?.effect) {
+      // Note row (steps or Roll): step rows play the card root,
+      // roll rows pass their drawn pitch as row.note.
+      const note = row?.note ?? (target.data.effect.type === "synth"
+        || target.data.effect.type === "resonator" ? target.data.effect.rootNote
+        : target.data.effect.type === "physical" ? target.data.effect.pitch : 60);
       if (target.data.effect.type === "synth") {
         setSynthHeldState((current) => new Map(current).set(cardId,
           [...new Set([...(current.get(cardId) ?? []), note])].slice(-16)));
@@ -3668,8 +3752,9 @@ function Canvas() {
     }
     if (!target?.data.sourceId) return undefined;
     if (target.data.rack) {
-      if (row?.pad !== undefined) {
-        try { return triggerDrumPad({ ...target.data, id: cardId, rack: target.data.rack }, row.pad, velocity); }
+      const pad = row?.pad ?? (row?.note !== undefined ? Math.max(0, row.note - 36) : undefined);
+      if (pad !== undefined) {
+        try { return triggerDrumPad({ ...target.data, id: cardId, rack: target.data.rack }, pad, velocity); }
         catch { return undefined; }
       }
       if (target.data.rack.sequence) void playRackSequence(cardId, sequencerId);
@@ -4059,8 +4144,10 @@ function Canvas() {
       if (!run) { void playPattern(link.targetId); return; }
       // Wait-for-cue Chains: an advance event is the pedal cue to exit.
       if (data.pattern.cue) { cuePatternExit(link.targetId); return; }
-      // Chain advance: every lane jumps to its next segment now.
-      for (const column of run.columns) {
+      // Chain advance: every lane (or just the target lane) jumps
+      // to its next segment now.
+      for (const [lane, column] of run.columns.entries()) {
+        if (link.targetLane !== undefined && lane !== link.targetLane) continue;
         window.clearTimeout(column.timer);
         column.nextAt = performance.now();
         column.step?.();
@@ -4079,6 +4166,23 @@ function Canvas() {
       else stop(link.targetId);
     }
   }, [cuePatternExit, play, playPattern, playRackSequence, playSequencer, setNodes, stop, stopPattern, stopRackSequence, stopSequencer]);
+  fireChainEventRef.current = (id, trigger, lane) => {
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    for (const entry of node?.data.eventOutputs ?? []) {
+      if (entry.trigger !== trigger) continue;
+      if (node?.data.bypassedWires?.includes(`event:${entry.targetId}`)) continue;
+      // Lane finished fires lane links; whole finished fires whole
+      // links. Wrap/cue-exit: a whole link fires on any lane.
+      if (trigger === "finished"
+        ? entry.sourceLane !== lane
+        : entry.sourceLane !== undefined && entry.sourceLane !== lane) continue;
+      const key = `${id}|${eventLinkKey({ sourceId: id, ...entry })}`;
+      const count = (chainEventCounts.current.get(key) ?? 0) + 1;
+      chainEventCounts.current.set(key, count);
+      if (entry.every && count % entry.every !== 0) continue;
+      runEventAction({ sourceId: id, ...entry });
+    }
+  };
   const eventPhases = useRef(new Map<string, number>());
   const eventLoopCounts = useRef(new Map<string, number>());
   const eventLevels = useRef(new Map<string, number>());
@@ -4168,8 +4272,10 @@ function Canvas() {
     }
     if (sourceHandle === "event-out" && targetHandle === "event-in") {
       const actions = eventActionsFor(target);
+      const sourceIsChain = Boolean(nodesRef.current.find((node) => node.id === source)?.data.pattern);
       return actions.length > 0 && actions.some((action) =>
-        validEventLink({ sourceId: source, targetId: target, trigger: "loop", action }));
+        validEventLink({ sourceId: source, targetId: target,
+          trigger: sourceIsChain ? "chainWrap" : "loop", action }));
     }
     if (sourceHandle === "sync-out" && targetHandle === "sync-in") {
       const link = proposedSyncLink(nodesRef.current, target, source, masterBpmRef.current);
@@ -4184,7 +4290,9 @@ function Canvas() {
     if (wire.sourceHandle === "event-out") {
       const actions = eventActionsFor(wire.target);
       const action = actions.includes("toggle") ? "toggle" : "bypass";
-      addEventLink({ sourceId: wire.source, targetId: wire.target, trigger: "loop", action });
+      const sourceIsChain = Boolean(nodesRef.current.find((node) => node.id === wire.source)?.data.pattern);
+      addEventLink({ sourceId: wire.source, targetId: wire.target,
+        trigger: sourceIsChain ? "chainWrap" : "loop", action });
       return;
     }
     if (wire.sourceHandle === "sync-out") { linkTempo(wire.target, wire.source); return; }
@@ -6826,8 +6934,9 @@ function Canvas() {
         const source = ids.get(entry.sourceId), target = ids.get(entry.targetId);
         if (!source || !target) continue;
         const node = byId.get(source)!;
+        const { sourceId: _from, targetId: _to, ...rest } = entry;
         node.data = { ...node.data, eventOutputs: [...(node.data.eventOutputs ?? []),
-          { targetId: target, trigger: entry.trigger, action: entry.action }] };
+          { targetId: target, ...rest }] };
       }
       for (const modulation of remappedRouting.modulations ?? []) {
         const source = ids.get(modulation.sourceId), target = ids.get(modulation.targetId);
@@ -8694,22 +8803,42 @@ function Canvas() {
                   const existing = new Set((nodes.find((node) => node.id === sourceId)?.data.eventOutputs ?? [])
                     .filter((entry) => entry.targetId === targetId)
                     .map((entry) => eventLinkKey({ sourceId, ...entry })));
-                  // Trigger variants: plain, marker at 25/75%, level,
-                  // and every-2/4-loops versions of loop end.
-                  const variants: Pick<EventLink, "trigger" | "marker" | "every" | "threshold">[] = [
-                    { trigger: "loop" }, { trigger: "halfway" },
-                    { trigger: "marker", marker: 0.25 }, { trigger: "marker", marker: 0.75 },
-                    { trigger: "level", threshold: 0.3 }, { trigger: "level", threshold: 0.6 },
-                    { trigger: "loop", every: 2 }, { trigger: "loop", every: 4 },
-                  ];
+                  // Trigger variants depend on the source: sound loops
+                  // wrap/cross/level; Chains wrap (any or one lane),
+                  // exit their cue, or finish (one lane or whole).
+                  const sourceNode = nodes.find((node) => node.id === sourceId);
+                  const targetNode = nodes.find((node) => node.id === targetId);
+                  const variants: Pick<EventLink, "trigger" | "marker" | "every" | "threshold" | "sourceLane">[] =
+                    sourceNode?.data.pattern ? [
+                      { trigger: "chainWrap" },
+                      ...(sourceNode.data.pattern.columns.map((_, lane) =>
+                        ({ trigger: "chainWrap" as const, sourceLane: lane }))),
+                      { trigger: "chainWrap", every: 2 }, { trigger: "chainWrap", every: 4 },
+                      { trigger: "cueExit" }, { trigger: "finished" },
+                      ...(sourceNode.data.pattern.columns.map((_, lane) =>
+                        ({ trigger: "finished" as const, sourceLane: lane }))),
+                    ] : [
+                      { trigger: "loop" }, { trigger: "halfway" },
+                      { trigger: "marker", marker: 0.25 }, { trigger: "marker", marker: 0.75 },
+                      { trigger: "level", threshold: 0.3 }, { trigger: "level", threshold: 0.6 },
+                      { trigger: "loop", every: 2 }, { trigger: "loop", every: 4 },
+                    ];
                   for (const variant of variants) {
                     for (const action of eventActionsFor(targetId)) {
-                      const link: EventLink = { sourceId, targetId, action, ...variant };
-                      const connected = existing.has(eventLinkKey(normalizeEventLink(link)));
-                      entries.push({ key: `${other.id}:event:${eventLinkKey(link)}`,
-                        label: `${other.data.sourceName} · ${action} on ${eventTriggerLabel(link)}`,
-                        group, connected,
-                        run: () => { if (connected) removeEventLink(link); else addEventLink(link); } });
+                      // Advance can target every lane or one lane.
+                      const targetLanes: (number | undefined)[] = action === "advance"
+                        && targetNode?.data.pattern
+                        ? [undefined, ...targetNode.data.pattern.columns.map((_, lane) => lane)]
+                        : [undefined];
+                      for (const targetLane of targetLanes) {
+                        const link: EventLink = { sourceId, targetId, action, ...variant,
+                          ...(targetLane !== undefined && { targetLane }) };
+                        const connected = existing.has(eventLinkKey(normalizeEventLink(link)));
+                        entries.push({ key: `${other.id}:event:${eventLinkKey(link)}`,
+                          label: `${other.data.sourceName} · ${action}${targetLane !== undefined ? ` lane ${targetLane + 1}` : ""} on ${eventTriggerLabel(link)}`,
+                          group, connected,
+                          run: () => { if (connected) removeEventLink(link); else addEventLink(link); } });
+                      }
                     }
                   }
                 }

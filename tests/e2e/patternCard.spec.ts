@@ -575,8 +575,8 @@ test("Chain knobs: chance 0 silences steps, launch from step, reverse/loop toggl
   await page.keyboard.press("0");
   await pattern.getByRole("button", { name: /Launch Chain from tone/ }).click();
   await expectTone(page, 440);
-  await pattern.getByRole("button", { name: "Reverse" }).click();
-  await expect(pattern.getByRole("button", { name: "Reverse" })).toHaveAttribute("aria-pressed", "true");
+  await pattern.getByRole("button", { name: "Reverse", exact: true }).click();
+  await expect(pattern.getByRole("button", { name: "Reverse", exact: true })).toHaveAttribute("aria-pressed", "true");
   await pattern.screenshot({ path: "../../your_files/soundthing-chain-knobs.png" });
   await pattern.getByRole("button", { name: "Stop", exact: true }).click();
 });

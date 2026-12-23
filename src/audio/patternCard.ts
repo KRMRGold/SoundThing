@@ -23,6 +23,14 @@ export type PatternCell = {
   chance?: number;
   /** Conditional: sounds only every Nth pass, 1st pass counts (omit = 1). */
   every?: number;
+  /** Phase offset for Every: 0 = 1st pass, 1 = 2nd, ... (omit = 0). */
+  everyOffset?: number;
+  /** Note this step plays (instrument/Synth/Device; omit = root/loop). */
+  note?: number;
+  /** Drum-rack pad this step plays (omit = whole rack/groove). */
+  pad?: number;
+  /** Step velocity % (omit = 100). */
+  velocity?: number;
   /** Gate % of the step that sounds before release (omit = Chain gate). */
   gate?: number;
   /** Slice of the target card's selection this step plays, % (omit = whole). */
@@ -44,6 +52,14 @@ export type PatternColumn = {
    * Chain-wide Start-End selection for this lane only. */
   rangeStart?: number;
   rangeEnd?: number;
+  /** Lane speed divider: 2 = steps take twice as long (omit = 1). */
+  divider?: number;
+  /** Lane step probability % (omit = 100). */
+  chance?: number;
+  /** Lane default gate % (omit = Chain gate). */
+  gate?: number;
+  /** Play this lane's steps in reverse (XOR with Chain Reverse). */
+  reverse?: boolean;
 };
 
 export type PatternSettings = {
@@ -152,11 +168,22 @@ function normalizeCell(value: unknown): PatternCell | undefined {
   const lockPan = lock(value.lockPan, -100, 100);
   const every = typeof value.every === "number" && Number.isFinite(value.every)
     ? Math.min(8, Math.max(1, Math.round(value.every))) : 1;
+  const everyOffset = typeof value.everyOffset === "number" && Number.isFinite(value.everyOffset)
+    ? Math.min(7, Math.max(0, Math.round(value.everyOffset))) : 0;
+  const note = typeof value.note === "number" && Number.isInteger(value.note)
+    && value.note >= 0 && value.note <= 127 ? value.note : undefined;
+  const pad = typeof value.pad === "number" && Number.isInteger(value.pad)
+    && value.pad >= 0 && value.pad < 512 ? value.pad : undefined;
+  const velocity = clampPct(value.velocity, 5);
   return { cardId: value.cardId, beats,
     ...(repeats > 1 && value.cardId && validBeats(beats / repeats) && { repeats }),
     ...(value.muted === true && { muted: true }),
     ...(value.cardId && chance !== undefined && chance < 100 && { chance }),
     ...(value.cardId && every > 1 && { every }),
+     ...(value.cardId && every > 1 && everyOffset % every > 0 && { everyOffset: everyOffset % every }),
+    ...(value.cardId && note !== undefined && pad === undefined && { note }),
+    ...(value.cardId && pad !== undefined && { pad }),
+    ...(value.cardId && velocity !== undefined && velocity < 100 && { velocity }),
     ...(value.cardId && gate !== undefined && gate < 100 && { gate }),
     ...(value.cardId && region && { regionStart: region.start, regionEnd: region.end }),
     ...(value.cardId && lockPitch && { lockPitch }),
@@ -176,8 +203,15 @@ function normalizeColumn(value: unknown): PatternColumn | undefined {
   let rangeStart = step(value.rangeStart); let rangeEnd = step(value.rangeEnd);
   if (rangeStart !== undefined && rangeEnd !== undefined && rangeEnd < rangeStart) rangeEnd = rangeStart;
   if (rangeStart === 0 && (rangeEnd === undefined || rangeEnd >= cells.length - 1)) { rangeStart = undefined; rangeEnd = undefined; }
+  const divider = typeof value.divider === "number" && Number.isFinite(value.divider)
+    ? Math.min(8, Math.max(1, Math.round(value.divider))) : 1;
+  const laneChance = clampPct(value.chance); const laneGate = clampPct(value.gate, 5);
   return { cells, lengthBeats: laneBeats(value.lengthBeats, sum),
     ...(value.stopped === true && { stopped: true }),
+    ...(divider > 1 && { divider }),
+    ...(laneChance !== undefined && laneChance < 100 && { chance: laneChance }),
+    ...(laneGate !== undefined && laneGate < 100 && { gate: laneGate }),
+    ...(value.reverse === true && { reverse: true }),
     ...(rangeStart !== undefined && { rangeStart }),
     ...(rangeEnd !== undefined && { rangeEnd }) };
 }
@@ -252,6 +286,11 @@ function validCell(cell: unknown): boolean {
     && (cell.muted === undefined || typeof cell.muted === "boolean")
     && (cell.chance === undefined || (typeof cell.chance === "number" && cell.chance >= 0 && cell.chance < 100))
     && (cell.every === undefined || (typeof cell.every === "number" && Number.isInteger(cell.every) && cell.every >= 2 && cell.every <= 8))
+    && (cell.everyOffset === undefined || (typeof cell.everyOffset === "number" && Number.isInteger(cell.everyOffset) && cell.everyOffset >= 1 && cell.everyOffset <= 7 && cell.every !== undefined && cell.everyOffset < cell.every))
+    && (cell.note === undefined || (typeof cell.note === "number" && Number.isInteger(cell.note) && cell.note >= 0 && cell.note <= 127))
+    && (cell.pad === undefined || (typeof cell.pad === "number" && Number.isInteger(cell.pad) && cell.pad >= 0 && cell.pad < 512))
+    && !(cell.note !== undefined && cell.pad !== undefined)
+    && (cell.velocity === undefined || (typeof cell.velocity === "number" && cell.velocity >= 5 && cell.velocity < 100))
     && (cell.gate === undefined || (typeof cell.gate === "number" && cell.gate >= 5 && cell.gate < 100))
     && ((cell.regionStart === undefined && cell.regionEnd === undefined)
       || (typeof cell.regionStart === "number" && typeof cell.regionEnd === "number"
@@ -288,6 +327,10 @@ export function isPatternSettings(value: unknown): value is PatternSettings {
       || column.cells.length === 0 || column.cells.length > maxPatternColumnCells
       || typeof column.lengthBeats !== "number" || column.lengthBeats <= 0 || laneBeats(column.lengthBeats) !== column.lengthBeats || !column.cells.every(validCell)
       || (column.stopped !== undefined && typeof column.stopped !== "boolean")
+      || (column.divider !== undefined && !(typeof column.divider === "number" && Number.isInteger(column.divider) && column.divider >= 2 && column.divider <= 8))
+      || (column.chance !== undefined && !(typeof column.chance === "number" && column.chance >= 0 && column.chance < 100))
+      || (column.gate !== undefined && !(typeof column.gate === "number" && column.gate >= 5 && column.gate < 100))
+      || (column.reverse !== undefined && column.reverse !== true)
       || (column.rangeStart !== undefined && (typeof column.rangeStart !== "number" || !Number.isInteger(column.rangeStart) || column.rangeStart < 0 || column.rangeStart >= maxPatternColumnCells))
       || (column.rangeEnd !== undefined && (typeof column.rangeEnd !== "number" || !Number.isInteger(column.rangeEnd) || column.rangeEnd < 0 || column.rangeEnd >= maxPatternColumnCells))
       || (typeof column.rangeStart === "number" && typeof column.rangeEnd === "number" && column.rangeEnd < column.rangeStart)) return false;
@@ -304,6 +347,10 @@ export type PatternSegment = {
   retrigger?: boolean;
   chance?: number;
   every?: number;
+  everyOffset?: number;
+  note?: number;
+  pad?: number;
+  velocity?: number;
   gate?: number;
   regionStart?: number;
   regionEnd?: number;
@@ -382,6 +429,14 @@ export function expandPatternColumn(column: PatternColumn, merge = true, reverse
           startBeats: start + pass * interval, retrigger: true,
           ...(cell.chance !== undefined && { chance: cell.chance }),
           ...(cell.every !== undefined && { every: cell.every }),
+        ...(cell.everyOffset !== undefined && { everyOffset: cell.everyOffset }),
+        ...(cell.note !== undefined && { note: cell.note }),
+        ...(cell.pad !== undefined && { pad: cell.pad }),
+        ...(cell.velocity !== undefined && { velocity: cell.velocity }),
+          ...(cell.everyOffset !== undefined && { everyOffset: cell.everyOffset }),
+          ...(cell.note !== undefined && { note: cell.note }),
+          ...(cell.pad !== undefined && { pad: cell.pad }),
+          ...(cell.velocity !== undefined && { velocity: cell.velocity }),
           ...(cell.gate !== undefined && { gate: cell.gate }),
           ...(cell.regionStart !== undefined && { regionStart: cell.regionStart, regionEnd: cell.regionEnd }),
           ...(cell.lockPitch !== undefined && { lockPitch: cell.lockPitch }),
@@ -389,7 +444,9 @@ export function expandPatternColumn(column: PatternColumn, merge = true, reverse
           ...(cell.lockPan !== undefined && { lockPan: cell.lockPan }) });
       }
     } else if (merge && previous && previous.cardId === cardId && cardId !== null && !previous.retrigger
-      && previous.chance === cell.chance && previous.every === cell.every && previous.gate === cell.gate
+      && previous.chance === cell.chance && previous.every === cell.every
+      && previous.everyOffset === cell.everyOffset && previous.note === cell.note
+      && previous.pad === cell.pad && previous.velocity === cell.velocity && previous.gate === cell.gate
       && previous.regionStart === cell.regionStart && previous.regionEnd === cell.regionEnd
       && previous.lockPitch === cell.lockPitch && previous.lockLevel === cell.lockLevel
       && previous.lockPan === cell.lockPan) {
@@ -398,6 +455,10 @@ export function expandPatternColumn(column: PatternColumn, merge = true, reverse
       segments.push({ cellIndex, cardId, beats, startBeats: start,
         ...(cell.chance !== undefined && { chance: cell.chance }),
         ...(cell.every !== undefined && { every: cell.every }),
+        ...(cell.everyOffset !== undefined && { everyOffset: cell.everyOffset }),
+        ...(cell.note !== undefined && { note: cell.note }),
+        ...(cell.pad !== undefined && { pad: cell.pad }),
+        ...(cell.velocity !== undefined && { velocity: cell.velocity }),
         ...(cell.gate !== undefined && { gate: cell.gate }),
         ...(cell.regionStart !== undefined && { regionStart: cell.regionStart, regionEnd: cell.regionEnd }),
         ...(cell.lockPitch !== undefined && { lockPitch: cell.lockPitch }),
@@ -542,7 +603,7 @@ export function seededChanceRoll(seed: number, column: number, cell: number, cyc
 
 /** Set one step's Chance/Every/Gate knob (defaults clear the field). */
 export function updatePatternCellControl(settings: PatternSettings, columnIndex: number, cellIndex: number,
-  control: "chance" | "every" | "gate" | "regionStart" | "regionEnd" | "lockPitch" | "lockLevel" | "lockPan", value: number): PatternSettings {
+  control: "chance" | "every" | "everyOffset" | "note" | "pad" | "velocity" | "gate" | "regionStart" | "regionEnd" | "lockPitch" | "lockLevel" | "lockPan", value: number): PatternSettings {
   if (!settings.columns[columnIndex]?.cells[cellIndex]) return settings;
   return { ...settings, columns: settings.columns.map((column, index) => index === columnIndex
     ? { ...column, cells: column.cells.map((cell, at) => {
@@ -561,7 +622,18 @@ export function updatePatternCellControl(settings: PatternSettings, columnIndex:
           const v = Math.min(hi, Math.max(lo, Math.round(value)));
           if (v !== 0) next[control as "lockPitch"] = v; else delete next[control as "lockPitch"];
         }
-        else if (control === "every") { const v = Math.min(8, Math.max(1, Math.round(value))); if (v > 1) next.every = v; else delete next.every; }
+        else if (control === "every") { const v = Math.min(8, Math.max(1, Math.round(value)));
+          if (v > 1) { next.every = v; if ((next.everyOffset ?? 0) >= v) delete next.everyOffset; }
+          else { delete next.every; delete next.everyOffset; } }
+        else if (control === "everyOffset") { const every = next.every ?? 1;
+          const v = every > 1 ? ((Math.round(value) % every) + every) % every : 0;
+          if (v > 0) next.everyOffset = v; else delete next.everyOffset; }
+        else if (control === "note") { const v = Math.round(value);
+          if (v >= 0 && v <= 127) { next.note = v; delete next.pad; } else delete next.note; }
+        else if (control === "pad") { const v = Math.round(value);
+          if (v >= 0 && v < 512) { next.pad = v; delete next.note; } else delete next.pad; }
+        else if (control === "velocity") { const v = Math.min(100, Math.max(5, Math.round(value)));
+          if (v < 100) next.velocity = v; else delete next.velocity; }
         else { const v = Math.min(100, Math.max(control === "gate" ? 5 : 0, Math.round(value)));
           if (v < 100) next[control] = v; else delete next[control]; }
         return next;
@@ -579,6 +651,60 @@ export function duplicatePatternCell(settings: PatternSettings, columnIndex: num
         { ...entry.cells[cellIndex] }, ...entry.cells.slice(cellIndex + 1)],
         lengthBeats: resizedLength(entry, entry.cells[cellIndex].beats) }
     : entry) };
+}
+
+
+/** Does an Every conditional sound on this 1-based pass? Offset
+ * shifts the phase: Every 2 offset 1 sounds on passes 2, 4, 6... */
+export function patternEverySounds(every: number | undefined,
+  everyOffset: number | undefined, cycle: number): boolean {
+  if (!every || every <= 1) return true;
+  const offset = ((everyOffset ?? 0) % every + every) % every;
+  return (cycle - 1 - offset) % every === 0;
+}
+
+/** Lane divider/Chance/Gate/Reverse (defaults clear the field). */
+export function updatePatternColumnControl(settings: PatternSettings, columnIndex: number,
+  control: "divider" | "chance" | "gate" | "reverse", value: number | boolean): PatternSettings {
+  const column = settings.columns[columnIndex];
+  if (!column) return settings;
+  const next = { ...column };
+  if (control === "reverse") { if (value) next.reverse = true; else delete next.reverse; }
+  else if (control === "divider") { const v = Math.min(8, Math.max(1, Math.round(Number(value))));
+    if (v > 1) next.divider = v; else delete next.divider; }
+  else { const v = Math.min(100, Math.max(control === "gate" ? 5 : 0, Math.round(Number(value))));
+    if (v < 100) next[control] = v; else delete next[control]; }
+  if (JSON.stringify(next) === JSON.stringify(column)) return settings;
+  return { ...settings, columns: settings.columns.map((entry, index) =>
+    index === columnIndex ? next : entry) };
+}
+
+/** Insert copied steps at an index in a lane (paste / insert-at-selection). */
+export function insertPatternCells(settings: PatternSettings, columnIndex: number,
+  index: number, cells: readonly PatternCell[]): PatternSettings {
+  const column = settings.columns[columnIndex];
+  if (!column || !cells.length) return settings;
+  const room = Math.min(maxPatternColumnCells - column.cells.length,
+    maxPatternEntries - patternEntryCount(settings));
+  const copies = cells.slice(0, Math.max(0, room)).map((cell) => ({ ...cell }));
+  if (!copies.length) return settings;
+  const at = Math.min(column.cells.length, Math.max(0, Math.round(index)));
+  const beats = copies.reduce((sum, cell) => sum + cell.beats, 0);
+  return { ...settings, columns: settings.columns.map((entry, atColumn) =>
+    atColumn === columnIndex ? { ...entry,
+      cells: [...entry.cells.slice(0, at), ...copies, ...entry.cells.slice(at)],
+      lengthBeats: resizedLength(entry, beats) } : entry) };
+}
+
+/** Paste a copied lane after `afterIndex` (or at the end). */
+export function pastePatternColumn(settings: PatternSettings, column: PatternColumn,
+  afterIndex = settings.columns.length - 1): PatternSettings {
+  if (settings.columns.length >= softMaxPatternColumns || !column.cells.length
+    || patternEntryCount(settings) + column.cells.length > maxPatternEntries) return settings;
+  const copy = { ...column, cells: column.cells.map((cell) => ({ ...cell })) };
+  const at = Math.min(settings.columns.length, Math.max(0, afterIndex + 1));
+  return { ...settings, columns: [...settings.columns.slice(0, at), copy,
+    ...settings.columns.slice(at)] };
 }
 
 export function removePatternCell(
