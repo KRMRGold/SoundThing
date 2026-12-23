@@ -126,7 +126,7 @@ import PatternCard, { patternSourcesContext, type PatternSource } from "./compon
 import DjSyncStrip, { SyncPhaseMeter } from "./components/DjSyncStrip";
 import SequencerCard from "./components/SequencerCard";
 import EmbeddedSequence from "./components/EmbeddedSequence";
-import { normalizeSequencerSettings, rackPadsAtStep, sequencerRowAudible, sequencerRowLength, sequencerRowStepSounds, advanceSequencerStep, stepSeconds, timingStepDelayMs, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
+import { normalizeSequencerSettings, rackPadLength, rackPadsAtStep, sequencerRowAudible, sequencerRowLength, sequencerRowStepSounds, advanceSequencerStep, stepSeconds, timingStepDelayMs, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
 import { extractGroove } from "./audio/groove";
 import { analyzeSound, type SoundFeatures } from "./audio/similarSounds";
 import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer";
@@ -3620,10 +3620,12 @@ function Canvas() {
       // pad loops at its own length, so on-pads come from the
       // absolute step, not the longest cycle.
       const rack = current.data.rack!;
-      // Piano roll replaces groove steps: notes starting here sound
-      // for their drawn length (pads stored as MIDI 36 + pad).
+      // Steps and roll are one pattern: notes sound at their starts
+      // for their drawn length, each pad looping at its own cycle
+      // length like its groove steps (pads stored as MIDI 36 + pad).
       if (sequence.roll?.length) {
-        for (const note of sequence.roll.filter((entry) => entry.step === step)) {
+        for (const note of sequence.roll.filter((entry) =>
+          run.step % rackPadLength(sequence, Math.max(0, entry.midi - 36)) === entry.step)) {
           try {
             const release = triggerDrumPad({ ...current.data, id, rack },
               Math.max(0, note.midi - 36), note.velocity ?? 1);
@@ -3873,8 +3875,8 @@ function Canvas() {
           const sounds = sequencerRowStepSounds(row, run.step, sequencerRowLength(settings, row));
           if (!row.effect) {
             if (!sounds) return;
-            // Piano roll replaces step triggering: notes starting on
-            // this step sound at their pitch for their length.
+            // Steps and roll are one pattern: notes starting on this
+            // step sound at their pitch for their drawn length.
             if (row.roll?.length) {
               for (const note of row.roll.filter((entry) => entry.step === rowStep)) {
                 // Drum-rack rolls store pads as MIDI 36 + pad, like

@@ -582,9 +582,10 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
           </select></label>
           <button type="button" className="card-action rack-roll-toggle"
             aria-label="Piano roll for drum rack sequence" aria-pressed={rollOpen}
-            title="Top-down piano roll for pads: time falls down, pads left to right; drag moves, bottom edge resizes"
+            title="Top-down piano roll for pads: time falls down, pads left to right; same pattern as the steps — editing either edits both"
             onClick={() => {
-              if (!rollOpen && !rack.sequence?.roll?.length)
+              if (!rollOpen && !rack.sequence?.roll?.length
+                && rack.sequence?.steps.some((pads) => pads.length))
                 onChange({ ...rack, sequence: updateRackRoll(rack.sequence, seedRackRoll(rack.sequence)) });
               setRollOpen(!rollOpen);
             }}>Roll{rack.sequence?.roll?.length ? ` ${rack.sequence.roll.length}` : ""}</button>
@@ -607,15 +608,17 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
             // Gate/Loop pads hold across consecutive on-steps: tie the
             // continuation steps to the step that fired the pad.
             const padLength = rackPadLength(rack.sequence, index);
+            const held = !pads.includes(index) && sequence.roll?.some((note) =>
+              note.midi === 36 + index && step > note.step && step < note.step + note.length);
             const tied = pads.includes(index) && padTriggerMode(rack, pad) !== "trigger"
               && (sequence.steps[(step + padLength - 1) % padLength] ?? []).includes(index);
             const current = sequencePlaying && sequenceStep !== undefined
               && sequenceStep % padLength === step;
             return (
             <button key={step} type="button"
-              className={`step-button${step % 4 === 0 ? " step-beat" : ""}${sounding.some((entry) => entry !== index) && !pads.includes(index) ? " step-other" : ""}${tied ? " step-tie" : ""}${current ? " step-current" : ""}`}
+              className={`step-button${step % 4 === 0 ? " step-beat" : ""}${sounding.some((entry) => entry !== index) && !pads.includes(index) ? " step-other" : ""}${tied ? " step-tie" : ""}${held ? " step-held" : ""}${current ? " step-current" : ""}`}
               aria-label={`Pad ${index + 1} step ${step + 1}`} aria-pressed={pads.includes(index)}
-              title={sounding.length ? `Step ${step + 1} · pads ${sounding.map((pad) => pad + 1).join(", ")}${tied ? " · held from the previous step" : ""}` : `Step ${step + 1}`}
+              title={sounding.length || held ? `Step ${step + 1}${sounding.length ? ` · pads ${sounding.map((pad) => pad + 1).join(", ")}` : ""}${tied || held ? " · held from an earlier step/note" : ""}` : `Step ${step + 1}`}
               onPointerDown={(event) => {
                 if (event.button !== 0) return;
                 const on = !pads.includes(index);
@@ -631,14 +634,15 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
             );
           })}
         </div>
-        {rollOpen && rack.sequence?.roll && (
-          <PianoRoll label="drum rack" notes={rack.sequence.roll} length={rack.sequence.length}
-            division={rack.sequence.rollDivision} rackRoll
+        {rollOpen && (
+          <PianoRoll label="drum rack" notes={rack.sequence?.roll ?? []}
+            length={rack.sequence?.length ?? 16}
+            division={rack.sequence?.rollDivision} rackRoll
             playing={sequencePlaying} currentStep={sequenceStep}
             onChange={(notes, division) => onChange({ ...rack,
-              sequence: updateRackRoll(rack.sequence, notes, division) })}
-            onClear={() => { onChange({ ...rack, sequence: updateRackRoll(rack.sequence, undefined) });
-              setRollOpen(false); }} />
+              sequence: updateRackRoll(rack.sequence, notes ?? [], division) })}
+            onClear={() => onChange({ ...rack,
+              sequence: updateRackRoll(rack.sequence, []) })} />
         )}
       </div>
     </>

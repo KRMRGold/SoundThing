@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { isPianoRoll, isRackSequence, isSequencerSettings, normalizePianoRoll,
-  normalizeRackSequence, normalizeSequencerSettings, resizeSequencer, seedPianoRoll,
-  seedRackRoll, shiftRackSequencePads, snapRollStep, updateRackRoll,
-  updateSequencerRoll } from "../../src/audio/sequencer";
+import { fillRackPadEuclidean, fillSequencerRowEuclidean, invertSequencerRow,
+  isPianoRoll, isRackSequence, isSequencerSettings, normalizePianoRoll,
+  normalizeRackSequence, normalizeSequencerSettings, resizeSequencer, rollStepStarts,
+  seedPianoRoll, seedRackRoll, setRackStep, setSequencerStep, setSequencerStepMeta,
+  shiftRackSequencePads, snapRollStep, updateRackEuclid, updateRackRoll,
+  updateSequencerEuclid, updateSequencerRoll } from "../../src/audio/sequencer";
 import { normalizeStoredSoundThing } from "../../src/storage/workspace";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createProjectFile, readProjectFile } from "../../src/storage/projectFile";
@@ -76,5 +78,88 @@ describe("top-down piano roll", () => {
     expect(manifest.version).toBe(106);
     const read = await readProjectFile(archive);
     expect(read.soundThings[1].sequencer?.rows[0].roll).toHaveLength(2);
+  });
+  it("steps and roll are one pattern (FL-style sync)", () => {
+    const base = normalizeSequencerSettings({ length: 16, rows: [{
+      cardId: "a", steps: Array.from({ length: 16 }, (_, step) => step % 4 === 0) }] });
+    // Drawing/moving notes lights exactly their start steps;
+    // a long note does not light the steps it holds over.
+    let settings = updateSequencerRoll(base, 0, [
+      { step: 0, midi: 60, length: 4 }, { step: 4, midi: 64, length: 1, velocity: 0.5 },
+      { step: 4, midi: 67, length: 2 }]);
+    expect(settings.rows[0].steps).toEqual(rollStepStarts(settings.rows[0].roll, 16));
+    expect(settings.rows[0].steps.filter(Boolean)).toHaveLength(2);
+    expect(settings.rows[0].velocities?.[4]).toBe(0.5);
+    // Painting a step on adds a root note; painting it off removes
+    // every note starting there (the chord at step 5).
+    settings = setSequencerStep(settings, 0, 8, true, 62);
+    expect(settings.rows[0].roll).toContainEqual({ step: 8, midi: 62, length: 1 });
+    expect(settings.rows[0].steps[8]).toBe(true);
+    settings = setSequencerStep(settings, 0, 4, false);
+    expect(settings.rows[0].roll?.some((note) => note.step === 4)).toBe(false);
+    expect(settings.rows[0].steps[4]).toBe(false);
+    // Step velocity and roll velocity are the same value.
+    settings = setSequencerStepMeta(settings, 0, 8, { velocity: 0.25 });
+    expect(settings.rows[0].roll?.find((note) => note.step === 8)?.velocity).toBe(0.25);
+    // Deleting the last notes turns the steps off too (no stored
+    // pattern resurfaces), and Clear empties both views.
+    settings = updateSequencerRoll(settings, 0, []);
+    expect(settings.rows[0].roll).toBeUndefined();
+    expect(settings.rows[0].steps.some(Boolean)).toBe(false);
+    // Division survives an empty roll and still validates.
+    settings = updateSequencerRoll(settings, 0, [], 4);
+    expect(settings.rows[0].rollDivision).toBe(4);
+    expect(isSequencerSettings(settings)).toBe(true);
+    // Old unsynced files match up on load: steps derive from roll.
+    const legacy = normalizeSequencerSettings({ length: 16, rows: [{
+      cardId: "a", steps: Array.from({ length: 16 }, () => true),
+      roll: [{ step: 2, midi: 60, length: 1 }] }] });
+    expect(legacy.rows[0].steps.filter(Boolean)).toHaveLength(1);
+    expect(legacy.rows[0].steps[2]).toBe(true);
+    // Euclid and Invert rewrite the roll with the steps.
+    let generated = updateSequencerRoll(base, 0, seedPianoRoll(base.rows[0], 65));
+    generated = fillSequencerRowEuclidean(
+      updateSequencerEuclid(generated, 0, { hits: 3 }), 0);
+    expect(generated.rows[0].steps).toEqual(rollStepStarts(generated.rows[0].roll, 16));
+    expect(generated.rows[0].roll?.every((note) => note.midi === 65)).toBe(true);
+    generated = invertSequencerRow(generated, 0);
+    expect(generated.rows[0].steps).toEqual(rollStepStarts(generated.rows[0].roll, 16));
+    // Opening an empty row invents nothing.
+    expect(seedPianoRoll({ cardId: "a", steps: Array(16).fill(false) })).toEqual([]);
+    expect(seedRackRoll(undefined)).toEqual([]);
+  });
+  it("rack groove steps and pad roll sync, polymeter kept", () => {
+    const groove = normalizeRackSequence({ length: 16,
+      padLengths: { 1: 24 },
+      steps: Array.from({ length: 24 }, (_, step) =>
+        [...(step % 4 === 0 && step < 16 ? [0] : []), ...(step === 20 ? [1] : [])]) })!;
+    // Seed does not tile the 16-step pad into the 24-step cycle.
+    const seeded = seedRackRoll(groove);
+    expect(seeded.filter((note) => note.midi === 36)).toHaveLength(4);
+    let sequence = updateRackRoll(groove, seeded)!;
+    expect(sequence.steps[0]).toEqual([0]);
+    expect(sequence.steps[20]).toEqual([1]);
+    // Painting pad 1's step adds/removes its roll note only.
+    sequence = setRackStep(sequence, 2, 0, true)!;
+    expect(sequence.roll).toContainEqual({ step: 2, midi: 36, length: 1 });
+    sequence = setRackStep(sequence, 0, 0, false)!;
+    expect(sequence.roll?.some((note) => note.step === 0 && note.midi === 36)).toBe(false);
+    expect(sequence.roll?.some((note) => note.midi === 37)).toBe(true);
+    // Drawing past a pad's cycle extends that pad so views match.
+    sequence = updateRackRoll(sequence,
+      [...(sequence.roll ?? []), { step: 18, midi: 36, length: 2 }])!;
+    expect(sequence.padLengths?.[0]).toBe(24);
+    expect(sequence.steps[18]).toContain(0);
+    expect(isRackSequence(sequence)).toBe(true);
+    // Euclid fill for one pad rewrites only that pad's notes.
+    sequence = fillRackPadEuclidean(updateRackEuclid(sequence, 0, { hits: 3 }), 0)!;
+    const pad0Steps = sequence.steps.flatMap((pads, step) => pads.includes(0) ? [step] : []);
+    expect(sequence.roll?.filter((note) => note.midi === 36).map((note) => note.step))
+      .toEqual(pad0Steps);
+    expect(sequence.roll?.some((note) => note.midi === 37)).toBe(true);
+    // Clear empties groove and roll together.
+    sequence = updateRackRoll(sequence, [])!;
+    expect(sequence.roll).toBeUndefined();
+    expect(sequence.steps.some((pads) => pads.length)).toBe(false);
   });
 });

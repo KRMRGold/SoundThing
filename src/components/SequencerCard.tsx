@@ -76,7 +76,10 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
   const latestSettings = useRef(settings);
   latestSettings.current = settings;
   const paintStep = (rowIndex: number, step: number, on: boolean) => {
-    const next = setSequencerStep(latestSettings.current, rowIndex, step, on);
+    const row = latestSettings.current.rows[rowIndex];
+    const source = row ? names.get(row.cardId) : undefined;
+    const baseMidi = source?.kind === "Drum rack" ? 36 + (row?.pad ?? 0) : source?.rootNote;
+    const next = setSequencerStep(latestSettings.current, rowIndex, step, on, baseMidi);
     latestSettings.current = next;
     onChange(next);
   };
@@ -215,13 +218,15 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                 <button type="button" className="card-action sequencer-roll-toggle"
                   aria-label={`Piano roll for ${label}`} aria-pressed={openRoll === rowIndex}
                   title={source?.kind === "Drum rack"
-                    ? "Top-down piano roll for pads: time falls down, pads run left to right"
-                    : "Top-down piano roll: time falls down, pitch runs left to right"}
+                    ? "Top-down piano roll for pads: time falls down, pads run left to right; same pattern as the steps"
+                    : "Top-down piano roll: time falls down, pitch runs left to right; same pattern as the steps — editing either edits both"}
                   onClick={() => {
                     if (openRoll === rowIndex) { setOpenRoll(null); return; }
                     const rack = source?.kind === "Drum rack";
-                    if (!row.roll?.length) onChange(updateSequencerRoll(settings, rowIndex,
-                      seedPianoRoll(row, rack ? 36 + (row.pad ?? 0) : source?.rootNote)));
+                    if (!row.roll?.length && row.steps.some(Boolean)) {
+                      onChange(updateSequencerRoll(settings, rowIndex,
+                        seedPianoRoll(row, rack ? 36 + (row.pad ?? 0) : source?.rootNote)));
+                    }
                     setOpenRoll(rowIndex);
                   }}>Roll{row.roll?.length ? ` ${row.roll.length}` : ""}</button>
               )}
@@ -299,11 +304,13 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                     && source?.padModes?.[row.pad] !== undefined
                     && source.padModes[row.pad] !== "trigger"
                     && row.steps[(step + row.steps.length - 1) % row.steps.length];
+                  const held = !on && row.roll?.some((note) =>
+                    step > note.step && step < note.step + note.length);
                   const velocity = row.velocities?.[step] ?? null;
                   const gate = row.gates?.[step] ?? null;
                   return (
                   <button key={step} type="button"
-                    className={`step-button${step % 4 === 0 ? " step-beat" : ""}${tied ? " step-tie" : ""}${playing && currentStep !== undefined && currentStep % sequencerRowLength(settings, row) === step ? " step-current" : ""}${lock !== null ? " step-lock" : ""}${velocity !== null || gate !== null ? " step-meta" : ""}${selectedStep?.row === rowIndex && selectedStep.step === step ? " step-selected" : ""}`}
+                    className={`step-button${step % 4 === 0 ? " step-beat" : ""}${tied ? " step-tie" : ""}${held ? " step-held" : ""}${playing && currentStep !== undefined && currentStep % sequencerRowLength(settings, row) === step ? " step-current" : ""}${lock !== null ? " step-lock" : ""}${velocity !== null || gate !== null ? " step-meta" : ""}${selectedStep?.row === rowIndex && selectedStep.step === step ? " step-selected" : ""}`}
                     style={{ ...(lock !== null && { "--lock-height": `${Math.max(12, lock)}%` }),
                       ...(velocity !== null && { "--vel-height": `${Math.max(12, velocity * 100)}%` }),
                       ...(gate !== null && { "--gate-width": `${gate}%` }) } as CSSProperties}
@@ -315,7 +322,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                         row.offsets?.[step]
                           ? ` · played ${row.offsets[step]! > 0 ? "late" : "early"}` : ""}${
                         row.durations?.[step] ? ` · held ${row.durations[step]!.toFixed(2)} beats` : ""}${
-                        row.gates?.[step] ? ` · gate ${row.gates[step]}%` : ""} · click-drag to paint, Vel/Gate below`}
+                        row.gates?.[step] ? ` · gate ${row.gates[step]}%` : ""}${held ? " · held from an earlier roll note" : ""} · click-drag to paint, Vel/Gate below`}
                     onPointerDown={(event) => {
                       if (event.button !== 0) return;
                       setSelectedStep({ row: rowIndex, step });
@@ -330,7 +337,8 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                     onPointerUp={() => { stepPaint.current = undefined; }}
                     onClick={(event) => { if (event.detail === 0) {
                       setSelectedStep({ row: rowIndex, step });
-                      onChange(toggleSequencerStep(settings, rowIndex, step));
+                      onChange(toggleSequencerStep(settings, rowIndex, step,
+                        source?.kind === "Drum rack" ? 36 + (row.pad ?? 0) : source?.rootNote));
                     } }} />
                   );
                 })}
@@ -356,20 +364,19 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                   else if (openRoll !== null && openRoll > rowIndex) setOpenRoll(openRoll - 1);
                   onChange(removeSequencerRow(settings, rowIndex));
                 }}>×</button>
-              {openRoll === rowIndex && row.roll && (
-                <PianoRoll label={label} notes={row.roll} length={sequencerRowLength(settings, row)}
+              {openRoll === rowIndex && (
+                <PianoRoll label={label} notes={row.roll ?? []} length={sequencerRowLength(settings, row)}
                   division={row.rollDivision} rackRoll={source?.kind === "Drum rack"}
                   playing={playing} currentStep={currentStep}
                   onChange={(notes, division) => {
-                    const updated = updateSequencerRoll(latestSettings.current, rowIndex, notes, division);
+                    const updated = updateSequencerRoll(latestSettings.current, rowIndex, notes ?? [], division);
                     latestSettings.current = updated;
                     onChange(updated);
                   }}
                   onClear={() => {
-                    const updated = updateSequencerRoll(latestSettings.current, rowIndex, undefined);
+                    const updated = updateSequencerRoll(latestSettings.current, rowIndex, []);
                     latestSettings.current = updated;
                     onChange(updated);
-                    setOpenRoll(null);
                   }} />
               )}
             </div>
@@ -398,8 +405,10 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
         Synth/Resonator/Cross-synthesis/Physical and Device rows
         (time falls down; pitch left to right, pads on a rack row;
         drag moves a note, its bottom edge resizes, right-click
-        deletes, divisions 1/1–1/16 snap/split the grid) and replaces that
-        row's step triggering until you Clear it. Arm for MIDI — note
+        deletes, divisions 1/1–1/16 snap/split the grid). Steps and
+        Roll are one pattern like FL: a step lights where a note
+        starts, painting a step adds/removes its note, and drawing
+        or moving a note lights its step. Arm for MIDI — note
         36 is row 1. S solos a row (only solo rows sound), ▶ auditions it;
         click a step to edit its Vel/Gate below the row. Chance/Every
         thin a row per step/cycle — set a Seed and the rolls repeat

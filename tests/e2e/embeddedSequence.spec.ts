@@ -85,10 +85,72 @@ test("drum rack sequence gets its own pad piano roll", async ({ page }) => {
   const pad2 = roll.getByRole("button", { name: "drum rack roll step 3 Pad 2", exact: true });
   await pad2.click();
   await expect(pad2).toHaveAttribute("aria-pressed", "true");
+  // Steps and roll match: painting Pad 1 step 1 adds its roll note
+  // (opening the roll on an empty groove invents nothing).
+  await rack.getByRole("button", { name: "Pad 1 step 1", exact: true }).click();
+  await expect(roll.getByRole("button", { name: "drum rack roll step 1 Pad 1", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Fit View" }).click();
   await rack.getByRole("button", { name: "Play rack sequence" }).click();
   await expect.poll(async () => page.evaluate(() => window.__soundthingTest!.rms()),
     { timeout: 8000 }).toBeGreaterThan(0.01);
   await page.screenshot({ path: "../../your_files/soundthing-rack-own-roll.png" });
   await rack.getByRole("button", { name: "Stop rack sequence" }).click();
+});
+
+test("steps and piano roll match up FL-style, both directions", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/");
+  await readyCanvas(page);
+  await dropAudio(page, { name: "syncseq.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 2 }] })) });
+  const own = page.locator(".sample-card .own-sequence");
+  await expect(own).toBeVisible();
+  await page.getByRole("button", { name: "Fit View" }).click();
+  const step = (at: number) =>
+    own.getByRole("button", { name: `syncseq.wav sequence step ${at}`, exact: true });
+
+  // Default steps on the beats seed the roll at the root (C4).
+  await own.getByRole("button", { name: "Piano roll for syncseq.wav sequence" }).click();
+  const roll = own.locator(".piano-roll");
+  await expect(roll.getByRole("button", { name: "syncseq.wav roll step 1 C4", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("button", { name: "Fit View" }).click();
+  // Draw a long E4 at step 3: step 3 lights, held steps 4-6 draw
+  // as held (not on), and the beat step 5 it covers stays a start.
+  const start = roll.getByRole("button", { name: "syncseq.wav roll step 3 E4", exact: true });
+  const end = roll.getByRole("button", { name: "syncseq.wav roll step 6 E4", exact: true });
+  const startBox = await start.boundingBox();
+  const endBox = await end.boundingBox();
+  expect(startBox && endBox).toBeTruthy();
+  await page.mouse.move(startBox!.x + startBox!.width / 2, startBox!.y + startBox!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(endBox!.x + endBox!.width / 2, endBox!.y + endBox!.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(step(3)).toHaveAttribute("aria-pressed", "true");
+  await expect(step(4)).toHaveAttribute("aria-pressed", "false");
+  await expect(step(4)).toHaveClass(/step-held/);
+  await expect(step(5)).toHaveAttribute("aria-pressed", "true");
+
+  // Paint step 7 on: a root note appears in the roll at step 7.
+  await step(7).click();
+  await expect(step(7)).toHaveAttribute("aria-pressed", "true");
+  await expect(roll.getByRole("button", { name: "syncseq.wav roll step 7 C4", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+
+  // Paint step 1 off: its roll note goes with it.
+  await step(1).click();
+  await expect(step(1)).toHaveAttribute("aria-pressed", "false");
+  await expect(roll.getByRole("button", { name: "syncseq.wav roll step 1 C4", exact: true }))
+    .toHaveAttribute("aria-pressed", "false");
+
+  await page.getByRole("button", { name: "Fit View" }).click();
+  await page.screenshot({ path: "../../your_files/soundthing-sequence-roll-sync.png" });
+
+  // Clear empties notes and steps together; the editor stays open.
+  await roll.getByRole("button", { name: "Clear roll notes" }).click();
+  await expect(roll).toBeVisible();
+  await expect(step(3)).toHaveAttribute("aria-pressed", "false");
+  await expect(step(7)).toHaveAttribute("aria-pressed", "false");
 });

@@ -49,36 +49,42 @@ export default function EmbeddedSequence({ cardId, name, settings, rootNote, pla
         </label>
         <button type="button" className="card-action" aria-label={`Piano roll for ${name} sequence`}
           aria-pressed={rollOpen}
-          title="Top-down piano roll: time falls down, pitch left to right; drag moves, bottom edge resizes"
+          title="Top-down piano roll: time falls down, pitch left to right; same pattern as the steps — editing either edits both"
           onClick={() => {
-            if (!rollOpen && !row.roll?.length) apply(updateSequencerRoll(current, 0, seedPianoRoll(row, rootNote)));
+            if (!rollOpen && !row.roll?.length && row.steps.some(Boolean)) {
+              apply(updateSequencerRoll(current, 0, seedPianoRoll(row, rootNote)));
+            }
             setRollOpen(!rollOpen);
           }}>Roll{row.roll?.length ? ` ${row.roll.length}` : ""}</button>
       </div>
       <div className="step-grid" role="group" aria-label={`Sequence steps for ${name}`}>
-        {row.steps.map((on, step) => (
+        {row.steps.map((on, step) => {
+          const held = !on && row.roll?.some((note) =>
+            step > note.step && step < note.step + note.length);
+          return (
           <button key={step} type="button"
-            className={`step-button${step % 4 === 0 ? " step-beat" : ""}${playing && currentStep !== undefined && currentStep % length === step ? " step-current" : ""}`}
+            className={`step-button${step % 4 === 0 ? " step-beat" : ""}${held ? " step-held" : ""}${playing && currentStep !== undefined && currentStep % length === step ? " step-current" : ""}`}
             aria-label={`${name} sequence step ${step + 1}`} aria-pressed={on}
-            title={`${name} · step ${step + 1} · click-drag to paint`}
+            title={`${name} · step ${step + 1}${held ? " · held from an earlier roll note" : ""} · click-drag to paint`}
             onPointerDown={(event) => {
               if (event.button !== 0) return;
               paint.current = !on;
-              apply(setSequencerStep(latest.current, 0, step, !on));
+              apply(setSequencerStep(latest.current, 0, step, !on, rootNote));
             }}
             onPointerEnter={(event) => {
               if (paint.current === undefined || !(event.buttons & 1)) return;
-              apply(setSequencerStep(latest.current, 0, step, paint.current));
+              apply(setSequencerStep(latest.current, 0, step, paint.current, rootNote));
             }}
             onPointerUp={() => { paint.current = undefined; }}
-            onClick={(event) => { if (event.detail === 0) apply(toggleSequencerStep(current, 0, step)); }} />
-        ))}
+            onClick={(event) => { if (event.detail === 0) apply(toggleSequencerStep(current, 0, step, rootNote)); }} />
+          );
+        })}
       </div>
-      {rollOpen && row.roll && (
-        <PianoRoll label={name} notes={row.roll} length={length} division={row.rollDivision}
+      {rollOpen && (
+        <PianoRoll label={name} notes={row.roll ?? []} length={length} division={row.rollDivision}
           playing={playing} currentStep={currentStep}
-          onChange={(notes, division) => apply(updateSequencerRoll(latest.current, 0, notes, division))}
-          onClear={() => { apply(updateSequencerRoll(latest.current, 0, undefined)); setRollOpen(false); }} />
+          onChange={(notes, division) => apply(updateSequencerRoll(latest.current, 0, notes ?? [], division))}
+          onClear={() => apply(updateSequencerRoll(latest.current, 0, []))} />
       )}
     </div>
   );

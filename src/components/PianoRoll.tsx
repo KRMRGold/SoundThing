@@ -115,7 +115,7 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, pl
               { ...selectedNote, velocity: Number(event.currentTarget.value) / 100 })} />
         </label>
         <button type="button" className="card-action" aria-label="Clear roll notes"
-          title="Clear the roll; step triggering takes over again"
+          title="Clear every note — the steps clear with it (same pattern)"
           onClick={onClear}>Clear</button>
       </div>
       <div className="piano-roll-scroll nowheel">

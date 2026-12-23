@@ -6,7 +6,7 @@ import { parameterRegistry, targetParameters, type ParameterId } from "./audio/m
 import { applyEffectParameter } from "./audio/effectSequencer";
 import { parameterPosition } from "./audio/performanceControls";
 import type { MorphCardState, MorphState } from "./audio/morph";
-import { normalizeRackSequence, normalizeSequencerSettings } from "./audio/sequencer";
+import { normalizeRackSequence, normalizeSequencerSettings, rackRollFromSteps } from "./audio/sequencer";
 
 export function parameterTarget(data?: SoundThingData) {
   if (data?.morph) return "morph" as const;
@@ -293,9 +293,11 @@ export function applyMorphCardState(
       length: Math.max(...rows.map((row) => row.length ?? next.sequencer!.length)), rows }) };
   }
   if (withSteps && card.rackSteps?.length && next.rack?.sequence) {
+    const rackSteps = card.rackSteps.map((pads) => [...pads]);
     next = { ...next, rack: { ...next.rack, sequence: normalizeRackSequence({
-      ...next.rack.sequence,
-      steps: card.rackSteps.map((pads) => [...pads]) }) } };
+      ...next.rack.sequence, steps: rackSteps,
+      // Steps and roll are one pattern: mutated steps rebuild it.
+      roll: next.rack.sequence.roll?.length ? rackRollFromSteps(rackSteps) : undefined }) } };
   }
   return next;
 }

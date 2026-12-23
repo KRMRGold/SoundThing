@@ -189,13 +189,15 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
           row.cardId === node.id && sequencerRowAudible(other.data.sequencer!, row) && row.pad === undefined && !row.roll?.length))) {
       const seq = data.rack.sequence;
       if (seq.roll?.length) {
-        for (let cycleStart = 0; cycleStart < seconds; cycleStart += seq.length * step) {
-          for (const note of seq.roll) {
-            const absolute = Math.round(cycleStart / step) + note.step;
-            const time = cycleStart + note.step * step
-              + sequencerDelay(seq, absolute, undefined, bpm);
+        // Each pad's notes loop at that pad's own cycle length,
+        // exactly like its groove steps (the views match).
+        for (const note of seq.roll) {
+          const pad = Math.max(0, note.midi - 36);
+          const padLength = rackPadLength(seq, pad);
+          for (let atStep = note.step; atStep * step < seconds; atStep += padLength) {
+            const time = atStep * step + sequencerDelay(seq, atStep, undefined, bpm);
             if (time >= seconds) continue;
-            pushRackPad(node, Math.max(0, note.midi - 36), time, note.velocity ?? 1,
+            pushRackPad(node, pad, time, note.velocity ?? 1,
               note.length * step, bufferFor, events, blockers);
           }
         }
