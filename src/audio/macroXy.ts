@@ -18,21 +18,45 @@ export type MacroTarget = {
   max: number;
   invert?: boolean;
 };
+/** One macro knob on the card: a single control driving every knob
+ * assigned to it, each over its own Min-Max range. */
+export type MacroKnob = {
+  name: string;
+  value: number;
+  targets: MacroTarget[];
+};
 export type MacroXySettings = {
   x: number;
   y: number;
   xTargets: MacroTarget[];
   yTargets: MacroTarget[];
+  /** Four macro knobs beside the pad. Optional so projects saved
+   * before the knobs existed still load; normalize fills them in. */
+  knobs?: MacroKnob[];
 };
 
-export const defaultMacroXy: MacroXySettings = { x: 50, y: 50, xTargets: [], yTargets: [] };
+export const macroKnobCount = 4;
+export const defaultMacroKnobs = (): MacroKnob[] =>
+  Array.from({ length: macroKnobCount }, (_, index) =>
+    ({ name: `Macro ${index + 1}`, value: 50, targets: [] }));
+export const defaultMacroXy: MacroXySettings =
+  { x: 50, y: 50, xTargets: [], yTargets: [], knobs: defaultMacroKnobs() };
+
+/** Settings with the four knobs guaranteed present. */
+export function normalizeMacroXy(settings: MacroXySettings): MacroXySettings & { knobs: MacroKnob[] } {
+  const knobs = settings.knobs?.length === macroKnobCount ? settings.knobs : defaultMacroKnobs();
+  return { ...settings, knobs };
+}
 export const maxMacroTargets = 16;
 
 export type MacroXyAction =
   | { kind: "xy"; x: number; y: number; group?: symbol }
   // `fresh` marks targets just (re)assigned in the picker; App seeds
   // their range around the knob's current position and strips the flag.
-  | { kind: "targets"; axis: MacroAxis; targets: (MacroTarget & { fresh?: boolean })[] };
+  | { kind: "targets"; axis: MacroAxis; targets: (MacroTarget & { fresh?: boolean })[] }
+  | { kind: "knob"; index: number; value: number; group?: symbol }
+  | { kind: "knobTargets"; index: number; targets: (MacroTarget & { fresh?: boolean })[] }
+  | { kind: "knobName"; index: number; name: string };
 
 const clamp100 = (value: number) => Math.max(0, Math.min(100, value));
 
@@ -52,12 +76,23 @@ export function validMacroTarget(value: unknown): value is MacroTarget {
     && (invert === undefined || typeof invert === "boolean");
 }
 
+export function validMacroKnob(value: unknown): value is MacroKnob {
+  if (!isRecord(value)) return false;
+  const { name, value: knobValue, targets } = value;
+  return typeof name === "string" && name.length > 0 && name.length <= 40
+    && bounded(knobValue, 0, 100)
+    && Array.isArray(targets) && targets.length <= maxMacroTargets
+    && targets.every(validMacroTarget);
+}
+
 export function validMacroXy(value: unknown): value is MacroXySettings {
   if (!isRecord(value)) return false;
-  const { x, y, xTargets, yTargets } = value;
+  const { x, y, xTargets, yTargets, knobs } = value;
   const targets = (list: unknown) => Array.isArray(list) && list.length <= maxMacroTargets
     && list.every(validMacroTarget);
-  return bounded(x, 0, 100) && bounded(y, 0, 100) && targets(xTargets) && targets(yTargets);
+  return bounded(x, 0, 100) && bounded(y, 0, 100) && targets(xTargets) && targets(yTargets)
+    && (knobs === undefined
+      || (Array.isArray(knobs) && knobs.length === macroKnobCount && knobs.every(validMacroKnob)));
 }
 
 /** Normalized knob position a target takes at an axis value. */
@@ -80,6 +115,10 @@ export function macroAssignments(
       cardId: target.cardId, parameter: target.parameter,
       position: macroTargetPosition(target, y),
     })),
+    ...(settings.knobs ?? []).flatMap((knob) => knob.targets.map((target) => ({
+      cardId: target.cardId, parameter: target.parameter,
+      position: macroTargetPosition(target, knob.value),
+    }))),
   ];
 }
 
@@ -91,5 +130,7 @@ export function remapMacroXy(
   const remapTargets = (targets: MacroTarget[]) => targets
     .filter((target) => !known || known.has(target.cardId))
     .map((target) => ({ ...target, cardId: remap(target.cardId) }));
-  return { ...settings, xTargets: remapTargets(settings.xTargets), yTargets: remapTargets(settings.yTargets) };
+  return { ...settings, xTargets: remapTargets(settings.xTargets), yTargets: remapTargets(settings.yTargets),
+    ...(settings.knobs && { knobs: settings.knobs.map((knob) =>
+      ({ ...knob, targets: remapTargets(knob.targets) })) }) };
 }

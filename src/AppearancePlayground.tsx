@@ -24,7 +24,7 @@ import { defaultBus } from "./audio/bus";
 import { defaultLiveInput } from "./audio/liveInput";
 import { defaultFreqShift, defaultGranularDelay, defaultRepeater, defaultSpectral, defaultWavefolder } from "./audio/experimentalEffects";
 import { defaultMorph } from "./audio/morph";
-import { defaultMacroXy } from "./audio/macroXy";
+import { defaultMacroXy, normalizeMacroXy } from "./audio/macroXy";
 import { defaultEnvelope, defaultLfo, defaultPattern, modulationTargetKey, type ModulationTarget } from "./audio/modulation";
 import { appendCard, canvasDotSize, separateMeasuredCards } from "./cardLayout";
 import CanvasPoles from "./components/CanvasPoles";
@@ -146,7 +146,7 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
     {cardId:"preview-delay",steps:Array.from({length:16},(_,i)=>i%4===2),effect:{mode:"send",sendSourceId:"preview-instrument"}}]}}},
   {id:"preview-crossfader",name:"Crossfader",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],crossfader:{a:["preview-sample"],b:["preview-rack"],position:35}}},
   {id:"preview-morph",name:"Morph",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],morph:{...defaultMorph,x:35,y:60,autoMutate:true,autoMutateBars:4,states:[{"preview-filter":{params:{cutoff:20}}},{"preview-filter":{params:{cutoff:85}}},null,null],original:{"preview-filter":{params:{cutoff:20}}}}}},
-  {id:"preview-macroXy",name:"Macro XY",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],macroXy:{...defaultMacroXy,x:65,y:35,xTargets:[{cardId:"preview-filter",parameter:"cutoff",min:10,max:90}],yTargets:[{cardId:"preview-delay",parameter:"mix",min:0,max:80}]}}},
+  {id:"preview-macroXy",name:"Macro XY",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],macroXy:{...defaultMacroXy,x:65,y:35,xTargets:[{cardId:"preview-filter",parameter:"cutoff",min:10,max:90}],yTargets:[{cardId:"preview-delay",parameter:"mix",min:0,max:80}],knobs:defaultMacroXy.knobs!.map((k,i)=>i===0?{...k,name:"Sweep",value:65,targets:[{cardId:"preview-filter",parameter:"cutoff" as const,min:5,max:95},{cardId:"preview-delay",parameter:"mix" as const,min:0,max:80}]}:k)}}},
   {id:"preview-pattern",name:"Chain 1",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],pattern:{swing:15,gate:90,seed:7,columns:[{cells:[{cardId:"preview-sample",beats:4,regionStart:50,regionEnd:100,chance:90,every:2},{cardId:"preview-rack",beats:2}],lengthBeats:6},{cells:[{cardId:"preview-instrument",beats:3},{cardId:null,beats:1}],lengthBeats:4}]}}}
 ];
 const noop = () => {};
@@ -299,7 +299,12 @@ function Playground() {
         if(action.kind==="capture"){const states=[...morph.states] as typeof morph.states;states[action.corner]={"preview-filter":{params:{cutoff:50}}};return{morph:{...morph,states,original:morph.original??states[action.corner]??undefined}};}
         if(action.kind==="mutate")return{morph:{...morph,mutationGeneration:morph.mutationGeneration+1}};
         return{morph:{...morph,mutationGeneration:0}};}),
-      onMacroXy:(id,action)=>patch(id,d=>{const macro=d.macroXy??defaultMacroXy;return action.kind==="xy"?{macroXy:{...macro,x:action.x,y:action.y}}:{macroXy:{...macro,[action.axis==="x"?"xTargets":"yTargets"]:action.targets.map(({fresh,...target})=>target)}};}),
+      onMacroXy:(id,action)=>patch(id,d=>{const macro=normalizeMacroXy(d.macroXy??defaultMacroXy);
+        if(action.kind==="xy")return{macroXy:{...macro,x:action.x,y:action.y}};
+        if(action.kind==="targets")return{macroXy:{...macro,[action.axis==="x"?"xTargets":"yTargets"]:action.targets.map(({fresh,...target})=>target)}};
+        if(action.kind==="knob")return{macroXy:{...macro,knobs:macro.knobs.map((k,i)=>i===action.index?{...k,value:action.value}:k)}};
+        if(action.kind==="knobTargets")return{macroXy:{...macro,knobs:macro.knobs.map((k,i)=>i===action.index?{...k,targets:action.targets.map(({fresh,...target})=>target)}:k)}};
+        return{macroXy:{...macro,knobs:macro.knobs.map((k,i)=>i===action.index?{...k,name:action.name}:k)}};}),
       onPatternChange:(id,pattern)=>patch(id,{pattern}),onPatternPlay:id=>patch(id,{playing:true,patternCells:[0,0]}),onPatternStop:id=>patch(id,{playing:false,patternCells:undefined}),
       onSequencerChange:(id,sequencer)=>patch(id,{sequencer}),onSequencerPlay:id=>patch(id,{sequencePlaying:true,sequenceStep:0}),onSequencerStop:id=>patch(id,{sequencePlaying:undefined,sequenceStep:undefined}),
       onRackSequencePlay:id=>patch(id,{sequencePlaying:true,sequenceStep:0}),onRackSequenceStop:id=>patch(id,{sequencePlaying:undefined,sequenceStep:undefined}),

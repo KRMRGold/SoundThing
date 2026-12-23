@@ -153,10 +153,10 @@ export const parameterRegistry = {
   morphY: { label: "Morph Y", min: 0, max: 100, scale: "linear", unit: "%", targets: ["morph"] },
   macroX: { label: "Macro X", min: 0, max: 100, scale: "linear", unit: "%", targets: ["macroXy"] },
   macroY: { label: "Macro Y", min: 0, max: 100, scale: "linear", unit: "%", targets: ["macroXy"] },
-  macro1: { label: "Macro 1", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device"] },
-  macro2: { label: "Macro 2", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device"] },
-  macro3: { label: "Macro 3", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device"] },
-  macro4: { label: "Macro 4", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device"] },
+  macro1: { label: "Macro 1", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device", "macroXy"] },
+  macro2: { label: "Macro 2", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device", "macroXy"] },
+  macro3: { label: "Macro 3", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device", "macroXy"] },
+  macro4: { label: "Macro 4", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device", "macroXy"] },
 } satisfies Record<string, ParameterSpec>;
 
 export type ParameterId = keyof typeof parameterRegistry;

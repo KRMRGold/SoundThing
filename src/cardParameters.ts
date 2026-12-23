@@ -57,6 +57,11 @@ export function applyParameterPositionToData(data: SoundThingData, parameter: Pa
   if (data.macroXy && (parameter === "macroX" || parameter === "macroY")) {
     return { ...data, macroXy: { ...data.macroXy, [parameter === "macroX" ? "x" : "y"]: at } };
   }
+  if (data.macroXy?.knobs && /^macro[1-4]$/.test(parameter)) {
+    const index = Number(parameter.slice(5)) - 1;
+    return { ...data, macroXy: { ...data.macroXy,
+      knobs: data.macroXy.knobs.map((knob, i) => i === index ? { ...knob, value: at } : knob) } };
+  }
   if (data.device && /^macro[1-4]$/.test(parameter)) {
     const index = Number(parameter.slice(5)) - 1;
     return { ...data, device: { ...data.device,
@@ -94,7 +99,8 @@ export function applyParameterPositionToData(data: SoundThingData, parameter: Pa
 /** Current normalized 0..100 position of a parameter, for macro defaults. */
 export function currentParameterPosition(data: SoundThingData, parameter: MacroParameter): number {
   if (/^macro[1-4]$/.test(parameter)) {
-    return data.device?.macros[Number(parameter.slice(5)) - 1]?.value ?? 50;
+    const index = Number(parameter.slice(5)) - 1;
+    return data.device?.macros[index]?.value ?? data.macroXy?.knobs?.[index]?.value ?? 50;
   }
   if (parameter === "morphX") return data.morph?.x ?? 50;
   if (parameter === "morphY") return data.morph?.y ?? 50;

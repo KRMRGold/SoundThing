@@ -8,7 +8,7 @@ import { sameTempoClock, changedBeatPlacement, sampleLoopTempo, runningLoopTempo
 import { CrossfaderCard } from "./components/CrossfaderCard";
 import { MorphCard } from "./components/MorphCard";
 import { MacroXyCard } from "./components/MacroXyCard";
-import { defaultMacroXy, macroAssignments, remapMacroXy, type MacroXyAction, type MacroXySettings } from "./audio/macroXy";
+import { defaultMacroXy, macroAssignments, normalizeMacroXy, remapMacroXy, type MacroTarget, type MacroXyAction, type MacroXySettings } from "./audio/macroXy";
 import { blendMorphStates, defaultMorph, morphStateStats, mutateMorphState, remapMorph, type MorphAction, type MorphSettings, type MorphState } from "./audio/morph";
 import DeviceCard from "./components/DeviceCard";
 import { canvasRouting, snapshotKey, storedSoundThings } from "./storage/canvasSnapshot";
@@ -1993,20 +1993,38 @@ function Canvas() {
     if (operationInProgress.current) return;
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!node?.data.macroXy) return;
-    const macro = node.data.macroXy;
+    const macro = normalizeMacroXy(node.data.macroXy);
     const withMacro = (current: SoundThingNode[], next: MacroXySettings) =>
       current.map((entry) => entry.id === id ? { ...entry, data: { ...entry.data, macroXy: next } } : entry);
-    if (action.kind === "targets") {
-      const axisValue = action.axis === "x" ? macro.x : macro.y;
-      const targets = action.targets.map(({ fresh, ...target }) => {
+    // Seed fresh targets around the knob's current position at the
+    // control's current value, so assigning never makes anything jump.
+    const seedTargets = (targets: (MacroTarget & { fresh?: boolean })[], controlValue: number) =>
+      targets.map(({ fresh, ...target }) => {
         if (!fresh) return target;
         const targetNode = nodesRef.current.find((entry) => entry.id === target.cardId);
         if (!targetNode) return target;
-        const effective = target.invert ? 100 - axisValue : axisValue;
+        const effective = target.invert ? 100 - controlValue : controlValue;
         return { ...target, ...macroRangeFor(currentParameterPosition(targetNode.data, target.parameter), effective) };
       });
+    if (action.kind === "targets") {
+      const targets = seedTargets(action.targets, action.axis === "x" ? macro.x : macro.y);
       editNodes((current) => withMacro(current,
         { ...macro, [action.axis === "x" ? "xTargets" : "yTargets"]: targets }));
+      return;
+    }
+    if (action.kind === "knobTargets") {
+      const knob = macro.knobs[action.index];
+      if (!knob) return;
+      const targets = seedTargets(action.targets, knob.value);
+      editNodes((current) => withMacro(current, { ...macro,
+        knobs: macro.knobs.map((entry, i) => i === action.index ? { ...entry, targets } : entry) }));
+      return;
+    }
+    if (action.kind === "knobName") {
+      const name = action.name.trim().slice(0, 40);
+      if (!name || !macro.knobs[action.index]) return;
+      editNodes((current) => withMacro(current, { ...macro,
+        knobs: macro.knobs.map((entry, i) => i === action.index ? { ...entry, name } : entry) }));
       return;
     }
     const applyAssignments = (current: SoundThingNode[], settings: MacroXySettings,
@@ -2031,19 +2049,27 @@ function Canvas() {
             return candidate.id === assignment.cardId
               ? { ...applied, data: { ...applied.data, morph: morphNext } } : applied;
           });
-        } else if (entry.data.macroXy && (assignment.parameter === "macroX" || assignment.parameter === "macroY")
-          && !seen.has(assignment.cardId)) {
-          const chained = { ...entry.data.macroXy,
-            [assignment.parameter === "macroX" ? "x" : "y"]: assignment.position };
+        } else if (entry.data.macroXy && !seen.has(assignment.cardId)
+          && (assignment.parameter === "macroX" || assignment.parameter === "macroY"
+            || /^macro[1-4]$/.test(assignment.parameter))) {
+          const base = normalizeMacroXy(entry.data.macroXy);
+          const chained = assignment.parameter === "macroX" || assignment.parameter === "macroY"
+            ? { ...base, [assignment.parameter === "macroX" ? "x" : "y"]: assignment.position }
+            : { ...base, knobs: base.knobs.map((knob, i) =>
+                i === Number(assignment.parameter.slice(5)) - 1
+                  ? { ...knob, value: assignment.position } : knob) };
           next = applyAssignments(next, chained, chained.x, chained.y,
             new Set([...seen, assignment.cardId]));
         }
       }
       return next;
     };
-    const next = { ...macro, x: action.x, y: action.y };
-    editNodes((current) => withMacro(applyAssignments(current, macro, action.x, action.y, new Set([id])), next),
-      action.group);
+    const next = action.kind === "knob"
+      ? { ...macro, knobs: macro.knobs.map((knob, i) =>
+          i === action.index ? { ...knob, value: Math.max(0, Math.min(100, action.value)) } : knob) }
+      : { ...macro, x: action.x, y: action.y };
+    editNodes((current) => withMacro(
+      applyAssignments(current, next, next.x, next.y, new Set([id])), next), action.group);
   }, [editNodes]);
   const printRef = useRef<((id: string, bars?: number) => Promise<void>) | null>(null);
   const workspaceAccess = useRef<ReturnType<typeof openWorkspaceAccess> | null>(null);
@@ -2355,6 +2381,11 @@ function Canvas() {
         y: target.parameter === "macroY" ? position : node.data.macroXy.y });
       return;
     }
+    if (node?.data.macroXy && /^macro[1-4]$/.test(target.parameter)) {
+      handleMacroXy(target.targetId, { kind: "knob", group,
+        index: Number(target.parameter.slice(5)) - 1, value: position });
+      return;
+    }
     if (node?.data.device && /^macro[1-4]$/.test(target.parameter)) {
       editNodes((current) => applyDeviceMacro(current, target.targetId,
         Number(target.parameter.slice(5)) - 1, position), group);
@@ -2466,6 +2497,17 @@ function Canvas() {
             morphModGroup.current.at = now;
             handleMacroXy(node.id, { kind: "xy", x: nextX, y: nextY, group: morphModGroup.current.group });
           }
+          (node.data.macroXy.knobs ?? []).forEach((knob, index) => {
+            const parameter = `macro${index + 1}` as ParameterId;
+            const value = readModulationFeedback(modulationTargetKey({ targetId: node.id, parameter }));
+            if (value !== undefined && Math.abs(value - knob.value) > 0.5) {
+              if (!morphModGroup.current || now - morphModGroup.current.at > 1000) {
+                morphModGroup.current = { group: Symbol(), at: now };
+              }
+              morphModGroup.current.at = now;
+              handleMacroXy(node.id, { kind: "knob", index, value, group: morphModGroup.current.group });
+            }
+          });
         }
         if (node.data.device) {
           node.data.device.macros.forEach((macro, index) => {

@@ -47,6 +47,8 @@ export function mixerInputs(cards: readonly SoundThingNode[], routing: RoutingGr
       values.set(id, new Map<ParameterId, BaseValue>([
         ["macroX", { base: data.macroXy.x, min: 0, max: 100 }],
         ["macroY", { base: data.macroXy.y, min: 0, max: 100 }],
+        ...(data.macroXy.knobs ?? []).map((knob, index) =>
+          [`macro${index + 1}` as ParameterId, { base: knob.value, min: 0, max: 100 }] as const),
       ]));
     }
     if (links.length && data.device) {

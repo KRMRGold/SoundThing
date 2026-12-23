@@ -1,10 +1,12 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Handle, Position, useReactFlow } from "@xyflow/react";
 import CardHeading from "./CardHeading";
 import RangeSlider from "./RangeSlider";
+import CardKnob from "./CardKnob";
 import { parameterRegistry, type ParameterId } from "../audio/modulation";
 import {
-  maxMacroTargets, type MacroAxis, type MacroTarget, type MacroXyAction, type MacroXySettings,
+  maxMacroTargets, normalizeMacroXy,
+  type MacroTarget, type MacroXyAction, type MacroXySettings,
 } from "../audio/macroXy";
 
 export type MacroDestination = { id: string; name: string; parameters: ParameterId[] };
@@ -51,13 +53,12 @@ export function MacroXyPad({ value, onMacro, overview = false }: {
   </div>;
 }
 
-function TargetRows({ axis, targets, destinations, onTargets }: {
-  axis: MacroAxis;
+function TargetRows({ label, targets, destinations, onTargets }: {
+  label: string;
   targets: MacroTarget[];
   destinations: MacroDestination[];
   onTargets: (targets: (MacroTarget & { fresh?: boolean })[]) => void;
 }) {
-  const label = axis.toUpperCase();
   const replace = (index: number, target: MacroTarget & { fresh?: boolean }) =>
     onTargets(targets.map((entry, i) => i === index ? target : entry));
   return <div className="macro-targets nodrag nopan nowheel" role="group" aria-label={`${label} targets`}>
@@ -124,13 +125,16 @@ export function MacroXyCard({ id, name, value, destinations, onMacro }: {
 }) {
   const { deleteElements } = useReactFlow();
   const available = destinations.filter((destination) => destination.id !== id && destination.parameters.length);
+  const settings = normalizeMacroXy(value);
+  const [selectedKnob, setSelectedKnob] = useState(0);
+  const knob = settings.knobs[selectedKnob];
   return <article className="sound-thing morph-card macro-card" aria-label={name}>
     <Handle type="target" position={Position.Left} id="modulation-in" className="modulation-port"
       aria-label={`Modulation input for ${name}`} title="Connect an LFO or automation pattern to Macro X/Y" />
     <div className="sound-thing-top">
       <CardHeading name={name} actions={<button className="card-action nodrag" aria-label="Delete card"
         onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>}>
-        <small>Macro XY control</small>
+        <small>Macro XY + knobs</small>
       </CardHeading>
     </div>
     <MacroXyPad value={value} onMacro={onMacro} />
@@ -140,12 +144,38 @@ export function MacroXyCard({ id, name, value, destinations, onMacro }: {
       <label>Y<RangeSlider aria-label="Macro Y" data-modulation-parameter="macroY" title="Right-click for modulation / MIDI Learn" step={0.1} value={value.y}
         onChange={(event) => onMacro({ kind: "xy", x: value.x, y: event.target.valueAsNumber })} /></label>
     </div>
-    <TargetRows axis="x" targets={value.xTargets} destinations={available}
+    <TargetRows label="X" targets={value.xTargets} destinations={available}
       onTargets={(targets) => onMacro({ kind: "targets", axis: "x", targets })} />
-    <TargetRows axis="y" targets={value.yTargets} destinations={available}
+    <TargetRows label="Y" targets={value.yTargets} destinations={available}
       onTargets={(targets) => onMacro({ kind: "targets", axis: "y", targets })} />
+    <div className="macro-knobs nodrag nopan nowheel" role="group" aria-label="Macro knobs">
+      {settings.knobs.map((entry, index) => <div key={index}
+        className={`macro-knob${index === selectedKnob ? " is-selected" : ""}`}>
+        <CardKnob label={entry.name} ariaLabel={entry.name}
+          modulationParameter={`macro${index + 1}` as ParameterId}
+          min={0} max={100} step={0.1} resetValue={50} value={entry.value}
+          display={(v) => `${Math.round(v)}%`}
+          title="Drag to drive every knob assigned to this macro. Right-click for modulation / MIDI Learn."
+          onChange={(v) => { setSelectedKnob(index); onMacro({ kind: "knob", index, value: v }); }} />
+        <button type="button" className="card-action macro-knob-edit"
+          aria-pressed={index === selectedKnob}
+          aria-label={`Edit ${entry.name} targets`}
+          title={`Assign knobs to ${entry.name}`}
+          onClick={() => setSelectedKnob(index)}>
+          {entry.targets.length ? `${entry.targets.length} target${entry.targets.length === 1 ? "" : "s"}` : "Assign"}
+        </button>
+      </div>)}
+    </div>
+    <label className="macro-knob-name nodrag nopan nowheel">Name
+      <input aria-label={`Macro knob ${selectedKnob + 1} name`} type="text" maxLength={40}
+        defaultValue={knob.name} key={`${selectedKnob}-${knob.name}`}
+        onBlur={(event) => onMacro({ kind: "knobName", index: selectedKnob, name: event.target.value })}
+        onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+    </label>
+    <TargetRows label={knob.name} targets={knob.targets} destinations={available}
+      onTargets={(targets) => onMacro({ kind: "knobTargets", index: selectedKnob, targets })} />
     <small className="morph-hint">
-      Assign knobs to X and Y, then drag the pad. Min–Max is the part of each knob's travel the axis sweeps.
+      Drag the pad or a macro knob to drive everything assigned to it. Min–Max is the part of each knob's travel the control sweeps.
     </small>
   </article>;
 }
