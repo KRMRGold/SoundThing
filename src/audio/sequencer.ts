@@ -19,8 +19,13 @@ export const maxSequencerRows = 16;
 
 /** Rack-owned groove: steps[step] = pad indices triggered on that step. */
 export type RackSequence = {
+  /** Longest pad cycle; steps arrays span this many steps. */
   length: number;
   steps: number[][];
+  /** Per-pad cycle lengths (polymeter). Absent = every pad uses
+   * `length` (legacy); once present, pads without an entry use the
+   * 16-step default, so extending one pad never extends the others. */
+  padLengths?: Record<number, number>;
   djSync?: DjSync;
   /** Euclidean generator settings per pad, kept for re-fill/live tweak. */
   euclid?: Record<number, EuclideanSettings>;
@@ -167,30 +172,68 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function normalizeRackSequence(value: unknown): RackSequence | undefined {
   if (!isRecord(value) || !Array.isArray(value.steps)) return undefined;
-  const length = normalizeStepLength(value.length);
+  const padLengths = normalizeRackPadLengths(value.padLengths);
+  const length = padLengths
+    ? Math.max(defaultStepLength, ...Object.values(padLengths))
+    : normalizeStepLength(value.length);
+  const padLength = (pad: number) => padLengths ? padLengths[pad] ?? defaultStepLength : length;
   const rawSteps = value.steps as unknown[];
   const steps = Array.from({ length }, (_, step) => {
     const pads = rawSteps[step];
     if (!Array.isArray(pads)) return [];
     return [...new Set(pads.filter((pad): pad is number =>
-      typeof pad === "number" && Number.isInteger(pad) && pad >= 0 && pad < 512))].sort((a, b) => a - b);
+      typeof pad === "number" && Number.isInteger(pad) && pad >= 0 && pad < 512
+      && step < padLength(pad)))].sort((a, b) => a - b);
   });
   const djSync = normalizeDjSync(value.djSync);
-  const euclid = normalizeRackEuclid(value.euclid, length);
+  const euclid = normalizeRackEuclid(value.euclid, padLength);
   const groove = normalizeGroove(value.groove, length);
   const timing = normalizeTiming(value.timing);
-  // An empty groove is no groove (unless DJ sync is armed on it, or a
-  // non-default length was chosen — that choice must survive painting
-  // every step off).
-  return steps.some((pads) => pads.length) || djSync || euclid || groove || timing || length !== defaultStepLength
-    ? { length, steps, ...(djSync && { djSync }), ...(euclid && { euclid }), ...(groove && { groove }), ...(timing && { timing }) } : undefined;
+  // An empty groove is no groove (unless DJ sync is armed on it, a
+  // non-default length was chosen, or a pad length was set — those
+  // choices must survive painting every step off).
+  return steps.some((pads) => pads.length) || djSync || euclid || groove || timing
+    || length !== defaultStepLength || padLengths
+    ? { length, steps, ...(padLengths && { padLengths }), ...(djSync && { djSync }),
+      ...(euclid && { euclid }), ...(groove && { groove }), ...(timing && { timing }) } : undefined;
 }
 
-function normalizeRackEuclid(value: unknown, length: number): Record<number, EuclideanSettings> | undefined {
+function normalizeRackPadLengths(value: unknown): Record<number, number> | undefined {
+  if (!isRecord(value)) return undefined;
+  const entries = Object.entries(value).flatMap(([pad, length]) => {
+    const index = Number(pad);
+    return Number.isInteger(index) && index >= 0 && index < 512
+      && typeof length === "number" && (stepLengths as readonly number[]).includes(length)
+      ? [[index, length] as const] : [];
+  });
+  // Entries at the default carry no information once per-pad lengths
+  // exist (absence already means 16); drop them, and the whole record
+  // when nothing non-default remains.
+  const kept = entries.filter(([, length]) => length !== defaultStepLength);
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
+/** One pad's cycle length: its own when set, 16 once per-pad lengths
+ * exist, otherwise the shared legacy length. */
+export function rackPadLength(sequence: RackSequence | undefined, pad: number): number {
+  if (!sequence) return defaultStepLength;
+  if (sequence.padLengths) return sequence.padLengths[pad] ?? defaultStepLength;
+  return sequence.length;
+}
+
+/** Pads sounding on a global step: each pad loops at its own length. */
+export function rackPadsAtStep(sequence: RackSequence, step: number): number[] {
+  const pads = new Set<number>();
+  for (const at of sequence.steps) for (const pad of at) pads.add(pad);
+  return [...pads].filter((pad) =>
+    sequence.steps[step % rackPadLength(sequence, pad)]?.includes(pad)).sort((a, b) => a - b);
+}
+
+function normalizeRackEuclid(value: unknown, padLength: (pad: number) => number): Record<number, EuclideanSettings> | undefined {
   if (!isRecord(value)) return undefined;
   const entries = Object.entries(value).flatMap(([pad, settings]) => {
     const index = Number(pad);
-    const normalized = normalizeEuclidean(settings, length);
+    const normalized = normalizeEuclidean(settings, padLength(index));
     return Number.isInteger(index) && index >= 0 && index < 512 && normalized
       ? [[index, normalized] as const] : [];
   });
@@ -201,14 +244,29 @@ export function isRackSequence(value: unknown): value is RackSequence {
   if (!isRecord(value) || !Array.isArray(value.steps)) return false;
   if (!(stepLengths as readonly number[]).includes(value.length as number)) return false;
   if (value.steps.length !== value.length) return false;
+  if (value.padLengths !== undefined) {
+    if (!isRecord(value.padLengths)) return false;
+    const entries = Object.entries(value.padLengths);
+    if (!entries.length || !entries.every(([pad, length]) =>
+      Number.isInteger(Number(pad)) && Number(pad) >= 0 && Number(pad) < 512
+      && (stepLengths as readonly number[]).includes(length as number)
+      && length !== defaultStepLength)) return false;
+    if (value.length !== Math.max(defaultStepLength,
+      ...entries.map(([, length]) => length as number))) return false;
+  }
+  const padLength = (pad: number) => value.padLengths
+    ? (value.padLengths as Record<number, number>)[pad] ?? defaultStepLength
+    : value.length as number;
   if (value.djSync !== undefined && !isDjSync(value.djSync)) return false;
+  if (value.timing !== undefined && !isTiming(value.timing)) return false;
   if (value.groove !== undefined && !isGroove(value.groove, value.length as number)) return false;
   if (value.euclid !== undefined && (!isRecord(value.euclid)
     || !Object.entries(value.euclid).every(([pad, settings]) =>
       Number.isInteger(Number(pad)) && Number(pad) >= 0 && Number(pad) < 512
-      && isEuclidean(settings, value.length as number)))) return false;
-  return value.steps.every((pads) => Array.isArray(pads)
-    && pads.every((pad) => typeof pad === "number" && Number.isInteger(pad) && pad >= 0 && pad < 512)
+      && isEuclidean(settings, padLength(Number(pad)))))) return false;
+  return value.steps.every((pads, step) => Array.isArray(pads)
+    && pads.every((pad) => typeof pad === "number" && Number.isInteger(pad) && pad >= 0 && pad < 512
+      && step < padLength(pad))
     && new Set(pads).size === pads.length);
 }
 
@@ -219,19 +277,44 @@ export function emptyRackSequence(length = defaultStepLength): RackSequence {
 
 export function toggleRackStep(sequence: RackSequence | undefined, step: number, pad: number): RackSequence | undefined {
   const current = sequence ?? emptyRackSequence();
-  if (step < 0 || step >= current.length || pad < 0) return sequence;
+  if (step < 0 || step >= rackPadLength(current, pad) || pad < 0) return sequence;
   const steps = current.steps.map((pads, index) => index !== step ? pads
     : pads.includes(pad) ? pads.filter((entry) => entry !== pad) : [...pads, pad].sort((a, b) => a - b));
-  return normalizeRackSequence({ length: current.length, steps, djSync: current.djSync, euclid: current.euclid, groove: current.groove, timing: current.timing });
+  return normalizeRackSequence({ ...current, steps });
 }
 
-export function resizeRackSequence(sequence: RackSequence | undefined, length: number): RackSequence | undefined {
-  const current = sequence ?? emptyRackSequence(length);
+/**
+ * Set one pad's cycle length, independently of every other pad.
+ * Extending adds empty steps — the existing pattern is never tiled
+ * into the new space; shortening drops only that pad's steps past
+ * the new end. Other pads keep their own lengths and steps.
+ */
+export function resizeRackPadSequence(sequence: RackSequence | undefined, pad: number,
+  length: number): RackSequence | undefined {
+  const current = sequence ?? emptyRackSequence();
   const next = normalizeStepLength(length);
-  const steps = Array.from({ length: next }, (_, step) => current.steps[step % current.length] ?? []);
+  if (pad < 0 || rackPadLength(current, pad) === next) return sequence;
+  const padLengths: Record<number, number> = { ...current.padLengths };
+  if (!current.padLengths && current.length !== defaultStepLength) {
+    // First per-pad resize on a legacy shared-length groove: pads
+    // with steps or a generator keep the old shared length.
+    const present = new Set<number>([
+      ...current.steps.flat(), ...Object.keys(current.euclid ?? {}).map(Number)]);
+    for (const other of present) if (other !== pad) padLengths[other] = current.length;
+  }
+  if (next === defaultStepLength) delete padLengths[pad];
+  else padLengths[pad] = next;
+  const maxLength = Math.max(defaultStepLength, ...Object.values(padLengths));
+  const steps = Array.from({ length: maxLength }, (_, step) =>
+    (current.steps[step] ?? []).filter((entry) => entry !== pad || step < next));
+  const euclid = current.euclid && Object.fromEntries(Object.entries(current.euclid)
+    .map(([entry, settings]) => [entry, Number(entry) === pad
+      ? normalizeEuclidean(settings, next) ?? settings : settings]));
   const groove = current.groove && normalizeGroove({ ...current.groove,
-    offsets: Array.from({ length: next }, (_, step) => current.groove!.offsets[step % current.length] ?? 0) }, next);
-  return normalizeRackSequence({ length: next, steps, djSync: current.djSync, euclid: current.euclid, groove, timing: current.timing });
+    offsets: Array.from({ length: maxLength }, (_, step) => current.groove!.offsets[step] ?? 0) },
+    maxLength);
+  return normalizeRackSequence({ ...current, length: maxLength, steps,
+    padLengths: Object.keys(padLengths).length ? padLengths : undefined, euclid, groove });
 }
 
 /** Pads at/after `from` move one slot up (slice insert): groove follows. */
@@ -240,14 +323,10 @@ export function shiftRackSequencePads(sequence: RackSequence | undefined, from: 
   const shift = (pad: number) => pad >= from ? pad + 1 : pad;
   const euclid = sequence.euclid && Object.fromEntries(
     Object.entries(sequence.euclid).map(([pad, settings]) => [shift(Number(pad)), settings]));
-  return normalizeRackSequence({
-    length: sequence.length,
-    steps: sequence.steps.map((pads) => pads.map(shift)),
-    djSync: sequence.djSync,
-    euclid,
-    groove: sequence.groove,
-    timing: sequence.timing,
-  });
+  const padLengths = sequence.padLengths && Object.fromEntries(
+    Object.entries(sequence.padLengths).map(([pad, length]) => [shift(Number(pad)), length]));
+  return normalizeRackSequence({ ...sequence,
+    steps: sequence.steps.map((pads) => pads.map(shift)), euclid, padLengths });
 }
 
 /** Pad slots swapped (pad move): the groove follows the sounds. */
@@ -256,14 +335,10 @@ export function swapRackSequencePads(sequence: RackSequence | undefined, from: n
   const swap = (pad: number) => pad === from ? to : pad === to ? from : pad;
   const euclid = sequence.euclid && Object.fromEntries(
     Object.entries(sequence.euclid).map(([pad, settings]) => [swap(Number(pad)), settings]));
-  return normalizeRackSequence({
-    length: sequence.length,
-    steps: sequence.steps.map((pads) => pads.map(swap)),
-    djSync: sequence.djSync,
-    euclid,
-    groove: sequence.groove,
-    timing: sequence.timing,
-  });
+  const padLengths = sequence.padLengths && Object.fromEntries(
+    Object.entries(sequence.padLengths).map(([pad, length]) => [swap(Number(pad)), length]));
+  return normalizeRackSequence({ ...sequence, euclid, padLengths,
+    steps: sequence.steps.map((pads) => pads.map(swap)) });
 }
 
 const lockPosition = (value: unknown): number | null =>
@@ -492,7 +567,7 @@ export function resizeSequencer(settings: SequencerSettings, length: number): Se
 
 export function setRackStep(sequence: RackSequence | undefined, step: number, pad: number, on: boolean): RackSequence | undefined {
   const current = sequence ?? emptyRackSequence();
-  if (step < 0 || step >= current.length || pad < 0) return sequence;
+  if (step < 0 || step >= rackPadLength(current, pad) || pad < 0) return sequence;
   if (current.steps[step]?.includes(pad) === on) return sequence;
   return toggleRackStep(sequence, step, pad);
 }
@@ -552,7 +627,7 @@ export function updateRackEuclid(sequence: RackSequence | undefined, pad: number
   update: Partial<EuclideanSettings>): RackSequence | undefined {
   const current = sequence ?? emptyRackSequence();
   if (pad < 0) return sequence;
-  const euclid = normalizeEuclidean({ ...current.euclid?.[pad], ...update }, current.length);
+  const euclid = normalizeEuclidean({ ...current.euclid?.[pad], ...update }, rackPadLength(current, pad));
   if (!euclid) return sequence;
   const next = normalizeRackSequence({
     ...current, euclid: { ...current.euclid, [pad]: euclid },
@@ -564,7 +639,7 @@ export function updateRackEuclid(sequence: RackSequence | undefined, pad: number
 export function fillRackPadEuclidean(sequence: RackSequence | undefined, pad: number): RackSequence | undefined {
   const settings = sequence?.euclid?.[pad];
   if (!sequence || !settings) return sequence;
-  const pattern = euclideanSteps(settings, sequence.length);
+  const pattern = euclideanSteps(settings, rackPadLength(sequence, pad));
   const steps = sequence.steps.map((pads, step) => pattern[step]
     ? [...new Set([...pads, pad])].sort((a, b) => a - b)
     : pads.filter((entry) => entry !== pad));

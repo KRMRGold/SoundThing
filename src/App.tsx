@@ -125,7 +125,7 @@ import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
 import DjSyncStrip, { SyncPhaseMeter } from "./components/DjSyncStrip";
 import SequencerCard from "./components/SequencerCard";
-import { normalizeSequencerSettings, stepSeconds, timingStepDelayMs, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
+import { normalizeSequencerSettings, rackPadsAtStep, stepSeconds, timingStepDelayMs, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
 import { extractGroove } from "./audio/groove";
 import { analyzeSound, type SoundFeatures } from "./audio/similarSounds";
 import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer";
@@ -3468,9 +3468,11 @@ function Canvas() {
       const step = run.step % sequence.length;
       // Follow each pad's trigger mode: Trigger fires every on-step;
       // Gate/Loop hold across consecutive on-steps and release on the
-      // first off-step (or if the mode changed under the hold).
+      // first off-step (or if the mode changed under the hold). Each
+      // pad loops at its own length, so on-pads come from the
+      // absolute step, not the longest cycle.
       const rack = current.data.rack!;
-      const onPads = new Set(sequence.steps[step] ?? []);
+      const onPads = new Set(rackPadsAtStep(sequence, run.step));
       run.heldPads ??= new Map();
       for (const [key, held] of [...run.heldPads]) {
         const pad = Number(key);
@@ -3491,7 +3493,9 @@ function Canvas() {
         } catch { /* pad bank disposed */ }
       }
       setSequenceState(id, true, step);
-      run.step = step + 1;
+      // Absolute step count (192 = LCM of every step length) so
+      // shorter pads keep looping inside longer ones.
+      run.step = (run.step + 1) % 192;
       run.nextAt += stepSeconds(masterBpmRef.current) * 1000;
       const nextStep = run.step % sequence.length;
       const grooveOffset = (sequence.groove?.offsets[nextStep] ?? 0) * (sequence.groove?.amount ?? 0);

@@ -55,22 +55,35 @@ async function addRack(page: Page, wav = makeToneWav({ segments: [440, 880].map(
   expect(pitchBox.x).toBeLessThan(gateBox.x);
   expect(gateBox.x).toBeLessThan(pan.x);
   for (const box of [pitchBox, gateBox]) expect(Math.abs(box.y - padLevel.y)).toBeLessThan(40);
-  // Pad start/end beside Fade In/Out in the same row.
+  // Pad start/end before Fade In/Out, like the sample card.
   const fadeIn = await boxOf("Fade In", "slider");
   const fadeOut = await boxOf("Fade Out", "slider");
   const padStart = await boxOf("Pad start", "slider");
   const padEnd = await boxOf("Pad end", "slider");
-  expect(fadeIn.x).toBeLessThan(fadeOut.x);
-  expect(fadeOut.x).toBeLessThan(padStart.x);
   expect(padStart.x).toBeLessThan(padEnd.x);
+  expect(padEnd.x).toBeLessThan(fadeIn.x);
+  expect(fadeIn.x).toBeLessThan(fadeOut.x);
   for (const box of [fadeOut, padStart, padEnd]) expect(Math.abs(box.y - fadeIn.y)).toBeLessThan(40);
-  // Sensitivity is a knob under Slice by; pad ADSR are knobs in one row.
+  // Slice by sits above the pad level area; Sensitivity is a knob
+  // beside the Slice button; pad ADSR are knobs in one row.
   const sliceBy = (await rack.getByRole("combobox", { name: "Slice by" }).boundingBox())!;
+  expect(sliceBy.y + sliceBy.height).toBeLessThan(padLevel.y + 4);
+  const sliceButton = (await rack.getByRole("button", { name: "Slice", exact: true }).boundingBox())!;
   const sensitivityKnob = rack.locator(".card-knob").filter({
     has: page.getByRole("slider", { name: "Sensitivity", exact: true }) });
   const sensitivity = (await sensitivityKnob.boundingBox())!;
-  expect(sensitivity.y).toBeGreaterThan(sliceBy.y + sliceBy.height);
+  expect(sensitivity.x).toBeGreaterThan(sliceButton.x + sliceButton.width - 2);
+  expect(Math.abs(sensitivity.y - sliceButton.y)).toBeLessThan(60);
   await expect(sensitivityKnob.locator("output")).toHaveText("60");
+  // Rack level is spaced further from Width than the other knobs.
+  expect(rackLevel.x - (width.x + width.width)).toBeGreaterThan(pan.x - (gateBox.x + gateBox.width) + 8);
+  // Trigger mode above the pad number / mute group row; record below
+  // the ADSR; Reverse pad below record.
+  const triggerMode = (await rack.getByRole("combobox", { name: "Pad trigger mode" }).boundingBox())!;
+  const editPad = (await rack.getByRole("combobox", { name: "Edit pad" }).boundingBox())!;
+  const muteGroup = (await rack.getByRole("combobox", { name: "Mute group" }).boundingBox())!;
+  expect(triggerMode.y + triggerMode.height).toBeLessThan(editPad.y + 4);
+  expect(Math.abs(editPad.y - muteGroup.y)).toBeLessThan(40);
   const padKnobs = ["Pad attack", "Pad decay", "Pad sustain", "Pad release"].map(async (name) =>
     (await rack.locator(".card-knob").filter({ has: page.getByRole("slider", { name, exact: true }) }).boundingBox())!);
   const [attackBox, decayBox, sustainBox, releaseBox] = await Promise.all(padKnobs);
@@ -78,6 +91,10 @@ async function addRack(page: Page, wav = makeToneWav({ segments: [440, 880].map(
   expect(decayBox.x).toBeLessThan(sustainBox.x);
   expect(sustainBox.x).toBeLessThan(releaseBox.x);
   for (const box of [decayBox, sustainBox, releaseBox]) expect(Math.abs(box.y - attackBox.y)).toBeLessThan(2);
+  const recordPad = (await rack.getByRole("button", { name: "Record pad 1", exact: true }).boundingBox())!;
+  const reversePad = (await rack.getByRole("button", { name: "Reverse pad", exact: true }).boundingBox())!;
+  expect(recordPad.y).toBeGreaterThan(attackBox.y + attackBox.height - 4);
+  expect(reversePad.y).toBeGreaterThan(recordPad.y + recordPad.height - 4);
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
   await rack.getByRole("button", { name: "Slice", exact: true }).click();
@@ -873,4 +890,36 @@ test("record onto an empty pad and over a filled pad from other cards", async ({
   await backing.getByRole("button", { name: "Stop", exact: true }).press("Enter");
   await pad5.click();
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeGreaterThan(0.01);
+});
+
+test("pad step counts are separate and extending adds empty steps", async ({ page }) => {
+  const rack = await addRack(page);
+  const steps = rack.getByRole("combobox", { name: "Rack sequence steps" });
+  const stepButtons = rack.getByRole("group", { name: /Sequence steps for pad/ }).getByRole("button");
+  await expect(steps).toHaveValue("16");
+  await expect(stepButtons).toHaveCount(16);
+  await rack.getByRole("button", { name: "Pad 1 step 1", exact: true }).click();
+  await expect(rack.getByRole("button", { name: "Pad 1 step 1", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  // Pad 1 to 24: new steps 17-24 are empty, not tiled from 1-8.
+  await steps.selectOption("24");
+  await expect(stepButtons).toHaveCount(24);
+  await expect(rack.getByRole("button", { name: "Pad 1 step 17", exact: true }))
+    .toHaveAttribute("aria-pressed", "false");
+  await expect(rack.getByRole("button", { name: "Pad 1 step 1", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  // Pad 2 still has its own 16, and can go to 24 independently.
+  await rack.getByRole("combobox", { name: "Edit pad" }).selectOption({ value: "1" });
+  await expect(rack.getByText("Sequence · Pad 2", { exact: true })).toBeVisible();
+  await expect(steps).toHaveValue("16");
+  await expect(stepButtons).toHaveCount(16);
+  await steps.selectOption("24");
+  await expect(stepButtons).toHaveCount(24);
+  await expect(rack.getByRole("button", { name: "Pad 2 step 17", exact: true }))
+    .toHaveAttribute("aria-pressed", "false");
+  // Back on pad 1 its 24 (and step 1) survived pad 2's change.
+  await rack.getByRole("button", { name: /^Pad 1,/ }).click();
+  await expect(steps).toHaveValue("24");
+  await expect(rack.getByRole("button", { name: "Pad 1 step 1", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
 });

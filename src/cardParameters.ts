@@ -6,6 +6,7 @@ import { parameterRegistry, targetParameters, type ParameterId } from "./audio/m
 import { applyEffectParameter } from "./audio/effectSequencer";
 import { parameterPosition } from "./audio/performanceControls";
 import type { MorphCardState, MorphState } from "./audio/morph";
+import { normalizeRackSequence } from "./audio/sequencer";
 
 export function parameterTarget(data?: SoundThingData) {
   if (data?.morph) return "morph" as const;
@@ -278,9 +279,9 @@ export function applyMorphCardState(
         : row) } };
   }
   if (withSteps && card.rackSteps?.length && next.rack?.sequence) {
-    next = { ...next, rack: { ...next.rack, sequence: { ...next.rack.sequence,
-      length: card.rackSteps.length,
-      steps: card.rackSteps.map((pads) => [...pads]) } } };
+    next = { ...next, rack: { ...next.rack, sequence: normalizeRackSequence({
+      ...next.rack.sequence,
+      steps: card.rackSteps.map((pads) => [...pads]) }) } };
   }
   return next;
 }

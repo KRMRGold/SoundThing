@@ -13,7 +13,8 @@ import SilenceControls from "./SilenceControls";
 import type { DrawEdit, SilenceEdit } from "../audio/sampleEditing";
 import { BpmInput } from "./TempoControls";
 import {
-  emptyRackSequence, fillRackPadEuclidean, resizeRackSequence, setRackStep,
+  emptyRackSequence, fillRackPadEuclidean, rackPadLength, rackPadsAtStep,
+  resizeRackPadSequence, setRackStep,
   stepLengths, toggleRackStep, updateRackEuclid,
 } from "../audio/sequencer";
 import EuclidControls from "./EuclidControls";
@@ -445,65 +446,9 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
       </div>
       <div className="rack-side">
       <div className="card-performance rack-performance">
-      <div className="rack-levels">
-      {pad && <div className="rack-level-group">
-        <CardKnob label="Pad level" title="Volume of the selected pad" min={-60} max={6} step={1} resetValue={0} value={pad.volumeDb}
-          bookmark={padBookmark("level")} display={(value) => `${value} dB`} onChange={(volumeDb) => updatePad({ volumeDb })} />
-        <div className="pad-mute-solo" role="group" aria-label="Selected pad mute and solo">
-          <button type="button" className="card-action" aria-label="Pad mute" aria-pressed={Boolean(pad.muted)}
-            title="Mute this pad" onClick={() => updatePad({ muted: pad.muted ? undefined : true })}>M</button>
-          <button type="button" className="card-action" aria-label="Pad solo" aria-pressed={Boolean(pad.solo)}
-            title="Solo this pad across the rack" onClick={() => updatePad({ solo: pad.solo ? undefined : true })}>S</button>
-        </div>
-      </div>}
-      <CardKnob label="Pad pitch" resetValue={0} min={-maxTransposeSemitones} max={maxTransposeSemitones} step={1} value={pad?.tune ?? 0}
-        disabled={!pad} bookmark={pad ? padBookmark("pitch") : undefined}
-        display={(value) => `${value > 0 ? "+" : ""}${value} st`} onChange={(tune) => updatePad({ tune })} />
-      <CardKnob label="Gate" ariaLabel="Pad gate" resetValue={100} min={5} max={100} step={1} value={pad?.gateLength ?? 100}
-        disabled={!pad} bookmark={pad ? padBookmark("gate") : undefined}
-        display={(value) => `${Math.round(value)}%`} valueText={`${pad?.gateLength ?? 100}% gate length`}
-        onChange={(gateLength) => updatePad({ gateLength })} />
-      <div className="card-mix rack-mix">{panWidth}</div>
-      <div className="rack-level-group">
-        {level}
-        <div className="rack-mute-solo" role="group" aria-label="Rack mute and solo">{muteSolo}</div>
-      </div>
-      </div>
-      <PadRecordControl id={id} padIndex={index} filled={Boolean(pad)} />
-      <div className="card-details rack-details">
-      {pad && <section className="pad-controls nodrag nopan nowheel" aria-label={`Pad ${index + 1} controls`}>
-        <div className="sample-trim pad-fades" role="group" aria-label="Pad fades, start and end">
-          <FadeControls fades={pad} length={pad.end - pad.start} onChange={updatePad} bookmark={padBookmark} />
-          <span className="pad-start-end" role="group" aria-label="Pad start and end">
-            {(["start", "end"] as const).map((edge) => <CardKnob key={edge}
-              label={edge === "start" ? "Pad start" : "Pad end"}
-              min={0} max={Math.max(0.01, sample ? getDecodedAudio(sample.sourceId)?.duration ?? pad.end : duration)}
-              step={0.001} fineStep={0.0001} exactValue resetValue={edge === "start" ? 0 : pad.end}
-              value={pad[edge]} bookmark={padBookmark(edge)} display={(value) => `${value.toFixed(3)}s`}
-              valueText={`Pad ${edge} ${pad[edge].toFixed(3)} seconds`}
-              onChange={(value) => trimPad(edge, value)} />)}
-          </span>
-        </div>
-        <button type="button" className="card-action reverse-pad" onClick={() => onAudioEdit(index, "reverse")}>Reverse pad</button>
-        <button type="button" className="card-action" title="Normalize this pad's audio to −1 dBFS"
-          onClick={() => onAudioEdit(index, "normalize")}>Normalize pad</button>
-        <button type="button" className="card-action" title="Trim silence from both ends of this pad"
-          onClick={() => onAudioEdit(index, "trim-silence")}>Trim silence</button>
-        <SilenceControls key={index} pad start={pad.start} end={pad.end}
-          onApply={(edit) => onAudioEdit(index, edit)} />
-        <label className="pad-gate">Trigger mode <select aria-label="Pad trigger mode" value={pad.gate === undefined ? "inherit" : padTriggerMode(rack, pad)}
-          onChange={(event) => {
-            const mode = event.currentTarget.value;
-            updatePad({ gate: mode === "inherit" ? undefined : mode === "loop" ? "loop" : mode === "gate" });
-          }}>
-          <option value="inherit">Rack default · {triggerLabels[rackMode]}</option>
-          <option value="trigger">Trigger · Play through</option><option value="gate">Gate · Release on key up</option>
-          <option value="loop">Loop while held</option>
-        </select></label>
-        <EnvelopeControls settings={pad.envelope ?? defaultPadEnvelope} prefix="Pad"
-          onChange={(changes) => updatePad({ envelope: { ...(pad.envelope ?? defaultPadEnvelope), ...changes } })} />
-      </section>}
-      <section className="drum-settings nodrag nopan nowheel" aria-label="Slices and pads">
+      {/* Slice controls sit above the pad level area; Sensitivity
+          rides beside the Slice button it feeds. */}
+      <section className="drum-settings rack-slice-controls nodrag nopan nowheel" aria-label="Slices and pads">
         <div className="drum-options">
           <label>Slice by <select aria-label="Slice by" value={rack.mode} onChange={(event) => onChange({ ...rack, mode: event.target.value as SliceMode })}>
             <option value="transient">Transients</option><option value="beat">Beats</option>
@@ -523,13 +468,63 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
             onClick={() => { if (slice) insert((slice.start + slice.end) / 2); }}>Split pad</button>
             : <button type="button" className="card-action" disabled={rack.mode === "transient" && !audio}
               onClick={() => { onChange(sliceRack(rack, start, end, audio)); select(0); }}>Slice</button>}
+          {rack.mode === "transient" && <span className="sensitivity-knob">
+            <CardKnob label="Sensitivity" title="Transient detection sensitivity for slicing"
+              min={0} max={100} step={1} value={rack.sensitivity} resetValue={60}
+              display={(value) => `${Math.round(value)}`}
+              onChange={(sensitivity) => onChange({ ...rack, sensitivity })} />
+          </span>}
         </div>
-        {rack.mode === "transient" && <div className="sensitivity-knob">
-          <CardKnob label="Sensitivity" title="Transient detection sensitivity for slicing"
-            min={0} max={100} step={1} value={rack.sensitivity} resetValue={60}
-            display={(value) => `${Math.round(value)}`}
-            onChange={(sensitivity) => onChange({ ...rack, sensitivity })} />
-        </div>}
+      </section>
+      <div className="rack-levels">
+      {pad && <div className="rack-level-group">
+        <CardKnob label="Pad level" title="Volume of the selected pad" min={-60} max={6} step={1} resetValue={0} value={pad.volumeDb}
+          bookmark={padBookmark("level")} display={(value) => `${value} dB`} onChange={(volumeDb) => updatePad({ volumeDb })} />
+        <div className="pad-mute-solo" role="group" aria-label="Selected pad mute and solo">
+          <button type="button" className="card-action" aria-label="Pad mute" aria-pressed={Boolean(pad.muted)}
+            title="Mute this pad" onClick={() => updatePad({ muted: pad.muted ? undefined : true })}>M</button>
+          <button type="button" className="card-action" aria-label="Pad solo" aria-pressed={Boolean(pad.solo)}
+            title="Solo this pad across the rack" onClick={() => updatePad({ solo: pad.solo ? undefined : true })}>S</button>
+        </div>
+      </div>}
+      <CardKnob label="Pad pitch" resetValue={0} min={-maxTransposeSemitones} max={maxTransposeSemitones} step={1} value={pad?.tune ?? 0}
+        disabled={!pad} bookmark={pad ? padBookmark("pitch") : undefined}
+        display={(value) => `${value > 0 ? "+" : ""}${value} st`} onChange={(tune) => updatePad({ tune })} />
+      <CardKnob label="Gate" ariaLabel="Pad gate" resetValue={100} min={5} max={100} step={1} value={pad?.gateLength ?? 100}
+        disabled={!pad} bookmark={pad ? padBookmark("gate") : undefined}
+        display={(value) => `${Math.round(value)}%`} valueText={`${pad?.gateLength ?? 100}% gate length`}
+        onChange={(gateLength) => updatePad({ gateLength })} />
+      <div className="card-mix rack-mix">{panWidth}</div>
+      <div className="rack-level-group rack-level-end">
+        {level}
+        <div className="rack-mute-solo" role="group" aria-label="Rack mute and solo">{muteSolo}</div>
+      </div>
+      </div>
+      <div className="card-details rack-details">
+      {pad && <section className="pad-controls nodrag nopan nowheel" aria-label={`Pad ${index + 1} controls`}>
+        {/* Pad start/end before Fade In/Out, like the sample card. */}
+        <div className="sample-trim pad-fades" role="group" aria-label="Pad start, end and fades">
+          <span className="pad-start-end" role="group" aria-label="Pad start and end">
+            {(["start", "end"] as const).map((edge) => <CardKnob key={edge}
+              label={edge === "start" ? "Pad start" : "Pad end"}
+              min={0} max={Math.max(0.01, sample ? getDecodedAudio(sample.sourceId)?.duration ?? pad.end : duration)}
+              step={0.001} fineStep={0.0001} exactValue resetValue={edge === "start" ? 0 : pad.end}
+              value={pad[edge]} bookmark={padBookmark(edge)} display={(value) => `${value.toFixed(3)}s`}
+              valueText={`Pad ${edge} ${pad[edge].toFixed(3)} seconds`}
+              onChange={(value) => trimPad(edge, value)} />)}
+          </span>
+          <FadeControls fades={pad} length={pad.end - pad.start} onChange={updatePad} bookmark={padBookmark} />
+        </div>
+        {/* Trigger mode above the pad number / mute group row. */}
+        <label className="pad-gate">Trigger mode <select aria-label="Pad trigger mode" value={pad.gate === undefined ? "inherit" : padTriggerMode(rack, pad)}
+          onChange={(event) => {
+            const mode = event.currentTarget.value;
+            updatePad({ gate: mode === "inherit" ? undefined : mode === "loop" ? "loop" : mode === "gate" });
+          }}>
+          <option value="inherit">Rack default · {triggerLabels[rackMode]}</option>
+          <option value="trigger">Trigger · Play through</option><option value="gate">Gate · Release on key up</option>
+          <option value="loop">Loop while held</option>
+        </select></label>
         <div className="drum-options">
           <label>Pad <select aria-label="Edit pad" value={index} onChange={(event) => selectPad(Number(event.target.value))}>
             {Array.from({ length: count }, (_, padIndex) => <option value={padIndex} key={padIndex}>{padIndex + 1}</option>)}
@@ -551,8 +546,20 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
           }}>{sample ? "Clear sound" : "Remove slice"}</button>
         </div>
         <p className="pad-group-help">Pads in the same group stop each other.</p>
-
-      </section>
+        <EnvelopeControls settings={pad.envelope ?? defaultPadEnvelope} prefix="Pad"
+          onChange={(changes) => updatePad({ envelope: { ...(pad.envelope ?? defaultPadEnvelope), ...changes } })} />
+      </section>}
+      {/* Record below the ADSR, Reverse pad below that. */}
+      <PadRecordControl id={id} padIndex={index} filled={Boolean(pad)} />
+      {pad && <div className="pad-edit-actions nodrag nopan nowheel">
+        <button type="button" className="card-action reverse-pad" onClick={() => onAudioEdit(index, "reverse")}>Reverse pad</button>
+        <button type="button" className="card-action" title="Normalize this pad's audio to −1 dBFS"
+          onClick={() => onAudioEdit(index, "normalize")}>Normalize pad</button>
+        <button type="button" className="card-action" title="Trim silence from both ends of this pad"
+          onClick={() => onAudioEdit(index, "trim-silence")}>Trim silence</button>
+        <SilenceControls key={index} pad start={pad.start} end={pad.end}
+          onApply={(edit) => onAudioEdit(index, edit)} />
+      </div>}
       </div>
       </div>
       </div>
@@ -566,12 +573,13 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
             {sequencePlaying ? "Stop" : "Play"}
           </button>
           <span className="rack-sequence-label">Sequence · Pad {index + 1}</span>
-          <label>Steps <select aria-label="Rack sequence steps" value={rack.sequence?.length ?? 16}
-            onChange={(event) => onChange({ ...rack, sequence: resizeRackSequence(rack.sequence, Number(event.currentTarget.value)) })}>
+          <label>Steps <select aria-label="Rack sequence steps" title="This pad's own step count — other pads keep theirs; extending adds empty steps"
+            value={rackPadLength(rack.sequence, index)}
+            onChange={(event) => onChange({ ...rack, sequence: resizeRackPadSequence(rack.sequence, index, Number(event.currentTarget.value)) })}>
             {stepLengths.map((length) => <option key={length} value={length}>{length}</option>)}
           </select></label>
         </div>
-        <EuclidControls label={`Pad ${index + 1}`} length={rack.sequence?.length ?? 16}
+        <EuclidControls label={`Pad ${index + 1}`} length={rackPadLength(rack.sequence, index)}
           settings={rack.sequence?.euclid?.[index]}
           onUpdate={(update) => onChange({ ...rack, sequence: updateRackEuclid(rack.sequence, index, update) })}
           onFill={() => onChange({ ...rack, sequence: fillRackPadEuclidean(
@@ -582,16 +590,22 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
         <TimingControls timing={rack.sequence?.timing}
           onChange={(timing) => onChange({ ...rack, sequence: { ...(rack.sequence ?? emptyRackSequence()), timing } })} />
         <div className="step-grid" role="group" aria-label={`Sequence steps for pad ${index + 1}`}>
-          {(rack.sequence ?? emptyRackSequence()).steps.map((pads, step, allSteps) => {
+          {Array.from({ length: rackPadLength(rack.sequence, index) }, (_, step) => {
+            const sequence = rack.sequence ?? emptyRackSequence();
+            const pads = sequence.steps[step] ?? [];
+            const sounding = rackPadsAtStep(sequence, step);
             // Gate/Loop pads hold across consecutive on-steps: tie the
             // continuation steps to the step that fired the pad.
+            const padLength = rackPadLength(rack.sequence, index);
             const tied = pads.includes(index) && padTriggerMode(rack, pad) !== "trigger"
-              && allSteps[(step + allSteps.length - 1) % allSteps.length].includes(index);
+              && (sequence.steps[(step + padLength - 1) % padLength] ?? []).includes(index);
+            const current = sequencePlaying && sequenceStep !== undefined
+              && sequenceStep % padLength === step;
             return (
             <button key={step} type="button"
-              className={`step-button${step % 4 === 0 ? " step-beat" : ""}${pads.length && !pads.includes(index) ? " step-other" : ""}${tied ? " step-tie" : ""}${sequencePlaying && sequenceStep === step ? " step-current" : ""}`}
+              className={`step-button${step % 4 === 0 ? " step-beat" : ""}${sounding.some((entry) => entry !== index) && !pads.includes(index) ? " step-other" : ""}${tied ? " step-tie" : ""}${current ? " step-current" : ""}`}
               aria-label={`Pad ${index + 1} step ${step + 1}`} aria-pressed={pads.includes(index)}
-              title={pads.length ? `Step ${step + 1} · pads ${pads.map((pad) => pad + 1).join(", ")}${tied ? " · held from the previous step" : ""}` : `Step ${step + 1}`}
+              title={sounding.length ? `Step ${step + 1} · pads ${sounding.map((pad) => pad + 1).join(", ")}${tied ? " · held from the previous step" : ""}` : `Step ${step + 1}`}
               onPointerDown={(event) => {
                 if (event.button !== 0) return;
                 const on = !pads.includes(index);

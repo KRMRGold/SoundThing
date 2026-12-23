@@ -2,7 +2,8 @@ import { expect, test } from "vitest";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   addSequencerRow, isRackSequence, isSequencerSettings, normalizeRackSequence,
-  normalizeSequencerSettings, removeSequencerRow, resizeRackSequence, resizeSequencer,
+  normalizeSequencerSettings, rackPadLength, rackPadsAtStep, removeSequencerRow,
+  resizeRackPadSequence, resizeSequencer,
   setRackStep, setSequencerStep, stepSeconds, swapRackSequencePads, toggleRackStep, toggleSequencerRowMuted,
   toggleSequencerStep, updateSequencerEffectRow,
 } from "../../src/audio/sequencer";
@@ -13,7 +14,7 @@ import { createProjectFile, readProjectFile } from "../../src/storage/projectFil
 import { normalizeStoredSoundThing, type AudioSourceRecord, type StoredSoundThing } from "../../src/storage/workspace";
 import { makeToneWav } from "../fixtures/audio";
 
-test("rack groove toggles pads per step, empties to undefined, resizes by tiling", () => {
+test("rack groove toggles pads per step and empties to undefined", () => {
   let groove = toggleRackStep(undefined, 0, 0);
   groove = toggleRackStep(groove, 0, 4);
   groove = toggleRackStep(groove, 8, 0);
@@ -24,15 +25,59 @@ test("rack groove toggles pads per step, empties to undefined, resizes by tiling
   expect(toggleRackStep(groove, 0, 0)?.steps[0]).toEqual([4]);
   const only = toggleRackStep(undefined, 3, 2);
   expect(toggleRackStep(only, 3, 2)).toBeUndefined();
-  const short = resizeRackSequence(groove, 8);
-  expect(short?.steps).toHaveLength(8);
-  expect(short?.steps[0]).toEqual([0, 4]);
-  const long = resizeRackSequence(short, 16);
-  expect(long?.steps[8]).toEqual([0, 4]); // tiled
   expect(normalizeRackSequence({ length: 16, steps: Array(16).fill([]) })).toBeUndefined();
   expect(normalizeRackSequence({ length: 7, steps: [[1.5, -1, 2, 2]] })?.steps[0]).toEqual([2]);
   expect(stepSeconds(120)).toBe(0.125);
   expect(stepSeconds(165)).toBeCloseTo(60 / 165 / 4);
+});
+
+test("pad step lengths are separate: extending adds empty steps, never tiles", () => {
+  let groove = toggleRackStep(undefined, 0, 0);
+  groove = toggleRackStep(groove, 4, 1);
+  // Pad 1 to 24: steps 17-24 start empty (no tiling of 1-8), pad 2
+  // keeps its own 16 and can independently go to 24 too.
+  const long = resizeRackPadSequence(groove, 0, 24)!;
+  expect(rackPadLength(long, 0)).toBe(24);
+  expect(rackPadLength(long, 1)).toBe(16);
+  expect(long.length).toBe(24);
+  expect(long.steps).toHaveLength(24);
+  expect(long.steps[16]).toEqual([]);
+  expect(long.steps[20]).toEqual([]);
+  expect(isRackSequence(long)).toBe(true);
+  expect(normalizeRackSequence(long)).toEqual(long);
+  const both = resizeRackPadSequence(long, 1, 24)!;
+  expect(rackPadLength(both, 1)).toBe(24);
+  expect(both.steps[20]).toEqual([]); // still nothing auto-filled
+  // Shorter pad loops inside the longer one (polymeter).
+  expect(rackPadsAtStep(long, 4)).toEqual([1]);
+  expect(rackPadsAtStep(long, 20)).toEqual([1]); // pad 2 step 5 again
+  expect(rackPadsAtStep(long, 16)).toEqual([]);
+  // Painting past a pad's own length is refused; inside it works.
+  expect(toggleRackStep(long, 20, 1)).toBe(long);
+  expect(toggleRackStep(long, 20, 0)?.steps[20]).toEqual([0]);
+  // Shortening drops only that pad's tail.
+  const filled = toggleRackStep(long, 20, 0);
+  const short = resizeRackPadSequence(filled, 0, 16)!;
+  expect(short.length).toBe(16);
+  expect(short.padLengths).toBeUndefined();
+  expect(short.steps[4]).toEqual([1]);
+  // A chosen length survives with no steps painted.
+  const bare = resizeRackPadSequence(undefined, 2, 24);
+  expect(bare?.padLengths).toEqual({ 2: 24 });
+  expect(normalizeRackSequence(bare)).toEqual(bare);
+  expect(isRackSequence(bare)).toBe(true);
+  // Legacy shared-length groove: first per-pad resize keeps the
+  // other pads at the old shared length.
+  const legacy = normalizeRackSequence({ length: 24,
+    steps: Array.from({ length: 24 }, (_, step) => step === 0 ? [0] : step === 20 ? [1] : []) })!;
+  expect(rackPadLength(legacy, 1)).toBe(24);
+  const split = resizeRackPadSequence(legacy, 0, 16)!;
+  expect(rackPadLength(split, 0)).toBe(16);
+  expect(rackPadLength(split, 1)).toBe(24);
+  expect(split.steps[20]).toEqual([1]);
+  // Pad moves/inserts carry lengths with their sounds.
+  expect(rackPadLength(swapRackSequencePads(long, 0, 1), 1)).toBe(24);
+  expect(rackPadLength(swapRackSequencePads(long, 0, 1), 0)).toBe(16);
 });
 
 test("pad moves carry the groove; sequence edits do not choke voices", () => {
@@ -120,7 +165,7 @@ test("DJ sync persists on groove/sequencer/pattern at format 52", async () => {
   const groove = { ...toggleRackStep(undefined, 0, 0)!, djSync: { quantize: "bar" as const } };
   expect(normalizeRackSequence(groove)?.djSync).toEqual({ quantize: "bar" });
   expect(toggleRackStep(groove, 4, 1)?.djSync).toEqual({ quantize: "bar" });
-  expect(resizeRackSequence(groove, 8)?.djSync).toEqual({ quantize: "bar" });
+  expect(resizeRackPadSequence(groove, 0, 8)?.djSync).toEqual({ quantize: "bar" });
   expect(isRackSequence(groove)).toBe(true);
   expect(isRackSequence({ ...groove, djSync: { quantize: "nope" } })).toBe(false);
   const seq = { rows: [], length: 16, djSync: { quantize: "beat" as const } };
@@ -145,8 +190,9 @@ test("paint setters set steps idempotently and 64-step sequences validate", () =
   groove = setRackStep(groove, 1, 0, true);
   expect(setRackStep(groove, 1, 0, true)).toBe(groove);
   expect(setRackStep(groove, 0, 0, false)?.steps[0]).toEqual([]);
-  const long = resizeRackSequence(groove, 64);
+  const long = resizeRackPadSequence(groove, 0, 64);
   expect(long?.length).toBe(64);
+  expect(rackPadLength(long, 0)).toBe(64);
   expect(isRackSequence(long)).toBe(true);
   let settings = addSequencerRow({ rows: [], length: 64 }, "rack-1");
   settings = setSequencerStep(settings, 0, 63, true);

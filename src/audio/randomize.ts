@@ -319,8 +319,11 @@ export function randomizeRackPads(rack: DrumRackSettings, end: number, rng: Rng 
     if (rack.samples?.[oldSlot]) nextSamples[slot] = rack.samples[oldSlot];
   }
   const sequence = rack.sequence && normalizeRackSequence({
-    length: rack.sequence.length, djSync: rack.sequence.djSync,
+    ...rack.sequence,
     steps: rack.sequence.steps.map((pads) => pads.map((pad) => newSlotOf.get(pad) ?? pad)),
+    padLengths: rack.sequence.padLengths && Object.fromEntries(
+      Object.entries(rack.sequence.padLengths)
+        .map(([pad, length]) => [newSlotOf.get(Number(pad)) ?? Number(pad), length])),
     euclid: rack.sequence.euclid && Object.fromEntries(Object.entries(rack.sequence.euclid)
       .map(([pad, settings]) => [newSlotOf.get(Number(pad)) ?? Number(pad), settings])),
   });

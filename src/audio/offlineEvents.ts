@@ -5,7 +5,7 @@
 // represent faithfully is reported as a blocker so the caller falls
 // back to realtime capture instead of rendering something different.
 import type { SoundThingNode } from "../cardTypes";
-import { grooveStepDelayMs, stepSeconds, timingStepDelayMs } from "./sequencer";
+import { grooveStepDelayMs, rackPadLength, stepSeconds, timingStepDelayMs } from "./sequencer";
 import { chainRange, patternBpm, seededChanceRoll } from "./patternCard";
 import { padTriggerMode, rackSlice, type PadTriggerMode } from "./drumRack";
 import { cardTempoRate } from "./loopTiming";
@@ -144,7 +144,9 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
       const seq = data.rack.sequence;
       const groovePads = [...new Set(seq.steps.flat())];
       for (const pad of groovePads) {
-        const on = seq.steps.map((pads) => pads.includes(pad));
+        // Each pad loops at its own length (polymeter), like live.
+        const padLength = rackPadLength(seq, pad);
+        const on = seq.steps.slice(0, padLength).map((pads) => pads.includes(pad));
         if (padMode(node, pad) !== "trigger") {
           for (const run of stepRuns(on, seconds, step)) {
             const index = run.atStep % seq.length;
@@ -157,14 +159,13 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
           }
           continue;
         }
-        for (let cycleStart = 0; cycleStart < seconds; cycleStart += seq.length * step) {
-          seq.steps.forEach((pads, index) => {
-            if (!pads.includes(pad)) return;
-            const delay = (grooveStepDelayMs(seq.groove, index, bpm)
-              + timingStepDelayMs(seq.timing, index, 0, bpm)) / 1000;
-            pushRackPad(node, pad, cycleStart + index * step + delay, 1, undefined,
-              bufferFor, events, blockers);
-          });
+        for (let atStep = 0; atStep * step < seconds; atStep++) {
+          if (!on[atStep % padLength]) continue;
+          const index = atStep % seq.length;
+          const delay = (grooveStepDelayMs(seq.groove, index, bpm)
+            + timingStepDelayMs(seq.timing, index, 0, bpm)) / 1000;
+          pushRackPad(node, pad, atStep * step + delay, 1, undefined,
+            bufferFor, events, blockers);
         }
       }
     }
