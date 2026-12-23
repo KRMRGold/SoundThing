@@ -7202,7 +7202,10 @@ function Canvas() {
     const target = event.target instanceof Element ? event.target : null;
     if (!target || target.closest(".react-flow__controls, .react-flow__minimap, .settings-panel, .files-panel, select, .waveform-editor")) return;
     const lanes = target.closest<HTMLElement>(".pattern-columns");
-    if (lanes && (event.shiftKey || event.deltaX) && lanes.scrollWidth > lanes.clientWidth) return;
+    if (lanes && (event.shiftKey || event.deltaX) && lanes.scrollWidth > lanes.clientWidth) {
+      event.stopPropagation();
+      return;
+    }
     let element: Element | null = target;
     while (element && !element.classList.contains("canvas-wrap")) {
       const style = window.getComputedStyle(element);
@@ -7210,8 +7213,20 @@ function Canvas() {
         && element.scrollHeight > element.clientHeight + 1) {
         const canScroll = event.deltaY < 0 ? element.scrollTop > 0
           : element.scrollTop + element.clientHeight < element.scrollHeight - 1;
-        if (canScroll) return;
-        break;
+        if (canScroll) {
+          // Scroll the area ourselves and keep React Flow's zoom
+          // handler from also taking the wheel (in Firefox the zoom
+          // wins and the native scroll never happens).
+          const delta = event.deltaMode === 1 ? event.deltaY * 33
+            : event.deltaMode === 2 ? event.deltaY * element.clientHeight : event.deltaY;
+          element.scrollTop += delta;
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        // At this area's edge: keep looking outward (Firefox computes
+        // overflow-y:auto on overflow-x:auto ancestors, which would
+        // otherwise shadow the real scrollable lane).
       }
       element = element.parentElement;
     }

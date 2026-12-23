@@ -558,8 +558,8 @@ test("dots sit on grid intersections and arranged cards snap to the same 120px p
   await page.getByRole("button", { name: "Arrange", exact: true }).click();
   await page.waitForTimeout(700);
   const positions = await page.locator(".react-flow__node").evaluateAll(els => els.map(el => {
-    const match = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec((el as HTMLElement).style.transform);
-    return match ? [Number(match[1]), Number(match[2])] : null;
+    const match = /translate\((-?[\d.]+)px(?:,\s*(-?[\d.]+)px)?\)/.exec((el as HTMLElement).style.transform);
+    return match ? [Number(match[1]), Number(match[2] ?? 0)] : null;
   }));
   expect(positions.length).toBe(3);
   for (const position of positions) {
@@ -580,8 +580,8 @@ test("poles background: thick round poles, arranged cards sit on pole rows", asy
   await page.getByRole("button", { name: "Arrange", exact: true }).click();
   await page.waitForTimeout(700);
   const placed = await page.locator(".react-flow__node").evaluateAll(els => els.map(el => {
-    const match = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec((el as HTMLElement).style.transform);
-    return match ? { x: Number(match[1]), bottom: Number(match[2]) + (el as HTMLElement).offsetHeight } : null;
+    const match = /translate\((-?[\d.]+)px(?:,\s*(-?[\d.]+)px)?\)/.exec((el as HTMLElement).style.transform);
+    return match ? { x: Number(match[1]), bottom: Number(match[2] ?? 0) + (el as HTMLElement).offsetHeight } : null;
   }));
   expect(placed.length).toBe(3);
   for (const card of placed) {
@@ -635,8 +635,8 @@ test("canvas tiled is a theme layer behind grid, dots and none; arranged cards s
   await page.getByRole("button", { name: "Arrange", exact: true }).click();
   await page.waitForTimeout(700);
   const positions = await page.locator(".react-flow__node").evaluateAll(els => els.map(el => {
-    const match = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec((el as HTMLElement).style.transform);
-    return match ? [Number(match[1]), Number(match[2])] : null;
+    const match = /translate\((-?[\d.]+)px(?:,\s*(-?[\d.]+)px)?\)/.exec((el as HTMLElement).style.transform);
+    return match ? [Number(match[1]), Number(match[2] ?? 0)] : null;
   }));
   expect(positions.length).toBe(3);
   for (const position of positions) {

@@ -736,7 +736,7 @@ export default function SamplerWaveform({
     const split = `clamp(${grip}px, ${middle}%, calc(100% - ${grip}px))`;
     const left = incoming ? `clamp(1px, ${percent(time)}%, calc(${split} - ${grip}px))`
       : `clamp(calc(${split} + ${grip}px), ${percent(time)}%, calc(100% - 1px))`;
-    return <button type="button" className={`waveform-fade-handle ${incoming ? "in" : "out"}${beatOrigin ? " below-beat" : ""}`}
+    return <button type="button" className={`waveform-fade-handle nodrag nopan ${incoming ? "in" : "out"}${beatOrigin ? " below-beat" : ""}`}
       aria-label={`${name} handle`} style={{ left }}
       onPointerEnter={() => setFadeHint(name + "  ↔  Length · Ctrl for fine control")}
       onPointerLeave={() => setFadeHint("")}
@@ -775,7 +775,7 @@ export default function SamplerWaveform({
     const label = ctx.sliceIndex === undefined || ctx.sliceIndex === slices?.active
       ? `${name} curve handle` : `Slice ${ctx.sliceIndex + 1} ${name.toLowerCase()} curve handle`;
     const reset = () => ctx.commit({ ...ctx.base, [curveKey(side)]: undefined });
-    return <button key={`curve-${ctx.sliceIndex ?? "region"}-${side}`} type="button" className="waveform-curve-handle" aria-label={label}
+    return <button key={`curve-${ctx.sliceIndex ?? "region"}-${side}`} type="button" className="waveform-curve-handle nodrag nopan" aria-label={label}
       aria-description={`${curveText(curve)}. Drag vertically to shape the fade; double-click to reset.`}
       onPointerEnter={() => setFadeHint(name + "  ↕  Curve · Double-click to reset")}
       onPointerLeave={() => setFadeHint("")}
@@ -836,7 +836,7 @@ export default function SamplerWaveform({
     return <>
       <div className={`waveform-boundary ${edge}`} aria-hidden="true"
         style={{ left: `clamp(0px, calc(${position}% - 1px), calc(100% - 2px))` }} />
-      <button type="button" className={`waveform-handle ${edge}`} data-edge={edge}
+      <button type="button" className={`waveform-handle nodrag nopan ${edge}`} data-edge={edge}
         style={{ left: `clamp(8px, ${position}%, calc(100% - 8px))` }}
         aria-label={label} title={sliceEnd ? "Drag to trim just this pad" : undefined} tabIndex={-1} />
     </>;
@@ -954,7 +954,7 @@ export default function SamplerWaveform({
           return <div key={index} className="slice-marker-group">
             <div className={`slice-marker-line${index === slices.active ? " active" : ""}`} aria-hidden="true"
               data-slice-marker-line={index + 1} style={{ left: `clamp(0px, ${percent(time)}%, calc(100% - 1px))` }} />
-            <button type="button" className={`slice-marker${index === slices.active ? " active" : ""}${time === viewStart ? " at-start" : time === viewEnd ? " at-end" : ""}`}
+            <button type="button" className={`slice-marker nodrag nopan${index === slices.active ? " active" : ""}${time === viewStart ? " at-start" : time === viewEnd ? " at-end" : ""}`}
             aria-label={`Slice ${index + 1} marker`} title={`Pad ${index + 1} start · ${start.toFixed(3)}s · Drag to trim`}
             style={{ left: `${percent(time)}%` }}
             aria-pressed={index === slices.active}

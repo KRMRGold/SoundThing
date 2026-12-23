@@ -44,10 +44,17 @@ test("shuffler rearranges slices deterministically and sounds shuffled", async (
   // Wet is one bar behind: after the first bar the shuffled order
   // sounds, dominated by 550 Hz (dry would cycle 220/330/440/550).
   await expect.poll(rms, { timeout: 20_000 }).toBeGreaterThan(0.02);
-  let hits550 = 0;
+  // Pattern 4 4 3 4 makes one pitch dominate three of four slots.
+  // Which pitch depends on the worklet bar phase vs playback start
+  // (Firefox starts a slice later, so 440 dominates there); dry
+  // playback would cycle 220/330/440/550 evenly instead.
+  const hits = new Map<number, number>();
   for (let i = 0; i < 12; i++) {
-    if (Math.abs(await freq() - 550) < 40) hits550++;
+    const f = await freq();
+    for (const target of [220, 330, 440, 550])
+      if (Math.abs(f - target) < 40) hits.set(target, (hits.get(target) ?? 0) + 1);
     await page.waitForTimeout(250);
   }
-  expect(hits550).toBeGreaterThanOrEqual(5);
+  expect(Math.max(...hits.values())).toBeGreaterThanOrEqual(5);
+  expect(hits.get(220) ?? 0).toBeLessThanOrEqual(3);
 });

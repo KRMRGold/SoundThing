@@ -145,7 +145,9 @@ test("browses subfolders, exports a faded WAV safely and reloads an editable car
   await expect(files.getByLabel("Current folder")).toHaveText("Samples");
 });
 
-test("opens a dropped folder without requesting direct folder access or upload", async ({ page }, testInfo) => {
+test("opens a dropped folder without requesting direct folder access or upload", async ({ page, browserName }, testInfo) => {
+  // Synthesizing a folder drop needs CDP Input.dispatchDragEvent (Chromium only).
+  test.skip(browserName === "firefox", "CDP drag events are Chromium-only");
   const directory = testInfo.outputPath("Samples");
   const hits = join(directory, "Hits");
   await mkdir(hits, { recursive: true });

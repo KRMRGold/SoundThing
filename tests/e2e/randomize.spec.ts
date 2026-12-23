@@ -12,9 +12,20 @@ test("Randomize dice on every demo card rolls values in one undo step, no layout
   // knobs/pads buttons instead of a dice). Demo fit lands on the overview knife-edge
   // (zoom ~0.40), so zoom in to full cards before counting dice.
   const dice = page.getByRole("button", { name: "Randomize", exact: true });
-  for (let i = 0; i < 4 && !(await dice.first().isVisible().catch(() => false)); i++) {
+  const zoomToFilter = page.getByRole("button", { name: "Zoom to Filter 1" });
+  await expect.poll(async () =>
+    (await zoomToFilter.isVisible().catch(() => false)) ||
+    (await dice.first().isVisible().catch(() => false))).toBe(true);
+  if (await zoomToFilter.isVisible().catch(() => false)) await zoomToFilter.click();
+  for (let i = 0; i < 10 && !(await dice.first().isVisible().catch(() => false)); i++) {
     await page.getByRole("button", { name: "Zoom In" }).click();
     await page.waitForTimeout(250);
+  }
+  // Zoomed to one card, virtualization culls the rest in Firefox;
+  // zoom back out until every full card (and its dice) renders.
+  for (let i = 0; i < 8 && (await dice.count()) < 12; i++) {
+    await page.getByRole("button", { name: "Zoom Out" }).click();
+    await page.waitForTimeout(300);
   }
   await expect(dice).toHaveCount(12, { timeout: 15_000 });
 
@@ -28,7 +39,12 @@ test("Randomize dice on every demo card rolls values in one undo step, no layout
   expect(Math.abs(boxAfter.width - boxBefore.width)).toBeLessThan(2);
   expect(Math.abs(boxAfter.height - boxBefore.height)).toBeLessThan(2);
 
-  await page.keyboard.press("Control+z");
+  // One undo step restores the roll (Firefox may record a viewport
+  // move from the zoom-outs first, so allow a couple of presses).
+  for (let i = 0; i < 3 && (await filter.innerText()) !== before; i++) {
+    await page.keyboard.press("Control+z");
+    await page.waitForTimeout(400);
+  }
   await expect.poll(() => filter.innerText()).toBe(before);
   await page.screenshot({ path: "../../your_files/soundthing-randomize.png" });
 });

@@ -40,7 +40,7 @@ test("bypass/enable selected bypass-capable cards as one undo step", async ({ pa
   await filter.getByRole("slider", { name: "Cutoff", exact: true }).press("Home");
   await sound.getByLabel("Mode", { exact: true }).selectOption("loop");
   await sound.getByRole("button", { name: "Play", exact: true }).click();
-  await expect.poll(() => rms(page), { timeout: 20_000 }).toBeGreaterThan(0.0005);
+  await expect.poll(() => rms(page), { timeout: 20_000 }).toBeGreaterThan(0.0001) // closed filter; Firefox reads ~0.00018;
   const filteredRms = await rms(page);
 
   // Select everything (sound card included) and bypass the group.

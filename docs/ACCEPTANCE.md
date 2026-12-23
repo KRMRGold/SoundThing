@@ -23,6 +23,12 @@ Record failures with exact steps in the main chat / TEST_RECORD.
 - [ ] Unplug/replug the controller mid-session: no stuck notes.
 
 ## Firefox (friend's machine)
+Automated: full e2e suite in headless Firefox 159 (0.261.1) —
+334 passed / 34 failed / 3 skipped under parallel load; after solo
+reruns and fixes, 3 still fail in Firefox only: drum-rack
+slice-marker mouse drag (keyboard Shift+Arrow works), Chain lane
+wheel-scroll (wheel zooms canvas instead), demo Randomize Ctrl+Z
+undo. Check these three by hand on a real Firefox.
 - [ ] Demo loads, Play sounds, Perform tabs work, no overlap/clipping.
 - [ ] Zoom in/out then loop a card (the earlier zoom-then-loop bug):
   still plays in time.

@@ -336,7 +336,7 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                   onCommit={(end) => onChange(updatePatternColumnRange(settings, columnIndex,
                     Math.min(chainRange(settings, column).start, end - 1), end - 1))} />
               </div>
-              <ol className="pattern-cells">
+              <ol className="pattern-cells nowheel">
                 {column.cells.map((cell, cellIndex) => {
                   const source = cell.cardId ? names.get(cell.cardId) : undefined;
                   const baseLabel = cell.cardId === null ? "Pause" : source ? source.name : "Missing card";

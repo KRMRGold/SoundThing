@@ -525,7 +525,9 @@ test("two 120 BPM loops with seam crossfades stay aligned at 90 BPM over eight b
   }
 });
 
-test("a live tempo change keeps a sustained loop playing through the transition", async ({ page }) => {
+test("a live tempo change keeps a sustained loop playing through the transition", async ({ page, browserName }) => {
+  // Firefox has no OfflineAudioContext.suspend() to pause mid-render.
+  test.skip(browserName === "firefox", "OfflineAudioContext.suspend is unavailable in Firefox");
   await page.goto("/");
   const result = await page.evaluate(async () => {
     const { TempoClock } = await import("/src/audio/tempo.ts");

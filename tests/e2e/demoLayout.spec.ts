@@ -14,7 +14,8 @@ test("demo cards do not overlap in overview or full-card view", async ({ page })
   const overlaps = () => page.locator(".react-flow__node").evaluateAll((nodes) => {
     const boxes = nodes.map((node) => {
       const el = node as HTMLElement;
-      const match = el.style.transform.match(/translate\(([-\d.]+)px,\s*([-\d.]+)px\)/);
+      // Firefox omits the y component when it is 0: translate(600px).
+      const match = el.style.transform.match(/translate\(([-\d.]+)px(?:,\s*([-\d.]+)px)?\)/);
       return {
         id: el.getAttribute("data-id") ?? "?",
         x: Number(match?.[1] ?? 0), y: Number(match?.[2] ?? 0),

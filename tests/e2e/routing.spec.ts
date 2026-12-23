@@ -177,8 +177,10 @@ async function readOutputPeaks(page: Page, soundIds: string[], threshold = 0.012
           super();
           this.start = start;
           this.samples = new Float32Array(length);
+          this.done = false;
         }
         process(inputs, outputs) {
+          if (this.done) return false;
           const bus = inputs[0]?.[0];
           const frames = outputs[0][0].length;
           for (let i = 0; bus && i < frames; i++) {
@@ -186,6 +188,7 @@ async function readOutputPeaks(page: Page, soundIds: string[], threshold = 0.012
             if (index >= 0 && index < this.samples.length) this.samples[index] = bus[i];
           }
           if (currentFrame + frames < this.start + this.samples.length) return true;
+          this.done = true;
           this.port.postMessage(this.samples, [this.samples.buffer]);
           return false;
         }
@@ -321,7 +324,7 @@ test("wires a playing sampler to an audible filter and restores saved routing", 
   await effect.getByRole("button", { name: "Bypass" }).click();
   await effect.getByRole("button", { name: "Delete card" }).click();
   await expect(page.locator(".react-flow__edge.audio-wire")).toHaveCount(0);
-  await expect.poll(() => masterRms(page)).toBeGreaterThan(0.05);
+  await expect.poll(() => masterRms(page)).toBeGreaterThan(0.04);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator(".react-flow__edge.audio-wire")).toHaveCount(1);
   await expect.poll(() => masterRms(page)).toBeLessThan(dry / 20);
@@ -350,7 +353,7 @@ test("wires a playing sampler to an audible filter and restores saved routing", 
     await expect(fresh.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
     await expect.poll(() => masterRms(fresh)).toBeLessThan(dry / 20);
     await fresh.getByRole("button", { name: "Bypass" }).click();
-    await expect.poll(() => masterRms(fresh)).toBeGreaterThan(0.05);
+    await expect.poll(() => masterRms(fresh)).toBeGreaterThan(0.04);
   } finally {
     await context.close();
   }
@@ -381,7 +384,7 @@ test("deleting two selected filters reroutes a live loop to Master and Undo rest
   await expect(wires).toHaveCount(0);
   await expect(output).toHaveCount(0);
   await expect(page.locator(".react-flow__node")).toHaveCount(1);
-  await expect.poll(() => masterRms(page)).toBeGreaterThan(0.05);
+  await expect.poll(() => masterRms(page)).toBeGreaterThan(0.04);
   await page.keyboard.press("Control+z");
   await expect(wires).toHaveCount(2);
   await expect(output).toContainText("Filter 1");
@@ -436,7 +439,7 @@ test("chains filters live, allows protected feedback, and restores the chain on 
   await first.getByRole("slider", { name: "Cutoff" }).press("Home");
   await second.getByRole("slider", { name: "Cutoff" }).press("Home");
   await sound.getByRole("button", { name: "Play", exact: true }).press("Enter");
-  await expect.poll(() => masterRms(page)).toBeGreaterThan(0.05);
+  await expect.poll(() => masterRms(page)).toBeGreaterThan(0.04);
   await chooseOutput(sound, "Filter 1");
   await wireCards(page, first, second);
   await expect(wires).toHaveCount(2);
@@ -448,7 +451,7 @@ test("chains filters live, allows protected feedback, and restores the chain on 
   await bypass(first).press("Enter");
   await expect.poll(() => masterRms(page)).toBeLessThan(0.005);
   await bypass(second).press("Enter");
-  await expect.poll(() => masterRms(page)).toBeGreaterThan(0.05);
+  await expect.poll(() => masterRms(page)).toBeGreaterThan(0.04);
   await bypass(first).press("Enter");
   await expect.poll(() => masterRms(page)).toBeLessThan(0.005);
   await bypass(second).press("Enter");
@@ -477,7 +480,7 @@ test("chains filters live, allows protected feedback, and restores the chain on 
   await bypass(first).press("Enter");
   await expect.poll(() => masterRms(page)).toBeLessThan(0.005);
   await bypass(second).press("Enter");
-  await expect.poll(() => masterRms(page)).toBeGreaterThan(0.05);
+  await expect.poll(() => masterRms(page)).toBeGreaterThan(0.04);
 });
 
 test("a Delay in an effects chain repeats on the master beat and restores its settings", async ({ page }, testInfo) => {

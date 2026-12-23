@@ -61,7 +61,8 @@ test("playground colors and filter geometry update actual previews and persist",
   const automation = page.getByRole("article",{name:"Automation",exact:true});
   const step = automation.getByRole("slider",{name:"Step 1",exact:true});
   await expect(step).toHaveCSS("background-image", /(rgb\(170, 51, 238\)|color\(srgb 0\.666667 0\.2 0\.933333)/);
-  await expect.poll(() => step.evaluate(el=>getComputedStyle(el,"::-webkit-slider-thumb").getPropertyValue("--pg-sliderHandle").trim())).toBe("#ffaa33");
+  // Read the var off the slider itself: Firefox has no ::-webkit-slider-thumb.
+  await expect.poll(() => step.evaluate(el=>getComputedStyle(el).getPropertyValue("--pg-sliderHandle").trim())).toBe("#ffaa33");
   for (const [name, selector, value, rgb] of [
     ["Audio wire",".audio-wire","#ff3344","rgb(255, 51, 68)"],
     ["Modulation wire",".modulation-wire","#33aaee","rgb(51, 170, 238)"],
@@ -128,9 +129,10 @@ test("playground cards never overlap at defaults or slider extremes", async ({pa
   await expect(nodes).toHaveCount(41);
   const overlaps=()=>nodes.evaluateAll(elements=>{
     const boxes=elements.map(el=>{
-      const match=/translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec((el as HTMLElement).style.transform)!;
+      // Firefox omits the y component when it is 0: translate(600px).
+      const match=/translate\(([-\d.]+)px(?:,\s*([-\d.]+)px)?\)/.exec((el as HTMLElement).style.transform)!;
       const card=el.querySelector(".sound-thing") as HTMLElement;
-      return {id:el.getAttribute("data-id"),x:+match[1],y:+match[2],w:card.offsetWidth,h:card.offsetHeight};
+      return {id:el.getAttribute("data-id"),x:+match[1],y:+(match[2]??0),w:card.offsetWidth,h:card.offsetHeight};
     });
     const found:string[]=[];
     for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){

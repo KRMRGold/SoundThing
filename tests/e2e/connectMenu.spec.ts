@@ -54,7 +54,10 @@ test("port click opens connect menu: connect, search, disconnect", async ({ page
   await expect(wires).toHaveCount(1);
   await expect(menu.getByRole("menuitemcheckbox", { name: /Filter 1/ })).toHaveAttribute("aria-checked", "true");
 
-  // Click the Filter input, checked entry disconnects.
+  // Click the Filter input, checked entry disconnects. Close the menu
+  // first: in Firefox it can cover the Filter port.
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
   const filter = page.getByRole("article", { name: "Filter 1", exact: true });
   await filter.locator('[data-handleid="audio-in"]').click();
   menu = page.getByRole("menu", { name: "Connect", exact: true });

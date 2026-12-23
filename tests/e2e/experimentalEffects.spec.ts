@@ -112,10 +112,13 @@ test("buffer repeater stutters a grabbed slice after the source ends", async ({ 
   await expect(repeater.getByLabel("Slicer state")).toHaveText("1/8 stutter · 100% chance");
   await repeater.screenshot({ path: "../../your_files/soundthing-repeater-card.png" });
   await routeTo(card, "Slicer 1");
-  // One-shot 1s tone: slices grab and repeat 16x, so sound continues
-  // well past the end of the source itself.
+  // Loop the 1s tone (Firefox audio start can outlast a one-shot),
+  // then stop the source: grabbed slices keep repeating past it.
+  await card.getByLabel("Mode", { exact: true }).selectOption("loop");
   await card.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => rms(page), { timeout: 20_000 }).toBeGreaterThan(0.01);
+  await page.waitForTimeout(1200);
+  await card.getByRole("button", { name: "Stop", exact: true }).click();
   await page.waitForTimeout(1600);
   await expect.poll(() => rms(page), { timeout: 5_000 }).toBeGreaterThan(0.005);
   await page.getByRole("button", { name: /fit view/i }).click();

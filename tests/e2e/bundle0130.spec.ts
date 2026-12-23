@@ -10,6 +10,13 @@ test("demo Pattern Play actually sounds (buffers retained)", async ({ page }) =>
   // Demo fit lands on the overview knife-edge: zoom to the full card
   // first when the overview tile is showing.
   const zoom = page.getByRole("button", { name: "Zoom to Chain 1" });
+  // Firefox lands in overview tiles a beat later than Chromium; wait
+  // for either the tile's Zoom button or the full card's Play.
+  await expect.poll(async () =>
+    (await zoom.isVisible().catch(() => false)) ||
+    (await page.getByRole("article", { name: "Chain 1" })
+      .getByRole("button", { name: "Play", exact: true }).isVisible().catch(() => false)),
+  ).toBe(true);
   if (await zoom.isVisible().catch(() => false)) await zoom.click();
   const pattern = page.getByRole("article", { name: "Chain 1" });
   await pattern.getByRole("button", { name: "Play", exact: true }).click();
