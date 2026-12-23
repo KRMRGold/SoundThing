@@ -59,7 +59,7 @@ export default function SnapshotSection({ disabled, snapshots, activeId, current
     </div>
     {snapshots.length ? <ol className="snapshot-list" aria-label="Snapshot timeline">
       {[...snapshots].reverse().map((entry) => <li key={entry.id}
-        style={{ marginLeft: (depths.get(entry.id) ?? 0) * 14 }}>
+        style={{ marginLeft: (depths.get(entry.id) ?? 0) * 10 }}>
         <button type="button" className="snapshot-entry"
           aria-current={entry.id === activeId || undefined}
           aria-pressed={selected?.id === entry.id}
@@ -67,7 +67,7 @@ export default function SnapshotSection({ disabled, snapshots, activeId, current
           onClick={() => setSelectedId(entry.id)}>
           <span className="snapshot-dot" aria-hidden="true">{entry.id === activeId ? "●" : "○"}</span>
           <span className="snapshot-name">{entry.name}</span>
-          <small>{entry.snapshot.soundThings.length} cards · {
+          <small>{entry.snapshot.soundThings.length} · {
             new Date(entry.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</small>
         </button>
       </li>)}

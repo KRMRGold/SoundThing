@@ -511,7 +511,7 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
           onChange={event => changePreviewVolume(event.currentTarget.valueAsNumber)} />
         <span aria-hidden="true">{previewVolume}%</span>
       </label>
-      <ul className="files-list" aria-label="Folder contents">
+      <ul className="files-list files-folder-list" aria-label="Folder contents">
         {visible.map((entry) => entry.kind === "directory"
           ? <li key={`folder:${entry.folder.name}`}><button type="button" className="files-entry" disabled={pending}
             title={entry.folder.name} onClick={() => void run(() => show([...view.trail, entry.folder]), "Couldn't open that folder.")}>

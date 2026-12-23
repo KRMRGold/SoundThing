@@ -1414,7 +1414,11 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .files-section-head strong { color: #ead3bd; }
 .files-clear { border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; padding: 2px 4px; }
 .files-clear:hover, .files-clear:focus-visible { color: #eee8df; }
-.files-recent-list, .files-canvas-list { max-height: 148px; flex-shrink: 0; }
+/* Every Files list caps and scrolls on its own, so lots of files,
+   snapshots, canvas sounds or devices never push sections into each
+   other or bury the rest of the panel (Alex). */
+.files-recent-list, .files-canvas-list, .files-devices-list { max-height: 148px; flex-shrink: 0; }
+.files-folder-list { max-height: 360px; flex-shrink: 0; }
 .files-entry[aria-current] { background: #3a2e25; }
 .files-sound-dot { font-size: 9px; }
 .files-separator { height: 1px; margin: 2px 0; background: var(--line); }
@@ -2017,7 +2021,8 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .snapshot-take input { flex: 1; min-width: 0; padding: 5px 7px; border: 1px solid #51453a;
   border-radius: 4px; background: #231e1a; color: #eee8df; font: inherit; }
 .snapshot-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px;
-  min-height: 0; overflow: auto; }
+  grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; overflow: auto; }
+.snapshot-list > li { min-width: 0; }
 .snapshot-entry { display: flex; gap: 6px; align-items: baseline; width: 100%;
   min-height: 27px; padding: 4px 5px; text-align: left; border: 0; border-radius: 3px;
   background: transparent; color: #eee8df; font: inherit; }
