@@ -2,7 +2,7 @@ import { isBpm } from "./tempo";
 import { isAmpEnvelope, maxTransposeSemitones, normalizeGateLength, normalizeTuning, validGateLength, type AmpEnvelope } from "./instrumentSettings";
 import { normalizeSampleFades, validSampleFades, type SampleFades } from "./playback";
 import { validBookmarks } from "./cardPresentation";
-import { normalizeRackSequence, swapRackSequencePads, type RackSequence } from "./sequencer";
+import { normalizeRackSequence, shiftRackSequencePads, swapRackSequencePads, type RackSequence } from "./sequencer";
 
 export const firstPadNote = 36;
 // Index = pad within its 16-pad bank. W/A/S/D are reserved for canvas
@@ -124,6 +124,32 @@ export function moveRackPad(rack: DrumRackSettings, from: number, to: number, en
   const samples = swapSlots(rack.samples);
   return { ...withRackSlices(rack, slices), samples: Object.keys(samples).length ? samples : undefined,
     sequence: swapRackSequencePads(rack.sequence, from, to) };
+}
+
+/**
+ * Insert a slice at a pad slot, moving every pad at/after it one slot up
+ * (loaded samples, underlying slices, groove steps and Euclidean settings
+ * all follow their sounds). Returns the rack unchanged if the shift would
+ * run past the last pad slot.
+ */
+export function insertRackSlice(rack: DrumRackSettings, at: number, slice: DrumSlice, end: number): DrumRackSettings {
+  if (!Number.isInteger(at) || at < 0 || at >= maxDrumPads) return rack;
+  const occupied = [...Object.keys(rackSlices(rack, end)), ...Object.keys(rack.samples ?? {})].map(Number);
+  if (occupied.some((slot) => slot >= at && slot >= maxDrumPads - 1)) return rack;
+  if (rack.sequence?.steps.some((pads) => pads.some((pad) => pad >= at && pad >= maxDrumPads - 1))) return rack;
+  function shiftSlots<T>(current: Record<number, T> | undefined) {
+    return Object.fromEntries(Object.entries(current ?? {}).map(([slot, value]) =>
+      [Number(slot) >= at ? Number(slot) + 1 : Number(slot), value]));
+  }
+  const slices = { ...shiftSlots(rackSlices(rack, end)), [at]: slice };
+  const samples = shiftSlots(rack.samples);
+  const highest = Math.max(at, ...occupied.map((slot) => slot >= at ? slot + 1 : slot));
+  const padCount = fullBankCount(Math.max(rackPadCount(rack), highest + 1));
+  const { padCount: _oldPadCount, ...rest } = withRackSlices(rack, slices);
+  return { ...rest,
+    samples: Object.keys(samples).length ? samples : undefined,
+    sequence: shiftRackSequencePads(rack.sequence, at),
+    ...(padCount !== visibleDrumPads && { padCount }) };
 }
 
 export function padVoiceSettings(pad: PadVoiceSettings | undefined): PadVoiceSettings {

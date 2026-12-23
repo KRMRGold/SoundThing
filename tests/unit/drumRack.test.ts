@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { detectOnsets, makePad, midiNoteForPad, normalizeDrumRack, padAudible, sameRackVoiceSettings, moveRackPad, padForMidiNote, padsPerPage, padUsesGate, rackPadCount, sliceRack, visibleDrumPads } from "../../src/audio/drumRack";
+import { detectOnsets, makePad, midiNoteForPad, normalizeDrumRack, padAudible, sameRackVoiceSettings, moveRackPad, insertRackSlice, rackSlices, padForMidiNote, padsPerPage, padUsesGate, rackPadCount, sliceRack, visibleDrumPads } from "../../src/audio/drumRack";
 
 test("detects isolated click attacks across channels to within 10 ms and ignores silence", () => {
   for (const rate of [24_000, 44_100, 48_000]) {
@@ -93,4 +93,19 @@ test("pad sequence is populated audible pads in slot order with pitch-adjusted t
   expect(sequence.every(({ sourceId }) => sourceId === "src")).toBe(true);
   const solo = { ...base, pads: base.pads.map((pad, i) => i === 3 ? { ...pad, solo: true } : pad) };
   expect(rackPadSequence(solo, 4, "src").map(({ index }) => index)).toEqual([3]);
+});
+
+test("inserting a slice after pad 2 makes it pad 3 and shifts later pads, samples and groove up", () => {
+  const base = sliceRack({ ...normalizeDrumRack(undefined, 0, 4), mode: "region", regions: 4 }, 0, 4);
+  const rack = { ...base,
+    samples: { 2: { sourceId: "kick", name: "kick.wav", start: 0, end: 0.5, volumeDb: -3, choke: 1 } },
+    sequence: { length: 16, steps: Array.from({ length: 16 }, (_, step) =>
+      step === 0 ? [1, 2, 3] : []), euclid: { 2: { hits: 3, rotation: 0, probability: 100, seed: 1 } } } };
+  const inserted = insertRackSlice(rack, 2, { start: 1.5, end: 2, volumeDb: 0, choke: 0 }, 4);
+  expect(Object.values(rackSlices(inserted, 4)).map(({ start, end }) => [start, end]))
+    .toEqual([[0, 1], [1, 2], [1.5, 2], [2, 3], [3, 4]]);
+  expect(inserted.samples?.[2]).toBeUndefined();
+  expect(inserted.samples?.[3]?.name).toBe("kick.wav");
+  expect(inserted.sequence?.steps[0]).toEqual([1, 3, 4]);
+  expect(inserted.sequence?.euclid?.[3]).toEqual({ hits: 3, rotation: 0, probability: 100, seed: 1 });
 });

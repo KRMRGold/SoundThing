@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { makePad, maxDrumBanks, maxDrumPads, midiNoteForPad, minimumSlice, moveRackPad, padForMidiNote, padKeys, padsPerPage,
-  padAudible, padTriggerMode, padUsesGate, rackPadCount, visibleDrumPads, rackPadSequence, rackSlices, sliceRack, withRackSlices, type DrumRackSettings, type DrumSlice, type PadBookmarks, type PadTriggerMode, type SliceMode } from "../audio/drumRack";
+  padAudible, padTriggerMode, padUsesGate, rackPadCount, visibleDrumPads, rackPadSequence, rackSlices, sliceRack, withRackSlices, insertRackSlice, type DrumRackSettings, type DrumSlice, type PadBookmarks, type PadTriggerMode, type SliceMode } from "../audio/drumRack";
 import { getDecodedAudio, readDrumPlayhead, readPlayingPads, subscribeToNoteActivity } from "../audio/engine";
 import { defaultPadEnvelope, maxTransposeSemitones } from "../audio/instrumentSettings";
 import { midiNoteName, useNoteInputFeedback } from "../audio/noteInputFeedback";
@@ -123,7 +123,6 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
   const currentPage = Math.floor(currentBank / 2);
   const offset = currentPage * visibleDrumPads;
   const rackMode = rack.triggerMode ?? "trigger";
-  const freeSlot = Array.from({ length: maxDrumPads }, (_, slot) => slot).find((slot) => !slices[slot] && !rack.samples?.[slot]);
 
   function changePage(nextPage: number) {
     const first = nextPage * visibleDrumPads;
@@ -144,6 +143,18 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
     select(slot);
   }
 
+  // Pressing a MIDI/computer key selects that pad (and its bank), so the
+  // controls below always edit the pad you just played.
+  const lastPlayed = useRef<typeof last>(undefined);
+  useEffect(() => {
+    if (!last || last === lastPlayed.current) return;
+    lastPlayed.current = last;
+    const slot = padForMidiNote(last.note);
+    if (slot >= 0 && slot < count) selectPad(slot);
+    // selectPad reads current selection only to reset the waveform view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [last, count]);
+
   function resizeBanks(banks: number) {
     onChange({ ...rack, padCount: banks * padsPerPage });
     if (index >= banks * padsPerPage) selectPad((banks / 2 - 1) * visibleDrumPads);
@@ -160,17 +171,26 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
   }
 
   function insert(time: number) {
-    if (freeSlot === undefined || time < 0 || time > duration - minimumSlice) return;
+    if (occupied >= maxDrumPads || time < 0 || time > duration - minimumSlice) return;
     const contains = ({ sampleStart, sampleEnd }: typeof sliceRanges[number]) => sampleStart <= time && time < sampleEnd;
     const original = sliceRanges.find((entry) => entry.index === index && contains(entry)) ?? sliceRanges.find(contains);
-    const sliceEnd = original?.sampleEnd ?? sliceRanges.reduce((boundary, { sampleStart }) =>
-      sampleStart > time ? Math.min(boundary, sampleStart) : boundary, duration);
+    const following = sliceRanges.filter(({ sampleStart }) => sampleStart > time)
+      .sort((a, b) => a.sampleStart - b.sampleStart)[0];
+    const sliceEnd = original?.sampleEnd ?? following?.sampleStart ?? duration;
     if (sliceEnd - time < minimumSlice || (original && time - original.sampleStart < minimumSlice)) return;
-    const nextSlices = { ...slices, [freeSlot]: { ...makePad(time), end: sliceEnd } };
-    if (original) nextSlices[original.index] = { ...slices[original.index], end: time };
-    onChange({ ...withRackSlices(rack, nextSlices), padCount: Math.max(count, (Math.floor(freeSlot / visibleDrumPads) + 1) * visibleDrumPads) });
+    // The new slice takes the next pad after the one it was cut from
+    // (after pad 2 -> pad 3); every later pad shifts one slot up.
+    const at = original ? original.index + 1 : following ? following.index : occupied;
+    const base = original ? slices[original.index] : undefined;
+    const nextSlices = { ...slices };
+    if (original && base) nextSlices[original.index] = { ...base, end: time };
+    const baseRack = withRackSlices(rack, nextSlices);
+    const inserted = insertRackSlice(baseRack, at,
+      { ...(base ?? makePad(time)), start: time, end: sliceEnd }, end);
+    if (inserted === baseRack) return;
+    onChange(inserted);
     setShowSlices(true);
-    select(freeSlot);
+    select(at);
   }
 
   function releasePad(pointer: number) {
@@ -283,7 +303,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
         activeSlices={playingSlices}
         viewSwitch={previewAudio && showSlices ? { label: `Pad ${previewIndex + 1}`, onClick: () => setShowSlices(false) } : undefined}
         slices={{ ranges: sliceRanges, active: selectedSlice ? index : -1,
-          onInsert: freeSlot !== undefined ? insert : undefined, onSelect: select, onMove: move, clamp,
+          onInsert: occupied < maxDrumPads ? insert : undefined, onSelect: select, onMove: move, clamp,
           fades: Object.fromEntries(sliceRanges.map(({ index: slot }) => [slot, slices[slot]])),
           gateLengths: Object.fromEntries(sliceRanges.map(({ index: slot }) => [slot, slices[slot]?.gateLength])),
           onFadesChange: updateSliceFades }} />}
@@ -499,7 +519,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
             {Array.from({ length: maxDrumPads }, (_, i) => <option key={i}>{i + 1}</option>)}
           </select></label>}
           {rack.mode === "manual" ? <button type="button" className="card-action" title="Double-click the waveform or split the selected slice"
-            disabled={freeSlot === undefined || !slice || slice.end - slice.start < 2 * minimumSlice}
+            disabled={occupied >= maxDrumPads || !slice || slice.end - slice.start < 2 * minimumSlice}
             onClick={() => { if (slice) insert((slice.start + slice.end) / 2); }}>Split pad</button>
             : <button type="button" className="card-action" disabled={rack.mode === "transient" && !audio}
               onClick={() => { onChange(sliceRack(rack, start, end, audio)); select(0); }}>Slice</button>}

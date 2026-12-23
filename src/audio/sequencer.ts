@@ -234,6 +234,22 @@ export function resizeRackSequence(sequence: RackSequence | undefined, length: n
   return normalizeRackSequence({ length: next, steps, djSync: current.djSync, euclid: current.euclid, groove, timing: current.timing });
 }
 
+/** Pads at/after `from` move one slot up (slice insert): groove follows. */
+export function shiftRackSequencePads(sequence: RackSequence | undefined, from: number): RackSequence | undefined {
+  if (!sequence) return sequence;
+  const shift = (pad: number) => pad >= from ? pad + 1 : pad;
+  const euclid = sequence.euclid && Object.fromEntries(
+    Object.entries(sequence.euclid).map(([pad, settings]) => [shift(Number(pad)), settings]));
+  return normalizeRackSequence({
+    length: sequence.length,
+    steps: sequence.steps.map((pads) => pads.map(shift)),
+    djSync: sequence.djSync,
+    euclid,
+    groove: sequence.groove,
+    timing: sequence.timing,
+  });
+}
+
 /** Pad slots swapped (pad move): the groove follows the sounds. */
 export function swapRackSequencePads(sequence: RackSequence | undefined, from: number, to: number): RackSequence | undefined {
   if (!sequence || from === to) return sequence;

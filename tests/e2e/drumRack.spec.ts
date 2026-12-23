@@ -50,7 +50,7 @@ async function addRack(page: Page, wav = makeToneWav({ segments: [440, 880].map(
   expect(mute.x).toBeGreaterThan(width.x);
   // Pad knob order: Pad level, Pitch, Gate, then Pan/Width/Rack level.
   const pitchBox = await boxOf("Pad pitch", "slider");
-  const gateBox = await boxOf("Gate", "slider");
+  const gateBox = await boxOf("Pad gate", "slider");
   expect(padLevel.x).toBeLessThan(pitchBox.x);
   expect(pitchBox.x).toBeLessThan(gateBox.x);
   expect(gateBox.x).toBeLessThan(pan.x);
@@ -93,7 +93,8 @@ test("double-click adds a slice when the current bank is full", async ({ page })
   const bounds = (await wave.boundingBox())!;
   await wave.dblclick({ position: { x: bounds.width / 32, y: bounds.height * 0.7 } });
   await expect(wave.locator(".slice-marker")).toHaveCount(17);
-  await expect(wave.getByRole("button", { name: "Slice 17 marker", exact: true })).toHaveAttribute("aria-pressed", "true");
+  // Cut from pad 1, so the new slice is pad 2 and the rest shift up.
+  await expect(wave.getByRole("button", { name: "Slice 2 marker", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(rack.getByRole("combobox", { name: "Banks" })).toHaveValue("2");
 
   await wave.dblclick({ position: { x: bounds.width * 15 / 32, y: bounds.height * 0.85 } });
@@ -109,7 +110,25 @@ test("double-click adds a slice after switching from a loaded pad to Slices", as
   const bounds = (await wave.boundingBox())!;
   await wave.dblclick({ position: { x: bounds.width * 0.25, y: bounds.height * 0.6 } });
   await expect(wave.locator(".slice-marker")).toHaveCount(3);
-  await expect(wave.getByRole("button", { name: "Slice 3 marker", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(wave.getByRole("button", { name: "Slice 2 marker", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("splitting pad 2 makes the new slice pad 3 and shifts the old pad 3 up", async ({ page }) => {
+  const rack = await addRack(page);
+  await rack.getByRole("combobox", { name: "Regions" }).selectOption("4");
+  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+  const chooser = rack.getByRole("combobox", { name: "Edit pad", exact: true });
+  const pitch = rack.getByRole("slider", { name: "Pad pitch", exact: true });
+  await chooser.selectOption({ value: "2" });
+  await pitch.fill("-5");
+  await chooser.selectOption({ value: "1" });
+  await rack.getByRole("combobox", { name: "Slice by" }).selectOption("manual");
+  await rack.getByRole("button", { name: "Split pad", exact: true }).click();
+  await expect(rack.locator(".slice-marker")).toHaveCount(5);
+  await expect(chooser).toHaveValue("2");
+  await expect(pitch).toHaveValue("0");
+  await chooser.selectOption({ value: "3" });
+  await expect(pitch).toHaveValue("-5");
 });
 
 test("pad knob bookmarks follow the sound when moved and survive reopening", async ({ page }, testInfo) => {
@@ -180,7 +199,10 @@ test("normalizes one pad independently of the other slices", async ({ page }) =>
   const second = rack.getByRole("button", { name: /^Pad 2,/ });
   const rms = () => page.evaluate(() => window.__soundthingTest!.rms());
   await rack.getByRole("button", { name: "Normalize pad", exact: true }).press("Enter");
-  await expect(rack.getByRole("group", { name: "Pad sample region" })).toBeVisible();
+  // In place: the pad stays a slice, no new loaded pad appears.
+  await expect(rack.getByRole("group", { name: "Drum slices" })).toBeVisible();
+  await expect(rack.getByRole("group", { name: "Pad sample region" })).toHaveCount(0);
+  await expect(first).toContainText("Slice");
   await first.press("Enter");
   await frequency(page, 440);
   await expect.poll(rms).toBeGreaterThan(0.25);
@@ -530,7 +552,9 @@ test("click, keyboard and MIDI trigger slices from note 36; related pads choke e
   await page.evaluate(() => window.sendPad([0x90, 37, 127]));
   await frequency(page, 880);
   await expect(waveform.locator('[data-playing-slice="2"]')).toBeVisible();
-  await expect(waveform.getByRole("button", { name: "Slice 1 marker" })).toHaveAttribute("aria-pressed", "true");
+  // Pressing the MIDI key selects its pad for editing.
+  await expect(waveform.getByRole("button", { name: "Slice 2 marker" })).toHaveAttribute("aria-pressed", "true");
+  await expect(rack.getByRole("combobox", { name: "Edit pad" })).toHaveValue("1");
   await expect(waveform.locator(".waveform-activity")).toHaveCount(0);
   expect(await page.evaluate(() => window.__soundthingTest!.inspectEngine().sources.length)).toBe(1);
 
@@ -791,7 +815,7 @@ test("A1 layout: pads left, ADSR and pad controls right, groove strip bottom ful
   expect(pads.x + pads.width).toBeLessThanOrEqual(side.x + 1);
   expect(envelope.x).toBeGreaterThanOrEqual(side.x - 1);
   await expect(rack.getByRole("slider", { name: "Pad pitch", exact: true })).toBeVisible();
-  await expect(rack.getByRole("slider", { name: "Gate", exact: true })).toBeVisible();
+  await expect(rack.getByRole("slider", { name: "Pad gate", exact: true })).toBeVisible();
   await expect(rack.getByRole("slider", { name: "Pad level", exact: true })).toBeVisible();
   // Groove strip below both columns, spanning the card body width.
   expect(sequence.y).toBeGreaterThanOrEqual(Math.max(pads.y + pads.height, side.y + side.height) - 1);

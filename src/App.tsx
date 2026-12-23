@@ -5653,13 +5653,32 @@ function Canvas() {
 
       if (edit === "normalize") {
         const selection = padRange ?? trim;
-        const wav = renderNormalizedAudio(original, selection.start, selection.end, full.start, full.end);
+        // A pad normalizes its section in place: render the whole source
+        // with only that section scaled, so a slice stays a slice on the
+        // same pad (no new loaded pad) and neighbors are untouched.
+        const wav = rack && pad
+          ? renderNormalizedAudio(original, selection.start, selection.end, 0, original.duration)
+          : renderNormalizedAudio(original, selection.start, selection.end, full.start, full.end);
         if (!wav) {
           setMessage("The selected audio is silent.");
           return;
         }
         const audio = await manageAudio(wav, originalName);
         if (!audio) return;
+        if (rack && pad && slot !== undefined) {
+          stopDrumRack(id);
+          if (sample) {
+            updateRack(id, { ...rack, samples: { ...rack.samples,
+              [slot]: { ...sample, sourceId: audio.sourceId, name: audio.sourceName } } });
+          } else {
+            const parts = data.parts && rebaseAudioParts(data.parts, audio.sourceId, 0, audio.duration, false, original.sampleRate);
+            editNodes((current) => current.map((entry) => entry.id === id ? {
+              ...entry, data: { ...entry.data, sourceId: audio.sourceId, duration: audio.duration,
+                waveform: audio.waveform, parts: parts?.length ? parts : undefined },
+            } : entry));
+          }
+          return;
+        }
         // The combined render already includes the clip boundaries and their rendered fades.
         const parts = data.parts && rebaseAudioParts(data.parts, audio.sourceId, 0, audio.duration, false, original.sampleRate);
         applyAudio(audio, parts);
