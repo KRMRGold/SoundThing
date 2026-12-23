@@ -8,7 +8,7 @@ import ModeSegmented from "./ModeSegmented";
 export default function DuckerCard({ settings, keyId, keys, onKey, onChange, ...ports }: EffectCardPorts & {
   settings: DuckerSettings;
   keyId?: string;
-  keys: readonly { id: string; name: string }[];
+  keys: readonly { id: string; name: string; kind?: string }[];
   onKey: (id: string | undefined) => void;
   onChange: (changes: Partial<DuckerSettings>) => void;
 }) {
@@ -34,7 +34,7 @@ export default function DuckerCard({ settings, keyId, keys, onKey, onChange, ...
     </> : <label className="effect-option nodrag nopan nowheel">Sidechain
       <select aria-label="Sidechain source" value={keyId ?? ""} onChange={(event) => onKey(event.currentTarget.value || undefined)}>
         <option value="">None</option>
-        {keys.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        {keys.map(({ id, name, kind }) => <option key={id} value={id}>{kind ? `${kind} · ${name}` : name}</option>)}
       </select>
     </label>}
     {!available && <p className="ducker-status" role="status">Sidechain unavailable</p>}

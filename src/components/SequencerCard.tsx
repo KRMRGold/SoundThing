@@ -193,13 +193,18 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                   </>)}
                 </span>
               )}
-              {!effectRow && source?.kind !== "Drum rack" && (
+              {!effectRow && (
                 <button type="button" className="card-action sequencer-roll-toggle"
                   aria-label={`Piano roll for ${label}`} aria-pressed={openRoll === rowIndex}
-                  title="Top-down piano roll: time falls down, pitch runs left to right"
+                  title={source?.kind === "Drum rack"
+                    ? "Top-down piano roll for pads: time falls down, pads run left to right"
+                    : "Top-down piano roll: time falls down, pitch runs left to right"}
                   onClick={() => {
                     if (openRoll === rowIndex) { setOpenRoll(null); return; }
-                    if (!row.roll?.length) onChange(updateSequencerRoll(settings, rowIndex, seedPianoRoll(row)));
+                    const rack = source?.kind === "Drum rack";
+                    if (!row.roll?.length) onChange(updateSequencerRoll(settings, rowIndex,
+                      seedPianoRoll(row, rack ? 36 + (row.pad ?? 0) : undefined)));
+                    setRollBase(rack ? 36 + Math.floor((row.pad ?? 0) / 12) * 12 : 48);
                     setOpenRoll(rowIndex);
                   }}>Roll{row.roll?.length ? ` ${row.roll.length}` : ""}</button>
               )}
@@ -250,6 +255,8 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
               <button type="button" className="card-action sequencer-row-remove" aria-label={`Remove ${label} row`}
                 onClick={() => onChange(removeSequencerRow(settings, rowIndex))}>×</button>
               {openRoll === rowIndex && row.roll && (() => {
+                const rackRoll = source?.kind === "Drum rack";
+                const columnLabel = (midi: number) => rackRoll ? `Pad ${midi - 35}` : midiNoteName(midi);
                 const notes = row.roll;
                 const midis = Array.from({ length: 25 }, (_, index) => rollBase + index);
                 const selectedNote = rollSelected
@@ -262,11 +269,11 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                 return (
                 <div className="piano-roll" aria-label={`Piano roll editor for ${label}`}>
                   <div className="piano-roll-tools">
-                    <span>Roll · time ↓ · pitch →</span>
-                    <button type="button" className="card-action" aria-label="Roll octave down"
-                      onClick={() => setRollBase((base) => Math.max(12, base - 12))}>Oct −</button>
-                    <button type="button" className="card-action" aria-label="Roll octave up"
-                      onClick={() => setRollBase((base) => Math.min(96, base + 12))}>Oct +</button>
+                    <span>Roll · time ↓ · {rackRoll ? "pads" : "pitch"} →</span>
+                    <button type="button" className="card-action" aria-label={rackRoll ? "Roll pads down" : "Roll octave down"}
+                      onClick={() => setRollBase((base) => Math.max(rackRoll ? 36 : 12, base - 12))}>{rackRoll ? "Pads −" : "Oct −"}</button>
+                    <button type="button" className="card-action" aria-label={rackRoll ? "Roll pads up" : "Roll octave up"}
+                      onClick={() => setRollBase((base) => Math.min(rackRoll ? 103 : 96, base + 12))}>{rackRoll ? "Pads +" : "Oct +"}</button>
                     <label>Vel
                       <input type="range" min={5} max={100} step={5} disabled={!selectedNote}
                         aria-label="Selected roll note velocity"
@@ -275,18 +282,16 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                           note === selectedNote ? { ...note, velocity: Number(event.currentTarget.value) / 100 } : note))} />
                     </label>
                     <button type="button" className="card-action" aria-label="Clear roll notes"
-                      onClick={() => setNotes([])}>Clear</button>
-                    <button type="button" className="card-action" aria-label="Back to steps"
-                      title="Remove the roll; the row triggers from its steps again"
-                      onClick={() => { onChange(updateSequencerRoll(settings, rowIndex, undefined)); setOpenRoll(null); }}>Steps</button>
+                      title="Clear the roll; the row triggers from its steps again"
+                      onClick={() => { setNotes([]); setOpenRoll(null); }}>Clear</button>
                   </div>
                   <div className="piano-roll-scroll nowheel">
                     <div className="piano-roll-grid" role="group" aria-label={`Roll notes for ${label}`}>
                       <span className="piano-roll-corner" />
                       {midis.map((midi) => (
                         <span key={midi} aria-hidden="true"
-                          className={`piano-roll-key${[1, 3, 6, 8, 10].includes(midi % 12) ? " piano-roll-black" : ""}${midi % 12 === 0 ? " piano-roll-c" : ""}`}>
-                          {midi % 12 === 0 ? midiNoteName(midi) : ""}
+                          className={`piano-roll-key${!rackRoll && [1, 3, 6, 8, 10].includes(midi % 12) ? " piano-roll-black" : ""}${!rackRoll && midi % 12 === 0 ? " piano-roll-c" : ""}`}>
+                          {rackRoll ? ((midi - 36) % 4 === 0 ? midi - 35 : "") : midi % 12 === 0 ? midiNoteName(midi) : ""}
                         </span>
                       ))}
                       {Array.from({ length: settings.length }, (_, step) => (<Fragment key={step}>
@@ -299,10 +304,10 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                             && step > note.step && step < note.step + note.length);
                           return (
                             <button key={`${step}-${midi}`} type="button"
-                              className={`piano-roll-cell${[1, 3, 6, 8, 10].includes(midi % 12) ? " piano-roll-black" : ""}${step % 16 === 0 && step > 0 ? " piano-roll-bar" : step % 4 === 0 ? " piano-roll-beat" : ""}${start ? " piano-roll-note" : covered ? " piano-roll-held" : ""}${playing && currentStep === step ? " piano-roll-current" : ""}`}
-                              aria-label={`${label} roll step ${step + 1} ${midiNoteName(midi)}`}
+                              className={`piano-roll-cell${!rackRoll && [1, 3, 6, 8, 10].includes(midi % 12) ? " piano-roll-black" : ""}${step % 16 === 0 && step > 0 ? " piano-roll-bar" : step % 4 === 0 ? " piano-roll-beat" : ""}${start ? " piano-roll-note" : covered ? " piano-roll-held" : ""}${playing && currentStep === step ? " piano-roll-current" : ""}`}
+                              aria-label={`${label} roll step ${step + 1} ${columnLabel(midi)}`}
                               aria-pressed={Boolean(start)}
-                              title={`${midiNoteName(midi)} · step ${step + 1}${start ? ` · ${start.length} steps · click deletes, drag down lengthens` : " · click draws, drag down lengthens"}`}
+                              title={`${columnLabel(midi)} · step ${step + 1}${start ? ` · ${start.length} steps · click deletes, drag down lengthens` : " · click draws, drag down lengthens"}`}
                               onContextMenu={(event) => {
                                 event.preventDefault();
                                 const hit = start ?? covered;
@@ -355,10 +360,11 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
         Lock paints the slider value per step). Timing Tightness/Swing shape
         recorded feel without rewriting it. Euclid Fill spreads
         hits evenly over the steps; Prob thins them by Seed, repeatably.
-        Roll opens a top-down piano roll on a sound row (time falls
-        down, pitch left to right; drag down to lengthen, right-click
-        deletes) and replaces that row's step triggering until you go
-        back to Steps. Arm for MIDI — note 36 is row 1.
+        Roll opens a top-down piano roll (time falls down; pitch left
+        to right on a sound row, pads left to right on a drum-rack row;
+        drag down to lengthen, right-click deletes) and replaces that
+        row's step triggering until you Clear it. Arm for MIDI — note
+        36 is row 1.
       </p>
     </article>
   );

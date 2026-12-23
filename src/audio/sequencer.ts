@@ -405,9 +405,10 @@ export function isPianoRoll(value: unknown, length: number): value is PianoRollN
       && (entry.velocity === undefined || (typeof entry.velocity === "number" && entry.velocity >= 0.05 && entry.velocity <= 1)))
     && new Set(value.map((entry) => `${(entry as PianoRollNote).step}:${(entry as PianoRollNote).midi}`)).size === value.length;
 }
-/** Seed a roll from the row's on-steps at its note (or middle C). */
-export function seedPianoRoll(row: SequencerRow): PianoRollNote[] {
-  const midi = row.note ?? 60;
+/** Seed a roll from the row's on-steps at its note (or middle C).
+ * Drum-rack rows pass 36 + pad: roll columns are pads there. */
+export function seedPianoRoll(row: SequencerRow, baseMidi?: number): PianoRollNote[] {
+  const midi = baseMidi ?? row.note ?? 60;
   const notes = row.steps.flatMap((on, step) => on ? [{ step, midi, length: 1 }] : []);
   return notes.length ? notes : [{ step: 0, midi, length: 1 }];
 }

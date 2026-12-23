@@ -29,7 +29,7 @@ test("vocoder external carrier replaces the internal carrier", async ({ page }) 
   const checkbox = voice.getByRole("checkbox", { name: "Vocoder 1", exact: true });
   if (!(await checkbox.isChecked())) await checkbox.press("Space");
   await summary.press("Enter");
-  await vocoder.getByLabel("Vocoder external carrier").selectOption({ label: "carrier.wav" });
+  await vocoder.getByLabel("Vocoder external carrier").selectOption({ label: "Sound card · carrier.wav" });
   await expect(vocoder.getByLabel("Vocoder state")).toHaveText("external carrier · 12 bands");
   await expect(page.locator(".control-wire")).toHaveCount(1);
   // Carrier card sends nowhere dry: only its control/carrier tap feeds.

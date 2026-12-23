@@ -264,7 +264,7 @@ export function CrossSynthCard({ settings, onChange, shapeId, shapes, onShape, a
   settings: CrossSynthSettings;
   onChange: (changes: Partial<CrossSynthSettings>) => void;
   shapeId?: string;
-  shapes?: readonly { id: string; name: string }[];
+  shapes?: readonly { id: string; name: string; kind?: string }[];
   onShape?: (sourceId: string | undefined) => void;
 }) {
   return <EffectCard {...ports} kind="crossSynth" bypass={settings.bypass} gainDb={settings.outputGainDb}
@@ -281,7 +281,7 @@ export function CrossSynthCard({ settings, onChange, shapeId, shapes, onShape, a
         <select aria-label="Cross-synthesis shape source" value={shapeId ?? ""}
           onChange={(event) => onShape(event.currentTarget.value || undefined)}>
           <option value="">None</option>
-          {(shapes ?? []).map(({ id, name }) => <option value={id} key={id}>{name}</option>)}
+          {(shapes ?? []).map(({ id, name, kind }) => <option value={id} key={id}>{kind ? `${kind} · ${name}` : name}</option>)}
         </select>
       </label>}
       <output aria-label="Cross-synthesis state">

@@ -51,7 +51,7 @@ export function CrossfadeSlider({ id, position, change, overview = false }: {
 }
 
 export function CrossfaderCard({ id, name, sources, value, change }: {
-  id: string; name: string; sources: readonly { id: string; name: string }[];
+  id: string; name: string; sources: readonly { id: string; name: string; kind?: string }[];
   value: Crossfader; change: (next: Crossfader) => void;
 }) {
   const { deleteElements } = useReactFlow();
@@ -67,12 +67,12 @@ export function CrossfaderCard({ id, name, sources, value, change }: {
       {(["a", "b"] as const).map(side => {
         const other = side === "a" ? "b" : "a";
         return <fieldset key={side}><legend>Group {side.toUpperCase()}</legend>
-          {sources.map(source => <label key={source.id} title={source.name}>
-            <input type="checkbox" aria-label={side.toUpperCase() + " · " + source.name}
+          {sources.map(source => <label key={source.id} title={source.kind ? `${source.kind} · ${source.name}` : source.name}>
+            <input type="checkbox" aria-label={side.toUpperCase() + " · " + (source.kind ? `${source.kind} · ${source.name}` : source.name)}
               checked={value[side].includes(source.id)} onChange={e => change({
                 ...value, [side]: e.target.checked ? [...value[side], source.id] : value[side].filter(v => v !== source.id),
                 [other]: value[other].filter(v => v !== source.id),
-              })} />{source.name}
+              })} />{source.kind ? `${source.kind} · ${source.name}` : source.name}
           </label>)}
         </fieldset>;
       })}

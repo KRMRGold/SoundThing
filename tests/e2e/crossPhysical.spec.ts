@@ -45,7 +45,7 @@ test("cross-synthesis: input wears the shape sound's spectrum", async ({ page })
     .toHaveAttribute("aria-pressed", "true");
 
   await routeTo(page, toneCard, "Cross-synthesis 1");
-  await cross.getByLabel("Cross-synthesis shape source").selectOption({ label: "shape.wav" });
+  await cross.getByLabel("Cross-synthesis shape source").selectOption({ label: "Sound card · shape.wav" });
   await expect(cross.getByLabel("Cross-synthesis state"))
     .toHaveText("12 bands · wearing the shape sound");
   await expect(page.locator(".control-wire")).toHaveCount(1);
@@ -127,7 +127,7 @@ test("playable: Physical keys ring, Cross keys wear a sampler shape", async ({ p
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("CrossSynth");
   const cross = page.locator(".crossSynth-card");
   await expect(cross.getByLabel("Note input for Cross-synthesis 1")).toBeVisible();
-  await cross.getByLabel("Cross-synthesis shape source").selectOption({ label: "shape.wav" });
+  await cross.getByLabel("Cross-synthesis shape source").selectOption({ label: "Sound card · shape.wav" });
   await unmaster(shapeCard);
   await shapeCard.getByRole("button", { name: "Play", exact: true }).click();
   await page.waitForTimeout(600);

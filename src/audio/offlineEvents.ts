@@ -85,7 +85,12 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
               const time = cycleStart + note.step * step;
               if (time >= seconds) continue;
               const velocity = note.velocity ?? 1;
-              if (target.data.rack) { blockers.push("piano roll into racks"); continue; }
+              if (target.data.rack) {
+                // Rack roll columns are pads, stored as MIDI 36 + pad.
+                pushRackPad(target, Math.max(0, note.midi - 36), time, velocity,
+                  note.length * step, bufferFor, events, blockers, node.id);
+                continue;
+              }
               const event = soundEvent(target, bufferFor, bpm, time, {
                 sourceId: node.id, duration: note.length * step,
                 rate: cardTempoRate(target.data, bpm)

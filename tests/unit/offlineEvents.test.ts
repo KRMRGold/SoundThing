@@ -31,6 +31,20 @@ describe("offline event planning", () => {
     expect(roll?.rate).toBeCloseTo(2, 5);
   });
 
+  it("schedules drum-rack piano-roll pads instead of blocking", () => {
+    const rack = node("rack", { sourceId: "a",
+      rack: { mode: "region", sensitivity: 60, bpm: 120, beatDivision: 1, regions: 2,
+        pads: [{ start: 0, volumeDb: 0, choke: 0 }, { start: 1, volumeDb: 0, choke: 0 }] } });
+    const seq = node("seq", { sequencer: { length: 16, rows: [
+      { cardId: "rack", steps: Array(16).fill(false),
+        roll: [{ step: 2, midi: 37, length: 2 }] },
+    ] } });
+    const plan = planOfflineEvents([rack, seq], 2, 120, bufferFor, false);
+    expect(plan.blockers).toEqual([]);
+    expect(plan.events).toHaveLength(1);
+    expect(plan.events[0]).toMatchObject({ time: 0.25, duration: 0.25, start: 1 });
+  });
+
   it("schedules chain cells with gate, region and p-locks", () => {
     const sound = node("s1", { sourceId: "a" });
     const chain = node("chain", { pattern: { columns: [{ lengthBeats: 4, cells: [

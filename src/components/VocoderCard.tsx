@@ -10,7 +10,7 @@ export default function VocoderCard({ settings, onChange, carrierId, carriers, o
   settings: VocoderSettings;
   onChange: (changes: Partial<VocoderSettings>) => void;
   carrierId?: string;
-  carriers?: readonly { id: string; name: string }[];
+  carriers?: readonly { id: string; name: string; kind?: string }[];
   onCarrier?: (sourceId: string | undefined) => void;
 }) {
   return <EffectCard {...ports} kind="vocoder" bypass={settings.bypass} gainDb={settings.outputGainDb}
@@ -35,7 +35,7 @@ export default function VocoderCard({ settings, onChange, carrierId, carriers, o
         <select aria-label="Vocoder external carrier" value={carrierId ?? ""}
           onChange={(event) => onCarrier(event.currentTarget.value || undefined)}>
           <option value="">Internal</option>
-          {(carriers ?? []).map(({ id, name }) => <option value={id} key={id}>{name}</option>)}
+          {(carriers ?? []).map(({ id, name, kind }) => <option value={id} key={id}>{kind ? `${kind} · ${name}` : name}</option>)}
         </select>
       </label>}
       <output aria-label="Vocoder state">

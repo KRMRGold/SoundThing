@@ -293,7 +293,7 @@ const tempoPanel = createContext<{ masterBpm: number; references: readonly BeatR
 });
 const noEffects: StoredEffect[] = [];
 export const routingControls = createContext<{ effects: StoredEffect[]; outputs: ReturnType<typeof signalOutputs>; bpm: number;
-  signalSources: readonly { id: string; name: string }[];
+  signalSources: readonly { id: string; name: string; kind: string }[];
   hasModulators: boolean;
   hasEnvelope?: boolean;
   destinations: ModulationDestination[];
@@ -2283,7 +2283,7 @@ function Canvas() {
   const outputs = useMemo(() => signalOutputs(routing), [routing]);
   const signalSources = useMemo(() => cardContents.flatMap(({ id, data }) =>
     (data.deviceParentId ?? undefined) === openDeviceId && (data.sourceId || data.effect)
-    ? [{ id, name: data.sourceName }] : []), [cardContents, openDeviceId]);
+    ? [{ id, name: data.sourceName, kind: data.rack ? "Drum rack" : data.effect ? "Effect" : "Sound card" }] : []), [cardContents, openDeviceId]);
   const destinations = useMemo(() => cardContents.flatMap(({ id, data }) => {
     if ((data.deviceParentId ?? undefined) !== openDeviceId) return [];
     const kind = parameterTarget(data);
@@ -2952,7 +2952,7 @@ function Canvas() {
     const totals = new Map<string, number>();
     const inputs = cardContents.flatMap(({ id, data }) => {
       if (!data.sourceId || (data.deviceParentId ?? undefined) !== openDeviceId) return [];
-      const kind = data.rack ? "Drum rack · " : "";
+      const kind = data.rack ? "Drum rack · " : "Sound card · ";
       const label = kind + data.sourceName;
       totals.set(label, (totals.get(label) ?? 0) + 1);
       return [{ id, label }];
@@ -3700,8 +3700,12 @@ function Canvas() {
             // this step sound at their pitch for their length.
             if (row.roll?.length) {
               for (const note of row.roll.filter((entry) => entry.step === step)) {
+                // Drum-rack rolls store pads as MIDI 36 + pad, like
+                // rack Arm; sound rolls store pitch.
+                const rackTarget = nodesRef.current.find((entry) => entry.id === row.cardId)?.data.rack;
                 const release = triggerSequencerTarget(id, row.cardId,
-                  { ...row, note: note.midi, pad: undefined }, note.velocity ?? 1);
+                  rackTarget ? { ...row, note: undefined, pad: Math.max(0, note.midi - 36) }
+                    : { ...row, note: note.midi, pad: undefined }, note.velocity ?? 1);
                 if (!release) continue;
                 run.held ??= [];
                 run.held.push(release);
@@ -8225,7 +8229,7 @@ function Canvas() {
         onDeleteDevice={(id) => persistDevices(savedDevices.filter((entry) => entry.id !== id))}
         canvasSounds={visibleNodes
           .filter((node) => !node.data.effect && !node.data.modulator && !node.data.pattern && !node.data.sequencer)
-          .map((node) => ({ id: node.id, name: node.data.sourceName,
+          .map((node) => ({ id: node.id, name: node.data.sourceName, kind: node.data.rack ? "Drum rack" : "Sound card",
             color: node.data.color ? cardColorHex[node.data.color] : undefined, selected: node.selected }))}
         onSelectCanvasSound={selectCanvasSound}
         onAnalyzeCanvasSounds={async () => {
@@ -8536,7 +8540,8 @@ function Canvas() {
                 // but must still list, checked, so they can disconnect.
                 if (!edge && !validConnection(wire)) continue;
                 const group = other.data.effect ? "Effects" : "Other";
-                entries.push({ key: other.id, label: other.data.sourceName, group,
+                entries.push({ key: other.id, label: other.data.rack ? `Drum rack · ${other.data.sourceName}`
+                  : other.data.sourceId && !other.data.effect ? `Sound card · ${other.data.sourceName}` : other.data.sourceName, group,
                   connected: Boolean(edge),
                   run: () => { if (edge) removeWire(edge); else connectWire(wire); } });
                 // Parameter rows so search can land on e.g. "cut" -> Cutoff.

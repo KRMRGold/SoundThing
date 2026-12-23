@@ -10,7 +10,7 @@ import type { RecentProject } from "../storage/recentProjects";
 import { analyzeSound, soundCharacter, soundSimilarity, type SoundFeatures } from "../audio/similarSounds";
 import { exportFormats, type ExportFormat } from "../audio/exportAudio";
 
-export type CanvasSound = { id: string; name: string; color?: string; selected?: boolean };
+export type CanvasSound = { id: string; name: string; kind?: string; color?: string; selected?: boolean };
 
 type DirectoryView = { trail: SampleFolder[]; entries: FolderEntry[] };
 type PendingExport = { file: FileExport; folder?: SampleFolder; chooseDestination?: boolean; useDownload?: boolean };
@@ -406,9 +406,9 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
       })() : canvasSounds.length ? <ul className="files-list files-canvas-list" aria-label="Sounds in canvas">
         {canvasSounds.map((sound) => <li key={sound.id}>
           <button type="button" className="files-entry" aria-current={sound.selected || undefined}
-            title={`Select ${sound.name}`} onClick={() => onSelectCanvasSound(sound.id)}>
+            title={`Select ${sound.kind ? `${sound.kind} · ${sound.name}` : sound.name}`} onClick={() => onSelectCanvasSound(sound.id)}>
             <span className="files-entry-icon files-sound-dot" aria-hidden="true"
-              style={sound.color ? { color: sound.color } : undefined}>●</span><span>{sound.name}</span>
+              style={sound.color ? { color: sound.color } : undefined}>●</span><span>{sound.kind ? `${sound.kind} · ${sound.name}` : sound.name}</span>
           </button>
         </li>)}
       </ul> : <p className="files-empty">No sounds in canvas.</p>}

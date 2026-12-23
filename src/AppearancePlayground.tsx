@@ -360,7 +360,7 @@ function Playground() {
     else if(wire.sourceHandle==="sync-out"&&wire.targetHandle==="sync-in"&&wire.source!==wire.target)patch(wire.target,d=>d.tempo?{tempo:{...d.tempo,linkReferenceId:wire.source}}:{});
   }
   const context = {
-    effects,outputs,bpm:120,signalSources:nodes.filter(n=>n.data.sourceId||n.data.effect).map(n=>({id:n.id,name:n.data.sourceName})),
+    effects,outputs,bpm:120,signalSources:nodes.filter(n=>n.data.sourceId||n.data.effect).map(n=>({id:n.id,name:n.data.sourceName,kind:n.data.rack?"Drum rack":n.data.effect?"Effect":"Sound card"})),
     hasModulators:nodes.some(n=>n.data.modulator),
     destinations:nodes.map(n=>({id:n.id,name:n.data.sourceName,parameters:availableTargetParameters(n.data)})),
     mapped:new Set((routing?.modulations??[]).map(modulationTargetKey)),cancelMapping:noop,mapParameter,unmapParameter,
