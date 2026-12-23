@@ -2182,12 +2182,10 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
   font-size: 9px; color: rgba(255, 255, 255, .75); text-shadow: 0 1px 2px #000;
 }
 
-/* Sync tempo row: derived/original BPM, beats stepper, phase, Align. */
-.sync-info { display: flex; align-items: center; gap: 4px; margin-top: 6px; min-height: 26px; flex-wrap: nowrap; }
+/* BPM tools beside the BPM knob area: Match master, beats stepper, phase, Align, Detect. Actual BPM lives below the knob. */
+.sync-info { flex: 1 1 100%; display: flex; align-items: center; gap: 4px; margin: 0 0 8px; min-height: 26px; flex-wrap: nowrap; }
 .sync-readout { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: .9; }
 .sync-info .card-action { padding: 2px 6px; }
-.sync-original { width: 58px; padding: 2px 4px; border: 1px solid var(--pg-border, var(--design-border, #51453a));
-  border-radius: 5px; background: transparent; color: inherit; font-size: 12px; }
 .sync-phase { position: relative; flex: 1 1 60px; min-width: 44px; height: 10px; border-radius: 5px;
   border: 1px solid var(--pg-border, var(--design-border, #51453a)); overflow: hidden; }
 .sync-phase-center { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: currentColor; opacity: .55; }

@@ -18,13 +18,16 @@ test("filename BPM wins over detection, Match master, duplicate keeps tempo", as
   await expect(page.getByText(/174 BPM from filename/)).toBeVisible();
   // Known tempo shows (and is correctable) before Loop mode.
   await expect(card.getByLabel("Original BPM")).toHaveValue("174");
-  await expect(card.getByLabel("Loop tempo")).toContainText("174 BPM → master 120");
+  await expect(card.getByLabel("Loop tempo")).toHaveCount(0);
+  await expect(card.locator(".bpm-tools")).toHaveCount(1);
   await card.getByRole("button", { name: "Match master", exact: true }).click();
-  await expect(card.getByRole("spinbutton", { name: "Playback BPM", exact: true })).toHaveValue("120");
-  // Below the BPM knob the value reads as a tempo, not a bare number:
-  // "120 BPM", with the unit under the dial.
+  await expect(card.getByRole("slider", { name: "BPM", exact: true })).toHaveValue("120");
+  // One BPM area: knob is playback (120 after Match master), the
+  // number below it is the sample's actual BPM (174), editable there.
+  await expect(card.getByLabel("Original BPM")).toHaveValue("174");
   const bpmValue = card.locator(".card-playback-tempo .bpm-value");
   await expect(bpmValue).toHaveText("BPM");
+  await expect(card.getByLabel("Original BPM")).toHaveCount(1);
   const dialBox = await card.locator(".card-playback-tempo .card-knob-body").boundingBox();
   const valueBox = await bpmValue.boundingBox();
   expect(dialBox && valueBox && valueBox.y).toBeGreaterThan(dialBox!.y + dialBox!.height - 1);
@@ -39,7 +42,7 @@ test("filename BPM wins over detection, Match master, duplicate keeps tempo", as
     const active = window.__soundthingTest!.inspectEngine();
     return active.playing[0]?.settings.playbackRate ?? 0;
   })).toBeCloseTo(120 / 174, 3);
-  await page.screenshot({ path: "../../your_files/soundthing-known-bpm.png" });
+  await page.screenshot({ path: "../../your_files/soundthing-bpm-actual.png" });
 
   // Duplicate import of identical audio keeps the known tempo.
   await dropAudio(page, { name: "174BPM_loop.wav", mimeType: "audio/wav", buffer: clicks120() });

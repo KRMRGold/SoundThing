@@ -22,7 +22,8 @@ test("SYNC derives original BPM, toggles live without stopping, exports mix and 
   await expect(card).toBeVisible();
   await card.getByLabel("Mode").selectOption("loop");
   // First press means something: derived 97, not seeded master 120.
-  await expect(card.getByLabel("Loop tempo")).toContainText("4 beats · 97 BPM → master 120");
+  await expect(card.getByLabel("Loop beats", { exact: true })).toHaveText("4 beats");
+  await expect(card.getByLabel("Original BPM")).toHaveValue("97");
   await expect(card.locator("[data-beat-tick]")).toHaveCount(4);
   await expect(card.locator("[data-beat-tick='0']")).toHaveClass(/beat-tick-bar/);
 

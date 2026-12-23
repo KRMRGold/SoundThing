@@ -443,6 +443,66 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
       onChange={(width) => data.onCardChange(id, { width: width === defaultStereoWidth ? undefined : width })} />
   </>;
 
+  const bpmTools = !empty && !rack && (data.loop || data.tempo) ? (() => {
+          const length = data.sampleEnd - data.sampleStart;
+          const beats = loopBeatsFor(length, bpmOriginal);
+          const setOriginal = (originalBpm: number | undefined) => {
+            if (!originalBpm || originalBpm < 20 || originalBpm > 400) return;
+            data.onTempoChange(id, { ...(data.tempo ?? { sync: "off" as const, quantize: "none" as const }), originalBpm });
+          };
+          return <div className="sync-info bpm-tools nodrag nopan nowheel" role="group" aria-label="BPM tools">
+            {data.loop && <output className="sync-readout" aria-label="Loop beats">{beats} beats</output>}
+            <button type="button" className="card-action"
+              title={data.loop ? "SYNC this loop to the master BPM" : "Play at the master BPM (sets the BPM knob)"}
+              onClick={() => data.loop
+                ? data.onTempoChange(id, { originalBpm: bpmOriginal, sync: "repitch",
+                    quantize: data.tempo?.quantize === "beat" ? "beat" : "bar",
+                    beatOrigin: data.tempo?.beatOrigin, offsetBeats: data.tempo?.offsetBeats })
+                : changePlaybackRate(masterBpm / bpmOriginal)}>Match master</button>
+            {data.loop && <button type="button" className="card-action" aria-label="Fewer loop beats" title="Selection is fewer beats (original BPM down)"
+              onClick={() => setOriginal(bpmFromLoopLength(length, Math.max(1, beats - 1), "beats"))}>−</button>}
+            {data.loop && <button type="button" className="card-action" aria-label="More loop beats" title="Selection is more beats (original BPM up)"
+              onClick={() => setOriginal(bpmFromLoopLength(length, beats + 1, "beats"))}>+</button>}
+            <button type="button" className="card-action" title="Original BPM half (double-time feel)"
+              onClick={() => setOriginal(bpmOriginal / 2)}>½×</button>
+            <button type="button" className="card-action" title="Original BPM double (half-time feel)"
+              onClick={() => setOriginal(bpmOriginal * 2)}>2×</button>
+            <SyncPhaseMeter read={() => data.playing && data.tempo ? readSyncPhase(id, data.tempo) : undefined} />
+            <button type="button" className="card-action" disabled={!data.playing || !data.tempo}
+              title="Align this loop's beat to the master beat grid"
+              onClick={() => {
+                if (!data.tempo) return;
+                const error = readSyncPhase(id, data.tempo);
+                if (error === undefined) return;
+                const offset = (data.tempo.offsetBeats ?? 0) + error;
+                const centered = offset - Math.floor(offset + 0.5);
+                data.onTempoChange(id, { ...data.tempo, offsetBeats: Math.abs(centered) < 1e-6 ? undefined : Number(centered.toFixed(6)) });
+              }}>Align</button>
+            <button type="button" className="card-action"
+              title="Detect BPM and beat origin from the selection audio"
+              onClick={() => void (async () => {
+                const buffer = await ensureAudioSource(data.sourceId).catch(() => undefined);
+                if (!buffer) return;
+                const rate = buffer.sampleRate;
+                const channels = Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, i) =>
+                  buffer.getChannelData(i).subarray(Math.floor(data.sampleStart * rate), Math.ceil(data.sampleEnd * rate)));
+                const found = detectTempo(channels, rate);
+                if (!found || found.confidence < tempoDetectThreshold) {
+                  data.onPianoError(found
+                    ? `Detect was not confident (${found.bpm} BPM?) — original BPM unchanged. Type it in or use ½×/2×.`
+                    : "No steady tempo found in the selection — original BPM unchanged.");
+                  return;
+                }
+                data.onTempoChange(id, { ...(data.tempo ?? { sync: "off" as const, quantize: "none" as const }),
+                  originalBpm: found.bpm,
+                  beatOrigin: data.sampleStart + found.beatOrigin > data.sampleStart + 0.01
+                    ? data.sampleStart + found.beatOrigin : undefined });
+                data.onPianoError(`Detected ${found.bpm} BPM — SYNC will use it.`);
+              })()}>Detect</button>
+          </div>;
+  })() : null;
+
+
   return (
     <article
       data-narrow={data.narrowLayout || undefined}
@@ -613,72 +673,6 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             onBend={(factor) => setLoopBend(id, factor)} />
         </div>
 
-        {(data.loop || data.tempo) && (() => {
-          const length = data.sampleEnd - data.sampleStart;
-          const beats = loopBeatsFor(length, bpmOriginal);
-          const setOriginal = (originalBpm: number | undefined) => {
-            if (!originalBpm || originalBpm < 20 || originalBpm > 400) return;
-            data.onTempoChange(id, { ...(data.tempo ?? { sync: "off" as const, quantize: "none" as const }), originalBpm });
-          };
-          const fmt = (bpm: number) => Number(bpm.toFixed(1));
-          return <div className="sync-info nodrag nopan nowheel" role="group" aria-label="Sync tempo">
-            <output className="sync-readout" aria-label="Loop tempo">
-              {data.loop ? `${beats} beats · ` : ""}{fmt(bpmOriginal)} BPM → master {fmt(masterBpm)}
-            </output>
-            <button type="button" className="card-action"
-              title={data.loop ? "SYNC this loop to the master BPM" : "Play at the master BPM (sets the BPM knob)"}
-              onClick={() => data.loop
-                ? data.onTempoChange(id, { originalBpm: bpmOriginal, sync: "repitch",
-                    quantize: data.tempo?.quantize === "beat" ? "beat" : "bar",
-                    beatOrigin: data.tempo?.beatOrigin, offsetBeats: data.tempo?.offsetBeats })
-                : changePlaybackRate(masterBpm / bpmOriginal)}>Match master</button>
-            {data.loop && <button type="button" className="card-action" aria-label="Fewer loop beats" title="Selection is fewer beats (original BPM down)"
-              onClick={() => setOriginal(bpmFromLoopLength(length, Math.max(1, beats - 1), "beats"))}>−</button>}
-            {data.loop && <button type="button" className="card-action" aria-label="More loop beats" title="Selection is more beats (original BPM up)"
-              onClick={() => setOriginal(bpmFromLoopLength(length, beats + 1, "beats"))}>+</button>}
-            <button type="button" className="card-action" title="Original BPM half (double-time feel)"
-              onClick={() => setOriginal(bpmOriginal / 2)}>½×</button>
-            <button type="button" className="card-action" title="Original BPM double (half-time feel)"
-              onClick={() => setOriginal(bpmOriginal * 2)}>2×</button>
-            <input className="sync-original" type="number" min={20} max={400} step={0.1} aria-label="Original BPM"
-              title="Loop original BPM" key={fmt(bpmOriginal)} defaultValue={fmt(bpmOriginal)}
-              onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
-              onBlur={(event) => setOriginal(Number(event.currentTarget.value))} />
-            <SyncPhaseMeter read={() => data.playing && data.tempo ? readSyncPhase(id, data.tempo) : undefined} />
-            <button type="button" className="card-action" disabled={!data.playing || !data.tempo}
-              title="Align this loop's beat to the master beat grid"
-              onClick={() => {
-                if (!data.tempo) return;
-                const error = readSyncPhase(id, data.tempo);
-                if (error === undefined) return;
-                const offset = (data.tempo.offsetBeats ?? 0) + error;
-                const centered = offset - Math.floor(offset + 0.5);
-                data.onTempoChange(id, { ...data.tempo, offsetBeats: Math.abs(centered) < 1e-6 ? undefined : Number(centered.toFixed(6)) });
-              }}>Align</button>
-            <button type="button" className="card-action"
-              title="Detect BPM and beat origin from the selection audio"
-              onClick={() => void (async () => {
-                const buffer = await ensureAudioSource(data.sourceId).catch(() => undefined);
-                if (!buffer) return;
-                const rate = buffer.sampleRate;
-                const channels = Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, i) =>
-                  buffer.getChannelData(i).subarray(Math.floor(data.sampleStart * rate), Math.ceil(data.sampleEnd * rate)));
-                const found = detectTempo(channels, rate);
-                if (!found || found.confidence < tempoDetectThreshold) {
-                  data.onPianoError(found
-                    ? `Detect was not confident (${found.bpm} BPM?) — original BPM unchanged. Type it in or use ½×/2×.`
-                    : "No steady tempo found in the selection — original BPM unchanged.");
-                  return;
-                }
-                data.onTempoChange(id, { ...(data.tempo ?? { sync: "off" as const, quantize: "none" as const }),
-                  originalBpm: found.bpm,
-                  beatOrigin: data.sampleStart + found.beatOrigin > data.sampleStart + 0.01
-                    ? data.sampleStart + found.beatOrigin : undefined });
-                data.onPianoError(`Detected ${found.bpm} BPM — SYNC will use it.`);
-              })()}>Detect</button>
-          </div>;
-        })()}
-
         <div className="card-source-actions source-edits nodrag nopan nowheel">
           <button type="button" className="card-action" aria-pressed={Boolean(data.reversePlayback)}
             title="Reverse playback: the selection plays End to Start (loop, one-shot and notes). The audio itself is not changed — toggle off to play forward again."
@@ -788,7 +782,9 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         </span> : <PlaybackTempoControl originalBpm={bpmOriginal}
           rate={followsTempo ? masterBpm / bpmOriginal : data.playbackRate}
           {...(!loopTempo && { minRate: minCardRate, maxRate: maxCardRate })}
-          onRateChange={changePlaybackRate} />}
+          onRateChange={changePlaybackRate}
+          onOriginalBpmChange={(originalBpm) => data.onTempoChange(id, {
+            ...(data.tempo ?? { sync: "off" as const, quantize: "none" as const }), originalBpm })} />}
         <button className="card-action nodrag" type="button" title="Keep sample pitch when changing playback tempo"
           aria-pressed={!!data.stretch} onClick={() => data.onCardChange(id, { stretch: !data.stretch })}>Stretch</button>
         <BeatOffsetControl value={data.tempo?.offsetBeats ?? 0}
@@ -809,6 +805,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           title="Blend the end and beginning at each wrap. Auto uses the original de-click. 0 ms turns it off."
           commitOnRelease onChange={value => data.onSettingsChange(id, { loopCrossfadeMs: value < 0 ? undefined : value })} />}
       </div>}
+      {bpmTools}
       {!rack && instrument && <InstrumentControls previewOnly={data.previewOnly} target={{ id, sourceId: data.sourceId, instrument, volumeDb: data.volumeDb,
         sampleStart: data.sampleStart, sampleEnd: data.sampleEnd, fadeIn: data.fadeIn, fadeOut: data.fadeOut, fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, sectionAutomation: data.sectionAutomation, reversePlayback: data.reversePlayback, spectralEdits: data.spectralEdits, playheads: data.playheads,
         tempoRate: cardTempoRate(data, masterBpm) }}

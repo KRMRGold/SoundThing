@@ -76,7 +76,7 @@ test("Link Sync tracks a reference's tempo and phase, restores a saved pair, and
     await expectLinked(120);
   await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
   await expect(page.locator(".react-flow__edge.sync-wire")).toHaveCount(0);
-  await expect(follower.getByRole("spinbutton", { name: "Playback BPM", exact: true })).toHaveValue("100");
+  await expect(follower.getByRole("slider", { name: "BPM", exact: true })).toHaveValue("100");
   await expect.poll(async () => (await state()).rate).toBeCloseTo(1, 6);
   await page.getByRole("button", { name: "Redo", exact: true }).press("Enter");
   await expectLinked(120);
@@ -84,7 +84,7 @@ test("Link Sync tracks a reference's tempo and phase, restores a saved pair, and
   const leadBeat = lead.locator(".beat-origin-line");
   await expect.poll(async () => Number(await leadBeat.getAttribute("data-beat-origin"))).toBeCloseTo(leadOrigin, 8);
   await expectLinked(120);
-  await fillBpm(lead.getByRole("spinbutton", { name: "Playback BPM", exact: true }), "110");
+  await fillBpm(lead.getByRole("slider", { name: "BPM", exact: true }), "110");
   await expectLinked(110);
   await lead.getByRole("slider", { name: "Beat Offset", exact: true }).press("End");
   await expectLinked(110);
@@ -109,8 +109,8 @@ test("Link Sync tracks a reference's tempo and phase, restores a saved pair, and
   await expectLinked(110);
   await unlinkWire(page, follower, "linked-loop.wav");
   await expect(page.locator(".react-flow__edge.sync-wire")).toHaveCount(0);
-  await expect(follower.getByRole("spinbutton", { name: "Playback BPM", exact: true })).toHaveValue("110");
-  await fillBpm(lead.getByRole("spinbutton", { name: "Playback BPM", exact: true }), "115");
+  await expect(follower.getByRole("slider", { name: "BPM", exact: true })).toHaveValue("110");
+  await fillBpm(lead.getByRole("slider", { name: "BPM", exact: true }), "115");
   await expect(follower.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await expect.poll(async () => (await state()).rate).toBeCloseTo(1.1, 6);
 
@@ -123,7 +123,7 @@ test("Link Sync tracks a reference's tempo and phase, restores a saved pair, and
   await expectLinked(90);
   await lead.getByRole("button", { name: "Delete card", exact: true }).press("Enter");
   await expect(lead).toHaveCount(0);
-  await expect(follower.getByRole("spinbutton", { name: "Playback BPM", exact: true })).toHaveValue("90");
+  await expect(follower.getByRole("slider", { name: "BPM", exact: true })).toHaveValue("90");
   await expect(follower.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
 });
 
@@ -176,7 +176,7 @@ test("several loops share a Link Sync reference and can leave independently", as
   await expectGroup(120);
   await expect(drums.getByRole("button", { name: "Beat 1 marker" })).toHaveCount(0);
   await expectGroup(120);
-  await fillBpm(drums.getByRole("spinbutton", { name: "Playback BPM", exact: true }), "110");
+  await fillBpm(drums.getByRole("slider", { name: "BPM", exact: true }), "110");
   await expectGroup(110);
 
   const save = page.waitForEvent("download");
@@ -197,8 +197,8 @@ test("several loops share a Link Sync reference and can leave independently", as
 
   await unlinkWire(page, bass, "bass.wav");
   await expect(page.locator(".react-flow__edge.sync-wire")).toHaveCount(1);
-  await fillBpm(drums.getByRole("spinbutton", { name: "Playback BPM", exact: true }), "105");
-  await expect(bass.getByRole("spinbutton", { name: "Playback BPM", exact: true })).toHaveValue("110");
+  await fillBpm(drums.getByRole("slider", { name: "BPM", exact: true }), "105");
+  await expect(bass.getByRole("slider", { name: "BPM", exact: true })).toHaveValue("110");
   await expect(bass.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await expect(hats.getByLabel("Linked playback BPM")).toHaveText("105 BPM");
   await expect.poll(async () => (await timingErrors())[1]).toBeLessThan(0.035);
@@ -206,7 +206,7 @@ test("several loops share a Link Sync reference and can leave independently", as
   await expectGroup(105);
   await drums.getByRole("button", { name: "Delete card", exact: true }).press("Enter");
   for (const follower of [bass, hats]) {
-    await expect(follower.getByRole("spinbutton", { name: "Playback BPM", exact: true })).toHaveValue("105");
+    await expect(follower.getByRole("slider", { name: "BPM", exact: true })).toHaveValue("105");
     await expect(follower.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   }
 });
@@ -310,7 +310,7 @@ test("playback BPM changes one running loop and survives portable reopen", async
     await card.getByRole("button", { name: "Play", exact: true }).press("Enter");
   }
 
-  const bpm = bass.getByRole("spinbutton", { name: "Playback BPM", exact: true });
+  const bpm = bass.getByRole("slider", { name: "BPM", exact: true });
   await expect(bpm).toHaveValue("100");
   await expect(bass.getByRole("slider", { name: "Rate", exact: true })).toHaveCount(0);
   const bassId = await bass.evaluate((node) => node.closest(".react-flow__node")!.getAttribute("data-id"));
@@ -327,7 +327,7 @@ test("playback BPM changes one running loop and survives portable reopen", async
   expect(after.bass!.position).toBeGreaterThanOrEqual(before.bass!.position);
   expect(after.drums!.position).toBeGreaterThanOrEqual(before.drums!.position);
   expect(after.drums!.settings.playbackRate).toBe(1);
-  await expect(drums.getByRole("spinbutton", { name: "Playback BPM" })).toHaveValue("120");
+  await expect(drums.getByRole("slider", { name: "BPM" })).toHaveValue("120");
   await bass.getByRole("slider", { name: "BPM", exact: true }).press("ArrowRight");
   await expect(bpm).toHaveValue("121.25");
   await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
@@ -350,7 +350,7 @@ test("loop controls follow master BPM and preserve the original tempo on reload 
   const card = page.locator(".sound-thing");
   await card.getByRole("combobox", { name: "Mode" }).selectOption("loop");
   await seedTempo(page, card, "120", true);
-  await expect(card.getByRole("spinbutton", { name: "Playback BPM", exact: true })).toHaveValue("120");
+  await expect(card.getByRole("slider", { name: "BPM", exact: true })).toHaveValue("120");
   await card.getByRole("combobox", { name: "Sync launch quantize" }).selectOption("beat");
   const master = page.getByRole("spinbutton", { name: "Master BPM" });
   await fillBpm(master, "90");

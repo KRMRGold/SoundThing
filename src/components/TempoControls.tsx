@@ -40,12 +40,13 @@ export function BpmInput({ label, value, onChange, optional = false, disabled = 
   />;
 }
 
-export function PlaybackTempoControl({ originalBpm, rate, minRate = minPlaybackRate, maxRate = maxPlaybackRate, onRateChange }: {
+export function PlaybackTempoControl({ originalBpm, rate, minRate = minPlaybackRate, maxRate = maxPlaybackRate, onRateChange, onOriginalBpmChange }: {
   originalBpm: number;
   rate: number;
   minRate?: number;
   maxRate?: number;
   onRateChange: (rate: number) => void;
+  onOriginalBpmChange?: (bpm: number) => void;
 }) {
   const bpmAtRate = (speed: number) => Number((originalBpm * speed).toPrecision(12));
   const min = bpmAtRate(minRate);
@@ -56,8 +57,11 @@ export function PlaybackTempoControl({ originalBpm, rate, minRate = minPlaybackR
   };
   return <div className="card-playback-tempo">
     <CardKnob label="BPM" modulationParameter="cardBpm" resetValue={originalBpm} min={min} max={max} step={1} value={bpm} dragRange={originalBpm} exactValue
+      title={`Turn to change playback tempo (now ${Number(bpm.toFixed(1))} BPM). The number below is the sample's actual BPM — edit it if that reading is wrong. Double-click returns playback to the actual BPM.`}
+      valueText={`${Number(bpm.toFixed(1))} BPM playback; actual ${Number(originalBpm.toFixed(1))} BPM`}
       display={(value) => `${value} BPM`} onChange={changeBpm}
-      renderValue={(value) => <span className="bpm-value"><BpmInput label="Playback BPM" min={min} max={max} value={value} onChange={changeBpm} /><span aria-hidden="true">BPM</span></span>} />
+      renderValue={() => <span className="bpm-value" title="Actual BPM of the sample"><BpmInput label="Original BPM" value={Number(originalBpm.toFixed(1))}
+        onChange={(next) => { if (next !== undefined) onOriginalBpmChange?.(next); }} /><span aria-hidden="true">BPM</span></span>} />
   </div>;
 }
 

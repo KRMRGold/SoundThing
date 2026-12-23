@@ -27,13 +27,13 @@ test("BPM and Beat Offset apply live while dragging, one undo per drag", async (
   const bpmKnob = card.getByRole("slider", { name: "BPM", exact: true });
   await dragKnobUp(page, bpmKnob);
   await expect.poll(async () =>
-    Number(await card.getByRole("spinbutton", { name: "Playback BPM", exact: true }).inputValue()))
+    Number(await card.getByRole("slider", { name: "BPM", exact: true }).inputValue()))
     .toBeGreaterThan(120);
   await expect.poll(() => page.evaluate(() =>
     window.__soundthingTest!.inspectEngine().playing[0]?.settings.playbackRate)).toBeGreaterThan(1);
   await page.mouse.up();
   await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
-  await expect(card.getByRole("spinbutton", { name: "Playback BPM", exact: true })).toHaveValue("120");
+  await expect(card.getByRole("slider", { name: "BPM", exact: true })).toHaveValue("120");
   await expect.poll(() => page.evaluate(() =>
     window.__soundthingTest!.inspectEngine().playing[0]?.settings.playbackRate)).toBe(1);
 
