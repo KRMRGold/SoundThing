@@ -8275,7 +8275,7 @@ function Canvas() {
       </div>}
       {demoBannerVisible && (
         <div className="demo-banner" role="note">
-          <span>Demo project — press ▶ Play or launch Intro in Scenes. Drag Morph XY, press Note Player Play, double-click Dream Pluck to open it.</span>
+          <span>Demo project — press ▶ Play or launch Intro in Scenes. Try Perform in transport, drag Morph XY, double-click Dream Pluck to open it.</span>
           <button type="button" className="toolbar-button" onClick={() => {
             editNodes((current) => current.filter((node) => !node.id.startsWith("demo-")));
             setScenes((current) => current.filter((scene) =>

@@ -275,7 +275,7 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
         sampleStart: 0, sampleEnd: 0, loopStart: 0, loopEnd: 0, mode: "pattern",
         pattern: { columns: [
           column(8, [{ cardId: "demo-bass", beats: 4 }, { cardId: "demo-bass", beats: 4 }]),
-          column(6, [{ cardId: "demo-arp", beats: 4, regionStart: 50, regionEnd: 100, chance: 90 }, { cardId: null, beats: 2 }]),
+          column(6, [{ cardId: "demo-arp", beats: 4, regionStart: 50, regionEnd: 100, chance: 90, lockPan: 40 }, { cardId: null, beats: 2 }]),
         ] },
       },
       {
@@ -324,7 +324,7 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
       // from its root (nudged one grid step down: the LFO card ends
       // just past the row line).
       noteFxs: [{ id: "demo-note-player", name: "Note Player 1", position: { x: col(3), y: 1560 }, color: "purple",
-        settings: { ...defaultNoteFx, note: 57 } }],
+        settings: { ...defaultNoteFx, note: 57, velocityCurve: 30, strumMs: 60 } }],
       routes: [
         { soundId: "demo-bass", filterId: "demo-filter" },
         { soundId: "demo-pluck", filterId: "demo-delay" },
@@ -334,7 +334,7 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
       ],
       masterSends: ["demo-arp", "demo-hats"],
       modulators: [{ id: "demo-lfo", name: "LFO 1", position: { x: col(3), y: rowY[1] }, color: "purple",
-        settings: { ...defaultLfo, depth: 45 } }],
+        settings: { ...defaultLfo, depth: 45, smooth: 40 } }],
       modulations: [{ sourceId: "demo-lfo", targetId: "demo-filter", parameter: "cutoff", strength: 60 }],
       noteLinks: [{ sourceId: "demo-note-player", targetId: "demo-pluck" }],
       // Event wire: every 4th bass loop, the Slicer randomizes.
