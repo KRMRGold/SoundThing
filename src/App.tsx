@@ -12,6 +12,8 @@ import DeviceCard from "./components/DeviceCard";
 import { canvasRouting, snapshotKey, storedSoundThings } from "./storage/canvasSnapshot";
 import { migrateRecorderCards } from "./storage/recorderMigration";
 import { cleanDeviceRefs, playingDevices, sameCardContent } from "./canvasState";
+import { isCanvasOnlyChange } from "./stateBoundary";
+import { timerScheduler as scheduler } from "./audio/scheduler";
 import { panelKinds, panelSlots, type PanelSlot, defaultDevice, deviceDescendants, deviceRepresentative, remapDevice, type MacroParameter } from "./audio/device";
 import { blockedChildren, chainEdges, reachable } from "./audio/chainGraph";
 import { ScenePanel } from "./components/ScenePanel";
@@ -1843,7 +1845,7 @@ function Canvas() {
     // control (drag, MIDI CC, keyboard) is caught the same way. Bulk
     // rewrites (randomize/morph/loads) change many knobs at once and
     // are not a performance, so they are skipped.
-    if (!suppressActionCapture.current) {
+    if (!suppressActionCapture.current && !isCanvasOnlyChange(previous, next)) {
       const before = new Map(previous.map((node) => [node.id, node]));
       const knobChanges: { id: string; name: string; parameter: ParameterId; position: number }[] = [];
       const beat = masterBeatPhase().beat;
@@ -3107,7 +3109,7 @@ function Canvas() {
         const gatePct = segment.gate ?? chainSettings.gate ?? 100;
         if (segment.cardId && gatePct < 100 && columnRun.release) {
           const release = columnRun.release;
-          columnRun.gateTimer = window.setTimeout(() => {
+          columnRun.gateTimer = scheduler.scheduleAt(columnRun.nextAt + durationMs * gatePct / 100, () => {
             if (patternRuns.current.get(id) !== run) return;
             release();
             if (columnRun.lockCardId) {
@@ -3115,7 +3117,7 @@ function Canvas() {
               columnRun.lockCardId = undefined;
             }
             if (columnRun.release === release) { columnRun.release = undefined; columnRun.cardId = null; }
-          }, Math.max(0, columnRun.nextAt + durationMs * gatePct / 100 - performance.now()));
+          });
         }
         const swing = (chainSettings.swing ?? 0) / 100;
         columnRun.nextAt += durationMs * (1 + (columnRun.segmentIndex % 2 === 0 ? swing : -swing));
@@ -3139,7 +3141,7 @@ function Canvas() {
         }
         columnRun.segmentIndex = nextIndex;
         if (finished) {
-          columnRun.timer = window.setTimeout(() => {
+          columnRun.timer = scheduler.scheduleAt(columnRun.nextAt, () => {
             if (patternRuns.current.get(id) !== run) return;
             window.clearTimeout(columnRun.gateTimer);
             if (columnRun.lockCardId) {
@@ -3148,9 +3150,9 @@ function Canvas() {
             }
             columnRun.release?.(); columnRun.release = undefined; columnRun.cardId = null; columnRun.done = true;
             if (run.columns.every((entry) => entry.done)) stopPattern(id);
-          }, Math.max(0, columnRun.nextAt - performance.now()));
+          });
         } else {
-          columnRun.timer = window.setTimeout(step, Math.max(0, columnRun.nextAt - performance.now()));
+          columnRun.timer = scheduler.scheduleAt(columnRun.nextAt, step);
         }
       };
       columnRun.step = step;
@@ -3271,7 +3273,7 @@ function Canvas() {
       const nextStep = run.step % sequence.length;
       const grooveOffset = (sequence.groove?.offsets[nextStep] ?? 0) * (sequence.groove?.amount ?? 0);
       const delay = timingStepDelayMs(sequence.timing, nextStep, grooveOffset, masterBpmRef.current);
-      run.timer = window.setTimeout(tick, Math.max(0, run.nextAt + delay - performance.now()));
+      run.timer = scheduler.scheduleAt(run.nextAt + delay, tick);
     };
     tick();
   }, [setSequenceState, stopRackSequence]);
@@ -3418,10 +3420,10 @@ function Canvas() {
                 run.held ??= [];
                 run.held.push(release);
                 run.timers ??= [];
-                run.timers.push(window.setTimeout(() => {
+                run.timers.push(scheduler.scheduleIn(note.length * stepSeconds(masterBpmRef.current) * 1000, () => {
                   try { release(); } catch { /* voice gone */ }
                   run.held = run.held?.filter((entry) => entry !== release);
-                }, note.length * stepSeconds(masterBpmRef.current) * 1000));
+                }));
               }
               return;
             }
@@ -3434,10 +3436,10 @@ function Canvas() {
               run.held ??= [];
               run.held.push(release);
               run.timers ??= [];
-              run.timers.push(window.setTimeout(() => {
+              run.timers.push(scheduler.scheduleIn(duration * 60_000 / masterBpmRef.current, () => {
                 try { release(); } catch { /* voice gone */ }
                 run.held = run.held?.filter((entry) => entry !== release);
-              }, duration * 60_000 / masterBpmRef.current));
+              }));
             } else run.releases.push(release);
             return;
           }
@@ -3480,7 +3482,7 @@ function Canvas() {
         else {
           overridesPending = overridesPending || Boolean(row.effect);
           run.timers ??= [];
-          run.timers.push(window.setTimeout(fire, wait));
+          run.timers.push(scheduler.scheduleIn(wait, fire));
         }
       });
       if (!overridesPending) applyOverrides();
@@ -3492,7 +3494,7 @@ function Canvas() {
       const delays = settings.rows.filter((row) => !row.muted).map((row) =>
         timingStepDelayMs(settings.timing, nextStep, row.offsets?.[nextStep] ?? nextGroove, bpm));
       const delay = delays.length ? Math.min(...delays) : 0;
-      run.timer = window.setTimeout(tick, Math.max(0, run.nextAt + delay - performance.now()));
+      run.timer = scheduler.scheduleAt(run.nextAt + delay, tick);
     };
     tick();
   }, [setEffectOverrides, setSequenceState, stopSequencer, triggerSequencerTarget]);
