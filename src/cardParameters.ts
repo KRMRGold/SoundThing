@@ -296,8 +296,12 @@ export function applyMorphCardState(
     const rackSteps = card.rackSteps.map((pads) => [...pads]);
     next = { ...next, rack: { ...next.rack, sequence: normalizeRackSequence({
       ...next.rack.sequence, steps: rackSteps,
-      // Steps and roll are one pattern: mutated steps rebuild it.
-      roll: next.rack.sequence.roll?.length ? rackRollFromSteps(rackSteps) : undefined }) } };
+      // Steps and roll are one pattern per pad: mutated steps
+      // rebuild only the roll-owning pads' notes.
+      roll: next.rack.sequence.rollPads?.length
+        ? rackRollFromSteps(rackSteps).filter((note) =>
+            next.rack!.sequence!.rollPads!.includes(note.midi - 36))
+        : undefined }) } };
   }
   return next;
 }

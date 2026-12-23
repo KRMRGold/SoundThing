@@ -70,7 +70,7 @@ test("sound card bottom sequencer + FL roll editing, wheel never zooms", async (
     .toHaveAttribute("aria-pressed", "true");
 });
 
-test("drum rack sequence gets its own pad piano roll", async ({ page }) => {
+test("each drum pad has its own piano roll", async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto("/");
   await readyCanvas(page);
@@ -78,23 +78,49 @@ test("drum rack sequence gets its own pad piano roll", async ({ page }) => {
     buffer: Buffer.from(makeToneWav({ segments: [440, 880].map((freq) => ({ freq, seconds: 1 })) })) });
   await page.getByRole("button", { name: "Create drum rack", exact: true }).click();
   const rack = page.locator(".drum-rack");
-  await rack.getByRole("button", { name: "Piano roll for drum rack sequence" }).click();
+  await page.getByRole("button", { name: "Fit View" }).click();
+
+  // Pad 2's roll is a single lane for just that pad.
+  await rack.getByRole("button", { name: /^Pad 2,/ }).click();
+  await rack.getByRole("button", { name: "Piano roll for pad 2", exact: true }).click();
   const roll = rack.locator(".piano-roll");
-  await expect(roll.getByText("Roll · time ↓ · pads →")).toBeVisible();
+  await expect(roll.getByText("Pad 2 roll · time ↓")).toBeVisible();
+  await expect(roll.locator(".piano-roll-cell")).toHaveCount(16);
   await roll.getByRole("button", { name: "Roll division 1/8" }).click();
-  const pad2 = roll.getByRole("button", { name: "drum rack roll step 3 Pad 2", exact: true });
-  await pad2.click();
-  await expect(pad2).toHaveAttribute("aria-pressed", "true");
-  // Steps and roll match: painting Pad 1 step 1 adds its roll note
-  // (opening the roll on an empty groove invents nothing).
-  await rack.getByRole("button", { name: "Pad 1 step 1", exact: true }).click();
-  await expect(roll.getByRole("button", { name: "drum rack roll step 1 Pad 1", exact: true }))
+  const pad2Step3 = roll.getByRole("button", { name: "Pad 2 roll step 3", exact: true });
+  await pad2Step3.click();
+  await expect(pad2Step3).toHaveAttribute("aria-pressed", "true");
+  await expect(rack.getByRole("button", { name: "Pad 2 step 3", exact: true }))
     .toHaveAttribute("aria-pressed", "true");
+
+  // Switching pads switches rolls: Pad 1 starts empty, draws its
+  // own note, and Pad 2's note is still there when we come back.
+  await rack.getByRole("button", { name: /^Pad 1,/ }).click();
+  await expect(roll.getByText("Pad 1 roll · time ↓")).toBeVisible();
+  await expect(roll.getByRole("button", { name: "Pad 1 roll step 3", exact: true }))
+    .toHaveAttribute("aria-pressed", "false");
+  await roll.getByRole("button", { name: "Pad 1 roll step 1", exact: true }).click();
+  await expect(rack.getByRole("button", { name: "Pad 1 step 1", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  await rack.getByRole("button", { name: /^Pad 2,/ }).click();
+  await expect(roll.getByRole("button", { name: "Pad 2 roll step 3", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect(roll.getByRole("button", { name: "Pad 2 roll step 1", exact: true }))
+    .toHaveAttribute("aria-pressed", "false");
+
+  // Clear empties only Pad 2; Pad 1 keeps its pattern.
+  await roll.getByRole("button", { name: "Clear roll notes" }).click();
+  await expect(rack.getByRole("button", { name: "Pad 2 step 3", exact: true }))
+    .toHaveAttribute("aria-pressed", "false");
+  await rack.getByRole("button", { name: /^Pad 1,/ }).click();
+  await expect(roll.getByRole("button", { name: "Pad 1 roll step 1", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+
   await page.getByRole("button", { name: "Fit View" }).click();
   await rack.getByRole("button", { name: "Play rack sequence" }).click();
   await expect.poll(async () => page.evaluate(() => window.__soundthingTest!.rms()),
     { timeout: 8000 }).toBeGreaterThan(0.01);
-  await page.screenshot({ path: "../../your_files/soundthing-rack-own-roll.png" });
+  await page.screenshot({ path: "../../your_files/soundthing-pad-own-roll.png" });
   await rack.getByRole("button", { name: "Stop rack sequence" }).click();
 });
 

@@ -217,7 +217,9 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
               {!effectRow && (
                 <button type="button" className="card-action sequencer-roll-toggle"
                   aria-label={`Piano roll for ${label}`} aria-pressed={openRoll === rowIndex}
-                  title={source?.kind === "Drum rack"
+                  title={source?.kind === "Drum rack" && row.pad !== undefined
+                    ? `Pad ${row.pad + 1}'s own piano roll: time falls down; same pattern as the steps`
+                    : source?.kind === "Drum rack"
                     ? "Top-down piano roll for pads: time falls down, pads run left to right; same pattern as the steps"
                     : "Top-down piano roll: time falls down, pitch runs left to right; same pattern as the steps — editing either edits both"}
                   onClick={() => {
@@ -367,6 +369,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
               {openRoll === rowIndex && (
                 <PianoRoll label={label} notes={row.roll ?? []} length={sequencerRowLength(settings, row)}
                   division={row.rollDivision} rackRoll={source?.kind === "Drum rack"}
+                  fixedPad={source?.kind === "Drum rack" ? row.pad : undefined}
                   playing={playing} currentStep={currentStep}
                   onChange={(notes, division) => {
                     const updated = updateSequencerRoll(latestSettings.current, rowIndex, notes ?? [], division);

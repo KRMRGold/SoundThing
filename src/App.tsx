@@ -126,7 +126,7 @@ import PatternCard, { patternSourcesContext, type PatternSource } from "./compon
 import DjSyncStrip, { SyncPhaseMeter } from "./components/DjSyncStrip";
 import SequencerCard from "./components/SequencerCard";
 import EmbeddedSequence from "./components/EmbeddedSequence";
-import { normalizeSequencerSettings, rackPadLength, rackPadsAtStep, sequencerRowAudible, sequencerRowLength, sequencerRowStepSounds, advanceSequencerStep, stepSeconds, timingStepDelayMs, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
+import { normalizeSequencerSettings, rackPadHasRoll, rackPadLength, rackPadsAtStep, sequencerRowAudible, sequencerRowLength, sequencerRowStepSounds, advanceSequencerStep, stepSeconds, timingStepDelayMs, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
 import { extractGroove } from "./audio/groove";
 import { analyzeSound, type SoundFeatures } from "./audio/similarSounds";
 import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer";
@@ -3620,9 +3620,10 @@ function Canvas() {
       // pad loops at its own length, so on-pads come from the
       // absolute step, not the longest cycle.
       const rack = current.data.rack!;
-      // Steps and roll are one pattern: notes sound at their starts
-      // for their drawn length, each pad looping at its own cycle
-      // length like its groove steps (pads stored as MIDI 36 + pad).
+      // Each pad's roll is its own: roll pads sound their notes at
+      // their starts for their drawn length, pads without a roll
+      // keep sounding their groove steps below — both loop at
+      // their own cycle length (pads stored as MIDI 36 + pad).
       if (sequence.roll?.length) {
         for (const note of sequence.roll.filter((entry) =>
           run.step % rackPadLength(sequence, Math.max(0, entry.midi - 36)) === entry.step)) {
@@ -3640,16 +3641,9 @@ function Canvas() {
               }));
           } catch { /* pad bank disposed */ }
         }
-        setSequenceState(id, true, step);
-        run.step = advanceSequencerStep(run.step);
-        run.nextAt += stepSeconds(masterBpmRef.current) * 1000;
-        const nextRollStep = run.step % sequence.length;
-        const rollGroove = (sequence.groove?.offsets[nextRollStep] ?? 0) * (sequence.groove?.amount ?? 0);
-        const rollDelay = timingStepDelayMs(sequence.timing, nextRollStep, rollGroove, masterBpmRef.current);
-        run.timer = scheduler.scheduleAt(run.nextAt + rollDelay, tick);
-        return;
       }
-      const onPads = new Set(rackPadsAtStep(sequence, run.step));
+      const onPads = new Set(rackPadsAtStep(sequence, run.step)
+        .filter((pad) => !rackPadHasRoll(sequence, pad)));
       run.heldPads ??= new Map();
       for (const [key, held] of [...run.heldPads]) {
         const pad = Number(key);

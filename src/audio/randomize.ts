@@ -338,6 +338,10 @@ export function randomizeRackPads(rack: DrumRackSettings, end: number, rng: Rng 
       .map(([pad, settings]) => [newSlotOf.get(Number(pad)) ?? Number(pad), settings])),
     roll: rack.sequence.roll?.map((note) => ({ ...note,
       midi: 36 + (newSlotOf.get(Math.max(0, note.midi - 36)) ?? Math.max(0, note.midi - 36)) })),
+    rollPads: rack.sequence.rollPads?.map((pad) => newSlotOf.get(pad) ?? pad),
+    padRollDivisions: rack.sequence.padRollDivisions && Object.fromEntries(
+      Object.entries(rack.sequence.padRollDivisions)
+        .map(([pad, division]) => [newSlotOf.get(Number(pad)) ?? Number(pad), division])),
   });
   return { ...withRackSlices(rack, nextSlices),
     samples: Object.keys(nextSamples).length ? nextSamples : undefined,

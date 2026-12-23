@@ -45,6 +45,21 @@ describe("offline event planning", () => {
     expect(plan.events[0]).toMatchObject({ time: 0.25, duration: 0.25, start: 1 });
   });
 
+  it("renders a roll pad's notes and a step pad's steps together", () => {
+    const rack = node("rack", { sourceId: "a",
+      rack: { mode: "region", sensitivity: 60, bpm: 120, beatDivision: 1, regions: 2,
+        pads: [{ start: 0, volumeDb: 0, choke: 0 }, { start: 1, volumeDb: 0, choke: 0 }],
+        sequence: { length: 16, rollPads: [0],
+          steps: Array.from({ length: 16 }, (_, step) =>
+            [...(step === 0 ? [0] : []), ...(step === 4 ? [1] : [])]),
+          roll: [{ step: 0, midi: 36, length: 2 }] } } });
+    const plan = planOfflineEvents([rack], 2, 120, bufferFor, false);
+    expect(plan.blockers).toEqual([]);
+    expect(plan.events).toHaveLength(2);
+    expect(plan.events.map((event) => [event.time, event.start]).sort())
+      .toEqual([[0, 0], [0.5, 1]]);
+  });
+
   it("schedules chain cells with gate, region and p-locks", () => {
     const sound = node("s1", { sourceId: "a" });
     const chain = node("chain", { pattern: { columns: [{ lengthBeats: 4, cells: [

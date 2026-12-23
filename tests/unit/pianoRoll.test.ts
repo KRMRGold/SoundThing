@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { fillRackPadEuclidean, fillSequencerRowEuclidean, invertSequencerRow,
   isPianoRoll, isRackSequence, isSequencerSettings, normalizePianoRoll,
-  normalizeRackSequence, normalizeSequencerSettings, resizeSequencer, rollStepStarts,
-  seedPianoRoll, seedRackRoll, setRackStep, setSequencerStep, setSequencerStepMeta,
-  shiftRackSequencePads, snapRollStep, updateRackEuclid, updateRackRoll,
+  normalizeRackSequence, normalizeSequencerSettings, rackPadHasRoll, rackPadRoll,
+  rackPadRollDivision, resizeSequencer, rollStepStarts,
+  seedPianoRoll, seedRackPadRoll, seedRackRoll, setRackStep, setSequencerStep, setSequencerStepMeta,
+  shiftRackSequencePads, snapRollStep, updateRackEuclid, updateRackPadRoll, updateRackRoll,
   updateSequencerEuclid, updateSequencerRoll } from "../../src/audio/sequencer";
 import { normalizeStoredSoundThing } from "../../src/storage/workspace";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
@@ -45,7 +46,7 @@ describe("top-down piano roll", () => {
       steps: Array.from({ length: 16 }, (_, step) => step % 4 === 0 ? [0] : step === 2 ? [1] : []) })!;
     const rolled = updateRackRoll(groove, seedRackRoll(groove), 4)!;
     expect(rolled.roll).toHaveLength(5);
-    expect(rolled.rollDivision).toBe(4);
+    expect(rackPadRollDivision(rolled, 0)).toBe(4);
     expect(isRackSequence(rolled)).toBe(true);
     const shifted = shiftRackSequencePads(rolled, 1)!;
     expect(shifted.roll?.some((note) => note.midi === 38)).toBe(true);
@@ -161,5 +162,60 @@ describe("top-down piano roll", () => {
     sequence = updateRackRoll(sequence, [])!;
     expect(sequence.roll).toBeUndefined();
     expect(sequence.steps.some((pads) => pads.length)).toBe(false);
+  });
+});
+
+describe("each drum pad owns its piano roll", () => {
+  it("editing, dividing and clearing one pad leaves the others alone", () => {
+    let sequence = normalizeRackSequence({ length: 16, padLengths: { 1: 24 },
+      steps: Array.from({ length: 24 }, (_, step) =>
+        [...(step % 4 === 0 && step < 16 ? [0] : []), ...(step === 2 || step === 20 ? [1] : [])]) })!;
+    // A pad without a roll shows just its own steps as seed notes.
+    expect(seedRackPadRoll(sequence, 0)).toHaveLength(4);
+    expect(rackPadRoll(sequence, 1).map((note) => note.step)).toEqual([2, 20]);
+    expect(rackPadHasRoll(sequence, 0)).toBe(false);
+    // Draw on pad 1's roll (1/4 division): pad 2's steps survive,
+    // no roll is invented for it, and painting its step stays a step.
+    sequence = updateRackPadRoll(sequence, 0,
+      [...rackPadRoll(sequence, 0), { step: 6, midi: 36, length: 2, velocity: 0.5 }], 4)!;
+    expect(sequence.rollPads).toEqual([0]);
+    expect(rackPadRollDivision(sequence, 0)).toBe(4);
+    expect(rackPadRollDivision(sequence, 1)).toBeUndefined();
+    expect(sequence.steps[2]).toContain(1);
+    expect(sequence.steps[20]).toContain(1);
+    sequence = setRackStep(sequence, 4, 1, true)!;
+    expect(sequence.steps[4]).toContain(1);
+    expect(sequence.roll?.some((note) => note.midi === 37)).toBe(false);
+    // Painting pad 1's step paints its roll note; pad 2 untouched.
+    sequence = setRackStep(sequence, 8, 0, false)!;
+    expect(rackPadRoll(sequence, 0).some((note) => note.step === 8)).toBe(false);
+    expect(sequence.steps[4]).toContain(1);
+    // Pad 2 gets its own roll + division without disturbing pad 1.
+    sequence = updateRackPadRoll(sequence, 1, rackPadRoll(sequence, 1), 2)!;
+    expect(sequence.rollPads).toEqual([0, 1]);
+    expect(rackPadRollDivision(sequence, 0)).toBe(4);
+    expect(rackPadRollDivision(sequence, 1)).toBe(2);
+    expect(isRackSequence(sequence)).toBe(true);
+    expect(normalizeRackSequence(sequence)).toEqual(sequence);
+    // Clear empties only that pad; its empty roll stays its own.
+    sequence = updateRackPadRoll(sequence, 0, [], 4)!;
+    expect(rackPadRoll(sequence, 0)).toEqual([]);
+    expect(rackPadHasRoll(sequence, 0)).toBe(true);
+    expect(sequence.steps.some((pads) => pads.includes(0))).toBe(false);
+    expect(rackPadRoll(sequence, 1).length).toBeGreaterThan(0);
+    // Slice insert shifts ownership and divisions with the pads.
+    const shifted = shiftRackSequencePads(sequence, 1)!;
+    expect(shifted.rollPads).toEqual([0, 2]);
+    expect(rackPadRollDivision(shifted, 2)).toBe(2);
+  });
+  it("legacy shared roll migrates to the pads that had notes", () => {
+    const sequence = normalizeRackSequence({ length: 16, rollDivision: 4,
+      steps: Array.from({ length: 16 }, (_, step) => step === 2 ? [1] : []),
+      roll: [{ step: 0, midi: 36, length: 4 }] })!;
+    expect(sequence.rollPads).toEqual([0]);
+    expect(rackPadRollDivision(sequence, 0)).toBe(4);
+    expect(sequence.rollDivision).toBeUndefined();
+    expect(sequence.steps[2]).toContain(1);
+    expect(isRackSequence(sequence)).toBe(true);
   });
 });

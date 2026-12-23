@@ -5,7 +5,7 @@
 // represent faithfully is reported as a blocker so the caller falls
 // back to realtime capture instead of rendering something different.
 import type { SoundThingNode } from "../cardTypes";
-import { rackPadLength, sequencerRowAudible, sequencerRowLength, sequencerRowStepSounds, stepSeconds, timingStepDelayMs } from "./sequencer";
+import { rackPadHasRoll, rackPadLength, sequencerRowAudible, sequencerRowLength, sequencerRowStepSounds, stepSeconds, timingStepDelayMs } from "./sequencer";
 import { chainRange, patternBpm, patternEverySounds, seededChanceRoll } from "./patternCard";
 import { padTriggerMode, rackSlice, type PadTriggerMode } from "./drumRack";
 import { cardTempoRate } from "./loopTiming";
@@ -189,8 +189,8 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
           row.cardId === node.id && sequencerRowAudible(other.data.sequencer!, row) && row.pad === undefined && !row.roll?.length))) {
       const seq = data.rack.sequence;
       if (seq.roll?.length) {
-        // Each pad's notes loop at that pad's own cycle length,
-        // exactly like its groove steps (the views match).
+        // Each roll pad's notes loop at that pad's own cycle
+        // length; pads without a roll render their steps below.
         for (const note of seq.roll) {
           const pad = Math.max(0, note.midi - 36);
           const padLength = rackPadLength(seq, pad);
@@ -202,7 +202,8 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
           }
         }
       }
-      const groovePads = seq.roll?.length ? [] : [...new Set(seq.steps.flat())];
+      const groovePads = [...new Set(seq.steps.flat())]
+        .filter((pad) => !rackPadHasRoll(seq, pad));
       for (const pad of groovePads) {
         // Each pad loops at its own length (polymeter), like live.
         const padLength = rackPadLength(seq, pad);
