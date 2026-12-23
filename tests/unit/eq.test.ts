@@ -81,27 +81,21 @@ const routing: RoutingGraph = {
   routes: [{ soundId: "sound", filterId: "eq1" }],
 };
 
-test("EQ routing validates and is rejected for older formats", () => {
+test("EQ routing validates", () => {
   expect(validateRouting(routing, new Set(["sound"])).eqs?.[0].settings).toEqual(boosted);
-  expect(() => validateRouting(routing, new Set(["sound"]), new Set(["sound"]),
-    true, true, true, true, true, true, true, true, true, new Set(["sound"]), false)).toThrow(/invalid effect settings/);
 });
 
 test("EQ round-trips at format 50 and is rejected below it", async () => {
   const archive = await createProjectFile([sound], [source], 120, routing);
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-  expect(manifest.version).toBe(50);
+  expect(manifest.version).toBe(106);
   const read = await readProjectFile(archive);
   expect(read.routing?.eqs?.[0].settings).toEqual(boosted);
 
-  manifest.version = 49;
-  files["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
-    .rejects.toThrow(/invalid effect settings|EQ requires/);
 
   // No EQ keeps the older format.
   const plain = await createProjectFile([sound], [source], 120);
   const plainManifest = JSON.parse(strFromU8(unzipSync(new Uint8Array(await plain.arrayBuffer()))["manifest.json"]));
-  expect(plainManifest.version).toBeLessThan(50);
+  expect(plainManifest.version).toBeLessThan(107);
 });

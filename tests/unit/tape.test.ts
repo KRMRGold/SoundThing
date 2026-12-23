@@ -68,24 +68,17 @@ const routing: RoutingGraph = {
   routes: [{ soundId: "sound", filterId: "tape1" }],
 };
 
-test("tape routing validates and is rejected for older formats", () => {
+test("tape routing validates", () => {
   expect(validateRouting(routing, new Set(["sound"])).tapes?.[0].settings).toEqual(defaultTape);
-  expect(() => validateRouting(routing, new Set(["sound"]), new Set(["sound"]),
-    true, true, true, true, true, true, true, true, true, new Set(["sound"]), true, true, false))
-    .toThrow(/invalid effect settings/);
 });
 
 test("tape + rational link round-trip at format 64 and are rejected below it", async () => {
   const archive = await createProjectFile([sound, follower], [source], 120, routing);
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-  expect(manifest.version).toBe(64);
+  expect(manifest.version).toBe(106);
   const read = await readProjectFile(archive);
   expect(read.routing?.tapes?.[0].settings).toEqual(defaultTape);
   expect(read.soundThings.find(({ id }) => id === "follower")?.tempo?.linkRatio).toBe(3 / 2);
 
-  manifest.version = 63;
-  files["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
-    .rejects.toThrow(/invalid effect settings|invalid tempo|Tape requires/);
 });

@@ -3,11 +3,10 @@
 // its chord tones across octaves at a tempo-synced rate until release
 // (one full cycle for one-shots). Pressing Play on the card holds the
 // chosen root note itself, so wiring it to a card and pressing Play
-// plays that card — no input note needed. (Chord/Scale modes were
-// removed 0.238; old projects carrying them load as an arp.)
+// plays that card — no input note needed.
 import { validEffectGainDb } from "./effectGain";
 
-export const noteFxModes = ["arp", "chord", "scale", "strum"] as const;
+export const noteFxModes = ["arp", "strum"] as const;
 export type NoteFxMode = typeof noteFxModes[number];
 export const arpPatterns = ["up", "down", "updown", "random"] as const;
 export type ArpPattern = typeof arpPatterns[number];
@@ -17,13 +16,6 @@ export const chordTypes = {
   power: [0, 7, 12], octave: [0, 12],
 } as const;
 export type ChordType = keyof typeof chordTypes;
-export const scaleTypes = {
-  major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10],
-  dorian: [0, 2, 3, 5, 7, 9, 10], mixolydian: [0, 2, 4, 5, 7, 9, 10],
-  pentMajor: [0, 2, 4, 7, 9], pentMinor: [0, 3, 5, 7, 10],
-  blues: [0, 3, 5, 6, 7, 10], wholeTone: [0, 2, 4, 6, 8, 10],
-} as const;
-export type ScaleType = keyof typeof scaleTypes;
 export const noteFxDivisions = [
   { beats: 0.25, label: "1/16" }, { beats: 0.5, label: "1/8" },
   { beats: 0.75, label: "Dotted 1/8" }, { beats: 1, label: "1/4" },
@@ -37,29 +29,26 @@ export type NoteFxSettings = {
   beats: typeof noteFxDivisions[number]["beats"];
   pattern: ArpPattern;
   chord: ChordType;
-  scale: ScaleType;
-  /** Scale root pitch class 0-11. */
-  root: number;
   /** Arp/chord span in octaves, 1-3. */
   octaves: number;
   /** Arp gate length, percent of the step. */
   gate: number;
-  /** Note Player root note (MIDI) held while Play is on. Format 87. */
+  /** Note Player root note (MIDI) held while Play is on. */
   note?: number;
   /** Hold/latch: input notes keep arpeggiating after release until a
-   * new note replaces them or Hold/Bypass/Panic stops them. Format 99. */
+   * new note replaces them or Hold/Bypass/Panic stops them. */
   hold?: boolean;
-  /** Strum spread: ms between chord tones in Strum mode. Format 103. */
+  /** Strum spread: ms between chord tones in Strum mode. */
   strumMs?: number;
   /** Velocity curve -100 (hard: quiet notes stay quiet) .. 100 (soft:
-   * quiet notes boosted). Format 103. */
+   * quiet notes boosted). */
   velocityCurve?: number;
   outputGainDb?: number;
   bypass: boolean;
 };
 export const defaultNoteFx: NoteFxSettings = {
   type: "noteFx", mode: "arp", beats: 0.25, pattern: "up", chord: "minor",
-  scale: "minor", root: 9, octaves: 2, gate: 80, bypass: false,
+  octaves: 2, gate: 80, bypass: false,
 };
 export const defaultPlayerNote = 57; // A3
 export const noteFxPresets: Record<"Arpeggiator" | "NotePlayer", NoteFxSettings> = {
@@ -76,26 +65,12 @@ export function isNoteFxSettings(value: unknown): value is NoteFxSettings {
     && noteFxDivisions.some(({ beats }) => beats === s.beats)
     && arpPatterns.includes(s.pattern as ArpPattern)
     && typeof s.chord === "string" && s.chord in chordTypes
-    && typeof s.scale === "string" && s.scale in scaleTypes
-    && bounded(s.root, 0, 11) && bounded(s.octaves, 1, 3) && bounded(s.gate, 10, 100)
+    && bounded(s.octaves, 1, 3) && bounded(s.gate, 10, 100)
     && (s.note === undefined || bounded(s.note, 0, 127))
     && (s.hold === undefined || typeof s.hold === "boolean")
     && (s.strumMs === undefined || bounded(s.strumMs, 0, 250))
     && (s.velocityCurve === undefined || bounded(s.velocityCurve, -100, 100))
     && validEffectGainDb(s.outputGainDb) && typeof s.bypass === "boolean";
-}
-
-/** Snap a note to the nearest scale tone (ties go down). */
-export function snapToScale(note: number, root: number, scale: ScaleType): number {
-  const intervals = scaleTypes[scale] as readonly number[];
-  let best = note, bestDistance = Infinity;
-  for (let candidate = note - 6; candidate <= note + 6; candidate++) {
-    const pitchClass = ((candidate - root) % 12 + 12) % 12;
-    if (!intervals.includes(pitchClass)) continue;
-    const distance = Math.abs(candidate - note);
-    if (distance < bestDistance) { best = candidate; bestDistance = distance; }
-  }
-  return best;
 }
 
 /** Chord tones for a root note, spanning the chosen octaves. */
@@ -127,8 +102,6 @@ export type NoteFxSpec = {
   intervalMs: number;
   pattern: ArpPattern;
   chord: ChordType;
-  scale: ScaleType;
-  root: number;
   octaves: number;
   gate: number;
 };
@@ -138,11 +111,10 @@ export function noteFxSpec(settings: NoteFxSettings, bpm: number, id?: string): 
   return {
     id, hold: settings.hold || undefined,
     strumMs: settings.strumMs, velocityCurve: settings.velocityCurve,
-    // Chord/Scale were removed: any legacy mode plays as an arp.
-    mode: settings.mode === "strum" ? "strum" : "arp",
+    mode: settings.mode,
     intervalMs: settings.beats * 60_000 / Math.max(20, bpm),
-    pattern: settings.pattern, chord: settings.chord, scale: settings.scale,
-    root: Math.round(settings.root), octaves: Math.round(settings.octaves),
+    pattern: settings.pattern, chord: settings.chord,
+    octaves: Math.round(settings.octaves),
     gate: settings.gate / 100,
   };
 }

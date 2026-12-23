@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { feedbackRoutes, routeKey, usesMultiRouting, validateRouting, defaultFilter, defaultDelay } from "../../src/audio/routing";
+import { feedbackRoutes, routeKey, validateRouting, defaultFilter, defaultDelay } from "../../src/audio/routing";
 
 const graph = {
   filters: [{ id: "f1", name: "Filter 1", position: { x: 0, y: 0 }, settings: defaultFilter }],
@@ -16,7 +16,6 @@ const graph = {
 
 test("fan-out, fan-in, self and cross feedback validate", () => {
   expect(validateRouting(graph, new Set(["s1"]))).toMatchObject(graph);
-  expect(usesMultiRouting(graph)).toBe(true);
 });
 
 test("feedback routes are exactly the cycle-closing routes", () => {
@@ -36,9 +35,7 @@ test("duplicate routes and invalid master sends are rejected", () => {
     .toThrow(/invalid audio connection/);
 });
 
-test("legacy mode rejects fan-out and cycles", () => {
-  expect(() => validateRouting(graph, new Set(["s1"]), new Set(["s1"]), true, true, true, true, true, true, false)).toThrow();
-  const legacy = { filters: graph.filters, routes: [{ soundId: "s1", filterId: "f1" }] };
-  expect(validateRouting(legacy, new Set(["s1"]), new Set(["s1"]), true, true, true, true, true, true, false)).toMatchObject(legacy);
-  expect(usesMultiRouting(legacy)).toBe(false);
+test("simple single-route graph validates", () => {
+  const simple = { filters: graph.filters, routes: [{ soundId: "s1", filterId: "f1" }] };
+  expect(validateRouting(simple, new Set(["s1"]))).toMatchObject(simple);
 });

@@ -64,15 +64,10 @@ test("multi-playhead round-trips at format 65 and is rejected below it", async (
   const archive = await createProjectFile([sound], [source], 120);
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-  expect(manifest.version).toBe(65);
+  expect(manifest.version).toBe(106);
   const imported = await readProjectFile(new File([archive], "heads.soundthing"));
   expect(imported.soundThings[0].playheads).toEqual(sound.playheads);
 
-  manifest.version = 64;
-  files["manifest.json"] = strToU8(JSON.stringify(manifest));
-  const downgraded = new Blob([zipSync(files)], { type: "application/zip" });
-  await expect(readProjectFile(new File([downgraded], "old.soundthing")))
-    .rejects.toThrow(/format 65/);
 });
 
 test("note head specs map fractions to source seconds for note triggering", () => {

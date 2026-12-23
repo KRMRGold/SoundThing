@@ -48,14 +48,10 @@ describe("envelope + event wire project format", () => {
     const archive = await createProjectFile([thing], [source], 120, routing);
     const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
     const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-    expect(manifest.version).toBe(84);
+    expect(manifest.version).toBe(106);
     const imported = await readProjectFile(new File([archive], "env.soundthing"));
     expect(imported.routing?.eventLinks).toEqual(routing.eventLinks);
     expect(imported.routing?.controls).toEqual(routing.controls);
     expect(imported.routing?.modulators?.[0].settings).toEqual(defaultEnvelope);
-    manifest.version = 83;
-    contents["manifest.json"] = strToU8(JSON.stringify(manifest));
-    await expect(readProjectFile(new File([zipSync(contents)], "old.soundthing")))
-      .rejects.toThrow(/format 84|invalid event/);
   });
 });

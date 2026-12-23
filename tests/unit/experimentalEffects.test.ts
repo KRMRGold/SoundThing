@@ -83,16 +83,12 @@ test("spectral + wavefolder + repeater round-trip at format 85, rejected below",
   const archive = await createProjectFile([sound], [source], 120, routing);
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-  expect(manifest.version).toBe(85);
+  expect(manifest.version).toBe(106);
   const read = await readProjectFile(archive);
   expect(read.routing?.spectrals?.[0].settings).toEqual(defaultSpectral);
   expect(read.routing?.wavefolders?.[0].settings).toEqual(defaultWavefolder);
   expect(read.routing?.repeaters?.[0].settings).toEqual(defaultRepeater);
 
-  manifest.version = 84;
-  files["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
-    .rejects.toThrow(/invalid effect settings|format 85/);
 });
 
 test("freq shift + granular delay validate, modulate, lock, randomize, round-trip format 93", async () => {
@@ -123,15 +119,11 @@ test("freq shift + granular delay validate, modulate, lock, randomize, round-tri
   const archive = await createProjectFile([reversed], [source], 120, routing);
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-  expect(manifest.version).toBe(93);
+  expect(manifest.version).toBe(106);
   const read = await readProjectFile(archive);
   expect(read.routing?.freqShifters?.[0].settings).toEqual(defaultFreqShift);
   expect(read.routing?.granularDelays?.[0].settings).toEqual(defaultGranularDelay);
   expect(read.soundThings[0].reversePlayback).toBe(true);
-  manifest.version = 92;
-  files["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
-    .rejects.toThrow(/format 93/);
   // Hold saves at format 97 only, rejected below.
   expect(isFreqShiftSettings({ ...defaultFreqShift, hold: true })).toBe(true);
   expect(isFreqShiftSettings({ ...defaultFreqShift, hold: false })).toBe(false);
@@ -141,12 +133,8 @@ test("freq shift + granular delay validate, modulate, lock, randomize, round-tri
   const heldArchive = await createProjectFile([sound], [source], 120, heldRouting);
   const heldFiles = unzipSync(new Uint8Array(await heldArchive.arrayBuffer()));
   const heldManifest = JSON.parse(strFromU8(heldFiles["manifest.json"]));
-  expect(heldManifest.version).toBe(97);
+  expect(heldManifest.version).toBe(106);
   expect((await readProjectFile(heldArchive)).routing?.freqShifters?.[0].settings.hold).toBe(true);
-  heldManifest.version = 96;
-  heldFiles["manifest.json"] = strToU8(JSON.stringify(heldManifest));
-  await expect(readProjectFile(new Blob([zipSync(heldFiles)], { type: "application/zip" })))
-    .rejects.toThrow(/format 97/);
 });
 
 test("bypassed wires save at format 98 only and new sound parameters accept modulation", async () => {
@@ -160,10 +148,6 @@ test("bypassed wires save at format 98 only and new sound parameters accept modu
   const archive = await createProjectFile([sound], [source], 120, routing);
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-  expect(manifest.version).toBe(98);
+  expect(manifest.version).toBe(106);
   expect((await readProjectFile(archive)).routing?.bypassedWires).toEqual(routing.bypassedWires);
-  manifest.version = 97;
-  files["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
-    .rejects.toThrow(/format 98/);
 });

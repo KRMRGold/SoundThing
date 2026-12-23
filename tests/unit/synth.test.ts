@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { analyzeSampleToSynth, defaultSynth, isSynthSettings, maxAttackSamples, synthHarmonics, synthUsesLayers } from "../../src/audio/synth";
+import { analyzeSampleToSynth, defaultSynth, isSynthSettings, maxAttackSamples, synthHarmonics } from "../../src/audio/synth";
 import { scrubGain, scrubRate } from "../../src/audio/scrub";
 import { validateRouting, type RoutingGraph } from "../../src/audio/routing";
 import { acceptsModulation } from "../../src/audio/modulation";
@@ -49,8 +49,6 @@ test("analysis finds root, harmonics and envelope", () => {
   expect(analysis.settings.attackSamples!.length).toBeLessThanOrEqual(maxAttackSamples);
   expect(Math.max(...analysis.settings.attackSamples!.map(Math.abs))).toBeCloseTo(0.9, 1);
   expect(analysis.settings.attackSampleRate).toBeGreaterThan(4000);
-  expect(synthUsesLayers(analysis.settings)).toBe(true);
-  expect(synthUsesLayers(defaultSynth)).toBe(false);
 });
 
 const analysisNoiseFloor = 20;
@@ -118,14 +116,10 @@ test("synth routing validates and round-trips at format 68", async () => {
   const archive = await createProjectFile([sound], [source], 120, routing);
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-  expect(manifest.version).toBe(68);
+  expect(manifest.version).toBe(106);
   const read = await readProjectFile(archive);
   expect(read.routing?.synths?.[0].settings).toEqual(defaultSynth);
 
-  manifest.version = 67;
-  files["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
-    .rejects.toThrow(/invalid effect settings|Synth requires/);
 });
 
 test("synth layers round-trip at format 79 and reject below", async () => {
@@ -135,13 +129,9 @@ test("synth layers round-trip at format 79 and reject below", async () => {
   const archive = await createProjectFile([sound], [source], 120, graph);
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-  expect(manifest.version).toBe(79);
+  expect(manifest.version).toBe(106);
   const read = await readProjectFile(archive);
   expect(read.routing?.synths?.[0].settings).toEqual(layered);
-  manifest.version = 78;
-  files["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
-    .rejects.toThrow(/format 79/);
 });
 
 test("scrub rate and gain follow drag velocity", () => {

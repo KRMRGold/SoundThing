@@ -15,34 +15,18 @@ export type ThemeColor = typeof themeColors[number][0];
 export type CanvasBackground = "dots" | "grid" | "poles" | "none";
 export const canvasBackgrounds: CanvasBackground[] = ["dots","grid","poles","none"];
 export type Theme = Record<ThemeColor,string> & { gradient:boolean; knobGradient:boolean; background:CanvasBackground; tiledCanvas:boolean };
-// Themes saved before the background became part of the theme inherit the
-// workspace's legacy background choice instead of snapping back to dots.
-// A legacy "tiles" choice migrates to Canvas tiled + None overlay (just
-// the tiles, as it looked before).
-function legacyCanvasChoice(): { background:CanvasBackground; tiledCanvas:boolean } {
-  try { const saved = localStorage.getItem("soundthing-canvas-background");
-    if (saved === "tiles") return { background:"none", tiledCanvas:true };
-    return { background: canvasBackgrounds.includes(saved as CanvasBackground) ? saved as CanvasBackground : "dots", tiledCanvas:false };
-  } catch { return { background:"dots", tiledCanvas:false }; }
-}
-export function legacyCanvasBackground(): CanvasBackground { return legacyCanvasChoice().background; }
 export type SavedTheme = { id:string; name:string; colors:Theme };
 export type ThemeState = { activeId:string; colors:Theme; saved:SavedTheme[] };
 export const themeStorageKey = "soundthing-themes-v1";
 export const themeEvent = "soundthing-theme-change";
 export function normalizeTheme(value:unknown):Theme {
   const colors = Object.fromEntries(themeColors.map(([key])=>[key,defaultAppearance[key]])) as Record<ThemeColor,string>;
-  const legacy = legacyCanvasChoice();
-  const result:Theme = {...colors,gradient:defaultAppearance.gradient,knobGradient:defaultAppearance.knobGradient,background:legacy.background,tiledCanvas:legacy.tiledCanvas};
+  const result:Theme = {...colors,gradient:defaultAppearance.gradient,knobGradient:defaultAppearance.knobGradient,background:defaultAppearance.background as CanvasBackground,tiledCanvas:defaultAppearance.tiledCanvas};
   if(value && typeof value==="object") {
     const source=value as Record<string,unknown>;
     for(const [key] of themeColors) if(typeof source[key]==="string" && /^#[0-9a-f]{6}$/i.test(source[key] as string)) result[key]=source[key] as string;
     for(const key of ["gradient","knobGradient"] as const) if(typeof source[key]==="boolean") result[key]=source[key] as boolean;
-    // An explicit overlay means the theme predates tiledCanvas (or carries
-    // it below): start untiled instead of inheriting the legacy choice.
-    // The old "tiles" overlay migrates to Canvas tiled + None.
-    if(source.background==="tiles") { result.background="none"; result.tiledCanvas=true; }
-    else if(canvasBackgrounds.includes(source.background as CanvasBackground)) { result.background=source.background as CanvasBackground; result.tiledCanvas=false; }
+    if(canvasBackgrounds.includes(source.background as CanvasBackground)) { result.background=source.background as CanvasBackground; result.tiledCanvas=false; }
     if(typeof source.tiledCanvas==="boolean") result.tiledCanvas=source.tiledCanvas;
   }
   return result;
@@ -146,7 +130,7 @@ export function parsePortableTheme(value:unknown):PortableTheme {
     } else if(key==="gradient" || key==="knobGradient" || key==="tiledCanvas") {
       if(typeof entry!=="boolean") throw new Error(`This theme has an invalid ${key} setting.`);
     } else if(key==="background") {
-      if(entry!=="tiles" && !canvasBackgrounds.includes(entry as CanvasBackground))
+      if(!canvasBackgrounds.includes(entry as CanvasBackground))
         throw new Error("This theme has an invalid canvas background.");
     } else throw new Error(`This theme file has an unsupported field (${key}).`);
   }

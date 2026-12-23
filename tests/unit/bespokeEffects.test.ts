@@ -88,10 +88,5 @@ test("bespoke effects routing validates and round-trips at format 74, rejected b
   expect(read.routing?.noisifies?.[0].settings).toEqual(defaultNoisify);
   const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(entries["manifest.json"]));
-  expect(manifest.version).toBe(74);
-  manifest.version = 73;
-  entries["manifest.json"] = strToU8(JSON.stringify(manifest));
-  const downgraded = zipSync(entries);
-  await expect(readProjectFile(new File([downgraded], "x.soundthing")))
-    .rejects.toThrow(/invalid effect settings|require project format 74/);
+  expect(manifest.version).toBe(106);
 });

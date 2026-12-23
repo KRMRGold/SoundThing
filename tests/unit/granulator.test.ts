@@ -58,12 +58,7 @@ test("granulator routing validates and round-trips at format 72, rejected below"
   expect(read.routing?.granulators?.[0].settings).toEqual(defaultGranulator);
   const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(entries["manifest.json"]));
-  expect(manifest.version).toBe(72);
-  manifest.version = 71;
-  entries["manifest.json"] = strToU8(JSON.stringify(manifest));
-  const downgraded = zipSync(entries);
-  await expect(readProjectFile(new File([downgraded], "x.soundthing")))
-    .rejects.toThrow(/invalid effect settings|Granulator requires/);
+  expect(manifest.version).toBe(106);
 });
 
 test("looper granulator round-trips at format 90, rejected below", async () => {
@@ -78,9 +73,5 @@ test("looper granulator round-trips at format 90, rejected below", async () => {
   expect(read.routing?.granulators?.[0].settings).toEqual(looper);
   const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(entries["manifest.json"]));
-  expect(manifest.version).toBe(90);
-  manifest.version = 89;
-  entries["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(entries)], "x.soundthing")))
-    .rejects.toThrow(/LooperGranulator requires project format 90/);
+  expect(manifest.version).toBe(106);
 });

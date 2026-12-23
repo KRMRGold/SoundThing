@@ -49,12 +49,8 @@ describe("playhead modulation project format", () => {
     const archive = await createProjectFile([thing], [source], 120, routing);
     const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
     const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-    expect(manifest.version).toBe(83);
+    expect(manifest.version).toBe(106);
     const imported = await readProjectFile(new File([archive], "phase.soundthing"));
     expect(imported.routing?.modulations).toEqual(routing.modulations);
-    manifest.version = 82;
-    contents["manifest.json"] = strToU8(JSON.stringify(manifest));
-    await expect(readProjectFile(new File([zipSync(contents)], "old.soundthing")))
-      .rejects.toThrow("incompatible modulation");
   });
 });

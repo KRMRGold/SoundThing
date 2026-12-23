@@ -83,14 +83,10 @@ test("cross-synthesis + physical round-trip at format 102, rejected below", asyn
   const archive = await createProjectFile([sound], [source], 120, routing);
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-  expect(manifest.version).toBe(102);
+  expect(manifest.version).toBe(106);
   const read = await readProjectFile(archive);
   expect(read.routing?.crossSynths?.[0].settings).toEqual(defaultCrossSynth);
   expect(read.routing?.physicals?.[0].settings.model).toBe("plate");
   expect(read.routing?.controls).toEqual([{ sourceId: "sound", targetId: "cross1" }]);
 
-  manifest.version = 101;
-  files["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
-    .rejects.toThrow(/invalid effect settings|format 102/);
 });

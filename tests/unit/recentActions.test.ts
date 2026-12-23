@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { actionsToSequencer, clearRecentActions, deleteRecentAction, recentActions,
   recentActionsWindow, recordRecentAction, shiftRecentAction, type RecentAction } from "../../src/audio/recentActions";
 import { convertDelayMode, degradeToCrush, degradeToNoise, delayToMultitap, driveToClip, driveToFold,
-  migrateConsolidatedNames, multitapToDelay, slicerToShuffle, slicerToStutter } from "../../src/audio/effectConsolidation";
+  multitapToDelay, slicerToShuffle, slicerToStutter } from "../../src/audio/effectConsolidation";
 import { defaultDelay } from "../../src/audio/routing";
 import { defaultBitcrush, defaultMultitap, defaultNoisify } from "../../src/audio/bespokeEffects";
 import { defaultDistortion } from "../../src/audio/dynamics";
@@ -70,7 +70,7 @@ test("one store: notes, knobs, mutes, scenes; knob drags coalesce; clear clears 
   expect(recentActions()).toEqual([]);
 });
 
-test("consolidated cards convert modes preserving shared fields; names migrate", () => {
+test("consolidated cards convert modes preserving shared fields", () => {
   const stutter = slicerToStutter({ ...defaultShuffler, chance: 42, reverse: 9, mix: 70, bypass: true });
   expect(stutter).toMatchObject({ type: "repeater", chance: 42, reverse: 9, mix: 70, bypass: true });
   expect(slicerToShuffle({ ...defaultRepeater, chance: 33 })).toMatchObject({ type: "shuffler", chance: 33 });
@@ -91,28 +91,6 @@ test("consolidated cards convert modes preserving shared fields; names migrate",
     .toMatchObject({ type: "noisify", color: 4000, mix: 70 });
   expect(degradeToCrush({ ...defaultNoisify, color: 4000, mix: 70 }))
     .toMatchObject({ type: "bitcrush", rate: 4000, mix: 70 });
-  const routing = migrateConsolidatedNames({
-    filters: [], routes: [],
-    shufflers: [{ id: "a", name: "Shuffler 1", position: { x: 0, y: 0 }, settings: defaultShuffler }],
-    repeaters: [{ id: "b", name: "Repeater 1", position: { x: 0, y: 0 }, settings: defaultRepeater }],
-    multitaps: [{ id: "c", name: "Multitap 1", position: { x: 0, y: 0 }, settings: defaultMultitap }],
-    spectrals: [{ id: "f", name: "Spectral delay 1", position: { x: 0, y: 0 }, settings: defaultSpectral }],
-    granularDelays: [{ id: "g", name: "Granular delay 1", position: { x: 0, y: 0 }, settings: defaultGranularDelay }],
-    bitcrushes: [{ id: "h", name: "Bitcrush 1", position: { x: 0, y: 0 }, settings: defaultBitcrush }],
-    noisifies: [{ id: "i", name: "Noisify 1", position: { x: 0, y: 0 }, settings: defaultNoisify }],
-    noteFxs: [{ id: "d", name: "Arpeggiator 1", position: { x: 0, y: 0 },
-      settings: { type: "noteFx", mode: "arp", beats: 0.25, pattern: "up", chord: "minor", scale: "minor", root: 9, octaves: 2, gate: 80, bypass: false } }],
-    dynamics: [{ id: "e", name: "my crunch", position: { x: 0, y: 0 }, settings: defaultDistortion }],
-  });
-  expect(routing?.shufflers?.[0].name).toBe("Slicer 1");
-  expect(routing?.repeaters?.[0].name).toBe("Slicer 2"); // renumbered, no collision
-  expect(routing?.multitaps?.[0].name).toBe("Delay 1");
-  expect(routing?.spectrals?.[0].name).toBe("Delay 2");
-  expect(routing?.granularDelays?.[0].name).toBe("Delay 3");
-  expect(routing?.bitcrushes?.[0].name).toBe("Degrade 1");
-  expect(routing?.noisifies?.[0].name).toBe("Degrade 2");
-  expect(routing?.noteFxs?.[0].name).toBe("Note Player 1");
-  expect(routing?.dynamics?.[0].name).toBe("my crunch");
 });
 
 test("note/pad rows normalize, validate, and persist at format 78", async () => {
@@ -139,12 +117,8 @@ test("note/pad rows normalize, validate, and persist at format 78", async () => 
   const file = await createProjectFile([base, sequencer], [source], 120);
   const files = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-  expect(manifest.version).toBe(78);
+  expect(manifest.version).toBe(106);
   const imported = await readProjectFile(new File([file], "project.soundthing"));
   expect(imported.soundThings.find((thing) => thing.id === "seq-1")?.sequencer?.rows[0])
     .toMatchObject({ cardId: "card", note: 64 });
-  manifest.version = 77;
-  files["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
-    .rejects.toThrow(/format 78/);
 });

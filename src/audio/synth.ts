@@ -12,10 +12,6 @@ export const minSynthNote = 24;
 export const maxSynthNote = 96;
 export const maxAttackSamples = 2048;
 
-/** True when the synth carries noise/transient layers (format 79). */
-export function synthUsesLayers(settings: SynthSettings) {
-  return settings.noise !== undefined || settings.transient !== undefined || settings.attackSamples !== undefined;
-}
 
 export type SynthSettings = {
   type: "synth";

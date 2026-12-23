@@ -89,9 +89,5 @@ test("morph projects save at format 86 and reject below it", async () => {
   const { unzipSync, zipSync, strFromU8, strToU8 } = await import("fflate");
   const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
-  expect(manifest.version).toBe(86);
-  manifest.version = 85;
-  archive["manifest.json"] = strToU8(JSON.stringify(manifest));
-  const downgraded = new File([zipSync(archive)], "old.soundthing");
-  await expect(readProjectFile(downgraded)).rejects.toThrow(/format 86/);
+  expect(manifest.version).toBe(106);
 });

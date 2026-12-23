@@ -59,10 +59,5 @@ test("shuffler routing validates and round-trips at format 71, rejected below", 
   expect(read.routing?.shufflers?.[0].settings).toEqual(defaultShuffler);
   const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(entries["manifest.json"]));
-  expect(manifest.version).toBe(71);
-  manifest.version = 70;
-  entries["manifest.json"] = strToU8(JSON.stringify(manifest));
-  const downgraded = zipSync(entries);
-  await expect(readProjectFile(new File([downgraded], "x.soundthing")))
-    .rejects.toThrow(/invalid effect settings|BufferShuffler requires/);
+  expect(manifest.version).toBe(106);
 });

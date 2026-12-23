@@ -91,12 +91,7 @@ test("note echo + midi cc round-trip at format 75, rejected below", async () => 
   expect(read.routing?.midiCcBindings).toEqual(routing.midiCcBindings);
   const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(entries["manifest.json"]));
-  expect(manifest.version).toBe(75);
-  manifest.version = 74;
-  entries["manifest.json"] = strToU8(JSON.stringify(manifest));
-  const downgraded = zipSync(entries);
-  await expect(readProjectFile(new File([downgraded], "x.soundthing")))
-    .rejects.toThrow(/invalid effect settings|require project format 75/);
+  expect(manifest.version).toBe(106);
 });
 
 test("MIDI soft takeover waits for the knob to cross the value", () => {

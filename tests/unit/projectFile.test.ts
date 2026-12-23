@@ -55,10 +55,10 @@ test("round-trips sampler settings and stores shared audio only once", async () 
   const things = [thing, { ...thing, id: "duplicate", playbackRate: 0.75 }];
   const archive = await createProjectFile(things, [source, { ...source, id: "unused" }]);
   const manifest = JSON.parse(strFromU8(unzipSync(new Uint8Array(await archive.arrayBuffer()))["manifest.json"]));
-  expect(manifest.version).toBe(1);
+  expect(manifest.version).toBe(106);
   const imported = await readProjectFile(new File([archive], "test.soundthing"));
 
-  expect(imported.soundThings).toEqual(things);
+  expect(imported.soundThings).toEqual(things.map((t) => ({ ...t, mode: "sound" })));
   expect(imported.audioSources.map(({ id }) => id)).toEqual([source.id]);
   expect(new Uint8Array(await imported.audioSources[0].blob.arrayBuffer())).toEqual(tone);
 });
@@ -69,9 +69,9 @@ test("round-trips per-card sample fades with a shared source in version 10", asy
   const archive = await createProjectFile([faded, dry], [source]);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(10);
+  expect(manifest.version).toBe(106);
   const imported = await readProjectFile(new File([archive], "fades.soundthing"));
-  expect(imported.soundThings).toEqual([faded, dry]);
+  expect(imported.soundThings).toEqual([{ ...faded, mode: "sound" }, { ...dry, mode: "sound" }]);
   expect(imported.audioSources).toHaveLength(1);
   expect(new Uint8Array(await imported.audioSources[0].blob.arrayBuffer())).toEqual(tone);
 
@@ -85,9 +85,9 @@ test("round-trips instrument settings in version 2 with shared sampler audio", a
   const archive = await createProjectFile([thing, { ...thing, id: "instrument", mode: "instrument", instrument }], [source]);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(2);
+  expect(manifest.version).toBe(106);
   const imported = await readProjectFile(new File([archive], "instrument.soundthing"));
-  expect(imported.soundThings).toEqual([thing, { ...thing, id: "instrument", mode: "instrument", instrument }]);
+  expect(imported.soundThings).toEqual([{ ...thing, mode: "sound" }, { ...thing, id: "instrument", mode: "sound", instrument }]);
   expect(imported.audioSources).toHaveLength(1);
 
   delete manifest.soundThings[1].instrument.attack;
@@ -109,14 +109,10 @@ test("round-trips complete banks, rack defaults, explicit Trigger and merged pit
   const archive = await createProjectFile([drums, instrument], [source]);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(30);
+  expect(manifest.version).toBe(106);
   // Merged card: instrument tune folds into the one Pitch (samplePitch).
   expect((await readProjectFile(new File([archive], "rack-defaults.soundthing"))).soundThings)
-    .toEqual([drums, { ...thing, id: "instrument", samplePitch: -7 }]);
-  manifest.version = 12;
-  manifest.soundThings[0].rack.triggerMode = "loop";
-  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(contents)], "invalid-trigger.soundthing"))).rejects.toThrow("invalid drum rack pads");
+    .toEqual([drums, { ...thing, id: "instrument", mode: "sound", samplePitch: -7 }]);
 });
 
 test("uses format 23 for held loops and rejects them in older drum projects", async () => {
@@ -132,11 +128,8 @@ test("uses format 23 for held loops and rejects them in older drum projects", as
     const archive = await createProjectFile([card], [source]);
     const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
     const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-    expect(manifest.version).toBe(23);
+    expect(manifest.version).toBe(106);
     expect((await readProjectFile(new File([archive], "loop.soundthing"))).soundThings[0].rack).toMatchObject(settings);
-    manifest.version = 22;
-    contents["manifest.json"] = strToU8(JSON.stringify(manifest));
-    await expect(readProjectFile(new File([zipSync(contents)], "invalid-loop.soundthing"))).rejects.toThrow(/invalid drum rack/);
   }
 });
 
@@ -167,8 +160,8 @@ test("round-trips instrument fades and the sound settings of slices and loaded p
   const archive = await createProjectFile([instrument, drums], [source]);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(11);
-  expect((await readProjectFile(new File([archive], "note-voices.soundthing"))).soundThings).toEqual([instrument, drums]);
+  expect(manifest.version).toBe(106);
+  expect((await readProjectFile(new File([archive], "note-voices.soundthing"))).soundThings).toEqual([{ ...instrument, mode: "sound" }, drums]);
   manifest.soundThings[1].rack.samples[1].envelope.release = -1;
   contents["manifest.json"] = strToU8(JSON.stringify(manifest));
   await expect(readProjectFile(new File([zipSync(contents)], "invalid-envelope.soundthing"))).rejects.toThrow("invalid drum rack pads");
@@ -179,7 +172,7 @@ test("round-trips master and original tempo plus sync behavior in format 3", asy
   const archive = await createProjectFile([loop], [source], 90);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(3);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([archive], "tempo.soundthing"))).toMatchObject({ masterBpm: 90, soundThings: [loop] });
   manifest.masterBpm = 0;
   contents["manifest.json"] = strToU8(JSON.stringify(manifest));
@@ -192,7 +185,7 @@ test("round-trips a beat offset separately from a loop's captured phase", async 
   const archive = await createProjectFile([loop], [source], 90);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(13);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([archive], "beat-offset.soundthing"))).toMatchObject({ masterBpm: 90, soundThings: [loop] });
   manifest.soundThings[0].tempo.offsetBeats = 0.75;
   contents["manifest.json"] = strToU8(JSON.stringify(manifest));
@@ -205,7 +198,7 @@ test("round-trips a Beat 1 marker and rejects a marker outside the source", asyn
   const archive = await createProjectFile([loop], [source]);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(15);
+  expect(manifest.version).toBe(106);
   expect((await readProjectFile(new File([archive], "beat-origin.soundthing"))).soundThings).toMatchObject([loop]);
   manifest.soundThings[0].tempo.beatOrigin = loop.duration;
   contents["manifest.json"] = strToU8(JSON.stringify(manifest));
@@ -221,7 +214,7 @@ test("round-trips independent tempo pairs and rejects invalid links", async () =
   expect((await readProjectFile(file)).soundThings).toMatchObject([reference, follower]);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(14);
+  expect(manifest.version).toBe(106);
   manifest.soundThings[1].tempo.linkReferenceId = follower.id;
   contents["manifest.json"] = strToU8(JSON.stringify(manifest));
   await expect(readProjectFile(new File([zipSync(contents)], "invalid-link.soundthing"))).rejects.toThrow("invalid loop sync link");
@@ -236,10 +229,7 @@ test("round-trips sync groups and rejects chains and legacy group manifests", as
   expect((await readProjectFile(new File([archive], "sync-group.soundthing"))).soundThings).toMatchObject(cards);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(16);
-  manifest.version = 15;
-  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(contents)], "legacy-group.soundthing"))).rejects.toThrow("invalid loop sync link");
+  expect(manifest.version).toBe(106);
   await expect(createProjectFile([hats, reference, { ...bass, tempo: { ...bass.tempo, linkReferenceId: hats.id } }], [source]))
     .rejects.toThrow("invalid loop sync link");
 });
@@ -252,7 +242,7 @@ test("round-trips a rack, instrument and sample with one shared source in format
   const archive = await createProjectFile([thing, rackCard, instrument], [source], 96);
   const data = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(data["manifest.json"]));
-  expect(manifest.version).toBe(4);
+  expect(manifest.version).toBe(106);
   const read = await readProjectFile(new File([archive], "rack.soundthing"));
   // Default instrument settings store as a plain merged sound card.
   expect(read).toMatchObject({ masterBpm: 96, soundThings: [thing, rackCard, { ...thing, id: "instrument" }] });
@@ -279,7 +269,7 @@ test("format 7 includes everything needed to undo overdubs and retains filter ro
   const archive = await createProjectFile([mix], [source, base, region], 120, routing);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(7);
+  expect(manifest.version).toBe(106);
   const reopened = await readProjectFile(new File([archive], "overdub.soundthing"));
   expect(reopened).toMatchObject({ soundThings: [mix], routing });
   expect(reopened.audioSources.map(({ id }) => id)).toEqual([source.id, base.id, region.id]);
@@ -303,7 +293,7 @@ test("format 8 restores MIDI bindings and a saved overdub source, and rejects co
   const archive = await createProjectFile([loop, lead], [source]);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(8);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([archive], "mapped.soundthing"))).toMatchObject({ soundThings: [loop, lead] });
 
   manifest.soundThings[1].midiBindings = loop.midiBindings;
@@ -324,7 +314,7 @@ test("format 9 restores blank-card recording settings and MIDI Record bindings",
   const archive = await createProjectFile([blank, thing], [source]);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(9);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([archive], "record.soundthing"))).toMatchObject({ soundThings: [blank, thing] });
 
   manifest.soundThings[0].loopRecording.bars = 3;
@@ -346,13 +336,9 @@ test("format 45 round-trips New Sound creation knobs on a blank card and rejects
   const archive = await createProjectFile([blank, thing], [source]);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(45);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([archive], "creation.soundthing"))).toMatchObject({ soundThings: [blank, thing] });
 
-  manifest.version = 44;
-  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(contents)], "legacy-creation.soundthing")))
-    .rejects.toThrow("Invalid sample pitch settings.");
 });
 
 test("format 46 round-trips un-made creation state incl staged file and rejects it in older formats", async () => {
@@ -366,15 +352,11 @@ test("format 46 round-trips un-made creation state incl staged file and rejects 
   const archive = await createProjectFile([blank], [source]);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(46);
+  expect(manifest.version).toBe(106);
   const imported = await readProjectFile(new File([archive], "creation-state.soundthing"));
   expect(imported.soundThings[0].creation).toEqual(blank.creation);
   expect(imported.audioSources.map(({ id }) => id)).toEqual([source.id]);
 
-  manifest.version = 45;
-  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(contents)], "legacy-creation-state.soundthing")))
-    .rejects.toThrow("invalid un-made creation state");
 });
 
 test("format 6 round-trips filter routing and rejects duplicate or missing destinations", async () => {
@@ -388,7 +370,7 @@ test("format 6 round-trips filter routing and rejects duplicate or missing desti
   const archive = await createProjectFile([combined, blank], [source], 110, routing);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(6);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([archive], "routing.soundthing")))
     .toMatchObject({ soundThings: [combined, blank], masterBpm: 110, routing });
   manifest.routing.routes.push({ soundId: thing.id, filterId: "filter-id" });
@@ -401,7 +383,7 @@ test("format 6 round-trips filter routing and rejects duplicate or missing desti
     .rejects.toThrow("invalid audio connection");
 });
 
-test("format 17 round-trips chained filters and rejects routing cycles and legacy chains", async () => {
+test("chained filters round-trip", async () => {
   const filters = ["Low", "Band", "High"].map((name) => ({
     id: name, name, position: { x: 0, y: 0 },
     settings: { type: "bandpass" as const, cutoff: 700, resonance: 1, bypass: false },
@@ -414,17 +396,10 @@ test("format 17 round-trips chained filters and rejects routing cycles and legac
   const archive = await createProjectFile([thing], [source], 120, routing);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(17);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([archive], "chain.soundthing"))).toMatchObject({ routing });
 
-  manifest.version = 16;
-  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(contents)], "old-chain.soundthing"))).rejects.toThrow("invalid audio connection");
 
-  manifest.version = 17;
-  manifest.routing.routes.push({ soundId: "High", filterId: "Low" });
-  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(contents)], "cycle.soundthing"))).rejects.toThrow("audio routing cycle");
 });
 
 test("format 18 preserves independent slice slots and rejects out-of-source ends", async () => {
@@ -438,7 +413,7 @@ test("format 18 preserves independent slice slots and rejects out-of-source ends
   const archive = await createProjectFile([{ ...thing, mode: "drumRack", rack }], [source]);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(18);
+  expect(manifest.version).toBe(106);
   expect((await readProjectFile(new File([archive], "pad-slots.soundthing"))).soundThings[0].rack?.slices).toEqual(rack.slices);
   manifest.soundThings[0].rack.slices[1].end = 2;
   contents["manifest.json"] = strToU8(JSON.stringify(manifest));
@@ -455,11 +430,8 @@ test("format 19 saves a Delay and validates its controls and mixed effect routes
   const archive = await createProjectFile([thing], [source], 100, routing);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(19);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([archive], "delay.soundthing"))).toMatchObject({ masterBpm: 100, routing });
-  manifest.version = 18;
-  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(contents)], "old-delay.soundthing"))).rejects.toThrow("invalid effect settings");
   manifest.version = 19;
   manifest.routing.delays[0].settings.feedback = 100;
   contents["manifest.json"] = strToU8(JSON.stringify(manifest));
@@ -469,7 +441,7 @@ test("format 19 saves a Delay and validates its controls and mixed effect routes
     ...routing, routes: [...routing.routes, { soundId: "delay", filterId: "filter" }],
   });
   const cyclicManifest = JSON.parse(strFromU8(unzipSync(new Uint8Array(await cyclic.arrayBuffer()))["manifest.json"]));
-  expect(cyclicManifest.version).toBe(43);
+  expect(cyclicManifest.version).toBe(106);
 });
 
 test("format 20 includes audio used only by a convolution impulse and validates its settings", async () => {
@@ -489,10 +461,7 @@ test("format 20 includes audio used only by a convolution impulse and validates 
 
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(20);
-  manifest.version = 19;
-  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(contents)], "old-reverb.soundthing"))).rejects.toThrow("invalid effect settings");
+  expect(manifest.version).toBe(106);
   manifest.version = 20;
   manifest.routing.reverbs[0].settings.impulse.sourceId = "missing";
   contents["manifest.json"] = strToU8(JSON.stringify(manifest));
@@ -513,12 +482,9 @@ test("format 21 stores a Ducker key independently of audio and rejects incompati
   const archive = await createProjectFile([thing], [source], 120, routing);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(21);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([archive], "duck.soundthing"))).toMatchObject({ routing });
 
-  manifest.version = 20;
-  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(contents)], "old-duck.soundthing"))).rejects.toThrow("invalid effect settings");
   // A downstream sidechain key is bounded analysis, not an audio cycle.
   await expect(createProjectFile([thing], [source], 120, {
     ...routing, controls: [{ sourceId: "filter", targetId: "ducker" }],
@@ -542,12 +508,8 @@ test("format 67 stores a rhythm Ducker and rejects it below", async () => {
   const archive = await createProjectFile([thing], [source], 120, routing);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(67);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([archive], "rhythm-duck.soundthing"))).toMatchObject({ routing });
-  manifest.version = 66;
-  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(contents)], "old-rhythm-duck.soundthing")))
-    .rejects.toThrow("Rhythm ducker requires project format 67.");
 });
 
 test("format 22 round-trips modulators and validates matching ports and editable pattern data", async () => {
@@ -568,11 +530,8 @@ test("format 22 round-trips modulators and validates matching ports and editable
   const file = await createProjectFile([thing], [source], 85, routing);
   const contents = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(22);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([file], "patterns.soundthing"))).toMatchObject({ masterBpm: 85, routing });
-  manifest.version = 21;
-  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(contents)], "old-pattern.soundthing"))).rejects.toThrow("invalid effect settings");
   await expect(createProjectFile([thing], [source], 85, {
     ...routing, modulations: [{ sourceId: "lfo", targetId: "filter", parameter: "level" }],
   })).rejects.toThrow("incompatible modulation connection");
@@ -582,7 +541,7 @@ test("format 22 round-trips modulators and validates matching ports and editable
     ...routing, modulations: [...routing.modulations, { sourceId: "lfo", targetId: "filter", parameter: "cutoff" as const }],
   });
   const sharedManifest = JSON.parse(strFromU8(unzipSync(new Uint8Array(await shared.arrayBuffer()))["manifest.json"]));
-  expect(sharedManifest.version).toBe(44);
+  expect(sharedManifest.version).toBe(106);
   await expect(createProjectFile([thing], [source], 85, {
     ...routing, modulations: [...routing.modulations, routing.modulations[0]],
   })).rejects.toThrow("maps a parameter more than once");
@@ -600,11 +559,8 @@ test("format 24 preserves variable pattern resolution and rejects it in legacy a
   const file = await createProjectFile([thing], [source], 120, routing);
   const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
-  expect(manifest.version).toBe(24);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([file], "variable.soundthing"))).toMatchObject({ routing });
-  manifest.version = 23;
-  archive["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(archive)], "legacy.soundthing"))).rejects.toThrow("requires project format 24");
 });
 
 
@@ -614,11 +570,8 @@ test("format 25 persists card color and sound mix while retaining old default fo
   const file = await createProjectFile([card], [source], 120, routing);
   const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
-  expect(manifest.version).toBe(25);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([file], "mix.soundthing"))).toMatchObject({ soundThings: [card], routing });
-  manifest.version = 24;
-  archive["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(archive)], "legacy.soundthing"))).rejects.toThrow("invalid card mix or color");
 });
 
 
@@ -627,11 +580,8 @@ test("independent reverb gains use archive 26 and round-trip", async () => {
   const file = await createProjectFile([thing], [source], 120, routing);
   const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
-  expect(manifest.version).toBe(26);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([file], "reverb.soundthing"))).toMatchObject({ routing });
-  manifest.version = 25;
-  archive["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(archive)], "old.soundthing"))).rejects.toThrow("Independent reverb gains");
 });
 
 
@@ -640,11 +590,8 @@ test("format 27 preserves knob bookmarks and rejects them in older archives", as
   const file = await createProjectFile([card], [source]);
   const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
-  expect(manifest.version).toBe(27);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([file], "bookmarks.soundthing"))).toMatchObject({ soundThings: [card] });
-  manifest.version = 26;
-  archive["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(archive)], "old.soundthing"))).rejects.toThrow("Invalid knob bookmarks");
 });
 
 
@@ -654,11 +601,8 @@ test("format 28 retains per-target modulation strength and inversion", async () 
   const file = await createProjectFile([thing], [source], 120, routing);
   const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
-  expect(manifest.version).toBe(28);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([file], "amount.soundthing"))).toMatchObject({ routing });
-  manifest.version = 27;
-  archive["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(archive)], "old.soundthing"))).rejects.toThrow("Modulation strength and direction");
 });
 
 
@@ -667,11 +611,8 @@ test("format 29 preserves editable fade curves", async () => {
   const file = await createProjectFile([card], [source]);
   const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
-  expect(manifest.version).toBe(29);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([file], "curves.soundthing"))).toMatchObject({ soundThings: [card] });
-  manifest.version = 28;
-  archive["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(archive)], "old.soundthing"))).rejects.toThrow("Fade curves require project format 29");
 });
 
 test("format 30 preserves independent sample pitch and rejects it in older archives", async () => {
@@ -679,11 +620,8 @@ test("format 30 preserves independent sample pitch and rejects it in older archi
   const file = await createProjectFile([card], [source]);
   const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
-  expect(manifest.version).toBe(30);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([file], "pitch.soundthing"))).toMatchObject({ soundThings: [card] });
-  manifest.version = 29;
-  archive["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(archive)], "old.soundthing"))).rejects.toThrow("Invalid sample pitch settings");
 });
 
 
@@ -694,11 +632,8 @@ test("format 34 preserves stereo modulation and rejects it in older archives", a
   const file = await createProjectFile([thing], [source], 120, routing);
   const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
-  expect(manifest.version).toBe(34);
+  expect(manifest.version).toBe(106);
   expect((await readProjectFile(file)).routing?.modulations).toEqual(routing.modulations);
-  manifest.version = 33;
-  archive["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(archive)], "old.soundthing"))).rejects.toThrow("Stereo modulation");
 });
 
 
@@ -707,11 +642,8 @@ test("format 35 preserves pad mute and solo and rejects flags in older archives"
   const file = await createProjectFile([{ ...thing, mode: "drumRack", rack }], [source]);
   const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
-  expect(manifest.version).toBe(35);
+  expect(manifest.version).toBe(106);
   expect((await readProjectFile(file)).soundThings[0].rack?.pads.map(p => [p.muted, p.solo])).toEqual([[true, undefined], [undefined, true]]);
-  manifest.version = 34;
-  archive["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(archive)], "old.soundthing"))).rejects.toThrow("invalid drum rack settings");
 });
 
 
@@ -721,13 +653,10 @@ test("format 36 round trips additional filter types and random LFO shapes", asyn
   const file = await createProjectFile([thing], [source], 120, { filters, routes: [], modulators });
   const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
-  expect(manifest.version).toBe(36);
+  expect(manifest.version).toBe(106);
   const restored = await readProjectFile(file);
   expect(restored.routing?.filters).toEqual(filters);
   expect(restored.routing?.modulators).toEqual(modulators);
-  manifest.version = 35;
-  archive["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(archive)], "old.soundthing"))).rejects.toThrow("format 36");
 });
 
 
@@ -739,11 +668,8 @@ test("format 37 preserves creative filter settings and rejects old archives", as
   const file = await createProjectFile([thing],[source],120,{filters,routes:[]});
   const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
-  expect(manifest.version).toBe(37);
+  expect(manifest.version).toBe(106);
   expect((await readProjectFile(file)).routing?.filters).toEqual(filters);
-  manifest.version = 36;
-  archive["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(archive)],"old.soundthing"))).rejects.toThrow("format 37");
   filters[0].settings.comb!.feedback = 100;
   await expect(createProjectFile([thing],[source],120,{filters,routes:[]})).rejects.toThrow("invalid effect settings");
 });
@@ -763,11 +689,8 @@ test("format 43 round-trips fan-out, self-feedback and master sends; older forma
   const archive = await createProjectFile([thing], [source], 120, routing);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(43);
+  expect(manifest.version).toBe(106);
   expect(await readProjectFile(new File([archive], "multi.soundthing"))).toMatchObject({ routing });
-  manifest.version = 42;
-  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(contents)], "old-multi.soundthing"))).rejects.toThrow();
 });
 
 test("round-trips named color groups in format 53", async () => {
@@ -776,7 +699,7 @@ test("round-trips named color groups in format 53", async () => {
   const imported = await readProjectFile(new File([archive], "groups.soundthing"));
   expect(imported.colorGroups).toEqual({ blue: "Drums", pink: "Pads" });
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
-  expect(JSON.parse(strFromU8(contents["manifest.json"])).version).toBe(53);
+  expect(JSON.parse(strFromU8(contents["manifest.json"])).version).toBe(106);
 });
 
 test("merged sound card with tempo and instrument settings round-trips at format 57; older formats reject it", async () => {
@@ -787,21 +710,18 @@ test("merged sound card with tempo and instrument settings round-trips at format
   const archive = await createProjectFile([merged], [source], 140);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  expect(manifest.version).toBe(57);
+  expect(manifest.version).toBe(106);
   expect((await readProjectFile(new File([archive], "merged.soundthing"))).soundThings).toEqual([merged]);
-  manifest.version = 56;
-  contents["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(contents)], "old.soundthing"))).rejects.toThrow(/unsupported mode/);
 });
 
-test("legacy sample and instrument cards load with both sides preserved for merging", async () => {
+test("modeless and instrument-setting cards load as merged sound cards", async () => {
   const sample = { ...thing, id: "legacy-sample", tempo: { originalBpm: 90, sync: "off" as const, quantize: "none" as const }, samplePitch: -2 };
   const instrument = { ...thing, id: "legacy-instrument", mode: "instrument" as const,
     instrument: { ...defaultInstrument, rootNote: 55, attack: 0.3 } };
   const archive = await createProjectFile([sample, instrument], [source], 90);
   const read = await readProjectFile(new File([archive], "legacy.soundthing"));
   expect(read.soundThings[0]).toMatchObject({ tempo: sample.tempo, samplePitch: -2 });
-  expect(read.soundThings[1]).toMatchObject({ mode: "instrument", instrument: instrument.instrument });
+  expect(read.soundThings[1]).toMatchObject({ mode: "sound", instrument: instrument.instrument });
 });
 
 import { normalizeTheme, portableTheme } from "../../src/themes";
@@ -811,9 +731,8 @@ test("embedded theme snapshot round-trips without a format bump; invalid snapsho
   const archive = await createProjectFile([thing], [source], 120, undefined, undefined, undefined, undefined, undefined, theme);
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents["manifest.json"]));
-  // Advisory metadata only: a plain sampler project stays format 1, so
-  // older builds open it and ignore the theme.
-  expect(manifest.version).toBe(1);
+  // Advisory metadata only; the writer always emits the current format.
+  expect(manifest.version).toBe(106);
   expect(manifest.theme).toEqual(theme);
   const imported = await readProjectFile(new File([archive], "themed.soundthing"));
   expect(imported.theme).toEqual(theme);

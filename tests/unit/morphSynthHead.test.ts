@@ -76,9 +76,5 @@ test("format 92 round-trips and rejects at 91", async () => {
   expect(restored.soundThings[0].morph).toEqual(morph);
   const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
-  expect(manifest.version).toBe(92);
-  manifest.version = 91;
-  archive["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(archive)], "old.soundthing")))
-    .rejects.toThrow(/format 92/);
+  expect(manifest.version).toBe(106);
 });

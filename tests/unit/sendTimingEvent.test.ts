@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { actionsToSequencer, clearRecentActions, finishRecentAction, recentActions,
   recordRecentAction, type RecentAction } from "../../src/audio/recentActions";
 import { isSequencerSettings, normalizeSequencerSettings, timingStepDelayMs } from "../../src/audio/sequencer";
-import { defaultDelay, eventLinkIsV2, eventTriggerLabel, normalizeEventLink,
+import { defaultDelay, eventTriggerLabel, normalizeEventLink,
   type RoutingGraph } from "../../src/audio/routing";
 import { createProjectFile, readProjectFile } from "../../src/storage/projectFile";
 import type { StoredSoundThing } from "../../src/storage/workspace";
@@ -58,9 +58,7 @@ test("send rows and timing normalize; event v2 links label and clamp", () => {
   expect(normalizeSequencerSettings({ length: 16, timing: { tightness: 0, swing: 0 }, rows: [] }).timing)
     .toBeUndefined();
   const marker = normalizeEventLink({ sourceId: "a", targetId: "b", trigger: "marker", action: "advance", marker: 0.25, every: 4 });
-  expect(eventLinkIsV2(marker)).toBe(true);
   expect(eventTriggerLabel(marker)).toBe("marker 25%, every 4 loops");
-  expect(eventLinkIsV2({ sourceId: "a", targetId: "b", trigger: "loop", action: "toggle" })).toBe(false);
   expect(normalizeEventLink({ sourceId: "a", targetId: "b", trigger: "level", action: "play", threshold: 2 }).threshold)
     .toBe(0.98);
 });
@@ -92,9 +90,5 @@ test("send row + timing + event v2 round-trip at format 91, rejected below", asy
   expect(read.routing?.eventLinks).toEqual(routing.eventLinks);
   const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(entries["manifest.json"]));
-  expect(manifest.version).toBe(91);
-  manifest.version = 90;
-  entries["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new File([zipSync(entries)], "x.soundthing")))
-    .rejects.toThrow(/require project format 91/);
+  expect(manifest.version).toBe(106);
 });

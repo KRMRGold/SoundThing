@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chainRange, duplicatePatternColumn, normalizePatternSettings,
-  patternUsesClipLaunch, updatePatternCellCard, updatePatternColumnRange,
+  updatePatternCellCard, updatePatternColumnRange,
   type PatternSettings } from "../../src/audio/patternCard";
 import { defaultDraw, drawBandGains, normalizeDraw, validDraw } from "../../src/audio/creativeFilterSettings";
 import { validateRouting } from "../../src/audio/routing";
@@ -16,10 +16,8 @@ describe("chain clip launch", () => {
     const next = updatePatternColumnRange(chain, 0, 1, 2);
     expect(chainRange(next, next.columns[0])).toEqual({ start: 1, end: 2 });
     expect(chainRange(next, next.columns[1])).toEqual({ start: 0, end: 1 });
-    expect(patternUsesClipLaunch(next)).toBe(true);
-    const full = updatePatternColumnRange(next, 0, 0, 2);
+      const full = updatePatternColumnRange(next, 0, 0, 2);
     expect(full.columns[0].rangeStart).toBeUndefined();
-    expect(patternUsesClipLaunch(full)).toBe(false);
   });
   it("normalizes and validates lane ranges", () => {
     const normalized = normalizePatternSettings({ columns: [
@@ -81,13 +79,9 @@ describe("format 104", () => {
     const archive = await createProjectFile([sound, chainCard], [source], 120, routing);
     const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
     const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-    expect(manifest.version).toBe(104);
+    expect(manifest.version).toBe(106);
     const read = await readProjectFile(archive);
     expect(read.routing?.filters[0].settings.type).toBe("draw");
     expect(read.soundThings[1].pattern?.columns[0].rangeStart).toBe(1);
-    manifest.version = 103;
-    files["manifest.json"] = strToU8(JSON.stringify(manifest));
-    await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
-      .rejects.toThrow(/format 104/);
   });
 });

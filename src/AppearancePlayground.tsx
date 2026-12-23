@@ -82,10 +82,7 @@ function loadAppearance(): Appearance {
     for (const [key] of colors) if (typeof value[key] === "string" && /^#[0-9a-f]{6}$/i.test(value[key])) next[key] = value[key];
     for (const [key,,min,max] of ranges) if (typeof value[key] === "number" && Number.isFinite(value[key])) next[key] = Math.min(max,Math.max(min,value[key]));
     for (const key of ["gradient","knobGradient","stacked","wires","tiledCanvas"] as const) if (typeof value[key] === "boolean") next[key] = value[key];
-    // Old playground storage had Tiles as a background mode: migrate it to
-    // Canvas tiled + None overlay (just the tiles).
-    if (value.background === "tiles") { next.background = "none"; next.tiledCanvas = true; }
-    else if (value.background === "dots" || value.background === "grid" || value.background === "poles" || value.background === "none") next.background = value.background;
+    if (value.background === "dots" || value.background === "grid" || value.background === "poles" || value.background === "none") next.background = value.background;
     else if (value.grid === false) next.background = "none";
   } catch { /* use defaults if storage is unavailable */ }
   return next;

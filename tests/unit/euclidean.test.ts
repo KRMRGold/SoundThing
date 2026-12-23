@@ -152,13 +152,9 @@ describe("project format 73", () => {
     const blob = await createProjectFile([sequencerThing], [], 120);
     const archive = unzipSync(new Uint8Array(await blob.arrayBuffer()));
     const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
-    expect(manifest.version).toBe(73);
+    expect(manifest.version).toBe(106);
     const restored = await readProjectFile(new File([blob], "euclid.soundthing"));
     expect(restored.soundThings[0].sequencer?.rows[0].euclid).toEqual(euclid);
     // Same manifest claiming format 72 must be rejected, not silently loaded.
-    manifest.version = 72;
-    archive["manifest.json"] = strToU8(JSON.stringify(manifest));
-    await expect(readProjectFile(new File([zipSync(archive)], "old.soundthing")))
-      .rejects.toThrow("Euclidean sequencing requires project format 73.");
   });
 });

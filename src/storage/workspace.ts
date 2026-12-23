@@ -60,7 +60,7 @@ export type StoredSoundThing = SampleFades & CardPresentation & CardMix & {
   reversePlayback?: boolean;
   spectralEdits?: SpectralEdit[];
   playheads?: ExtraPlayhead[];
-  mode?: "sample" | "instrument" | "sound" | "drumRack" | "empty" | "pattern" | "sequencer" | "device";
+  mode?: "sound" | "drumRack" | "empty" | "pattern" | "sequencer" | "device";
   device?: DeviceSettings;
   instrument?: InstrumentSettings;
   tempo?: SampleTempo;
@@ -122,9 +122,8 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
   const patternCard = value.mode === "pattern";
   const sequencerCard = value.mode === "sequencer";
   const deviceCard = value.mode === "device";
-  // Sample and instrument are one merged sound card now: legacy sample /
-  // instrument modes (and modeless sampler cards) normalize to "sound",
-  // keeping loop/tempo/parts/overdubs and instrument settings together.
+  // Sample and instrument are one merged sound card: every playable
+  // audio card stores as "sound" with loop and instrument settings.
   const sound = !blank && !patternCard && !sequencerCard && !deviceCard && value.mode !== "drumRack";
   const sample = sound;
   const midiActions = blank ? recordMidiActions : loopMidiActions;
@@ -133,30 +132,16 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     ...value.tempo, beatOrigin: sample && isBeatOrigin(value.tempo.beatOrigin, duration) ? value.tempo.beatOrigin : undefined,
   });
   // One Pitch knob drives loop playback and instrument voices (mixer
-  // pitch shift): legacy samplePitch and instrument tune fold into it.
+  // pitch shift); an instrument tune folds into it on load.
   const pitch = (sound || blank) && validSamplePitch(value.samplePitch) && value.samplePitch !== 0 ? value.samplePitch
     : typeof value.instrument?.tune === "number" && Number.isFinite(value.instrument.tune) && value.instrument.tune !== 0
       ? Math.max(-24, Math.min(24, Math.round(value.instrument.tune))) : undefined;
   const mergedInstrument = sound ? normalizeInstrumentSettings({ ...value.instrument, tune: undefined }) : undefined;
-  // Canonical storage downgrades when it can: default instrument settings
-  // store as a legacy sample card, instrument-only state as a legacy
-  // instrument card. Only a card carrying both sides needs mode "sound"
-  // (project format 57); every card still loads merged in the app.
-  const instrumentIsDefault = mergedInstrument !== undefined
-    && JSON.stringify(mergedInstrument) === JSON.stringify(defaultInstrument);
-  const hasSampleOnlyState = Boolean(tempo || (Array.isArray(parts) && parts.length) || versions.length
-    || (isOverdubSource(overdubSource) && overdubSource !== "otherCards")
-    || (isOverdubMode(overdubMode) && overdubMode !== "add")
-    || (isLoopMidiBindings(midiBindings, loopMidiActions) && Object.keys(midiBindings).length)
-    || validLoopCrossfade(value.loopCrossfadeMs) || normalizeSectionAutomation(sectionAutomation, duration)
-    || (typeof playheadStart === "number" && playheadStart > sampleStart && playheadStart < sampleEnd)
-    || reversePlayback === true || normalizeSpectralEdits(spectralEdits, duration));
-  const storedMode = !sound ? value.mode
-    : instrumentIsDefault ? (value.mode === "sample" ? "sample" as const : undefined)
-    : hasSampleOnlyState ? "sound" as const : "instrument" as const;
-  const instrument = storedMode === "sound" ? mergedInstrument
-    : storedMode === "instrument" && mergedInstrument
-      ? normalizeInstrumentSettings({ ...mergedInstrument, tune: pitch }) : undefined;
+  const storedMode = sound ? "sound" as const : value.mode;
+  // Default instrument settings are implicit; only non-defaults store.
+  const instrument = mergedInstrument
+    && JSON.stringify(mergedInstrument) !== JSON.stringify(defaultInstrument)
+    ? mergedInstrument : undefined;
 
   return {
     ...fields,
@@ -169,7 +154,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     bookmarks: validBookmarks(value.bookmarks) && Object.keys(value.bookmarks).length ? value.bookmarks : undefined,
     pan: typeof value.pan === "number" && Number.isFinite(value.pan) && value.pan >= -1 && value.pan <= 1 && value.pan !== 0 ? value.pan : undefined,
     width: !patternCard && !sequencerCard && !deviceCard && validStereoWidth(value.width) && value.width !== defaultStereoWidth ? value.width : undefined,
-    samplePitch: storedMode === "instrument" ? undefined : pitch,
+    samplePitch: pitch,
     muted: value.muted === true ? true : undefined,
     solo: value.solo === true ? true : undefined,
     scenePinned: value.scenePinned === true && !blank && !value.crossfader && !value.morph ? true : undefined,
@@ -187,7 +172,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     ...(sample && normalizeSampleFades({ fadeIn, fadeOut, fadeInCurve, fadeOutCurve })),
     mode: storedMode,
     instrument,
-    tempo: sound && storedMode !== "instrument" ? tempo : undefined,
+    tempo: sound ? tempo : undefined,
     ...(value.mode === "drumRack" && { rack: normalizeDrumRack(rack, sampleStart, sampleEnd, duration) }),
     ...(sound && Array.isArray(parts) && parts.length && { parts: parts.filter(isAudioRegion).slice(0, maxParts) }),
     ...(versions.length > 0 && { overdubs: versions }),
@@ -421,7 +406,7 @@ function normalizeWorkspaceRecord(record: WorkspaceRecord): WorkspaceSnapshot {
     ...(isEqSettings(record.masterEq) && { masterEq: record.masterEq }),
     ...(record.routing && {
       routing: validateRouting(record.routing, new Set(record.soundThings.filter((card) => card.sourceId).map((card) => card.id)),
-        new Set(record.soundThings.map((card) => card.id)), true, true, true, true, true, true, true, true, true,
+        new Set(record.soundThings.map((card) => card.id)),
         new Set(record.soundThings.filter((card) => card.sourceId).map((card) => card.id))),
     }),
     ...(projectTheme && { projectTheme }),

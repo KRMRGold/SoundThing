@@ -1,6 +1,6 @@
 import { isBpm } from "./tempo";
 import { isAmpEnvelope, maxTransposeSemitones, normalizeGateLength, normalizeTuning, validGateLength, type AmpEnvelope } from "./instrumentSettings";
-import { hasFadeCurves, normalizeSampleFades, validSampleFades, type SampleFades } from "./playback";
+import { normalizeSampleFades, validSampleFades, type SampleFades } from "./playback";
 import { validBookmarks } from "./cardPresentation";
 import { normalizeRackSequence, swapRackSequencePads, type RackSequence } from "./sequencer";
 
@@ -147,15 +147,13 @@ function validPadBookmarks(value: unknown): value is PadBookmarks {
   return validBookmarks(value) && Object.keys(value).every(key => padBookmarkKeys.some(allowed => key === allowed));
 }
 
-export function validPadVoiceSettings(pad: Record<string, unknown>, supported: boolean, allowLoop: boolean, allowCurves = false, allowBookmarks = false, allowMix = false, allowGateLength = false) {
+export function validPadVoiceSettings(pad: Record<string, unknown>) {
   const { fadeIn, fadeOut, fadeInCurve, fadeOutCurve, envelope, gate, gateLength, tune, bookmarks, muted, solo } = pad;
-  if (gateLength !== undefined && (!allowGateLength || !validGateLength(gateLength))) return false;
-  if ([muted, solo].some(value => value !== undefined && (!allowMix || typeof value !== "boolean"))) return false;
-  if (bookmarks !== undefined && (!allowBookmarks || !validPadBookmarks(bookmarks))) return false;
-  if (!allowCurves && hasFadeCurves({ fadeInCurve, fadeOutCurve })) return false;
-  if (!supported) return [fadeIn, fadeOut, fadeInCurve, fadeOutCurve, envelope, gate, gateLength, tune].every((field) => field === undefined);
+  if (gateLength !== undefined && !validGateLength(gateLength)) return false;
+  if ([muted, solo].some(value => value !== undefined && typeof value !== "boolean")) return false;
+  if (bookmarks !== undefined && !validPadBookmarks(bookmarks)) return false;
   return validSampleFades({ fadeIn, fadeOut, fadeInCurve, fadeOutCurve }) && (envelope === undefined || isAmpEnvelope(envelope))
-    && (gate === undefined || typeof gate === "boolean" || (allowLoop && gate === "loop"))
+    && (gate === undefined || typeof gate === "boolean" || gate === "loop")
     && (tune === undefined || (typeof tune === "number" && Number.isFinite(tune) && Math.abs(tune) <= maxTransposeSemitones));
 }
 

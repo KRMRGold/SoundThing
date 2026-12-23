@@ -10,7 +10,6 @@ import { MorphCard } from "./components/MorphCard";
 import { blendMorphStates, defaultMorph, morphStateStats, mutateMorphState, remapMorph, type MorphAction, type MorphSettings, type MorphState } from "./audio/morph";
 import DeviceCard from "./components/DeviceCard";
 import { canvasRouting, snapshotKey, storedSoundThings } from "./storage/canvasSnapshot";
-import { migrateRecorderCards } from "./storage/recorderMigration";
 import { cleanDeviceRefs, playingDevices, sameCardContent } from "./canvasState";
 import { isCanvasOnlyChange } from "./stateBoundary";
 import { timerScheduler as scheduler } from "./audio/scheduler";
@@ -191,7 +190,7 @@ import EventHistoryPanel from "./components/EventHistoryPanel";
 import { actionsToSequencer, clearRecentActions, deleteRecentAction, finishRecentAction, recentActions,
   recentActionsWindow, recordRecentAction, shiftRecentAction } from "./audio/recentActions";
 import { convertDelayMode, degradeToCrush, degradeToNoise, delayToMultitap, driveToClip, driveToFold,
-  migrateConsolidatedNames, multitapToDelay, slicerToShuffle, slicerToStutter } from "./audio/effectConsolidation";
+  multitapToDelay, slicerToShuffle, slicerToStutter } from "./audio/effectConsolidation";
 import RecordingControl from "./components/RecordingControl";
 import AudioInputsPanel from "./components/AudioInputsPanel";
 import SilenceControls from "./components/SilenceControls";
@@ -6061,18 +6060,7 @@ function Canvas() {
     }, bars * 4 * msPerBeat + 50));
     actionsReplay.current = { timers, cleanups };
   }, [editNodes, firePlayableNote, launchScene, playPad, setParameterPosition, stopActionsReplay]);
-  const applyWorkspace = useCallback((rawSnapshot: WorkspaceSnapshot, audio: Map<string, PreparedAudioSource>, lazy?: Map<string, LazyAudioSource>) => {
-    // Recorder retirement: tape tracks become sound cards on load.
-    const migration = migrateRecorderCards(rawSnapshot);
-    // Consolidated cards (0.243.0): untouched default names migrate
-    // (Shuffler 1 -> Slicer 1, Multitap 1 -> Delay 1, ...).
-    const snapshot = { ...migration.value,
-      routing: migrateConsolidatedNames(migration.value.routing) };
-    if (migration.converted || migration.dropped) {
-      setMessage(migration.converted
-        ? `Recorder retired — ${migration.converted} tape track${migration.converted === 1 ? "" : "s"} became sound card${migration.converted === 1 ? "" : "s"}.`
-        : "Recorder retired — the empty deck was removed.");
-    }
+  const applyWorkspace = useCallback((snapshot: WorkspaceSnapshot, audio: Map<string, PreparedAudioSource>, lazy?: Map<string, LazyAudioSource>) => {
     mixHistory.clear();
     clearRecentActions();
     setHistoryView(null);
@@ -6102,7 +6090,7 @@ function Canvas() {
     }
     const nextNodes: SoundThingNode[] = snapshot.soundThings.map((stored) => {
       const source = audio.get(stored.sourceId);
-      const node = makeNode((stored.mode === "sound" || stored.mode === "instrument" || stored.mode === "drumRack") && source ? { ...stored, duration: source.duration } : stored);
+      const node = makeNode((stored.mode === "sound" || stored.mode === "drumRack") && source ? { ...stored, duration: source.duration } : stored);
       return { ...node, data: { ...node.data, outputEffectIds: outputs.get(node.id),
         noteOutputIds: noteOutputs.get(node.id), eventOutputs: eventOutputs.get(node.id),
         masterOutput: masterSends.has(node.id) || undefined } };
@@ -6247,9 +6235,6 @@ function Canvas() {
     sounds: StoredSoundThing[], routing: RoutingGraph | undefined,
     position: { x: number; y: number }, sourceMap?: Map<string, string>,
   ): SoundThingNode[] => {
-    const migrated = migrateRecorderCards({ soundThings: sounds, routing }).value;
-    sounds = migrated.soundThings;
-    routing = migrated.routing;
     const remapSource = (id: string) => sourceMap?.get(id) ?? id;
     const remappedRouting = sourceMap ? remapRoutingSources(routing, sourceMap) : routing;
     const effects = remappedRouting ? routingEffects(remappedRouting) : [];
@@ -6372,8 +6357,7 @@ function Canvas() {
           const file = audioFiles[index];
           try {
           if (isCardPreset(file.name)) {
-            const rawArchive = await readProjectFile(file);
-            const archive = migrateRecorderCards(rawArchive).value;
+            const archive = await readProjectFile(file);
             const effects = routingEffects(archive.routing);
             const modulators = archive.routing?.modulators ?? [];
             const roots = archive.soundThings.filter((card) => !card.deviceParentId);

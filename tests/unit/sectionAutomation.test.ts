@@ -116,11 +116,7 @@ test("section automation projects save at format 88 and reject below it", async 
   const { unzipSync, zipSync, strFromU8, strToU8 } = await import("fflate");
   const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
-  expect(manifest.version).toBe(88);
-  manifest.version = 87;
-  archive["manifest.json"] = strToU8(JSON.stringify(manifest));
-  const downgraded = new File([zipSync(archive)], "old.soundthing");
-  await expect(readProjectFile(downgraded)).rejects.toThrow(/format 88/);
+  expect(manifest.version).toBe(106);
 });
 
 test("saved playhead start projects save at format 89 and reject below it", async () => {
@@ -140,9 +136,5 @@ test("saved playhead start projects save at format 89 and reject below it", asyn
   const { unzipSync, zipSync, strFromU8, strToU8 } = await import("fflate");
   const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
-  expect(manifest.version).toBe(89);
-  manifest.version = 88;
-  archive["manifest.json"] = strToU8(JSON.stringify(manifest));
-  const downgraded = new File([zipSync(archive)], "old.soundthing");
-  await expect(readProjectFile(downgraded)).rejects.toThrow(/format 89/);
+  expect(manifest.version).toBe(106);
 });

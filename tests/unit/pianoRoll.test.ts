@@ -48,12 +48,8 @@ describe("top-down piano roll", () => {
     const archive = await createProjectFile([sound, sequencer], [source], 120);
     const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
     const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-    expect(manifest.version).toBe(105);
+    expect(manifest.version).toBe(106);
     const read = await readProjectFile(archive);
     expect(read.soundThings[1].sequencer?.rows[0].roll).toHaveLength(2);
-    manifest.version = 104;
-    files["manifest.json"] = strToU8(JSON.stringify(manifest));
-    await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
-      .rejects.toThrow(/format 105/);
   });
 });

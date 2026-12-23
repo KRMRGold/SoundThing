@@ -1,7 +1,7 @@
 import { maxReverbPreDelay } from "./reverb";
 import { isCardColor, validBookmarks, type CardPresentation } from "./cardPresentation";
 
-export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "recorder" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "noteEcho" | "vocoder" | "noteFx" | "spectral" | "wavefolder" | "repeater" | "freqShift" | "granularDelay" | "crossSynth" | "physical" | "bus" | "modulator" | "morph" | "device";
+export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "noteEcho" | "vocoder" | "noteFx" | "spectral" | "wavefolder" | "repeater" | "freqShift" | "granularDelay" | "crossSynth" | "physical" | "bus" | "modulator" | "morph" | "device";
 
 type ParameterSpec = {
   label: string;
@@ -12,7 +12,7 @@ type ParameterSpec = {
   targets: readonly ParameterTarget[];
 };
 
-const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter", "eq", "resonator", "tape", "recorder", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "noteEcho", "vocoder", "noteFx", "spectral", "wavefolder", "repeater", "freqShift", "granularDelay", "crossSynth", "physical", "bus"] as const;
+const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter", "eq", "resonator", "tape", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "noteEcho", "vocoder", "noteFx", "spectral", "wavefolder", "repeater", "freqShift", "granularDelay", "crossSynth", "physical", "bus"] as const;
 export const parameterRegistry = {
   level: { label: "Level", min: -60, max: 6, scale: "linear", unit: "dB", targets: ["sound"] },
   pan: { label: "Pan", min: -1, max: 1, scale: "linear", unit: "", targets: ["sound"] },
@@ -69,7 +69,7 @@ export const parameterRegistry = {
   drawMorph: { label: "Draw morph", min: 0, max: 100, scale: "linear", unit: "%", targets: ["filter"] },
   feedback: { label: "Feedback", min: 0, max: 85, scale: "linear", unit: "%", targets: ["delay", "multitap", "spectral", "freqShift", "granularDelay"] },
   delayTime: { label: "Delay time", min: 0.01, max: 2, scale: "log", unit: "s", targets: ["delay"] },
-  mix: { label: "Mix", min: 0, max: 100, scale: "linear", unit: "%", targets: ["delay", "reverb", "filter", "distortion", "resonator", "tape", "recorder", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "vocoder", "spectral", "wavefolder", "repeater", "freqShift", "granularDelay", "crossSynth", "physical"] },
+  mix: { label: "Mix", min: 0, max: 100, scale: "linear", unit: "%", targets: ["delay", "reverb", "filter", "distortion", "resonator", "tape", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "vocoder", "spectral", "wavefolder", "repeater", "freqShift", "granularDelay", "crossSynth", "physical"] },
   dry: { label: "Dry", min: 0, max: 100, scale: "linear", unit: "%", targets: ["reverb"] },
   preDelay: { label: "Pre-delay", min: 0, max: maxReverbPreDelay, scale: "linear", unit: "ms", targets: ["reverb"] },
   amount: { label: "Amount", min: 0, max: 100, scale: "linear", unit: "%", targets: ["ducker"] },
@@ -97,9 +97,6 @@ export const parameterRegistry = {
   tapeGlide: { label: "Glide", min: 0.05, max: 4, scale: "log", unit: "s", targets: ["tape"] },
   tapeWow: { label: "Wow", min: 0, max: 100, scale: "linear", unit: "%", targets: ["tape"] },
   tapeWarmth: { label: "Warmth", min: 0, max: 100, scale: "linear", unit: "%", targets: ["tape"] },
-  recorderSpeed: { label: "Speed", min: -200, max: 200, scale: "linear", unit: "%", targets: ["recorder"] },
-  recorderFeedback: { label: "Feedback", min: 0, max: 95, scale: "linear", unit: "%", targets: ["recorder"] },
-  recorderInput: { label: "Input", min: 0, max: 150, scale: "linear", unit: "%", targets: ["recorder"] },
   synthAttack: { label: "Attack", min: 0.001, max: 2, scale: "log", unit: "s", targets: ["synth"] },
   synthDecay: { label: "Decay", min: 0.02, max: 4, scale: "log", unit: "s", targets: ["synth"] },
   synthSustain: { label: "Sustain", min: 0, max: 100, scale: "linear", unit: "%", targets: ["synth"] },
@@ -157,27 +154,6 @@ export const parameterRegistry = {
   macro4: { label: "Macro 4", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device"] },
 } satisfies Record<string, ParameterSpec>;
 
-// Parameters/targets that need project format 44 (expanded modulation).
-export const expandedParameters = new Set<ParameterId>([
-  "sampleStart", "sampleEnd", "attack", "decay", "sustain", "envRelease", "gateLength", "playheadStart", "cardBpm", "beatOffset",
-  ...([2, 3, 4, 5] as const).flatMap((h) => ["Start", "End", "Phase", "Speed", "Pan", "Pitch", "SpeedEnd"].map((n) => `head${h}${n}` as ParameterId)),
-  "filterGain", "combFrequency", "combFeedback", "combDamping", "vowel", "formantShift", "formantFocus", "drawMorph",
-  "delayTime", "dry", "drive", "tone", "threshold", "ratio", "dynamicsAttack", "dynamicsRelease",
-  "makeup", "ceiling", "outputGain", "lfoRate", "lfoDepth",
-  "eqBand1Frequency", "eqBand1Gain", "eqBand2Frequency", "eqBand2Gain",
-  "eqBand3Frequency", "eqBand3Gain", "eqBand4Frequency", "eqBand4Gain",
-  "resonatorDecay", "resonatorDamping", "resonatorBrightness",
-  "tapeSpeed", "tapeGlide", "tapeWow", "tapeWarmth",
-  "recorderSpeed", "recorderFeedback", "recorderInput",
-  "synthAttack", "synthDecay", "synthSustain", "synthRelease", "synthBrightness", "synthNoise", "synthTransient",
-  "shuffleChance", "shuffleReverse",
-  "grainSize", "grainDensity", "grainPosition", "grainPitch",
-  "tapSpacing", "tapDecay", "crushRate", "crushBits", "noiseAmount", "noiseColor", "echoRepeats", "echoDecay", "echoTranspose",
-  "grainSwell", "grainFeedback", "vocoderPitch", "vocoderFormant", "noteFxOctaves", "noteFxGate",
-  "spectralTime", "spectralSpread", "foldDrive", "foldSymmetry", "repeatChance", "repeatCount",
-  "shiftHz", "grainDelayTime", "grainDelaySize", "grainDelayPitch", "grainDelaySpray",
-]);
-
 export type ParameterId = keyof typeof parameterRegistry;
 
 export function acceptsModulation(target: ParameterTarget | undefined, parameter: unknown): parameter is ParameterId {
@@ -190,8 +166,7 @@ export function targetParameters(target: ParameterTarget) {
   return (Object.keys(parameterRegistry) as ParameterId[]).filter((parameter) => acceptsModulation(target, parameter));
 }
 
-export const legacyLfoShapes = ["sine", "triangle", "square", "saw"] as const;
-export const lfoShapes = [...legacyLfoShapes, "random", "sampleHold", "envelope"] as const;
+export const lfoShapes = ["sine", "triangle", "square", "saw", "random", "sampleHold", "envelope"] as const;
 export function lfoSeed(id: string) {
   let hash = 2166136261;
   for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);

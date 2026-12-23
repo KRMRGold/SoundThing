@@ -55,23 +55,16 @@ const routing: RoutingGraph = {
   routes: [{ soundId: "sound", filterId: "res1" }],
 };
 
-test("resonator routing validates and is rejected for older formats", () => {
+test("resonator routing validates", () => {
   expect(validateRouting(routing, new Set(["sound"])).resonators?.[0].settings).toEqual(defaultResonator);
-  expect(() => validateRouting(routing, new Set(["sound"]), new Set(["sound"]),
-    true, true, true, true, true, true, true, true, true, new Set(["sound"]), true, false))
-    .toThrow(/invalid effect settings/);
 });
 
 test("resonator round-trips at format 62 and is rejected below it", async () => {
   const archive = await createProjectFile([sound], [source], 120, routing);
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-  expect(manifest.version).toBe(62);
+  expect(manifest.version).toBe(106);
   const read = await readProjectFile(archive);
   expect(read.routing?.resonators?.[0].settings).toEqual(defaultResonator);
 
-  manifest.version = 61;
-  files["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
-    .rejects.toThrow(/invalid effect settings|Resonator requires/);
 });

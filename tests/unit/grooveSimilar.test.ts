@@ -78,12 +78,7 @@ describe("groove extraction", () => {
     const { unzipSync, zipSync, strFromU8, strToU8 } = await import("fflate");
     const archive = unzipSync(new Uint8Array(await blob.arrayBuffer()));
     const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
-    expect(manifest.version).toBe(81);
-    manifest.version = 80;
-    archive["manifest.json"] = strToU8(JSON.stringify(manifest));
-    const downgraded = zipSync(archive);
-    await expect(readProjectFile(new File([downgraded], "g.soundthing")))
-      .rejects.toThrow(/format 81/);
+    expect(manifest.version).toBe(106);
   });
 });
 

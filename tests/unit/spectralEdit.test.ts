@@ -138,11 +138,7 @@ test("spectral edit projects save at format 94 and reject below it", async () =>
   const { unzipSync, zipSync, strFromU8, strToU8 } = await import("fflate");
   const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(archive["manifest.json"]));
-  expect(manifest.version).toBe(94);
-  manifest.version = 93;
-  archive["manifest.json"] = strToU8(JSON.stringify(manifest));
-  const downgraded = new File([zipSync(archive)], "spectral.soundthing");
-  await expect(readProjectFile(downgraded)).rejects.toThrow(/format 94/);
+  expect(manifest.version).toBe(106);
 });
 
 test("harmonic stretch shifts tone an octave; morph blends toward end spectrum", () => {

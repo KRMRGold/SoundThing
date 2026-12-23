@@ -47,7 +47,7 @@ test("demo workspace is valid: pattern refs, routes and modulation resolve", asy
   expect(inner.pattern!.columns[1].cells[0]).toMatchObject({ regionStart: 50, regionEnd: 100 });
   const soundIds = new Set(things.filter((thing) => thing.sourceId).map((thing) => thing.id));
   const cardIds = new Set(things.map((thing) => thing.id));
-  const routing = validateRouting(demo!.routing, soundIds, cardIds, true, true, true, true, true, true, true);
+  const routing = validateRouting(demo!.routing, soundIds, cardIds);
   expect(routing.routes).toHaveLength(5);
   expect(routing.tapes).toHaveLength(1);
   expect(routing.shufflers).toHaveLength(1);
@@ -140,15 +140,11 @@ test("master volume round-trips at format 47 and is rejected below it", async ()
     { enabled: true, ceiling: -1, volumeDb: -6 });
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-  expect(manifest.version).toBe(47);
+  expect(manifest.version).toBe(106);
   expect(manifest.masterLimiter.volumeDb).toBe(-6);
   const read = await readProjectFile(archive);
   expect(read.masterLimiter?.volumeDb).toBe(-6);
 
-  manifest.version = 46;
-  files["manifest.json"] = strToU8(JSON.stringify(manifest));
-  const downgraded = new Blob([zipSync(files)], { type: "application/zip" });
-  await expect(readProjectFile(downgraded)).rejects.toThrow("Master volume requires project format 47");
 });
 
 test("default master volume writes no volume field requirement", async () => {
@@ -156,7 +152,7 @@ test("default master volume writes no volume field requirement", async () => {
     { enabled: true, ceiling: -1, volumeDb: 0 });
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-  expect(manifest.version).toBeLessThan(47);
+  expect(manifest.version).toBeLessThan(107);
 });
 
 test("master limiter settings validate volume range", () => {
@@ -175,20 +171,16 @@ test("master EQ round-trips at format 54 and is rejected below it", async () => 
     { enabled: true, ceiling: -1, volumeDb: 0 }, undefined, eq);
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-  expect(manifest.version).toBe(54);
+  expect(manifest.version).toBe(106);
   expect(manifest.masterEq.bypass).toBe(true);
   const read = await readProjectFile(archive);
   expect(read.masterEq?.bands[1].gainDb).toBe(-9);
   expect(read.masterEq?.outputGainDb).toBe(3);
 
-  manifest.version = 53;
-  files["manifest.json"] = strToU8(JSON.stringify(manifest));
-  const downgraded = new Blob([zipSync(files)], { type: "application/zip" });
-  await expect(readProjectFile(downgraded)).rejects.toThrow("Master EQ requires project format 54");
 
   const flat = await createProjectFile([thing], [source], 120, undefined,
     { enabled: true, ceiling: -1, volumeDb: 0 }, undefined, defaultMasterEq);
   const flatManifest = JSON.parse(strFromU8(unzipSync(new Uint8Array(await flat.arrayBuffer()))["manifest.json"]));
-  expect(flatManifest.version).toBeLessThan(54);
+  expect(flatManifest.version).toBeLessThan(107);
   expect(flatManifest.masterEq).toBeUndefined();
 });

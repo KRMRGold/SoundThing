@@ -135,8 +135,7 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
       return { ...settings, ...base,
         pattern: pick(rng, ["up", "down", "updown", "random"] as const),
         chord: pick(rng, ["major", "minor", "maj7", "min7", "dom7", "sus4"] as const),
-        scale: pick(rng, ["major", "minor", "dorian", "pentMinor", "blues"] as const),
-        root: int(rng, 0, 11), octaves: int(rng, 1, 3), gate: int(rng, 40, 100) };
+        octaves: int(rng, 1, 3), gate: int(rng, 40, 100) };
     case "granulator":
       return { ...settings, ...base, size: int(rng, 40, 350), density: int(rng, 6, 40),
         position: int(rng, 100, 1500), pitch: pick(rng, [-12, -7, -5, 0, 0, 0, 5, 7, 12]),

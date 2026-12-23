@@ -3,7 +3,7 @@ import {
   acceptsModulation, defaultLfo, effectiveModulators, modulationValueAt,
   type ModulationRoute,
 } from "../../src/audio/modulation";
-import { defaultFilter, usesExpandedModulation, validateRouting } from "../../src/audio/routing";
+import { defaultFilter, validateRouting } from "../../src/audio/routing";
 import { defaultLimiter } from "../../src/audio/dynamics";
 
 const clock = { time: 0, beat: 0, bpm: 120 };
@@ -26,25 +26,20 @@ const graph = {
 
 test("multi-target, multi-source, self and dynamics modulation validate", () => {
   expect(validateRouting(graph, new Set(["s1"]))).toMatchObject(graph);
-  expect(usesExpandedModulation(graph)).toBe(true);
   expect(acceptsModulation("modulator", "lfoRate")).toBe(true);
   expect(acceptsModulation("sound", "envRelease")).toBe(true);
   expect(acceptsModulation("limiter", "ceiling")).toBe(true);
   expect(acceptsModulation("filter", "combFrequency")).toBe(true);
 });
 
-test("exact duplicate routes and legacy expanded modulation are rejected", () => {
+test("exact duplicate modulation routes are rejected", () => {
   const dup = { ...graph, modulations: [...graph.modulations, graph.modulations[0]] };
   expect(() => validateRouting(dup, new Set(["s1"]))).toThrow(/more than once/);
-  expect(() => validateRouting(graph, new Set(["s1"]), new Set(["s1"]),
-    true, true, true, true, true, true, true, false)).toThrow();
   const legacy = {
     filters: graph.filters, routes: [], modulators: [lfo("lfo1")],
     modulations: [{ sourceId: "lfo1", targetId: "f1", parameter: "cutoff" }] as ModulationRoute[],
   };
-  expect(validateRouting(legacy, new Set(["s1"]), new Set(["s1"]),
-    true, true, true, true, true, true, true, false)).toMatchObject(legacy);
-  expect(usesExpandedModulation(legacy)).toBe(false);
+  expect(validateRouting(legacy, new Set(["s1"]))).toMatchObject(legacy);
 });
 
 test("JS modulation values clamp to ADSR and sample-duration ranges", () => {

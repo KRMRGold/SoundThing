@@ -7,13 +7,6 @@
 // flows seamlessly cell to cell: a card continuing into the next cell is
 // neither stopped nor retriggered, and only a Pause (or Stop) silences a
 // column. Nested Chains share one transport per card.
-//
-// Legacy shapes migrate in normalizePatternSettings:
-// - format 38 flat { entries: [{ cardId, beats, repeats }] } -> one column.
-// - format 39 { rows: [{ entries, beats, repeats }] } (entries beside each
-//   other played together) -> transposed: entry j of every row becomes
-//   column j, missing slots become Pauses, every column length is the old
-//   total, so playback timing is preserved exactly.
 
 import { isDjSync, normalizeDjSync, type DjSync } from "./tempo";
 export type { DjSync };
@@ -189,54 +182,16 @@ function normalizeColumn(value: unknown): PatternColumn | undefined {
     ...(rangeEnd !== undefined && { rangeEnd }) };
 }
 
-function columnsFromRows(rows: unknown[]): PatternColumn[] {
-  const parsed = rows.flatMap((row) => {
-    if (!isRecord(row) || !Array.isArray(row.entries)) return [];
-    const cardIds = row.entries.flatMap((entry) =>
-      isRecord(entry) && typeof entry.cardId === "string" && entry.cardId ? [entry.cardId] : []);
-    if (!cardIds.length) return [];
-    return [{ cardIds, beats: normalizePatternBeats(row.beats) * normalizePatternRepeats(row.repeats) }];
-  });
-  if (!parsed.length) return [];
-  const width = Math.max(...parsed.map((row) => row.cardIds.length));
-  const total = parsed.reduce((sum, row) => sum + row.beats, 0);
-  return Array.from({ length: width }, (_, columnIndex) => ({
-    cells: parsed.map((row) => ({
-      cardId: row.cardIds[columnIndex] ?? null,
-      beats: Math.min(maxPatternBeats, row.beats),
-    })),
-    lengthBeats: Math.min(maxPatternBeats, Math.max(minPatternBeats, total)),
-  }));
-}
-
-function columnsFromFlatEntries(entries: unknown[]): PatternColumn[] {
-  const cells = entries.flatMap((entry) => {
-    if (!isRecord(entry) || typeof entry.cardId !== "string" || !entry.cardId) return [];
-    const beats = normalizePatternBeats(entry.beats) * normalizePatternRepeats(entry.repeats);
-    return [{ cardId: entry.cardId, beats: Math.min(maxPatternBeats, beats) }];
-  });
-  if (!cells.length) return [];
-  const total = cells.reduce((sum, cell) => sum + cell.beats, 0);
-  return [{ cells, lengthBeats: Math.min(maxPatternBeats, Math.max(minPatternBeats, total)) }];
-}
-
 export function patternEntryCount(settings: PatternSettings): number {
   return settings.columns.reduce((total, column) => total + column.cells.length, 0);
 }
 
 export function normalizePatternSettings(value: unknown): PatternSettings {
   if (!isRecord(value)) return { columns: [] };
-  let columns: PatternColumn[];
-  if (Array.isArray(value.columns)) {
-    columns = value.columns.map(normalizeColumn)
-      .filter((column): column is PatternColumn => column !== undefined);
-  } else if (Array.isArray(value.rows)) {
-    columns = columnsFromRows(value.rows);
-  } else if (Array.isArray(value.entries)) {
-    columns = columnsFromFlatEntries(value.entries);
-  } else {
-    columns = [];
-  }
+  const columns: PatternColumn[] = Array.isArray(value.columns)
+    ? value.columns.map(normalizeColumn)
+      .filter((column): column is PatternColumn => column !== undefined)
+    : [];
   const bpm = normalizePatternBpm(value.bpm);
   const sync = typeof value.sync === "boolean" ? value.sync : undefined;
   const kept: PatternColumn[] = [];
@@ -305,13 +260,7 @@ function validCell(cell: unknown): boolean {
     && (cell.lockPan === undefined || (typeof cell.lockPan === "number" && Number.isInteger(cell.lockPan) && cell.lockPan !== 0 && cell.lockPan >= -100 && cell.lockPan <= 100));
 }
 
-function validLegacyTiming(value: Record<string, unknown>): boolean {
-  return validBeats(value.beats)
-    && typeof value.repeats === "number" && Number.isInteger(value.repeats)
-    && value.repeats >= 1 && value.repeats <= maxPatternRepeats;
-}
-
-/** Strict shape check for project files; accepts every legacy shape too. */
+/** Strict shape check for project files (columns shape only). */
 export function isPatternSettings(value: unknown): value is PatternSettings {
   if (!isRecord(value)) return false;
   if (value.bpm !== undefined && normalizePatternBpm(value.bpm) === undefined) return false;
@@ -330,40 +279,19 @@ export function isPatternSettings(value: unknown): value is PatternSettings {
   if (typeof value.rangeStart === "number" && typeof value.rangeEnd === "number" && value.rangeEnd < value.rangeStart) return false;
   if (value.cue !== undefined && value.cue !== true) return false;
   if (value.seed !== undefined && (typeof value.seed !== "number" || !Number.isInteger(value.seed) || value.seed < 1 || value.seed > 9999)) return false;
-  if (Array.isArray(value.columns)) {
-    if (value.columns.length > maxPatternColumns) return false;
-    let total = 0;
-    return value.columns.every((column) => {
-      if (!isRecord(column) || !Array.isArray(column.cells)
-        || column.cells.length === 0 || column.cells.length > maxPatternColumnCells
-        || typeof column.lengthBeats !== "number" || column.lengthBeats <= 0 || laneBeats(column.lengthBeats) !== column.lengthBeats || !column.cells.every(validCell)
-        || (column.stopped !== undefined && typeof column.stopped !== "boolean")
-        || (column.rangeStart !== undefined && (typeof column.rangeStart !== "number" || !Number.isInteger(column.rangeStart) || column.rangeStart < 0 || column.rangeStart >= maxPatternColumnCells))
-        || (column.rangeEnd !== undefined && (typeof column.rangeEnd !== "number" || !Number.isInteger(column.rangeEnd) || column.rangeEnd < 0 || column.rangeEnd >= maxPatternColumnCells))
-        || (typeof column.rangeStart === "number" && typeof column.rangeEnd === "number" && column.rangeEnd < column.rangeStart)) return false;
-      total += column.cells.length;
-      return total <= maxPatternEntries;
-    });
-  }
-  if (Array.isArray(value.rows)) {
-    return value.rows.every((row) => isRecord(row) && Array.isArray(row.entries)
-      && row.entries.length > 0 && validLegacyTiming(row)
-      && row.entries.every((entry) => isRecord(entry)
-        && typeof entry.cardId === "string" && entry.cardId.length > 0));
-  }
-  if (!Array.isArray(value.entries) || value.entries.length > maxPatternEntries) return false;
-  return value.entries.every((entry) => isRecord(entry)
-    && typeof entry.cardId === "string" && entry.cardId.length > 0
-    && validLegacyTiming(entry));
-}
-
-export function patternSettingsForProject(settings: PatternSettings): unknown {
-  return settings;
-}
-
-/** True when the settings need format 40 (any Pattern Card columns). */
-export function patternNeedsColumnsFormat(settings: PatternSettings): boolean {
-  return settings.columns.length > 0 || settings.bpm !== undefined || settings.sync === false;
+  if (!Array.isArray(value.columns) || value.columns.length > maxPatternColumns) return false;
+  let total = 0;
+  return value.columns.every((column) => {
+    if (!isRecord(column) || !Array.isArray(column.cells)
+      || column.cells.length === 0 || column.cells.length > maxPatternColumnCells
+      || typeof column.lengthBeats !== "number" || column.lengthBeats <= 0 || laneBeats(column.lengthBeats) !== column.lengthBeats || !column.cells.every(validCell)
+      || (column.stopped !== undefined && typeof column.stopped !== "boolean")
+      || (column.rangeStart !== undefined && (typeof column.rangeStart !== "number" || !Number.isInteger(column.rangeStart) || column.rangeStart < 0 || column.rangeStart >= maxPatternColumnCells))
+      || (column.rangeEnd !== undefined && (typeof column.rangeEnd !== "number" || !Number.isInteger(column.rangeEnd) || column.rangeEnd < 0 || column.rangeEnd >= maxPatternColumnCells))
+      || (typeof column.rangeStart === "number" && typeof column.rangeEnd === "number" && column.rangeEnd < column.rangeStart)) return false;
+    total += column.cells.length;
+    return total <= maxPatternEntries;
+  });
 }
 
 export type PatternSegment = {
@@ -424,12 +352,6 @@ export function updatePatternCellCard(settings: PatternSettings, columnIndex: nu
   return { ...settings, columns: settings.columns.map((column, index) => index === columnIndex
     ? { ...column, cells: column.cells.map((cell, at) => at === cellIndex ? { ...cell, cardId } : cell) }
     : column) };
-}
-
-/** True when per-lane clip ranges need format 104. */
-export function patternUsesClipLaunch(settings: PatternSettings): boolean {
-  return (settings.columns ?? []).some((column) =>
-    column.rangeStart !== undefined || column.rangeEnd !== undefined);
 }
 
 export function expandPatternColumn(column: PatternColumn, merge = true, reverse = false,
@@ -607,28 +529,6 @@ export function patternStructure(settings: PatternSettings): unknown {
       cells: column.cells.map((cell) => ({ cardId: cell.cardId, beats: cell.beats, repeats: cell.repeats,
         regionStart: cell.regionStart, regionEnd: cell.regionEnd })),
     })) };
-}
-
-/** True when Chain controls/step conditionals need format 95. */
-export function patternUsesControls(settings: PatternSettings): boolean {
-  return settings.speed !== undefined || settings.chance !== undefined || settings.swing !== undefined
-    || settings.gate !== undefined || settings.reverse === true || settings.loop === false
-    || (settings.columns ?? []).some((column) => column.cells.some((cell) =>
-      cell.chance !== undefined || cell.every !== undefined || cell.gate !== undefined));
-}
-
-/** True when region/range/playhead/seed need format 96. */
-export function patternUsesChainV2(settings: PatternSettings): boolean {
-  return settings.rangeStart !== undefined || settings.rangeEnd !== undefined
-    || settings.playheadStep !== undefined || settings.seed !== undefined
-    || (settings.columns ?? []).some((column) => column.cells.some((cell) => cell.regionStart !== undefined));
-}
-
-/** True when p-locks / wait-for-cue need format 101. */
-export function patternUsesLocksCue(settings: PatternSettings): boolean {
-  return settings.cue === true
-    || (settings.columns ?? []).some((column) => column.cells.some((cell) =>
-      cell.lockPitch !== undefined || cell.lockLevel !== undefined || cell.lockPan !== undefined));
 }
 
 /** Deterministic Chance roll 0-100 for a seed: same Play, same pattern. */

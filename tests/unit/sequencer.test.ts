@@ -103,7 +103,7 @@ test("sequencer card and rack groove persist at format 51 and round-trip", async
   });
   const file = await createProjectFile([rack, sequencer], [source], 165);
   const manifest = JSON.parse(strFromU8(unzipSync(new Uint8Array(await file.arrayBuffer()))["manifest.json"]));
-  expect(manifest.version).toBe(51);
+  expect(manifest.version).toBe(106);
   const imported = await readProjectFile(new File([file], "project.soundthing"));
   expect(imported.soundThings.find((thing) => thing.id === "seq-1")?.sequencer?.rows[0].cardId).toBe("rack-1");
   expect(imported.soundThings.find((thing) => thing.id === "rack-1")?.rack?.sequence?.steps[0]).toEqual([0]);
@@ -113,7 +113,7 @@ test("sequencer card and rack groove persist at format 51 and round-trip", async
   // Without sequencer features the earliest format still wins.
   const plain = await createProjectFile([card({})], [source], 120);
   const plainManifest = JSON.parse(strFromU8(unzipSync(new Uint8Array(await plain.arrayBuffer()))["manifest.json"]));
-  expect(plainManifest.version).toBeLessThan(51);
+  expect(plainManifest.version).toBeLessThan(107);
 });
 
 test("DJ sync persists on groove/sequencer/pattern at format 52", async () => {
@@ -135,7 +135,7 @@ test("DJ sync persists on groove/sequencer/pattern at format 52", async () => {
     pattern: { columns: [{ cells: [{ cardId: null, beats: 4 }], lengthBeats: 4 }], djSync: { quantize: "bar" } } });
   const file = await createProjectFile([pattern], [src], 165);
   const manifest = JSON.parse(strFromU8(unzipSync(new Uint8Array(await file.arrayBuffer()))["manifest.json"]));
-  expect(manifest.version).toBe(52);
+  expect(manifest.version).toBe(106);
   const imported = await readProjectFile(new File([file], "project.soundthing"));
   expect(imported.soundThings[0].pattern?.djSync).toEqual({ quantize: "bar" });
 });
@@ -207,12 +207,8 @@ test("effect sequencer rows persist at format 63 and are rejected below it", asy
   const file = await createProjectFile([card({}), sequencer], [source], 120, routing);
   const files = unzipSync(new Uint8Array(await file.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-  expect(manifest.version).toBe(63);
+  expect(manifest.version).toBe(106);
   const imported = await readProjectFile(new File([file], "project.soundthing"));
   expect(imported.soundThings.find((thing) => thing.id === "seq-1")?.sequencer?.rows[0].effect)
     .toMatchObject({ mode: "lock", parameter: "mix" });
-  manifest.version = 62;
-  files["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
-    .rejects.toThrow(/format 63/);
 });

@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   arpSequence, chordNotes, defaultNoteFx, isNoteFxSettings, noteFxPresets, noteFxSpec,
-  playTransformedNote, snapToScale, stopHeldNoteFx,
+  playTransformedNote, stopHeldNoteFx,
 } from "../../src/audio/noteFx";
 import { defaultVocoder, isVocoderSettings, vocoderBandFrequencies } from "../../src/audio/vocoder";
 import { defaultGranulator, isGranulatorSettings } from "../../src/audio/granulator";
@@ -14,11 +14,7 @@ import { createProjectFile, readProjectFile } from "../../src/storage/projectFil
 import type { StoredSoundThing } from "../../src/storage/workspace";
 import { makeToneWav } from "../fixtures/audio";
 
-test("scale snap, chord tones and arp sequences", () => {
-  // A minor: C# snaps down to C; F# ties F/G and snaps down.
-  expect(snapToScale(61, 9, "minor")).toBe(60);
-  expect(snapToScale(66, 9, "minor")).toBe(65);
-  expect(snapToScale(69, 9, "minor")).toBe(69);
+test("chord tones and arp sequences", () => {
   expect(chordNotes(57, "minor", 1)).toEqual([57, 60, 64]);
   expect(chordNotes(57, "minor", 2)).toEqual([57, 60, 64, 69, 72, 76, 81]);
   expect(arpSequence(57, "major", 1, "up")).toEqual([57, 61, 64]);
@@ -26,16 +22,16 @@ test("scale snap, chord tones and arp sequences", () => {
   expect(arpSequence(57, "major", 1, "updown")).toEqual([57, 61, 64, 61]);
 });
 
-test("playTransformedNote: legacy chord/scale load as arp, arp steps and stops", () => {
+test("playTransformedNote: arp steps and stops", () => {
   vi.useFakeTimers();
   try {
     const fired: number[] = [];
     const released: number[] = [];
     const fire = (note: number) => { fired.push(note); return () => released.push(note); };
 
-    // Chord/Scale cards were removed: legacy settings arpeggiate.
-    expect(noteFxSpec({ ...defaultNoteFx, mode: "chord" }, 120)!.mode).toBe("arp");
-    expect(noteFxSpec({ ...defaultNoteFx, mode: "scale" }, 120)!.mode).toBe("arp");
+    // Chord/Scale cards were removed; those modes no longer validate.
+    expect(isNoteFxSettings({ ...defaultNoteFx, mode: "chord" })).toBe(false);
+    expect(isNoteFxSettings({ ...defaultNoteFx, mode: "scale" })).toBe(false);
     expect(noteFxPresets.NotePlayer.note).toBe(57);
 
     fired.length = 0; released.length = 0;
@@ -65,7 +61,7 @@ test("playTransformedNote: legacy chord/scale load as arp, arp steps and stops",
 test("noteFx/vocoder/sea settings validate, modulate, lock, randomize", () => {
   expect(isNoteFxSettings(defaultNoteFx)).toBe(true);
   expect(isNoteFxSettings({ ...defaultNoteFx, mode: "strum" })).toBe(true);
-  expect(isNoteFxSettings({ ...defaultNoteFx, root: 12 })).toBe(false);
+  expect(isNoteFxSettings({ ...defaultNoteFx, mode: "chord" })).toBe(false);
   expect(isNoteFxSettings({ ...defaultNoteFx, note: 57 })).toBe(true);
   expect(isNoteFxSettings({ ...defaultNoteFx, note: 128 })).toBe(false);
   expect(isVocoderSettings(defaultVocoder)).toBe(true);
@@ -117,16 +113,12 @@ test("noteFx + vocoder + sea round-trip at format 80, rejected below", async () 
   const archive = await createProjectFile([sound], [source], 120, routing);
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-  expect(manifest.version).toBe(80);
+  expect(manifest.version).toBe(106);
   const read = await readProjectFile(archive);
   expect(read.routing?.noteFxs?.[0].settings).toEqual(defaultNoteFx);
   expect(read.routing?.vocoders?.[0].settings).toEqual(defaultVocoder);
   expect(read.routing?.granulators?.[0].settings.sea).toBe(true);
 
-  manifest.version = 79;
-  files["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
-    .rejects.toThrow(/invalid effect settings|format 80/);
 });
 
 test("Note Player Hold latches after release, new note replaces, stop ends it", async () => {
@@ -158,10 +150,6 @@ test("Note Player Hold latches after release, new note replaces, stop ends it", 
   const archive = await createProjectFile([sound], [source], 120, routing);
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-  expect(manifest.version).toBe(99);
+  expect(manifest.version).toBe(106);
   expect((await readProjectFile(archive)).routing?.noteFxs?.[0].settings.hold).toBe(true);
-  manifest.version = 98;
-  files["manifest.json"] = strToU8(JSON.stringify(manifest));
-  await expect(readProjectFile(new Blob([zipSync(files)], { type: "application/zip" })))
-    .rejects.toThrow(/format 99/);
 });

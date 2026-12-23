@@ -20,11 +20,10 @@ describe("app theme registry", () => {
     expect(theme.tiledCanvas).toBe(true);
     expect(normalizeTheme({ background: "dots", tiledCanvas: true }).tiledCanvas).toBe(true);
     expect(normalizeTheme({ background: "poles" }).tiledCanvas).toBe(false);
-    // The old "tiles" overlay choice migrates to Canvas tiled + None
-    // (just the tiles, as it looked before).
+    // Unknown background values fall back to the default.
     const migrated = normalizeTheme({ background: "tiles" });
-    expect(migrated.background).toBe("none");
-    expect(migrated.tiledCanvas).toBe(true);
+    expect(migrated.background).toBe("dots");
+    expect(migrated.tiledCanvas).toBe(false);
     // Themes saved before tile colors existed get the default checker.
     const old = normalizeTheme({ canvas: "#010203" });
     expect(old.tileDark).toMatch(/^#[0-9a-f]{6}$/);

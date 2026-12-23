@@ -2,10 +2,9 @@
 // browser preference, not project data: device ids are only meaningful on
 // this machine/browser, so they never enter .soundthing files. Several
 // inputs can be enabled at once; recording mixes them together.
-export const audioInputStorageKey = "soundthing-audio-input-device";
 export const audioInputsStorageKey = "soundthing-audio-input-devices";
 
-/** Enabled input device ids. Migrates the old single-device choice. */
+/** Enabled input device ids. */
 export function loadAudioInputDevices(): string[] {
   try {
     const stored = localStorage.getItem(audioInputsStorageKey);
@@ -16,8 +15,7 @@ export function loadAudioInputDevices(): string[] {
       }
       return [];
     }
-    const legacy = localStorage.getItem(audioInputStorageKey);
-    return legacy ? [legacy] : [];
+    return [];
   } catch {
     return [];
   }
@@ -27,9 +25,6 @@ export function saveAudioInputDevices(deviceIds: string[]) {
   try {
     const unique = [...new Set(deviceIds.filter(Boolean))];
     localStorage.setItem(audioInputsStorageKey, JSON.stringify(unique));
-    // The set supersedes the old single choice; drop it so unchecking
-    // everything does not resurrect the migrated device.
-    localStorage.removeItem(audioInputStorageKey);
   } catch { /* private mode */ }
 }
 
