@@ -5,7 +5,7 @@
 // represent faithfully is reported as a blocker so the caller falls
 // back to realtime capture instead of rendering something different.
 import type { SoundThingNode } from "../cardTypes";
-import { grooveStepDelayMs, rackPadLength, stepSeconds, timingStepDelayMs } from "./sequencer";
+import { grooveStepDelayMs, rackPadLength, sequencerRowLength, stepSeconds, timingStepDelayMs } from "./sequencer";
 import { chainRange, patternBpm, seededChanceRoll } from "./patternCard";
 import { padTriggerMode, rackSlice, type PadTriggerMode } from "./drumRack";
 import { cardTempoRate } from "./loopTiming";
@@ -79,7 +79,8 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
           blockers.push("Sequencer rows into Synth/Chain/Device"); continue;
         }
         const root = target.data.instrument?.rootNote ?? 60;
-        for (let cycleStart = 0; cycleStart < seconds; cycleStart += seq.length * step) {
+        const rowLength = sequencerRowLength(seq, row);
+        for (let cycleStart = 0; cycleStart < seconds; cycleStart += rowLength * step) {
           if (row.roll?.length) {
             for (const note of row.roll) {
               const time = cycleStart + note.step * step;
@@ -108,7 +109,7 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
             // Runs already span cycles, so plan them once.
             if (cycleStart > 0) continue;
             for (const run of stepRuns(row.steps, seconds, step)) {
-              const index = run.atStep % seq.length;
+              const index = run.atStep % rowLength;
               const delay = (grooveStepDelayMs(seq.groove, index, bpm)
                 + timingStepDelayMs(seq.timing, index, row.offsets?.[index] ?? 0, bpm)) / 1000;
               const time = run.atStep * step + delay;

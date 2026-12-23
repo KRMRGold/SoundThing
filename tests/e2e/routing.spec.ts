@@ -980,14 +980,14 @@ test("master meter reads the mix and latches an overload until reset", async ({ 
   const filter = page.getByRole("article", { name: "Filter 1", exact: true });
   const cutoff = filter.getByRole("slider", { name: "Cutoff", exact: true });
   await cutoff.click({ button: "right" });
-  await page.getByRole("dialog", { name: "Cutoff modulation" }).getByRole("button", { name: "Add LFO", exact: true }).click();
+  await page.getByRole("dialog", { name: "Cutoff knob menu" }).getByRole("button", { name: "Add LFO", exact: true }).click();
   const lfo = page.getByRole("article", { name: "LFO 1", exact: true });
   await expect(lfo).toContainText("Filter 1 · Cutoff");
   await expect(lfo.getByRole("button", { name: "Bypass", exact: true })).toHaveAttribute("aria-pressed", "true");
   await cutoff.press("Shift+F10");
-  await page.getByRole("dialog", { name: "Cutoff modulation" }).getByRole("button", { name: "Remove modulation" }).click();
+  await page.getByRole("dialog", { name: "Cutoff knob menu" }).getByRole("button", { name: "Remove modulation" }).click();
   await cutoff.press("Shift+F10");
-  await page.getByRole("dialog", { name: "Cutoff modulation" }).getByRole("button", { name: "Add Automation", exact: true }).click();
+  await page.getByRole("dialog", { name: "Cutoff knob menu" }).getByRole("button", { name: "Add Automation", exact: true }).click();
   await expect(page.getByRole("article", { name: "Automation 1", exact: true })).toContainText("Filter 1 · Cutoff");
 });
 
@@ -1190,10 +1190,10 @@ test("EQ card graph points and knobs edit bands", async ({ page }) => {
   // Knobs edit the selected band; shelf Q is fixed/disabled.
   await eq.getByRole("slider", { name: "Band gain", exact: true }).fill("-6");
   await expect(point).toHaveAttribute("aria-valuetext", /-6 dB/);
-  await eq.getByRole("slider", { name: "Q", exact: true }).fill("4");
-  await expect(eq.getByRole("slider", { name: "Q", exact: true })).toHaveValue("4");
+  await eq.getByRole("slider", { name: "Band 3 Q", exact: true }).fill("4");
+  await expect(eq.getByRole("slider", { name: "Band 3 Q", exact: true })).toHaveValue("4");
   await eq.getByRole("button", { name: "1 Low shelf" }).click();
-  await expect(eq.getByRole("slider", { name: "Q", exact: true })).toBeDisabled();
+  await expect(eq.getByRole("slider", { name: "Band 1 Q", exact: true })).toBeDisabled();
   await eq.getByRole("slider", { name: "Band gain", exact: true }).fill("8");
   await expect(eq.getByRole("slider", { name: "Band 1 Low shelf point" })).toHaveAttribute("aria-valuetext", /\+8 dB/);
   await page.screenshot({ path: "test-results/eq-card.png" });

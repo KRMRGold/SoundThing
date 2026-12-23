@@ -619,7 +619,8 @@ test("manual and beat slicing save rack settings and leave the rack playable aft
   })).toEqual([1, 1]);
   await sample.getByRole("button", { name: "Delete card" }).click();
   await expect(sample).toHaveCount(0);
-  await rack.getByRole("button", { name: "Pad 2, MIDI 37, key X", exact: true }).click();
+  // The inserted slice became pad 2, shifting the 880 hit to pad 3.
+  await rack.getByRole("button", { name: "Pad 3, MIDI 38, key C", exact: true }).click();
   await frequency(page, 880);
 
   const download = page.waitForEvent("download");
@@ -638,7 +639,7 @@ test("manual and beat slicing save rack settings and leave the rack playable aft
     await expect(fresh.getByText(/Opened rack\.soundthing/)).toBeVisible();
     const reopened = fresh.getByRole("article", { name: "Drum rack two-hits.wav" });
     await expect(reopened.getByRole("combobox", { name: "Slice by" })).toHaveValue("manual");
-    await reopened.getByRole("combobox", { name: "Edit pad" }).selectOption({ value: "2" });
+    await reopened.getByRole("combobox", { name: "Edit pad" }).selectOption({ value: "1" }); // inserted slice is pad 2
     await expect(reopened.getByRole("slider", { name: "Pad start" })).toHaveValue("0.9");
     await expect(reopened.getByRole("slider", { name: "Pad level" })).toHaveValue("-60");
   } finally {

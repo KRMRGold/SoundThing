@@ -96,6 +96,9 @@ export type PianoRollNote = { step: number; midi: number; length: number; veloci
 
 export type SequencerRow = {
   cardId: string;
+  /** This row's own cycle length (polymeter). Absent in old files =
+   * the shared Sequencer length; normalize fills it in. */
+  length?: number;
   steps: boolean[];
   /** Per-step velocity 0..1 from groove extraction (null = full). */
   velocities?: (number | null)[];
@@ -156,6 +159,12 @@ export function grooveStepDelayMs(groove: GrooveSettings | undefined, step: numb
 }
 
 export const defaultSequencerSettings: SequencerSettings = { rows: [], length: defaultStepLength };
+
+/** One row's cycle length: its own when set, else the shared length. */
+export function sequencerRowLength(settings: SequencerSettings, row: SequencerRow): number {
+  return row.length && (stepLengths as readonly number[]).includes(row.length)
+    ? row.length : settings.length;
+}
 
 export function normalizeStepLength(value: unknown): number {
   return typeof value === "number" && (stepLengths as readonly number[]).includes(value)
@@ -416,16 +425,18 @@ export function updateSequencerRoll(settings: SequencerSettings, rowIndex: numbe
   roll: PianoRollNote[] | undefined): SequencerSettings {
   const row = settings.rows[rowIndex];
   if (!row) return settings;
-  const normalized = roll ? normalizePianoRoll(roll, settings.length) : undefined;
+  const normalized = roll ? normalizePianoRoll(roll, sequencerRowLength(settings, row)) : undefined;
   return { ...settings, rows: settings.rows.map((entry, index) => index !== rowIndex ? entry
     : { ...entry, roll: normalized }) };
 }
 
 export function normalizeSequencerSettings(value: unknown): SequencerSettings {
   if (!isRecord(value)) return { rows: [], length: defaultStepLength };
-  const length = normalizeStepLength(value.length);
+  const sharedLength = normalizeStepLength(value.length);
   const rows = (Array.isArray(value.rows) ? value.rows : []).flatMap((row): SequencerRow[] => {
     if (!isRecord(row) || typeof row.cardId !== "string" || !row.cardId || !Array.isArray(row.steps)) return [];
+    const length = typeof row.length === "number"
+      && (stepLengths as readonly number[]).includes(row.length) ? row.length : sharedLength;
     const rawSteps = row.steps as unknown[];
     const effect = normalizeSequencerEffectRow(row.effect, length);
     const euclid = normalizeEuclidean(row.euclid, length);
@@ -450,6 +461,7 @@ export function normalizeSequencerSettings(value: unknown): SequencerSettings {
         }) : undefined;
     return [{
       cardId: row.cardId,
+      length,
       steps: Array.from({ length }, (_, step) => rawSteps[step] === true),
       ...(velocities?.some((velocity) => velocity !== null) && { velocities }),
       ...(offsets?.some((offset) => offset !== null && offset !== 0) && { offsets }),
@@ -463,6 +475,12 @@ export function normalizeSequencerSettings(value: unknown): SequencerSettings {
     }];
   }).slice(0, maxSequencerRows);
   const djSync = normalizeDjSync(value.djSync);
+  // Shared length is just the longest row cycle (groove/current-step
+  // span); each row loops at its own length inside it.
+  const length = rows.length ? Math.max(...rows.map((row) => row.length!)) : sharedLength;
+  // Canonical form: a row at the shared (longest) length carries no
+  // length of its own, so uniform sequencers save exactly as before.
+  for (const row of rows) if (row.length === length) delete row.length;
   const groove = normalizeGroove(value.groove, length);
   const timing = normalizeTiming(value.timing);
   return { rows, length, ...(djSync && { djSync }), ...(groove && { groove }), ...(timing && { timing }) };
@@ -475,26 +493,31 @@ export function isSequencerSettings(value: unknown): value is SequencerSettings 
   if (value.djSync !== undefined && !isDjSync(value.djSync)) return false;
   if (value.groove !== undefined && !isGroove(value.groove, value.length as number)) return false;
   if (value.timing !== undefined && !isTiming(value.timing)) return false;
-  return value.rows.every((row) => isRecord(row)
-    && typeof row.cardId === "string" && row.cardId.length > 0
-    && Array.isArray(row.steps) && row.steps.length === value.length
+  return value.rows.every((row) => {
+    if (!isRecord(row)) return false;
+    const length = typeof row.length === "number"
+      && (stepLengths as readonly number[]).includes(row.length) ? row.length
+      : row.length === undefined ? value.length as number : -1;
+    return typeof row.cardId === "string" && row.cardId.length > 0
+    && Array.isArray(row.steps) && row.steps.length === length
     && row.steps.every((step) => typeof step === "boolean")
     && (row.muted === undefined || typeof row.muted === "boolean")
     && (row.note === undefined || (typeof row.note === "number" && Number.isInteger(row.note) && row.note >= 0 && row.note <= 127))
     && (row.pad === undefined || (typeof row.pad === "number" && Number.isInteger(row.pad) && row.pad >= 0 && row.pad < 512))
     && !(row.note !== undefined && row.pad !== undefined)
-    && (row.velocities === undefined || (Array.isArray(row.velocities) && row.velocities.length === value.length
+    && (row.velocities === undefined || (Array.isArray(row.velocities) && row.velocities.length === length
       && row.velocities.every((velocity) => velocity === null
         || (typeof velocity === "number" && velocity >= 0.05 && velocity <= 1))))
-    && (row.offsets === undefined || (Array.isArray(row.offsets) && row.offsets.length === value.length
+    && (row.offsets === undefined || (Array.isArray(row.offsets) && row.offsets.length === length
       && row.offsets.every((offset) => offset === null
         || (typeof offset === "number" && offset >= -0.5 && offset <= 0.5))))
-    && (row.durations === undefined || (Array.isArray(row.durations) && row.durations.length === value.length
+    && (row.durations === undefined || (Array.isArray(row.durations) && row.durations.length === length
       && row.durations.every((duration) => duration === null
         || (typeof duration === "number" && duration > 0 && duration <= 16))))
-    && (row.effect === undefined || isSequencerEffectRow(row.effect, value.length as number))
-    && (row.euclid === undefined || isEuclidean(row.euclid, value.length as number))
-    && (row.roll === undefined || isPianoRoll(row.roll, value.length as number)));
+    && (row.effect === undefined || isSequencerEffectRow(row.effect, length))
+    && (row.euclid === undefined || isEuclidean(row.euclid, length))
+    && (row.roll === undefined || isPianoRoll(row.roll, length));
+  });
 }
 
 export function addSequencerRow(settings: SequencerSettings, cardId: string, effect?: SequencerEffectRow): SequencerSettings {
@@ -503,6 +526,7 @@ export function addSequencerRow(settings: SequencerSettings, cardId: string, eff
   if (!cardId || settings.rows.length >= maxSequencerRows) return settings;
   return { ...settings, rows: [...settings.rows, {
     cardId,
+    length: settings.length,
     // New rows start on the beat so adding one is audible immediately.
     steps: Array.from({ length: settings.length }, (_, step) => step % 4 === 0),
     ...(effect && { effect }),
@@ -516,7 +540,7 @@ export function removeSequencerRow(settings: SequencerSettings, rowIndex: number
 
 export function toggleSequencerStep(settings: SequencerSettings, rowIndex: number, step: number): SequencerSettings {
   const row = settings.rows[rowIndex];
-  if (!row || step < 0 || step >= settings.length) return settings;
+  if (!row || step < 0 || step >= sequencerRowLength(settings, row)) return settings;
   return setSequencerStep(settings, rowIndex, step, !row.steps[step]);
 }
 
@@ -525,7 +549,7 @@ export function updateSequencerEffectRow(settings: SequencerSettings, rowIndex: 
   update: Partial<SequencerEffectRow>): SequencerSettings {
   const row = settings.rows[rowIndex];
   if (!row?.effect) return settings;
-  const effect = normalizeSequencerEffectRow({ ...row.effect, ...update }, settings.length);
+  const effect = normalizeSequencerEffectRow({ ...row.effect, ...update }, sequencerRowLength(settings, row));
   if (!effect || JSON.stringify(effect) === JSON.stringify(row.effect)) return settings;
   return { ...settings, rows: settings.rows.map((entry, index) => index !== rowIndex ? entry
     : { ...entry, effect }) };
@@ -537,32 +561,73 @@ export function toggleSequencerRowMuted(settings: SequencerSettings, rowIndex: n
     : { ...entry, muted: entry.muted ? undefined : true }) };
 }
 
+/**
+ * Set one row's cycle length, independently of every other row.
+ * Extending adds empty steps (never tiled); shortening drops only
+ * that row's tail. Other rows keep their lengths and steps.
+ */
+export function resizeSequencerRow(settings: SequencerSettings, rowIndex: number,
+  length: number): SequencerSettings {
+  const row = settings.rows[rowIndex];
+  const next = normalizeStepLength(length);
+  if (!row || sequencerRowLength(settings, row) === next) return settings;
+  const rows = settings.rows.map((entry, index) => {
+    const entryLength = sequencerRowLength(settings, entry);
+    if (index !== rowIndex) return { ...entry, length: entryLength };
+    const extend = <T,>(values: T[] | undefined, empty: T) => values
+      ? Array.from({ length: next }, (_, step) => values[step] ?? empty) : undefined;
+    return {
+      ...entry,
+      length: next,
+      steps: extend(entry.steps, false)!,
+      ...(entry.velocities && { velocities: extend(entry.velocities, null) }),
+      ...(entry.offsets && { offsets: extend(entry.offsets, null) }),
+      ...(entry.durations && { durations: extend(entry.durations, null) }),
+      ...(entry.effect && { effect: normalizeSequencerEffectRow({
+        ...entry.effect, locks: extend(entry.effect.locks, null),
+      }, next) }),
+      ...(entry.euclid && { euclid: normalizeEuclidean(entry.euclid, next) }),
+      ...(entry.roll && { roll: normalizePianoRoll(entry.roll, next) }),
+    };
+  });
+  const shared = Math.max(...rows.map((entry) => entry.length!));
+  return { ...settings, rows, length: shared,
+    ...(settings.groove && { groove: normalizeGroove({ ...settings.groove,
+      offsets: Array.from({ length: shared }, (_, step) =>
+        settings.groove!.offsets[step % settings.length] ?? 0) }, shared) }) };
+}
+
 export function resizeSequencer(settings: SequencerSettings, length: number): SequencerSettings {
   const next = normalizeStepLength(length);
-  if (next === settings.length) return settings;
+  if (next === settings.length
+    && settings.rows.every((row) => sequencerRowLength(settings, row) === next)) return settings;
   return {
     ...settings,
     length: next,
     ...(settings.groove && { groove: normalizeGroove({ ...settings.groove,
       offsets: Array.from({ length: next }, (_, step) =>
         settings.groove!.offsets[step % settings.length] ?? 0) }, next) }),
-    rows: settings.rows.map((row) => ({
+    rows: settings.rows.map((row) => {
+      const rowLength = sequencerRowLength(settings, row);
+      return {
       ...row,
-      steps: Array.from({ length: next }, (_, step) => row.steps[step % settings.length] ?? false),
+      length: next,
+      steps: Array.from({ length: next }, (_, step) => row.steps[step % rowLength] ?? false),
       ...(row.velocities && { velocities: Array.from({ length: next }, (_, step) =>
-        row.velocities![step % settings.length] ?? null) }),
+        row.velocities![step % rowLength] ?? null) }),
       ...(row.offsets && { offsets: Array.from({ length: next }, (_, step) =>
-        row.offsets![step % settings.length] ?? null) }),
+        row.offsets![step % rowLength] ?? null) }),
       ...(row.durations && { durations: Array.from({ length: next }, (_, step) =>
-        row.durations![step % settings.length] ?? null) }),
+        row.durations![step % rowLength] ?? null) }),
       ...(row.effect && { effect: normalizeSequencerEffectRow({
         ...row.effect,
-        locks: Array.from({ length: next }, (_, step) => row.effect?.locks?.[step % settings.length] ?? null),
+        locks: Array.from({ length: next }, (_, step) => row.effect?.locks?.[step % rowLength] ?? null),
       }, next) }),
       ...(row.euclid && { euclid: normalizeEuclidean(row.euclid, next) }),
       ...(row.roll && { roll: normalizePianoRoll(row.roll.map((note) => ({
         ...note, step: note.step % next })), next) }),
-    })),
+      };
+    }),
   };
 }
 
@@ -575,7 +640,7 @@ export function setRackStep(sequence: RackSequence | undefined, step: number, pa
 
 export function setSequencerStep(settings: SequencerSettings, rowIndex: number, step: number, on: boolean): SequencerSettings {
   const row = settings.rows[rowIndex];
-  if (!row || step < 0 || step >= settings.length) return settings;
+  if (!row || step < 0 || step >= sequencerRowLength(settings, row)) return settings;
   // Lock rows paint the current lock value onto on-steps and clear it
   // from off-steps, so drag-paint writes per-step values in one pass.
   const locking = row.effect?.mode === "lock";
@@ -586,9 +651,9 @@ export function setSequencerStep(settings: SequencerSettings, rowIndex: number, 
     if (index !== rowIndex) return entry;
     const steps = entry.steps.map((was, at) => at === step ? on : was);
     if (!locking || !entry.effect) return { ...entry, steps };
-    const locks = Array.from({ length: settings.length }, (_, at) =>
+    const locks = Array.from({ length: sequencerRowLength(settings, entry) }, (_, at) =>
       at === step ? (on ? paint : null) : entry.effect?.locks?.[at] ?? null);
-    return { ...entry, steps, effect: normalizeSequencerEffectRow({ ...entry.effect, locks }, settings.length) };
+    return { ...entry, steps, effect: normalizeSequencerEffectRow({ ...entry.effect, locks }, sequencerRowLength(settings, entry)) };
   }) };
 }
 
@@ -601,7 +666,7 @@ export function updateSequencerEuclid(settings: SequencerSettings, rowIndex: num
   update: Partial<EuclideanSettings>): SequencerSettings {
   const row = settings.rows[rowIndex];
   if (!row) return settings;
-  const euclid = normalizeEuclidean({ ...row.euclid, ...update }, settings.length);
+  const euclid = normalizeEuclidean({ ...row.euclid, ...update }, sequencerRowLength(settings, row));
   if (!euclid) return settings;
   const next: SequencerSettings = { ...settings, rows: settings.rows.map((entry, index) =>
     index !== rowIndex ? entry : { ...entry, euclid }) };
@@ -612,14 +677,14 @@ export function updateSequencerEuclid(settings: SequencerSettings, rowIndex: num
 export function fillSequencerRowEuclidean(settings: SequencerSettings, rowIndex: number): SequencerSettings {
   const row = settings.rows[rowIndex];
   if (!row?.euclid) return settings;
-  const steps = euclideanSteps(row.euclid, settings.length);
+  const steps = euclideanSteps(row.euclid, sequencerRowLength(settings, row));
   const locking = row.effect?.mode === "lock";
   const paint = row.effect?.lockValue ?? 75;
   return { ...settings, rows: settings.rows.map((entry, index) => {
     if (index !== rowIndex) return entry;
     if (!locking || !entry.effect) return { ...entry, steps };
     const locks = steps.map((on) => on ? paint : null);
-    return { ...entry, steps, effect: normalizeSequencerEffectRow({ ...entry.effect, locks }, settings.length) };
+    return { ...entry, steps, effect: normalizeSequencerEffectRow({ ...entry.effect, locks }, sequencerRowLength(settings, entry)) };
   }) };
 }
 

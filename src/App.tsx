@@ -125,7 +125,7 @@ import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
 import DjSyncStrip, { SyncPhaseMeter } from "./components/DjSyncStrip";
 import SequencerCard from "./components/SequencerCard";
-import { normalizeSequencerSettings, rackPadsAtStep, stepSeconds, timingStepDelayMs, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
+import { normalizeSequencerSettings, rackPadsAtStep, sequencerRowLength, stepSeconds, timingStepDelayMs, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
 import { extractGroove } from "./audio/groove";
 import { analyzeSound, type SoundFeatures } from "./audio/similarSounds";
 import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer";
@@ -3663,8 +3663,9 @@ function Canvas() {
             ? padTriggerMode(target.data.rack,
               target.data.rack.samples?.[row.pad] ?? rackSlice(target.data.rack, row.pad, target.data.sampleEnd))
             : undefined;
-          const on = Boolean(row && !row.muted && !row.roll?.length && row.steps[step]
-            && !row.durations?.[step]);
+          const rowStep = row ? run.step % sequencerRowLength(settings, row) : step;
+          const on = Boolean(row && !row.muted && !row.roll?.length && row.steps[rowStep]
+            && !row.durations?.[rowStep]);
           if (!mode || mode !== held.mode || padStepAction(mode, true, on) !== "hold") {
             try { held.release(); } catch { /* voice gone */ }
             run.heldPads.delete(key);
@@ -3679,11 +3680,13 @@ function Canvas() {
       // the tick itself is scheduled at the earliest row delay so
       // early-played notes can sound before the grid.
       const rowDelay = (row: SequencerRow) => timingStepDelayMs(settings.timing, step,
-        row.offsets?.[step] ?? grooveOffset, bpm);
+        row.offsets?.[run.step % sequencerRowLength(settings, row)] ?? grooveOffset, bpm);
       const overrides = new Map<string, EffectSettings>();
       const applyOverrides = () => setEffectOverrides(id, overrides);
       let overridesPending = false;
       settings.rows.forEach((row, rowIndex) => {
+        // Each row loops at its own length (polymeter).
+        const rowStep = run.step % sequencerRowLength(settings, row);
         if (row.muted) {
           if (row.effect?.mode === "send") {
             const sources = row.effect.sendSourceId ? [row.effect.sendSourceId]
@@ -3699,7 +3702,7 @@ function Canvas() {
             // Piano roll replaces step triggering: notes starting on
             // this step sound at their pitch for their length.
             if (row.roll?.length) {
-              for (const note of row.roll.filter((entry) => entry.step === step)) {
+              for (const note of row.roll.filter((entry) => entry.step === rowStep)) {
                 // Drum-rack rolls store pads as MIDI 36 + pad, like
                 // rack Arm; sound rolls store pitch.
                 const rackTarget = nodesRef.current.find((entry) => entry.id === row.cardId)?.data.rack;
@@ -3717,8 +3720,8 @@ function Canvas() {
               }
               return;
             }
-            if (!row.steps[step]) return;
-            const duration = row.durations?.[step];
+            if (!row.steps[rowStep]) return;
+            const duration = row.durations?.[rowStep];
             // Pad rows follow the pad's trigger mode: Gate/Loop tie
             // across consecutive on-steps instead of retriggering
             // (a captured duration keeps its own explicit length).
@@ -3733,13 +3736,13 @@ function Canvas() {
                 run.heldPads ??= new Map();
                 if (run.heldPads.has(key)) return; // tied step: keep holding
                 const release = triggerSequencerTarget(id, row.cardId, row,
-                  row.velocities?.[step] ?? 1);
+                  row.velocities?.[rowStep] ?? 1);
                 if (release) run.heldPads.set(key, { release, mode });
                 return;
               }
             }
             const release = triggerSequencerTarget(id, row.cardId, row,
-              row.velocities?.[step] ?? 1);
+              row.velocities?.[rowStep] ?? 1);
             if (!release) return;
             if (duration) {
               run.held ??= [];
@@ -3762,27 +3765,27 @@ function Canvas() {
               : nodesRef.current.filter((entry) => entry.data.outputEffectIds?.includes(row.cardId))
                 .map((entry) => entry.id);
             for (const sourceId of sources) {
-              setRouteSendGate(id, sourceId, row.cardId, row.steps[step] ? 1 : 0);
+              setRouteSendGate(id, sourceId, row.cardId, row.steps[rowStep] ? 1 : 0);
             }
-            if (row.steps[step] && base.bypass) {
+            if (row.steps[rowStep] && base.bypass) {
               overrides.set(row.cardId, { ...base, bypass: false });
               applyOverrides();
             }
             return;
           }
           if (row.effect.mode === "gate") {
-            overrides.set(row.cardId, { ...base, bypass: !row.steps[step] });
+            overrides.set(row.cardId, { ...base, bypass: !row.steps[rowStep] });
           } else if (row.effect.mode === "toggle") {
             run.effectToggles ??= new Map();
-            if (row.steps[step]) {
+            if (row.steps[rowStep]) {
               run.effectToggles.set(rowIndex, !(run.effectToggles.get(rowIndex) ?? base.bypass));
             }
             const bypass = run.effectToggles.get(rowIndex);
             if (bypass !== undefined) overrides.set(row.cardId, { ...base, bypass });
-          } else if (row.steps[step]) {
+          } else if (row.steps[rowStep]) {
             overrides.set(row.cardId, applyEffectLock(base,
               row.effect.parameter ?? defaultEffectParameter(base),
-              row.effect.locks?.[step] ?? row.effect.lockValue ?? 75));
+              row.effect.locks?.[rowStep] ?? row.effect.lockValue ?? 75));
           }
           applyOverrides();
         };
@@ -3801,7 +3804,8 @@ function Canvas() {
       const nextStep = run.step % settings.length;
       const nextGroove = (settings.groove?.offsets[nextStep] ?? 0) * (settings.groove?.amount ?? 0);
       const delays = settings.rows.filter((row) => !row.muted).map((row) =>
-        timingStepDelayMs(settings.timing, nextStep, row.offsets?.[nextStep] ?? nextGroove, bpm));
+        timingStepDelayMs(settings.timing, nextStep,
+          row.offsets?.[run.step % sequencerRowLength(settings, row)] ?? nextGroove, bpm));
       const delay = delays.length ? Math.min(...delays) : 0;
       run.timer = scheduler.scheduleAt(run.nextAt + delay, tick);
     };

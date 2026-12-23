@@ -68,7 +68,7 @@ test("morph X takes an LFO and auto-mutate toggles", async ({ page }) => {
   await expect(morph).toBeVisible();
   const morphX = morph.getByRole("slider", { name: "Morph X", exact: true });
   await morphX.click({ button: "right" });
-  const menu = page.getByRole("dialog", { name: "Morph X modulation" });
+  const menu = page.getByRole("dialog", { name: "Morph X knob menu" });
   await expect(menu).toBeVisible();
   await menu.getByRole("button", { name: "Add LFO", exact: true }).click();
   const lfo = page.getByRole("article", { name: "LFO 1", exact: true });

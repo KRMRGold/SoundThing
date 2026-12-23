@@ -117,7 +117,7 @@ test("one merged card loops, plays pitched keys and MIDI, and feeds Sequencer + 
   await pattern.getByRole("button", { name: "Stop", exact: true }).click();
 });
 
-test("old project with separate sample and instrument cards loads both merged", async ({ page }) => {
+test("old project with modeless sample and instrument cards loads both merged", async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto("/");
   await readyCanvas(page);
@@ -135,9 +135,9 @@ test("old project with separate sample and instrument cards loads both merged", 
   const [merged] = manifest.soundThings;
   const sample = { ...merged, id: "legacy-sample" };
   delete sample.instrument; delete sample.mode;
-  const instrument = { ...merged, id: "legacy-instrument", mode: "instrument",
+  const instrument = { ...merged, id: "legacy-instrument",
     position: { x: merged.position.x + 700, y: merged.position.y } };
-  delete instrument.tempo; delete instrument.samplePitch;
+  delete instrument.tempo; delete instrument.samplePitch; delete instrument.mode;
   manifest.soundThings = [sample, instrument];
   manifest.version = 52; manifest.masterBpm = 120;
   contents["manifest.json"] = strToU8(JSON.stringify(manifest));

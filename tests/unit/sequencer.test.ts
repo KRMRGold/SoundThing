@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   addSequencerRow, isRackSequence, isSequencerSettings, normalizeRackSequence,
   normalizeSequencerSettings, rackPadLength, rackPadsAtStep, removeSequencerRow,
-  resizeRackPadSequence, resizeSequencer,
+  resizeRackPadSequence, resizeSequencer, resizeSequencerRow, sequencerRowLength,
   setRackStep, setSequencerStep, stepSeconds, swapRackSequencePads, toggleRackStep, toggleSequencerRowMuted,
   toggleSequencerStep, updateSequencerEffectRow,
 } from "../../src/audio/sequencer";
@@ -118,6 +118,31 @@ test("sequencer rows add on the beat, toggle, mute, resize, remove", () => {
   expect(removeSequencerRow(settings, 0).rows).toHaveLength(2);
   expect(normalizeSequencerSettings({ length: 99, rows: [{ cardId: "x", steps: [true] }] }))
     .toEqual({ length: 16, rows: [{ cardId: "x", steps: [true, ...Array(15).fill(false)] }] });
+});
+
+test("sequencer row lengths are separate: extending one row leaves the others", () => {
+  let settings = addSequencerRow({ rows: [], length: 16 }, "a");
+  settings = addSequencerRow(settings, "b");
+  const long = resizeSequencerRow(settings, 0, 24);
+  expect(sequencerRowLength(long, long.rows[0])).toBe(24);
+  expect(sequencerRowLength(long, long.rows[1])).toBe(16);
+  expect(long.rows[0].steps).toHaveLength(24);
+  expect(long.rows[0].steps.slice(16).some(Boolean)).toBe(false); // empty, not tiled
+  expect(long.rows[1].steps).toHaveLength(16);
+  expect(long.length).toBe(24);
+  const both = resizeSequencerRow(long, 1, 24);
+  expect(both.rows.map((row) => row.steps.length)).toEqual([24, 24]);
+  const short = resizeSequencerRow(both, 0, 8);
+  expect(short.rows[0].steps).toHaveLength(8);
+  expect(short.rows[1].steps).toHaveLength(24);
+  expect(isSequencerSettings(short)).toBe(true);
+  const canonical = normalizeSequencerSettings(JSON.parse(JSON.stringify(short)));
+  expect(canonical.rows.map((row) => sequencerRowLength(canonical, row))).toEqual([8, 24]);
+  expect(normalizeSequencerSettings(canonical)).toEqual(canonical);
+  // Legacy shared-length rows normalize to that length each.
+  const legacy = normalizeSequencerSettings({ length: 12,
+    rows: [{ cardId: "x", steps: Array(12).fill(false) }] });
+  expect(sequencerRowLength(legacy, legacy.rows[0])).toBe(12);
 });
 
 function card(overrides: Partial<StoredSoundThing>): StoredSoundThing {

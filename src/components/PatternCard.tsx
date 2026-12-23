@@ -271,7 +271,7 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
           let cellStart = 0;
           return (
             <section key={columnIndex}
-              className={`pattern-column${column.stopped ? " pattern-column-stopped" : ""}`}
+              className={`pattern-column${column.stopped ? " pattern-column-stopped" : ""}${selected.column === columnIndex ? " pattern-column-selected" : ""}`}
               aria-label={`Column ${columnIndex + 1}`} data-pattern-column={columnIndex}
               onDragOver={(event) => {
                 if (!carriesAudio(event.dataTransfer)) return;
@@ -282,7 +282,15 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                 event.preventDefault(); event.stopPropagation();
                 addCell(columnIndex, event.dataTransfer.getData(cardAudioType));
               }}>
-              <header className="pattern-column-head">
+              <header className="pattern-column-head"
+                onPointerDown={(event) => {
+                  // Clicking a lane selects it (its first step, or the
+                  // step already selected in it) — buttons keep working.
+                  if ((event.target as HTMLElement).closest("button, input, select")) return;
+                  setSelected((current) => current.column === columnIndex
+                    && column.cells[current.cell] ? current
+                    : { column: columnIndex, cell: 0 });
+                }}>
                 <span className="pattern-column-title" draggable
                   title="Drag to reorder lanes"
                   onDragStart={(event) => {
@@ -358,13 +366,19 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                       className={`pattern-cell${selected.column === columnIndex && selected.cell === cellIndex ? " pattern-cell-selected" : ""}${active ? " pattern-cell-active" : ""}${cell.cardId === null ? " pattern-cell-pause" : ""}${cell.muted ? " pattern-cell-muted" : ""}${clipped || outsideRange ? " pattern-cell-clipped" : ""}${cellDrag?.column === columnIndex && cellDrag.cell === cellIndex ? " pattern-cell-dragging" : ""}${dropAt?.column === columnIndex && dropAt.index === cellIndex ? " pattern-cell-drop-before" : ""}${dropAt?.column === columnIndex && dropAt.index === cellIndex + 1 && cellIndex === column.cells.length - 1 ? " pattern-cell-drop-after" : ""}`}
                       style={tint ? { "--cell-tint": tint } as CSSProperties : undefined}
                       aria-current={active ? "true" : undefined} data-pattern-cell="" data-column={columnIndex} data-cell={cellIndex}
->
+                      onPointerDown={() => setSelected({ column: columnIndex, cell: cellIndex })}>
                       {active && <span className="step-progress" ref={el => { bars.current[columnIndex] = el; }} />}
                       <span className="pattern-cell-name nodrag nopan" tabIndex={0}
                         role="button"
-                        aria-label={`Drag ${label} to reorder, or Alt and arrow keys`}
+                        aria-pressed={selected.column === columnIndex && selected.cell === cellIndex}
+                        aria-label={`Select ${label} step, drag to reorder, or Alt and arrow keys`}
                         onPointerDown={(event) => { setSelected({ column: columnIndex, cell: cellIndex }); cellPointerDown(event, columnIndex, cellIndex); }}
                         onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault(); event.stopPropagation();
+                            setSelected({ column: columnIndex, cell: cellIndex });
+                            return;
+                          }
                           if (!event.altKey) return;
                           const moves: Record<string, [number, number]> = {
                             ArrowUp: [columnIndex, cellIndex - 1],
@@ -477,36 +491,36 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
         return <div className="pattern-step-editor nodrag nopan nowheel" aria-label="Selected step controls">
           <span className="pattern-step-title">Step · {label}</span>
           <div className="pattern-knobs">
-            <CardKnob label="Beats" ariaLabel="Step beats" min={0.25} max={16} step={0.25} resetValue={1}
+            <CardKnob label="Beats" ariaLabel="Step Beats" min={0.25} max={16} step={0.25} resetValue={1}
               value={cell.beats / (cell.repeats ?? 1)} display={(v) => `${v} bt`}
               onChange={(beats) => resize(selected.column, selected.cell, beats, cell.repeats ?? 1)} />
-            <CardKnob label="Repeats" ariaLabel="Step repeats" min={1} max={16} step={1} resetValue={1} value={cell.repeats ?? 1}
+            <CardKnob label="Repeats" ariaLabel="Step Repeats" min={1} max={16} step={1} resetValue={1} value={cell.repeats ?? 1}
               display={(v) => `×${v}`}
               onChange={(passes) => resize(selected.column, selected.cell, cell.beats / (cell.repeats ?? 1), passes)} />
-            <CardKnob label="Chance" ariaLabel="Step chance" min={0} max={100} step={5} resetValue={100} value={cell.chance ?? 100}
+            <CardKnob label="Chance" ariaLabel="Step Chance" min={0} max={100} step={5} resetValue={100} value={cell.chance ?? 100}
               display={(v) => `${v}%`} title="Chance this step sounds each pass"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "chance", v))} />
-            <CardKnob label="Every" ariaLabel="Step every" min={1} max={8} step={1} resetValue={1} value={cell.every ?? 1}
+            <CardKnob label="Every" ariaLabel="Step Every" min={1} max={8} step={1} resetValue={1} value={cell.every ?? 1}
               display={(v) => v === 1 ? "always" : `1:${v}`} title="Sounds only every Nth pass"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "every", v))} />
-            <CardKnob label="Gate" ariaLabel="Step gate" min={5} max={100} step={5} resetValue={100} value={cell.gate ?? settings.gate ?? 100}
+            <CardKnob label="Gate" ariaLabel="Step Gate" min={5} max={100} step={5} resetValue={100} value={cell.gate ?? settings.gate ?? 100}
               display={(v) => `${v}%`} title="How much of this step sounds"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "gate", v))} />
-            <CardKnob label="Region start" ariaLabel="Step region start" min={0} max={95} step={5} resetValue={0} value={cell.regionStart ?? 0}
+            <CardKnob label="Region start" ariaLabel="Step Region start" min={0} max={95} step={5} resetValue={0} value={cell.regionStart ?? 0}
               display={(v) => `${v}%`} title="Slice of the card this step plays, from"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "regionStart", v))} />
-            <CardKnob label="Region end" ariaLabel="Step region end" min={5} max={100} step={5} resetValue={100} value={cell.regionEnd ?? 100}
+            <CardKnob label="Region end" ariaLabel="Step Region end" min={5} max={100} step={5} resetValue={100} value={cell.regionEnd ?? 100}
               display={(v) => `${v}%`} title="Slice of the card this step plays, to"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "regionEnd", v))} />
-            <CardKnob label="Lock pitch" ariaLabel="Step lock pitch" min={-24} max={24} step={1} resetValue={0} value={cell.lockPitch ?? 0}
+            <CardKnob label="Lock pitch" ariaLabel="Step Lock pitch" min={-24} max={24} step={1} resetValue={0} value={cell.lockPitch ?? 0}
               display={(v) => v === 0 ? "off" : `${v > 0 ? "+" : ""}${v} st`}
               title="P-lock: pitch offset only while this step sounds, then restored"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "lockPitch", v))} />
-            <CardKnob label="Lock level" ariaLabel="Step lock level" min={-24} max={12} step={1} resetValue={0} value={cell.lockLevel ?? 0}
+            <CardKnob label="Lock level" ariaLabel="Step Lock level" min={-24} max={12} step={1} resetValue={0} value={cell.lockLevel ?? 0}
               display={(v) => v === 0 ? "off" : `${v > 0 ? "+" : ""}${v} dB`}
               title="P-lock: level offset only while this step sounds, then restored"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "lockLevel", v))} />
-            <CardKnob label="Lock pan" ariaLabel="Step lock pan" min={-100} max={100} step={5} resetValue={0} value={cell.lockPan ?? 0}
+            <CardKnob label="Lock pan" ariaLabel="Step Lock pan" min={-100} max={100} step={5} resetValue={0} value={cell.lockPan ?? 0}
               display={(v) => v === 0 ? "off" : v > 0 ? `R${v}` : `L${-v}`}
               title="P-lock: pan offset only while this step sounds, then restored"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "lockPan", v))} />

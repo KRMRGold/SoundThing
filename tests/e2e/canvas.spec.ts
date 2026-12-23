@@ -645,7 +645,7 @@ test("canvas tiled is a theme layer behind grid, dots and none; arranged cards s
   }
 });
 
-test("old Tiles background choice migrates to Canvas tiled + None", async ({ page }) => {
+test("old Tiles background choice is ignored (migration removed)", async ({ page }) => {
   await page.evaluate(() => {
     localStorage.setItem("soundthing-canvas-background", "tiles");
     localStorage.setItem("soundthing-themes-v1", JSON.stringify({
@@ -655,9 +655,9 @@ test("old Tiles background choice migrates to Canvas tiled + None", async ({ pag
     }));
   });
   await page.reload();
-  await expect(page.locator(".canvas-wrap .canvas-tiles")).toHaveCount(1);
-  await expect(page.locator(".canvas-wrap .react-flow__background")).toHaveCount(0);
+  await expect(page.locator(".canvas-wrap .canvas-tiles")).toHaveCount(0);
+  await expect(page.locator(".canvas-wrap .react-flow__background")).toHaveCount(1);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(page.getByLabel("Canvas style", { exact: true })).toHaveValue("tiled");
-  await expect(page.locator('.settings-segmented [data-background="none"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("Canvas style", { exact: true })).toHaveValue("canvas");
+  await expect(page.locator('.settings-segmented [data-background="dots"]')).toHaveAttribute("aria-pressed", "true");
 });

@@ -111,7 +111,7 @@ test("64 steps, drag-paint steps, pad start/end knobs, sensitivity row", async (
   await page.getByRole("button", { name: "Sequencer", exact: true }).click();
   const sequencer = page.locator(".sequencer-card");
   await sequencer.getByLabel("Add row").selectOption({ label: "Drum rack · paint.wav" });
-  await sequencer.getByRole("combobox", { name: "Sequencer steps" }).selectOption("64");
+  await sequencer.getByRole("combobox", { name: "Steps for paint.wav row" }).selectOption("64");
   await expect(sequencer.locator(".step-button")).toHaveCount(64);
   const seqStep = (n: number) => sequencer.getByRole("button", { name: `paint.wav step ${n}`, exact: true });
   await dragSteps(seqStep(2), seqStep(6));
@@ -246,4 +246,28 @@ test("groove steps follow the pad trigger mode: Gate ties, Trigger retriggers", 
   await page.waitForTimeout(450);
   expect(await freq()).toBeLessThan(550);
   await rack.getByRole("button", { name: "Stop rack sequence", exact: true }).click();
+});
+
+test("row step lengths are separate: extending one row leaves the other", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  await readyCanvas(page);
+  await dropAudio(page, { name: "row.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 2 }] })) });
+  await page.getByRole("button", { name: "Sequencer", exact: true }).click();
+  const sequencer = page.locator(".sequencer-card");
+  await sequencer.getByLabel("Add row").selectOption({ label: "Sound · row.wav" });
+  await sequencer.getByLabel("Add row").selectOption({ label: "Sound · row.wav" });
+  const rows = sequencer.locator(".sequencer-row");
+  await expect(rows).toHaveCount(2);
+  await expect(sequencer.getByRole("combobox", { name: "Sequencer steps" })).toHaveCount(0);
+  await rows.nth(0).getByRole("combobox", { name: /Steps for/ }).selectOption("24");
+  await expect(rows.nth(0).locator(".step-button")).toHaveCount(24);
+  await expect(rows.nth(1).locator(".step-button")).toHaveCount(16);
+  // New steps start empty, not tiled from the first 16.
+  await expect(rows.nth(0).getByRole("button", { name: "row.wav step 17", exact: true }))
+    .toHaveAttribute("aria-pressed", "false");
+  await rows.nth(1).getByRole("combobox", { name: /Steps for/ }).selectOption("24");
+  await expect(rows.nth(1).locator(".step-button")).toHaveCount(24);
+  await page.screenshot({ path: "../../your_files/soundthing-sequencer-row-lengths.png" });
 });

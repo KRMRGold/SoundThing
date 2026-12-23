@@ -2,7 +2,7 @@ import { Handle, Position, useReactFlow } from "@xyflow/react";
 import { Fragment, useContext, useRef, useState, type CSSProperties } from "react";
 import {
   addSequencerRow, effectRowModes, fillSequencerRowEuclidean, maxSequencerRows,
-  removeSequencerRow, resizeSequencer, setSequencerStep, stepLengths,
+  removeSequencerRow, resizeSequencerRow, sequencerRowLength, setSequencerStep, stepLengths,
   seedPianoRoll, toggleSequencerRowMuted, toggleSequencerStep, updateSequencerEffectRow, updateSequencerRoll,
   updateSequencerEuclid, type EffectRowMode, type SequencerSettings,
 } from "../audio/sequencer";
@@ -91,7 +91,8 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
           <button type="button" className="header-glyph delete-card nodrag nopan nowheel" title="Delete card" aria-label="Delete card"
             onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>
         </>}>
-          <small>{settings.rows.length} {settings.rows.length === 1 ? "row" : "rows"} · {settings.length} steps</small>
+          <small>{settings.rows.length} {settings.rows.length === 1 ? "row" : "rows"}{settings.rows.length
+            ? ` · ${[...new Set(settings.rows.map((row) => sequencerRowLength(settings, row)))].join("/")} steps` : ""}</small>
         </CardHeading>
       </div>
 
@@ -100,12 +101,6 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
           disabled={!settings.rows.length && !playing} onClick={() => playing ? onStop() : onPlay()}>
           {playing ? "Stop" : "Play"}
         </button>
-        <label className="pattern-bpm">Steps
-          <select aria-label="Sequencer steps" value={settings.length}
-            onChange={(event) => onChange(resizeSequencer(settings, Number(event.currentTarget.value)))}>
-            {stepLengths.map((length) => <option key={length} value={length}>{length}</option>)}
-          </select>
-        </label>
       </div>
 
       <DjSyncStrip sync={settings.djSync} onNudge={onDjNudge} onBend={onDjBend}
@@ -208,7 +203,14 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                     setOpenRoll(rowIndex);
                   }}>Roll{row.roll?.length ? ` ${row.roll.length}` : ""}</button>
               )}
-              <EuclidControls label={label} length={settings.length} settings={row.euclid}
+              <label className="sequencer-row-steps">Steps
+                <select aria-label={`Steps for ${label} row`} value={sequencerRowLength(settings, row)}
+                  title="This row's own cycle length — other rows keep theirs"
+                  onChange={(event) => onChange(resizeSequencerRow(settings, rowIndex, Number(event.currentTarget.value)))}>
+                  {stepLengths.map((length) => <option key={length} value={length}>{length}</option>)}
+                </select>
+              </label>
+              <EuclidControls label={label} length={sequencerRowLength(settings, row)} settings={row.euclid}
                 onUpdate={(update) => onChange(updateSequencerEuclid(settings, rowIndex, update))}
                 onFill={() => onChange(fillSequencerRowEuclidean(
                   row.euclid ? settings : updateSequencerEuclid(settings, rowIndex, {}), rowIndex))} />
@@ -223,7 +225,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                     && row.steps[(step + row.steps.length - 1) % row.steps.length];
                   return (
                   <button key={step} type="button"
-                    className={`step-button${step % 4 === 0 ? " step-beat" : ""}${tied ? " step-tie" : ""}${playing && currentStep === step ? " step-current" : ""}${lock !== null ? " step-lock" : ""}`}
+                    className={`step-button${step % 4 === 0 ? " step-beat" : ""}${tied ? " step-tie" : ""}${playing && currentStep !== undefined && currentStep % sequencerRowLength(settings, row) === step ? " step-current" : ""}${lock !== null ? " step-lock" : ""}`}
                     style={lock !== null ? { "--lock-height": `${Math.max(12, lock)}%` } as CSSProperties : undefined}
                     aria-label={`${label} step ${step + 1}`} aria-pressed={on}
                     title={lock !== null
@@ -294,7 +296,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                           {rackRoll ? ((midi - 36) % 4 === 0 ? midi - 35 : "") : midi % 12 === 0 ? midiNoteName(midi) : ""}
                         </span>
                       ))}
-                      {Array.from({ length: settings.length }, (_, step) => (<Fragment key={step}>
+                      {Array.from({ length: sequencerRowLength(settings, row) }, (_, step) => (<Fragment key={step}>
                         <span key={`n${step}`} aria-hidden="true" className="piano-roll-stepnum">
                           {step % 4 === 0 ? step + 1 : ""}
                         </span>
@@ -304,7 +306,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                             && step > note.step && step < note.step + note.length);
                           return (
                             <button key={`${step}-${midi}`} type="button"
-                              className={`piano-roll-cell${!rackRoll && [1, 3, 6, 8, 10].includes(midi % 12) ? " piano-roll-black" : ""}${step % 16 === 0 && step > 0 ? " piano-roll-bar" : step % 4 === 0 ? " piano-roll-beat" : ""}${start ? " piano-roll-note" : covered ? " piano-roll-held" : ""}${playing && currentStep === step ? " piano-roll-current" : ""}`}
+                              className={`piano-roll-cell${!rackRoll && [1, 3, 6, 8, 10].includes(midi % 12) ? " piano-roll-black" : ""}${step % 16 === 0 && step > 0 ? " piano-roll-bar" : step % 4 === 0 ? " piano-roll-beat" : ""}${start ? " piano-roll-note" : covered ? " piano-roll-held" : ""}${playing && currentStep !== undefined && currentStep % sequencerRowLength(settings, row) === step ? " piano-roll-current" : ""}`}
                               aria-label={`${label} roll step ${step + 1} ${columnLabel(midi)}`}
                               aria-pressed={Boolean(start)}
                               title={`${columnLabel(midi)} · step ${step + 1}${start ? ` · ${start.length} steps · click deletes, drag down lengthens` : " · click draws, drag down lengthens"}`}
@@ -354,7 +356,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
       </div>
 
       <p className="pattern-hint nodrag nopan nowheel">
-        Rows run on their steps at the master BPM: a rack row restarts its groove,
+        Rows run on their steps at the master BPM, each row looping at its own Steps length: a rack row restarts its groove,
         a sound row plays its root note, an effect row gates, toggles, locks,
         or sends one input into its effect (Send lets tails ring past off-steps;
         Lock paints the slider value per step). Timing Tightness/Swing shape

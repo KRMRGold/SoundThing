@@ -641,3 +641,24 @@ test("Chain p-lock pitch applies per step and wait cue exits section", async ({ 
   await expectTone(page, 440, 9000);
   await expect(pattern.getByRole("button", { name: "Play", exact: true })).toBeVisible({ timeout: 9000 });
 });
+
+test("clicking a lane or anywhere on a step selects it", async ({ page }) => {
+  await dropAudio(page, { name: "tone.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })) });
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
+  const pattern = page.locator(".pattern-card");
+  await pattern.getByLabel("Add column").selectOption({ label: "Sound · tone.wav" });
+  await pattern.getByLabel("Add cell to column 1").selectOption({ label: "Sound · tone.wav" });
+  await pattern.getByLabel("Add column").selectOption({ label: "Sound · tone.wav" });
+  const columns = pattern.locator(".pattern-column");
+  await expect(columns).toHaveCount(2);
+  // Click the second step's body (not its name): it selects.
+  await columns.nth(0).locator(".pattern-cell").nth(1).locator(".pattern-cell-preview").click();
+  await expect(columns.nth(0).locator(".pattern-cell").nth(1)).toHaveClass(/pattern-cell-selected/);
+  await expect(pattern.getByLabel("Selected step controls")).toBeVisible();
+  // Click lane 2's header: the lane selects.
+  await columns.nth(1).locator(".pattern-column-head").click({ position: { x: 4, y: 4 } });
+  await expect(columns.nth(1)).toHaveClass(/pattern-column-selected/);
+  await expect(columns.nth(1).locator(".pattern-cell").first()).toHaveClass(/pattern-cell-selected/);
+  await page.screenshot({ path: "../../your_files/soundthing-chain-lane-select.png" });
+});

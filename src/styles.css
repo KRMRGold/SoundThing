@@ -620,6 +620,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .pattern-toggles .card-action[aria-pressed="true"] { background: var(--pg-accent, var(--design-accent, #c9a86a)); color: #171310; font-weight: 700; }
 .pattern-step-editor { margin-top: 8px; padding: 6px; border: 1px solid var(--pg-border, var(--design-border, #51453a)); border-radius: 6px; }
 .pattern-step-title { font-size: 11px; font-weight: 700; }
+.pattern-column-selected { outline: 1px solid var(--design-accent, #c99a75); outline-offset: -1px; }
 .pattern-cell-selected { outline: 2px solid var(--pg-accent, var(--design-accent, #e8c87e)); outline-offset: -2px; }
 .pattern-cell-preview { display: block; height: 4px; margin: 3px 0; background: color-mix(in srgb, currentColor 15%, transparent); border-radius: 2px; overflow: hidden; }
 .pattern-cell-preview > span { display: block; height: 100%; background: var(--cell-tint, var(--pg-accent, var(--design-accent, #c9a86a))); }
@@ -1869,7 +1870,7 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .appearance-playground .playground-top-note strong { font-size:calc(var(--pg-font) + 3px); }
 .appearance-playground .playground-top-note small { color:var(--pg-muted); font-size:var(--pg-font); }
 .appearance-playground :is(.toolbar-group,.transport-group) { border-color:var(--pg-border); background:color-mix(in srgb,var(--pg-surface) 55%,transparent); border-radius:min(9px,var(--pg-radius)); padding:3px 6px 3px 8px; }
-.appearance-playground .appearance-playground .toolbar-button { min-height:var(--pg-control); font-size:var(--pg-font); border-radius:min(7px,var(--pg-radius)); }
+.appearance-playground .toolbar-button { min-height:var(--pg-control); font-size:var(--pg-font); border-radius:min(7px,var(--pg-radius)); }
 .appearance-playground .toolbar-button[aria-pressed="true"] { border-color:var(--pg-accent); color:var(--pg-accent); }
 .appearance-playground .playground-canvas { position:relative; }
 .appearance-playground .playground-statusbar { background:var(--pg-panel); border-top:1px solid var(--pg-border); color:var(--pg-muted);
