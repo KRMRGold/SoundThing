@@ -1,5 +1,5 @@
 import { Handle, Position, useReactFlow } from "@xyflow/react";
-import { Fragment, useContext, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useContext, useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   addSequencerRow, clearSequencerRow, duplicateSequencerRow, effectRowModes, fillSequencerRowEuclidean,
   invertSequencerRow, maxSequencerRows, removeSequencerRow, resizeSequencerRow, rotateSequencerRow,
@@ -17,6 +17,7 @@ import DjSyncStrip from "./DjSyncStrip";
 import TimingControls from "./TimingControls";
 import EuclidControls from "./EuclidControls";
 import { midiNoteName } from "../audio/noteInputFeedback";
+import PianoRoll from "./PianoRoll";
 
 /** Number field that commits on blur/Enter (Chance/Every/Seed). */
 function SeqNumberInput({ label, value, min, max, onCommit }: {
@@ -68,9 +69,6 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
   const stepPaint = useRef<boolean | undefined>(undefined);
   const [openRoll, setOpenRoll] = useState<number | null>(null);
   const [selectedStep, setSelectedStep] = useState<{ row: number; step: number } | null>(null);
-  const [rollBase, setRollBase] = useState(48);
-  const [rollSelected, setRollSelected] = useState<{ step: number; midi: number } | null>(null);
-  const rollDrag = useRef<{ rowIndex: number; step: number; midi: number } | undefined>(undefined);
   // Drag-paint can fire pointer-enter faster than React rerenders
   // (notably Firefox): painting from the render closure would overwrite
   // steps painted moments earlier. Paint from a synchronously updated
@@ -224,14 +222,6 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                     const rack = source?.kind === "Drum rack";
                     if (!row.roll?.length) onChange(updateSequencerRoll(settings, rowIndex,
                       seedPianoRoll(row, rack ? 36 + (row.pad ?? 0) : source?.rootNote)));
-                    // Open on the notes that exist (captured rows can
-                    // sit far from C3), not a fixed octave.
-                    const seedMidi = row.roll?.length
-                      ? Math.min(...row.roll.map((note) => note.midi))
-                      : rack ? 36 + (row.pad ?? 0) : row.note ?? source?.rootNote ?? 60;
-                    setRollBase(rack
-                      ? 36 + Math.floor(Math.max(0, seedMidi - 36) / 12) * 12
-                      : Math.max(12, Math.min(96, Math.floor(seedMidi / 12) * 12 - 12)));
                     setOpenRoll(rowIndex);
                   }}>Roll{row.roll?.length ? ` ${row.roll.length}` : ""}</button>
               )}
@@ -366,97 +356,22 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                   else if (openRoll !== null && openRoll > rowIndex) setOpenRoll(openRoll - 1);
                   onChange(removeSequencerRow(settings, rowIndex));
                 }}>×</button>
-              {openRoll === rowIndex && row.roll && (() => {
-                const rackRoll = source?.kind === "Drum rack";
-                const columnLabel = (midi: number) => rackRoll ? `Pad ${midi - 35}` : midiNoteName(midi);
-                const notes = row.roll;
-                const midis = Array.from({ length: 25 }, (_, index) => rollBase + index);
-                const selectedNote = rollSelected
-                  ? notes.find((note) => note.step === rollSelected.step && note.midi === rollSelected.midi) : undefined;
-                const setNotes = (next: typeof notes) => {
-                  const updated = updateSequencerRoll(latestSettings.current, rowIndex, next);
-                  latestSettings.current = updated;
-                  onChange(updated);
-                };
-                return (
-                <div className="piano-roll" aria-label={`Piano roll editor for ${label}`}>
-                  <div className="piano-roll-tools">
-                    <span>Roll · time ↓ · {rackRoll ? "pads" : "pitch"} →</span>
-                    <button type="button" className="card-action" aria-label={rackRoll ? "Roll pads down" : "Roll octave down"}
-                      onClick={() => setRollBase((base) => Math.max(rackRoll ? 36 : 12, base - 12))}>{rackRoll ? "Pads −" : "Oct −"}</button>
-                    <button type="button" className="card-action" aria-label={rackRoll ? "Roll pads up" : "Roll octave up"}
-                      onClick={() => setRollBase((base) => Math.min(rackRoll ? 103 : 96, base + 12))}>{rackRoll ? "Pads +" : "Oct +"}</button>
-                    <label>Vel
-                      <input type="range" min={5} max={100} step={5} disabled={!selectedNote}
-                        aria-label="Selected roll note velocity"
-                        value={Math.round((selectedNote?.velocity ?? 1) * 100)}
-                        onChange={(event) => selectedNote && setNotes(notes.map((note) =>
-                          note === selectedNote ? { ...note, velocity: Number(event.currentTarget.value) / 100 } : note))} />
-                    </label>
-                    <button type="button" className="card-action" aria-label="Clear roll notes"
-                      title="Clear the roll; the row triggers from its steps again"
-                      onClick={() => { setNotes([]); setOpenRoll(null); }}>Clear</button>
-                  </div>
-                  <div className="piano-roll-scroll nowheel">
-                    <div className="piano-roll-grid" role="group" aria-label={`Roll notes for ${label}`}>
-                      <span className="piano-roll-corner" />
-                      {midis.map((midi) => (
-                        <span key={midi} aria-hidden="true"
-                          className={`piano-roll-key${!rackRoll && [1, 3, 6, 8, 10].includes(midi % 12) ? " piano-roll-black" : ""}${!rackRoll && midi % 12 === 0 ? " piano-roll-c" : ""}`}>
-                          {rackRoll ? ((midi - 36) % 4 === 0 ? midi - 35 : "") : midi % 12 === 0 ? midiNoteName(midi) : ""}
-                        </span>
-                      ))}
-                      {Array.from({ length: sequencerRowLength(settings, row) }, (_, step) => (<Fragment key={step}>
-                        <span key={`n${step}`} aria-hidden="true" className="piano-roll-stepnum">
-                          {step % 4 === 0 ? step + 1 : ""}
-                        </span>
-                        {midis.map((midi) => {
-                          const start = notes.find((note) => note.step === step && note.midi === midi);
-                          const covered = notes.find((note) => note.midi === midi
-                            && step > note.step && step < note.step + note.length);
-                          return (
-                            <button key={`${step}-${midi}`} type="button"
-                              className={`piano-roll-cell${!rackRoll && [1, 3, 6, 8, 10].includes(midi % 12) ? " piano-roll-black" : ""}${step % 16 === 0 && step > 0 ? " piano-roll-bar" : step % 4 === 0 ? " piano-roll-beat" : ""}${start ? " piano-roll-note" : covered ? " piano-roll-held" : ""}${playing && currentStep !== undefined && currentStep % sequencerRowLength(settings, row) === step ? " piano-roll-current" : ""}`}
-                              aria-label={`${label} roll step ${step + 1} ${columnLabel(midi)}`}
-                              aria-pressed={Boolean(start)}
-                              title={`${columnLabel(midi)} · step ${step + 1}${start ? ` · ${start.length} steps · click deletes, drag down lengthens` : " · click draws, drag down lengthens"}`}
-                              onContextMenu={(event) => {
-                                event.preventDefault();
-                                const hit = start ?? covered;
-                                if (hit) setNotes(notes.filter((note) => note !== hit));
-                              }}
-                              onPointerDown={(event) => {
-                                if (event.button !== 0) return;
-                                if (start) { setNotes(notes.filter((note) => note !== start)); setRollSelected(null); return; }
-                                if (covered) { setRollSelected({ step: covered.step, midi }); return; }
-                                rollDrag.current = { rowIndex, step, midi };
-                                setRollSelected({ step, midi });
-                                setNotes([...notes, { step, midi, length: 1 }]);
-                              }}
-                              onPointerEnter={(event) => {
-                                const drag = rollDrag.current;
-                                if (!drag || drag.rowIndex !== rowIndex || drag.midi !== midi
-                                  || !(event.buttons & 1) || step < drag.step) return;
-                                const current = latestSettings.current.rows[rowIndex]?.roll ?? [];
-                                setNotes(current.map((note) => note.step === drag.step && note.midi === midi
-                                  ? { ...note, length: step - drag.step + 1 } : note));
-                              }}
-                              onPointerUp={() => { rollDrag.current = undefined; }}
-                              onClick={(event) => {
-                                // Keyboard Enter/Space (detail 0) toggles a note.
-                                if (event.detail !== 0) return;
-                                if (start) { setNotes(notes.filter((note) => note !== start)); setRollSelected(null); }
-                                else if (!covered) { setRollSelected({ step, midi });
-                                  setNotes([...notes, { step, midi, length: 1 }]); }
-                              }} />
-                          );
-                        })}
-                      </Fragment>))}
-                    </div>
-                  </div>
-                </div>
-                );
-              })()}
+              {openRoll === rowIndex && row.roll && (
+                <PianoRoll label={label} notes={row.roll} length={sequencerRowLength(settings, row)}
+                  division={row.rollDivision} rackRoll={source?.kind === "Drum rack"}
+                  playing={playing} currentStep={currentStep}
+                  onChange={(notes, division) => {
+                    const updated = updateSequencerRoll(latestSettings.current, rowIndex, notes, division);
+                    latestSettings.current = updated;
+                    onChange(updated);
+                  }}
+                  onClear={() => {
+                    const updated = updateSequencerRoll(latestSettings.current, rowIndex, undefined);
+                    latestSettings.current = updated;
+                    onChange(updated);
+                    setOpenRoll(null);
+                  }} />
+              )}
             </div>
           );
         })}
@@ -482,7 +397,8 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
         Roll opens a top-down piano roll on sound, drum-rack,
         Synth/Resonator/Cross-synthesis/Physical and Device rows
         (time falls down; pitch left to right, pads on a rack row;
-        drag down to lengthen, right-click deletes) and replaces that
+        drag moves a note, its bottom edge resizes, right-click
+        deletes, divisions 1/1–1/16 snap/split the grid) and replaces that
         row's step triggering until you Clear it. Arm for MIDI — note
         36 is row 1. S solos a row (only solo rows sound), ▶ auditions it;
         click a step to edit its Vel/Gate below the row. Chance/Every

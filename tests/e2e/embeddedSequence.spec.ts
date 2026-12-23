@@ -1,0 +1,94 @@
+import { expect, test } from "@playwright/test";
+import { makeToneWav } from "../fixtures/audio";
+import { dropAudio, readyCanvas } from "../fixtures/canvasActions";
+
+test("sound card bottom sequencer + FL roll editing, wheel never zooms", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/");
+  await readyCanvas(page);
+  await dropAudio(page, { name: "ownseq.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 2 }] })) });
+  const card = page.locator(".sample-card");
+  const own = card.locator(".own-sequence");
+  await expect(own).toBeVisible();
+  await page.getByRole("button", { name: "Fit View" }).click();
+
+  // Roll with 1/4 division: drawing snaps to the quarter and the
+  // note takes the division length.
+  await own.getByRole("button", { name: "Piano roll for ownseq.wav sequence" }).click();
+  const roll = own.locator(".piano-roll");
+  await expect(roll).toBeVisible();
+  await roll.getByRole("button", { name: "Roll division 1/4" }).click();
+  await expect(roll.getByRole("button", { name: "Roll division 1/4" }))
+    .toHaveAttribute("aria-pressed", "true");
+  const e4 = roll.getByRole("button", { name: "ownseq.wav roll step 6 E4", exact: true });
+  await e4.click();
+  // Step 6 snaps back to step 5 (quarter grid), length 4 -> held at 8.
+  await expect(roll.getByRole("button", { name: "ownseq.wav roll step 5 E4", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect(roll.getByRole("button", { name: "ownseq.wav roll step 8 E4", exact: true }))
+    .toHaveClass(/piano-roll-held|piano-roll-end/);
+
+  await page.getByRole("button", { name: "Fit View" }).click();
+  // FL move: drag the note body down a quarter.
+  const from = await roll.getByRole("button", { name: "ownseq.wav roll step 5 E4", exact: true }).boundingBox();
+  const to = await roll.getByRole("button", { name: "ownseq.wav roll step 9 E4", exact: true }).boundingBox();
+  expect(from && to).toBeTruthy();
+  await page.mouse.move(from!.x + from!.width / 2, from!.y + from!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to!.x + to!.width / 2, to!.y + to!.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(roll.getByRole("button", { name: "ownseq.wav roll step 9 E4", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+
+  // Wheel inside the roll at its bottom edge scrolls, never zooms.
+  const viewport = () => page.locator(".react-flow__viewport")
+    .evaluate((el) => (el as HTMLElement).style.transform);
+  const before = await viewport();
+  const scrollBox = await roll.locator(".piano-roll-scroll").boundingBox();
+  await page.mouse.move(scrollBox!.x + scrollBox!.width / 2, scrollBox!.y + scrollBox!.height / 2);
+  await page.mouse.wheel(0, 2400);
+  await page.waitForTimeout(150);
+  await page.mouse.wheel(0, 2400);
+  await page.waitForTimeout(150);
+  expect(await viewport()).toBe(before);
+
+  // Embedded sequence plays the card.
+  await own.getByRole("button", { name: "Play sequence for ownseq.wav" }).click();
+  await expect.poll(async () => page.evaluate(() => window.__soundthingTest!.rms()),
+    { timeout: 8000 }).toBeGreaterThan(0.01);
+  await page.screenshot({ path: "../../your_files/soundthing-embedded-sequence.png" });
+  await own.getByRole("button", { name: "Stop sequence for ownseq.wav" }).click();
+
+  // Persists across reload.
+  await page.waitForTimeout(900);
+  await page.reload();
+  await readyCanvas(page);
+  const restored = page.locator(".sample-card .own-sequence");
+  await restored.getByRole("button", { name: "Piano roll for ownseq.wav sequence" }).click();
+  await expect(restored.getByRole("button", { name: "ownseq.wav roll step 9 E4", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+});
+
+test("drum rack sequence gets its own pad piano roll", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/");
+  await readyCanvas(page);
+  await dropAudio(page, { name: "rackown.wav", mimeType: "audio/wav",
+    buffer: Buffer.from(makeToneWav({ segments: [440, 880].map((freq) => ({ freq, seconds: 1 })) })) });
+  await page.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  const rack = page.locator(".drum-rack");
+  await rack.getByRole("button", { name: "Piano roll for drum rack sequence" }).click();
+  const roll = rack.locator(".piano-roll");
+  await expect(roll.getByText("Roll · time ↓ · pads →")).toBeVisible();
+  await roll.getByRole("button", { name: "Roll division 1/8" }).click();
+  const pad2 = roll.getByRole("button", { name: "drum rack roll step 3 Pad 2", exact: true });
+  await pad2.click();
+  await expect(pad2).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Fit View" }).click();
+  await rack.getByRole("button", { name: "Play rack sequence" }).click();
+  await expect.poll(async () => page.evaluate(() => window.__soundthingTest!.rms()),
+    { timeout: 8000 }).toBeGreaterThan(0.01);
+  await page.screenshot({ path: "../../your_files/soundthing-rack-own-roll.png" });
+  await rack.getByRole("button", { name: "Stop rack sequence" }).click();
+});

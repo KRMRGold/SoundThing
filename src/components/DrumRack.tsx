@@ -14,9 +14,10 @@ import type { DrawEdit, SilenceEdit } from "../audio/sampleEditing";
 import { BpmInput } from "./TempoControls";
 import {
   emptyRackSequence, fillRackPadEuclidean, rackPadLength, rackPadsAtStep,
-  resizeRackPadSequence, setRackStep,
-  stepLengths, toggleRackStep, updateRackEuclid,
+  resizeRackPadSequence, seedRackRoll, setRackStep,
+  stepLengths, toggleRackStep, updateRackEuclid, updateRackRoll,
 } from "../audio/sequencer";
+import PianoRoll from "./PianoRoll";
 import EuclidControls from "./EuclidControls";
 import DjSyncStrip from "./DjSyncStrip";
 import TimingControls from "./TimingControls";
@@ -56,6 +57,7 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
   const [selected, setSelected] = useState(0);
   const [padFocus, setPadFocus] = useState(0);
   const [showSlices, setShowSlices] = useState(false);
+  const [rollOpen, setRollOpen] = useState(false);
   const [dropTarget, setDropTarget] = useState<number>();
   const draggingPad = useRef<number | undefined>(undefined);
   const stepPaint = useRef<boolean | undefined>(undefined);
@@ -578,6 +580,14 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
             onChange={(event) => onChange({ ...rack, sequence: resizeRackPadSequence(rack.sequence, index, Number(event.currentTarget.value)) })}>
             {stepLengths.map((length) => <option key={length} value={length}>{length}</option>)}
           </select></label>
+          <button type="button" className="card-action rack-roll-toggle"
+            aria-label="Piano roll for drum rack sequence" aria-pressed={rollOpen}
+            title="Top-down piano roll for pads: time falls down, pads left to right; drag moves, bottom edge resizes"
+            onClick={() => {
+              if (!rollOpen && !rack.sequence?.roll?.length)
+                onChange({ ...rack, sequence: updateRackRoll(rack.sequence, seedRackRoll(rack.sequence)) });
+              setRollOpen(!rollOpen);
+            }}>Roll{rack.sequence?.roll?.length ? ` ${rack.sequence.roll.length}` : ""}</button>
         </div>
         <EuclidControls label={`Pad ${index + 1}`} length={rackPadLength(rack.sequence, index)}
           settings={rack.sequence?.euclid?.[index]}
@@ -621,6 +631,15 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
             );
           })}
         </div>
+        {rollOpen && rack.sequence?.roll && (
+          <PianoRoll label="drum rack" notes={rack.sequence.roll} length={rack.sequence.length}
+            division={rack.sequence.rollDivision} rackRoll
+            playing={sequencePlaying} currentStep={sequenceStep}
+            onChange={(notes, division) => onChange({ ...rack,
+              sequence: updateRackRoll(rack.sequence, notes, division) })}
+            onClear={() => { onChange({ ...rack, sequence: updateRackRoll(rack.sequence, undefined) });
+              setRollOpen(false); }} />
+        )}
       </div>
     </>
   );

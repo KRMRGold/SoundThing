@@ -192,6 +192,8 @@ export function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.instrument && node.data.sourceId && !node.data.rack && { mode: "sound" as const, instrument: node.data.instrument }),
     ...(node.data.pattern && { mode: "pattern" as const, pattern: node.data.pattern }),
     ...(node.data.sequencer && { mode: "sequencer" as const, sequencer: node.data.sequencer }),
+    ...(node.data.ownSequence && node.data.sourceId && !node.data.rack && !node.data.pattern
+      && !node.data.sequencer && !node.data.device && { ownSequence: node.data.ownSequence }),
     ...(!node.data.sourceId && !node.data.pattern && !node.data.sequencer && !node.data.device && { mode: "empty" as const }),
     ...(node.data.rack && { mode: "drumRack" as const, rack: node.data.rack }),
     ...(node.data.tempo && !node.data.rack && !node.data.pattern && !node.data.sequencer && { tempo: node.data.tempo }),

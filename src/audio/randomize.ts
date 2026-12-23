@@ -336,6 +336,8 @@ export function randomizeRackPads(rack: DrumRackSettings, end: number, rng: Rng 
         .map(([pad, length]) => [newSlotOf.get(Number(pad)) ?? Number(pad), length])),
     euclid: rack.sequence.euclid && Object.fromEntries(Object.entries(rack.sequence.euclid)
       .map(([pad, settings]) => [newSlotOf.get(Number(pad)) ?? Number(pad), settings])),
+    roll: rack.sequence.roll?.map((note) => ({ ...note,
+      midi: 36 + (newSlotOf.get(Math.max(0, note.midi - 36)) ?? Math.max(0, note.midi - 36)) })),
   });
   return { ...withRackSlices(rack, nextSlices),
     samples: Object.keys(nextSamples).length ? nextSamples : undefined,
@@ -368,6 +370,7 @@ export type RandomizableCard = {
   rack?: DrumRackSettings;
   pattern?: PatternSettings;
   sequencer?: SequencerSettings;
+  ownSequence?: SequencerSettings;
   effect?: EffectSettings;
   modulator?: ModulatorSettings;
   creation?: CreationState;
@@ -412,6 +415,7 @@ export function randomizedCard(card: RandomizableCard, rng: Rng = Math.random,
   const pitch = semitones(rng);
   const offsetBeats = card.tempo ? round(range(rng, -0.25, 0.25), 2) : undefined;
   return { ...mix(rng), ...fades, sampleStart, sampleEnd,
+    ...(card.ownSequence && { ownSequence: randomizeSequencer(card.ownSequence, rng) }),
     ...(card.instrument && { instrument: { ...randomizeInstrument(card.instrument, rng), tune: undefined } }),
     loopStart: sampleStart, loopEnd: sampleEnd,
     samplePitch: pitch || undefined,

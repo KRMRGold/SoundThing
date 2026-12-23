@@ -154,6 +154,10 @@ function validateSoundThings(value: unknown): StoredSoundThing[] {
     if (item.sequencer !== undefined && mode !== "sequencer") {
       throw new Error(`Sound thing ${index + 1} has sequencer rows but is not a sequencer card.`);
     }
+    if (item.ownSequence !== undefined && (!sound || !isSequencerSettings(item.ownSequence)
+      || item.ownSequence.rows.some((row) => row.cardId !== item.id))) {
+      throw new Error(`Sound thing ${index + 1} has an invalid embedded sequence.`);
+    }
     if (mode === "device" && !isDeviceSettings(item.device)) {
       throw new Error(`Sound thing ${index + 1} has invalid device settings.`);
     }

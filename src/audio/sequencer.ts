@@ -31,6 +31,11 @@ export type RackSequence = {
   euclid?: Record<number, EuclideanSettings>;
   groove?: GrooveSettings;
   timing?: TimingSettings;
+  /** Piano roll over pads (midi = 36 + pad); when present it
+   * replaces groove step triggering, steps stay stored. */
+  roll?: PianoRollNote[];
+  /** Roll snap/grid division in steps (1 = 1/16 … 16 = 1/1). */
+  rollDivision?: RollDivision;
 };
 
 /**
@@ -93,6 +98,23 @@ export type GrooveSettings = {
 /** Piano-roll note (A3 top-down tracker): step falls top→bottom,
  * midi runs low→high left→right, length in steps. */
 export type PianoRollNote = { step: number; midi: number; length: number; velocity?: number };
+/** Roll division in 16th-steps: 1=1/16, 2=1/8, 4=1/4, 8=1/2, 16=1/1. */
+export type RollDivision = 1 | 2 | 4 | 8 | 16;
+export const rollDivisions: readonly { steps: RollDivision; label: string }[] = [
+  { steps: 16, label: "1/1" }, { steps: 8, label: "1/2" }, { steps: 4, label: "1/4" },
+  { steps: 2, label: "1/8" }, { steps: 1, label: "1/16" },
+];
+export function normalizeRollDivision(value: unknown): RollDivision | undefined {
+  return rollDivisions.some((entry) => entry.steps === value) && value !== 1
+    ? value as RollDivision : undefined;
+}
+export function isRollDivision(value: unknown): value is RollDivision {
+  return rollDivisions.some((entry) => entry.steps === value) && value !== 1;
+}
+/** Snap a step/length to the roll division (FL-style grid snap). */
+export function snapRollStep(step: number, division: number): number {
+  return Math.round(step / division) * division;
+}
 
 export type SequencerRow = {
   cardId: string;
@@ -127,6 +149,7 @@ export type SequencerRow = {
   /** Top-down piano roll; when present it replaces step triggering
    * for this row (steps stay stored for returning to step view). */
   roll?: PianoRollNote[];
+  rollDivision?: RollDivision;
   /** Euclidean generator settings for this row, kept for re-fill. */
   euclid?: EuclideanSettings;
 };
@@ -251,13 +274,16 @@ export function normalizeRackSequence(value: unknown): RackSequence | undefined 
   const euclid = normalizeRackEuclid(value.euclid, padLength);
   const groove = normalizeGroove(value.groove, length);
   const timing = normalizeTiming(value.timing);
+  const roll = normalizePianoRoll(value.roll, length);
+  const rollDivision = normalizeRollDivision(value.rollDivision);
   // An empty groove is no groove (unless DJ sync is armed on it, a
   // non-default length was chosen, or a pad length was set — those
   // choices must survive painting every step off).
-  return steps.some((pads) => pads.length) || djSync || euclid || groove || timing
+  return steps.some((pads) => pads.length) || djSync || euclid || groove || timing || roll
     || length !== defaultStepLength || padLengths
     ? { length, steps, ...(padLengths && { padLengths }), ...(djSync && { djSync }),
-      ...(euclid && { euclid }), ...(groove && { groove }), ...(timing && { timing }) } : undefined;
+      ...(euclid && { euclid }), ...(groove && { groove }), ...(timing && { timing }),
+      ...(roll && { roll }), ...(roll && rollDivision && { rollDivision }) } : undefined;
 }
 
 function normalizeRackPadLengths(value: unknown): Record<number, number> | undefined {
@@ -322,6 +348,8 @@ export function isRackSequence(value: unknown): value is RackSequence {
   if (value.djSync !== undefined && !isDjSync(value.djSync)) return false;
   if (value.timing !== undefined && !isTiming(value.timing)) return false;
   if (value.groove !== undefined && !isGroove(value.groove, value.length as number)) return false;
+  if (value.roll !== undefined && !isPianoRoll(value.roll, value.length as number)) return false;
+  if (value.rollDivision !== undefined && (value.roll === undefined || !isRollDivision(value.rollDivision))) return false;
   if (value.euclid !== undefined && (!isRecord(value.euclid)
     || !Object.entries(value.euclid).every(([pad, settings]) =>
       Number.isInteger(Number(pad)) && Number(pad) >= 0 && Number(pad) < 512
@@ -388,7 +416,8 @@ export function shiftRackSequencePads(sequence: RackSequence | undefined, from: 
   const padLengths = sequence.padLengths && Object.fromEntries(
     Object.entries(sequence.padLengths).map(([pad, length]) => [shift(Number(pad)), length]));
   return normalizeRackSequence({ ...sequence,
-    steps: sequence.steps.map((pads) => pads.map(shift)), euclid, padLengths });
+    steps: sequence.steps.map((pads) => pads.map(shift)), euclid, padLengths,
+    roll: sequence.roll?.map((note) => ({ ...note, midi: 36 + shift(Math.max(0, note.midi - 36)) })) });
 }
 
 /** Pad slots swapped (pad move): the groove follows the sounds. */
@@ -400,7 +429,8 @@ export function swapRackSequencePads(sequence: RackSequence | undefined, from: n
   const padLengths = sequence.padLengths && Object.fromEntries(
     Object.entries(sequence.padLengths).map(([pad, length]) => [swap(Number(pad)), length]));
   return normalizeRackSequence({ ...sequence, euclid, padLengths,
-    steps: sequence.steps.map((pads) => pads.map(swap)) });
+    steps: sequence.steps.map((pads) => pads.map(swap)),
+    roll: sequence.roll?.map((note) => ({ ...note, midi: 36 + swap(Math.max(0, note.midi - 36)) })) });
 }
 
 const lockPosition = (value: unknown): number | null =>
@@ -475,12 +505,27 @@ export function seedPianoRoll(row: SequencerRow, baseMidi?: number): PianoRollNo
   return notes.length ? notes : [{ step: 0, midi, length: 1 }];
 }
 export function updateSequencerRoll(settings: SequencerSettings, rowIndex: number,
-  roll: PianoRollNote[] | undefined): SequencerSettings {
+  roll: PianoRollNote[] | undefined, division?: RollDivision): SequencerSettings {
   const row = settings.rows[rowIndex];
   if (!row) return settings;
   const normalized = roll ? normalizePianoRoll(roll, sequencerRowLength(settings, row)) : undefined;
+  const rollDivision = normalized ? normalizeRollDivision(division ?? row.rollDivision) : undefined;
   return { ...settings, rows: settings.rows.map((entry, index) => index !== rowIndex ? entry
-    : { ...entry, roll: normalized }) };
+    : { ...entry, roll: normalized, rollDivision }) };
+}
+/** Seed a rack roll from its groove steps (pads as MIDI 36 + pad). */
+export function seedRackRoll(sequence: RackSequence | undefined): PianoRollNote[] {
+  const notes: PianoRollNote[] = [];
+  if (sequence) for (let step = 0; step < sequence.length; step++)
+    for (const pad of rackPadsAtStep(sequence, step)) notes.push({ step, midi: 36 + pad, length: 1 });
+  return notes.length ? notes : [{ step: 0, midi: 36, length: 1 }];
+}
+export function updateRackRoll(sequence: RackSequence | undefined,
+  roll: PianoRollNote[] | undefined, division?: RollDivision): RackSequence | undefined {
+  const current = sequence ?? emptyRackSequence();
+  const normalized = roll ? normalizePianoRoll(roll, current.length) : undefined;
+  return normalizeRackSequence({ ...current, roll: normalized,
+    rollDivision: normalized ? normalizeRollDivision(division ?? current.rollDivision) : undefined });
 }
 
 export function normalizeSequencerSettings(value: unknown): SequencerSettings {
@@ -493,6 +538,7 @@ export function normalizeSequencerSettings(value: unknown): SequencerSettings {
     const effect = normalizeSequencerEffectRow(row.effect, length);
     const euclid = normalizeEuclidean(row.euclid, length);
     const roll = normalizePianoRoll(row.roll, length);
+    const rollDivision = normalizeRollDivision(row.rollDivision);
     const note = typeof row.note === "number" && Number.isInteger(row.note) && row.note >= 0 && row.note <= 127
       ? row.note : undefined;
     const pad = typeof row.pad === "number" && Number.isInteger(row.pad) && row.pad >= 0 && row.pad < 512
@@ -541,6 +587,7 @@ export function normalizeSequencerSettings(value: unknown): SequencerSettings {
       ...(effect && { effect }),
       ...(euclid && { euclid }),
       ...(roll && { roll }),
+      ...(roll && rollDivision && { rollDivision }),
     }];
   }).slice(0, maxSequencerRows);
   const djSync = normalizeDjSync(value.djSync);
@@ -591,7 +638,8 @@ export function isSequencerSettings(value: unknown): value is SequencerSettings 
         || (typeof duration === "number" && duration > 0 && duration <= 16))))
     && (row.effect === undefined || isSequencerEffectRow(row.effect, length))
     && (row.euclid === undefined || isEuclidean(row.euclid, length))
-    && (row.roll === undefined || isPianoRoll(row.roll, length));
+    && (row.roll === undefined || isPianoRoll(row.roll, length))
+    && (row.rollDivision === undefined || (row.roll !== undefined && isRollDivision(row.rollDivision)));
   });
 }
 

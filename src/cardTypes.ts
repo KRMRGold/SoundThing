@@ -57,6 +57,8 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   /** Lanes with a queued clip-launch relaunch (transient). */
   patternQueued?: boolean[];
   sequencer?: SequencerSettings;
+  /** Embedded sequencer at the bottom of a sound card (self row). */
+  ownSequence?: SequencerSettings;
   /** Rack groove or Sequencer card currently stepping, and its step. */
   sequencePlaying?: boolean;
   sequenceStep?: number;

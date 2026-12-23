@@ -2311,7 +2311,7 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .piano-roll-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 11px; color: var(--pg-muted, var(--design-muted, #c9b7a6)); }
 .piano-roll-tools label { display: inline-flex; align-items: center; gap: 4px; }
 .piano-roll-tools input[type="range"] { width: 64px; accent-color: var(--pg-accent, var(--design-accent, #c99a75)); }
-.piano-roll-scroll { max-height: 330px; overflow: auto; margin-top: 4px; border: 1px solid var(--pg-border, var(--design-border, #51453a)); border-radius: 4px; }
+.piano-roll-scroll { max-height: 330px; overflow: auto; overscroll-behavior: contain; margin-top: 4px; border: 1px solid var(--pg-border, var(--design-border, #51453a)); border-radius: 4px; }
 .piano-roll-grid { display: grid; grid-template-columns: 22px repeat(25, minmax(14px, 1fr)); }
 .piano-roll-corner, .piano-roll-key { position: sticky; top: 0; z-index: 1; height: 16px; font-size: 9px; text-align: center; background: var(--pg-surface, var(--design-surface, #2a231c)); color: var(--pg-muted, var(--design-muted, #c9b7a6)); }
 .piano-roll-key.piano-roll-black { background: #171310; }
@@ -2339,3 +2339,16 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .pattern-lane-controls select { width: 38px; }
 .pattern-cell-multi { outline: 1px dashed var(--design-accent, #c99a75); outline-offset: -1px; }
 .pattern-step-title { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+
+.piano-roll-divisions { display: inline-flex; gap: 2px; }
+.piano-roll-divisions .card-action[aria-pressed="true"] { background: var(--pg-accent, var(--design-accent, #c99a75)); color: var(--pg-on-accent, #171310); font-weight: 700; }
+.piano-roll-tools input[type="number"] { width: 44px; }
+.piano-roll-cell { touch-action: none; }
+.piano-roll-cell.piano-roll-end { border-bottom: 3px solid color-mix(in srgb, var(--cell-tint, var(--pg-accent, var(--design-accent, #c99a75))) 85%, #000); cursor: ns-resize; }
+.piano-roll-cell.piano-roll-note, .piano-roll-cell.piano-roll-held { cursor: grab; }
+.piano-roll-cell.piano-roll-selected { box-shadow: inset 0 0 0 2px var(--pg-text, var(--design-text, #eee8df)); }
+.own-sequence { border-top: 1px solid var(--pg-border, var(--design-border, #51453a)); margin-top: 8px; padding-top: 8px; }
+.own-sequence-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.own-sequence .step-grid { margin-top: 6px; }
+.own-sequence .piano-roll { margin-top: 6px; }
+.rack-roll-toggle[aria-pressed="true"] { background: var(--pg-accent, var(--design-accent, #c99a75)); color: var(--pg-on-accent, #171310); font-weight: 700; }

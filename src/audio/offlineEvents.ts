@@ -79,8 +79,8 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
   for (const node of nodes) {
     const { data } = node;
     // --- Sequencer card ---
-    if (data.sequencer && (anyPlaying ? data.sequencePlaying : true)) {
-      const seq = data.sequencer;
+    if ((data.sequencer || data.ownSequence) && (anyPlaying ? data.sequencePlaying : true)) {
+      const seq = (data.sequencer ?? data.ownSequence)!;
       for (const row of seq.rows) {
         if (!sequencerRowAudible(seq, row)) continue;
         if (row.chance !== undefined && row.seed === undefined) {
@@ -188,7 +188,19 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
         && other.data.sequencer.rows.some((row) =>
           row.cardId === node.id && sequencerRowAudible(other.data.sequencer!, row) && row.pad === undefined && !row.roll?.length))) {
       const seq = data.rack.sequence;
-      const groovePads = [...new Set(seq.steps.flat())];
+      if (seq.roll?.length) {
+        for (let cycleStart = 0; cycleStart < seconds; cycleStart += seq.length * step) {
+          for (const note of seq.roll) {
+            const absolute = Math.round(cycleStart / step) + note.step;
+            const time = cycleStart + note.step * step
+              + sequencerDelay(seq, absolute, undefined, bpm);
+            if (time >= seconds) continue;
+            pushRackPad(node, Math.max(0, note.midi - 36), time, note.velocity ?? 1,
+              note.length * step, bufferFor, events, blockers);
+          }
+        }
+      }
+      const groovePads = seq.roll?.length ? [] : [...new Set(seq.steps.flat())];
       for (const pad of groovePads) {
         // Each pad loops at its own length (polymeter), like live.
         const padLength = rackPadLength(seq, pad);
