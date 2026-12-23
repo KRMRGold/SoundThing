@@ -13,6 +13,9 @@ export type StagedCreationFile = {
   name: string;
   duration: number;
   waveform: number[];
+  /** Import tempo (known/detected BPM) carried until Make sample card. */
+  detectedTempo?: { bpm: number; beatOrigin: number; confidence: number;
+    source?: "filename" | "metadata" | "detected" };
 };
 
 export type CreationState = {
@@ -53,7 +56,16 @@ export function isCreationState(value: unknown): value is CreationState {
       && typeof staged.name === "string"
       && typeof staged.duration === "number" && Number.isFinite(staged.duration) && staged.duration > 0
       && Array.isArray(staged.waveform)
-      && staged.waveform.every((point) => typeof point === "number" && Number.isFinite(point))));
+      && staged.waveform.every((point) => typeof point === "number" && Number.isFinite(point))
+      && (staged.detectedTempo === undefined || (isRecord(staged.detectedTempo)
+        && typeof staged.detectedTempo.bpm === "number"
+        && staged.detectedTempo.bpm >= 20 && staged.detectedTempo.bpm <= 400
+        && typeof staged.detectedTempo.beatOrigin === "number"
+        && Number.isFinite(staged.detectedTempo.beatOrigin) && staged.detectedTempo.beatOrigin >= 0
+        && typeof staged.detectedTempo.confidence === "number"
+        && staged.detectedTempo.confidence >= 0 && staged.detectedTempo.confidence <= 1
+        && (staged.detectedTempo.source === undefined
+          || ["filename", "metadata", "detected"].includes(staged.detectedTempo.source as string))))));
 }
 
 // Returns undefined for the untouched default so blank cards stay lean in

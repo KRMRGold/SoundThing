@@ -403,7 +403,9 @@ export function createNoteVoiceBank(sourceId: string, options: NoteVoiceOptions 
     noteBanks.delete(bank);
     onDispose?.();
   }, onActivityChange);
-  Tone.connect(bank.output, getCardInput(soundThingId));
+  // Playback input, like loop playback: Stretch pitch correction sits
+  // there, so keyboard/MIDI/note-wire voices keep pitch at tempo too.
+  Tone.connect(bank.output, getCardInput(soundThingId, true));
   noteBanks.set(bank, sourceId);
   return bank;
 }

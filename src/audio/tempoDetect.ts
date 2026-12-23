@@ -3,7 +3,9 @@
 // from onset peaks modulo the beat period. Pure and unit-testable;
 // callers decide whether confidence is high enough to apply.
 
-export type DetectedTempo = { bpm: number; beatOrigin: number; confidence: number };
+export type DetectedTempo = { bpm: number; beatOrigin: number; confidence: number;
+  /** Where the BPM came from: file metadata/filename (exact) or audio. */
+  source?: "filename" | "metadata" | "detected" };
 
 const minBpm = 60;
 const maxBpm = 180;

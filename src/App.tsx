@@ -117,7 +117,8 @@ import { createSilence, encodeWave, generateWave, joinWithSilence, maxParts, reb
 import { applyModulatedVoice, openInstrumentBank, useInstrumentPlayer, type PlayTarget } from "./audio/useInstrumentPlayer";
 import { readModulationFeedback } from "./audio/modulationEngine";
 import { useMidiInput } from "./audio/useMidiInput";
-import { detectTempo, tempoDetectThreshold } from "./audio/tempoDetect";
+import { detectTempo, tempoDetectThreshold, type DetectedTempo } from "./audio/tempoDetect";
+import { knownTempo, type KnownTempo } from "./audio/knownTempo";
 import { bpmFromLoopLength, defaultBpm, deriveLoopTempo, isBeatOrigin, linkRatios, loopBeatsFor, playbackBpmsMatch, resolveBeatOrigin, tapTempoBpm, tapTempoResetMs, type SampleTempo } from "./audio/tempo";
 import InstrumentControls from "./components/InstrumentControls";
 import DrumRack from "./components/DrumRack";
@@ -612,7 +613,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             onBend={(factor) => setLoopBend(id, factor)} />
         </div>
 
-        {data.loop && (() => {
+        {(data.loop || data.tempo) && (() => {
           const length = data.sampleEnd - data.sampleStart;
           const beats = loopBeatsFor(length, bpmOriginal);
           const setOriginal = (originalBpm: number | undefined) => {
@@ -622,12 +623,19 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           const fmt = (bpm: number) => Number(bpm.toFixed(1));
           return <div className="sync-info nodrag nopan nowheel" role="group" aria-label="Sync tempo">
             <output className="sync-readout" aria-label="Loop tempo">
-              {beats} beats · {fmt(bpmOriginal)} BPM → master {fmt(masterBpm)}
+              {data.loop ? `${beats} beats · ` : ""}{fmt(bpmOriginal)} BPM → master {fmt(masterBpm)}
             </output>
-            <button type="button" className="card-action" aria-label="Fewer loop beats" title="Selection is fewer beats (original BPM down)"
-              onClick={() => setOriginal(bpmFromLoopLength(length, Math.max(1, beats - 1), "beats"))}>−</button>
-            <button type="button" className="card-action" aria-label="More loop beats" title="Selection is more beats (original BPM up)"
-              onClick={() => setOriginal(bpmFromLoopLength(length, beats + 1, "beats"))}>+</button>
+            <button type="button" className="card-action"
+              title={data.loop ? "SYNC this loop to the master BPM" : "Play at the master BPM (sets the BPM knob)"}
+              onClick={() => data.loop
+                ? data.onTempoChange(id, { originalBpm: bpmOriginal, sync: "repitch",
+                    quantize: data.tempo?.quantize === "beat" ? "beat" : "bar",
+                    beatOrigin: data.tempo?.beatOrigin, offsetBeats: data.tempo?.offsetBeats })
+                : changePlaybackRate(masterBpm / bpmOriginal)}>Match master</button>
+            {data.loop && <button type="button" className="card-action" aria-label="Fewer loop beats" title="Selection is fewer beats (original BPM down)"
+              onClick={() => setOriginal(bpmFromLoopLength(length, Math.max(1, beats - 1), "beats"))}>−</button>}
+            {data.loop && <button type="button" className="card-action" aria-label="More loop beats" title="Selection is more beats (original BPM up)"
+              onClick={() => setOriginal(bpmFromLoopLength(length, beats + 1, "beats"))}>+</button>}
             <button type="button" className="card-action" title="Original BPM half (double-time feel)"
               onClick={() => setOriginal(bpmOriginal / 2)}>½×</button>
             <button type="button" className="card-action" title="Original BPM double (half-time feel)"
@@ -656,10 +664,17 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
                 const channels = Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, i) =>
                   buffer.getChannelData(i).subarray(Math.floor(data.sampleStart * rate), Math.ceil(data.sampleEnd * rate)));
                 const found = detectTempo(channels, rate);
-                if (found) data.onTempoChange(id, { ...(data.tempo ?? { sync: "off" as const, quantize: "none" as const }),
+                if (!found || found.confidence < tempoDetectThreshold) {
+                  data.onPianoError(found
+                    ? `Detect was not confident (${found.bpm} BPM?) — original BPM unchanged. Type it in or use ½×/2×.`
+                    : "No steady tempo found in the selection — original BPM unchanged.");
+                  return;
+                }
+                data.onTempoChange(id, { ...(data.tempo ?? { sync: "off" as const, quantize: "none" as const }),
                   originalBpm: found.bpm,
                   beatOrigin: data.sampleStart + found.beatOrigin > data.sampleStart + 0.01
                     ? data.sampleStart + found.beatOrigin : undefined });
+                data.onPianoError(`Detected ${found.bpm} BPM — SYNC will use it.`);
               })()}>Detect</button>
           </div>;
         })()}
@@ -1092,20 +1107,54 @@ function confirmLargeAudio(name: string, source: PreparedAudioSource): boolean {
   );
 }
 
+// Import tempo: a BPM stated by the file (metadata, then filename) is
+// exact and wins over audio detection, which can half/double-time.
+// Detection still supplies the beat origin when it agrees with the
+// known BPM (or its half/double). Short/long audio skips detection
+// but a known BPM still seeds the card.
+function importTempo(known: KnownTempo | undefined, duration: number,
+  audio: AudioBuffer | undefined): DetectedTempo | undefined {
+  const detected = audio && duration >= 2 && duration <= 180
+    ? detectTempo(Array.from({ length: Math.min(2, audio.numberOfChannels) },
+        (_, i) => audio.getChannelData(i)), audio.sampleRate)
+    : undefined;
+  const confident = detected && detected.confidence >= tempoDetectThreshold ? detected : undefined;
+  if (!known) return confident && { ...confident, source: "detected" as const };
+  const agrees = confident && [1, 2, 0.5].some((factor) =>
+    Math.abs(confident.bpm * factor - known.bpm) / known.bpm < 0.03);
+  return { bpm: known.bpm, beatOrigin: agrees ? confident.beatOrigin : 0,
+    confidence: 1, source: known.source };
+}
+
+function tempoMessage(tempo: DetectedTempo, name?: string): string {
+  const where = tempo.source === "filename" ? " from filename"
+    : tempo.source === "metadata" ? " from file metadata" : "";
+  const on = name ? ` on ${name}` : "";
+  return `${tempo.source && tempo.source !== "detected" ? "" : "Detected "}${tempo.bpm} BPM${where}${on} — SYNC will use it.`;
+}
+
 async function manageAudio(blob: Blob, name: string) {
   const bytes = await blob.arrayBuffer();
+  // Before decode: decodeAudioData detaches the buffer it is given.
+  const known = knownTempo(name, bytes);
   const managed = new Blob([bytes], { type: blob.type });
   const contentHash = await hashAudioBytes(bytes);
   // Buffer sharing: identical audio already stored (duplicate import, slice
-  // render, preset) reuses its sourceId/decoded buffer — no second decode,
-  // no second copy in memory or storage.
+  // render, preset) reuses its sourceId/decoded buffer — no second copy
+  // in memory or storage. Tempo still resolves: known BPM needs no
+  // decode, and detection reuses the decoded buffer when present.
   const existing = await findAudioSourceByHash(contentHash).catch(() => undefined);
   if (existing) {
     registerLazyAudioSource(existing.id, {
       duration: existing.duration, waveform: existing.waveform,
       load: () => prepareAudioSource(bytes.slice(0)),
     });
-    return { sourceId: existing.id, sourceName: name, duration: existing.duration, waveform: existing.waveform };
+    const decoded = getDecodedAudio(existing.id)
+      ?? (known ? undefined
+        : await prepareAudioSource(bytes.slice(0)).then((source) => source.audio).catch(() => undefined));
+    const detectedTempo = importTempo(known, existing.duration, decoded);
+    return { sourceId: existing.id, sourceName: name, duration: existing.duration, waveform: existing.waveform,
+      ...(detectedTempo && { detectedTempo }) };
   }
   const decoded = await prepareAudioSource(bytes);
   if (!confirmLargeAudio(name, decoded)) return null;
@@ -1114,12 +1163,9 @@ async function manageAudio(blob: Blob, name: string) {
     contentHash, duration: decoded.duration, waveform: decoded.waveform,
   });
   retainAudioSource(sourceId, decoded);
-  const detected = decoded.duration >= 2 && decoded.duration <= 180
-    ? detectTempo(Array.from({ length: Math.min(2, decoded.audio.numberOfChannels) },
-        (_, i) => decoded.audio.getChannelData(i)), decoded.audio.sampleRate)
-    : undefined;
+  const detectedTempo = importTempo(known, decoded.duration, decoded.audio);
   return { sourceId, sourceName: name, duration: decoded.duration, waveform: decoded.waveform,
-    ...(detected && detected.confidence >= tempoDetectThreshold && { detectedTempo: detected }) };
+    ...(detectedTempo && { detectedTempo }) };
 }
 
 type ManagedAudio = NonNullable<Awaited<ReturnType<typeof manageAudio>>>;
@@ -4351,6 +4397,11 @@ function Canvas() {
         const editedActive = nodes.some(({ id, data }) => activeIds.has(id)
           && (data.sectionAutomation || data.spectralEdits?.length || data.playheads?.length));
         if (editedActive) blockers.push("section/spectral/head edits");
+        // Stretch pitch correction is a live worklet; fast render would
+        // repitch instead, so fall back rather than render wrong pitch.
+        const stretchedActive = nodes.some(({ id, data }) => activeIds.has(id)
+          && data.stretch && Math.abs(cardTempoRate(data, bpm) - 1) > 0.001);
+        if (stretchedActive) blockers.push("Stretch pitch correction");
         const reachable = new Set<string>();
         const queue = descriptors.filter((card) => activeIds.has(card.id))
           .flatMap((card) => card.outputs);
@@ -5398,7 +5449,7 @@ function Canvas() {
         solo: undefined, patternCells: undefined, playing: false, paused: false },
     };
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), copy));
-    if (audio.detectedTempo) setMessage(`Detected ${audio.detectedTempo.bpm} BPM — SYNC will use it. Drag the beat marker to adjust.`);
+    if (audio.detectedTempo) setMessage(`${tempoMessage(audio.detectedTempo)} Drag the beat marker to adjust.`);
     revealCard(copy.id, true);
   }, [editNodes, revealCard]);
 
@@ -5431,7 +5482,8 @@ function Canvas() {
       const audio = await manageAudio(file, file.name);
       if (!audio) return;
       changeCreation(id, { tool: "file", staged: { sourceId: audio.sourceId, name: audio.sourceName,
-        duration: audio.duration, waveform: audio.waveform } });
+        duration: audio.duration, waveform: audio.waveform,
+        ...(audio.detectedTempo && { detectedTempo: audio.detectedTempo }) } });
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not load the sound.");
     } finally { finishOperation(); }
@@ -5440,7 +5492,8 @@ function Canvas() {
     const node = nodesRef.current.find((entry) => entry.id === id);
     const staged = node?.data.creation?.staged;
     if (!node || !staged || operationInProgress.current) return;
-    spawnSampleCard(id, { sourceId: staged.sourceId, sourceName: staged.name, duration: staged.duration, waveform: staged.waveform });
+    spawnSampleCard(id, { sourceId: staged.sourceId, sourceName: staged.name, duration: staged.duration,
+      waveform: staged.waveform, ...(staged.detectedTempo && { detectedTempo: staged.detectedTempo }) });
   }, [spawnSampleCard]);
   const loadImpulse = useCallback(async (id: string, input: File | Exclude<ReverbImpulse, string>) => {
     if (!beginOperation("Loading impulse…")) return;
@@ -6550,6 +6603,7 @@ function Canvas() {
       }
       // Import a few files at a time (decode/hash overlap), keeping order.
       const slots = new Array<SoundThingNode[] | undefined>(audioFiles.length);
+      const tempos = new Array<DetectedTempo | undefined>(audioFiles.length);
       let nextFile = 0;
       await Promise.all(Array.from({ length: Math.min(4, audioFiles.length) }, async () => {
         while (nextFile < audioFiles.length) {
@@ -6603,6 +6657,7 @@ function Canvas() {
             setMessage(`Skipped ${file.name}.`);
             continue;
           }
+          tempos[index] = audio.detectedTempo;
           slots[index] = [makeNode({ id: crypto.randomUUID(), ...wholeAudio(audio), position })];
           } catch (error) {
             setMessage(error instanceof Error ? error.message : `Could not import ${file.name}.`);
@@ -6625,8 +6680,8 @@ function Canvas() {
         // Overlap avoidance can shift an imported card off-screen, where
         // virtualized rendering culls it and the import looks lost.
         revealCard(batch[0].id, true);
-        const detected = batchRoots.find((card) => card.data.tempo && card.data.sourceId);
-        if (detected?.data.tempo) setMessage(`Detected ${detected.data.tempo.originalBpm} BPM on ${detected.data.sourceName} — SYNC will use it.`);
+        const tempoIndex = tempos.findIndex(Boolean);
+        if (tempoIndex >= 0) setMessage(tempoMessage(tempos[tempoIndex]!, audioFiles[tempoIndex].name));
       }
     } catch {
       setMessage("Couldn't read that audio file. Refresh the folder and try again.");
