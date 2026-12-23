@@ -3,7 +3,8 @@ import type { Scene } from "../audio/scenes";
 import { cardColorHex } from "../audio/cardPresentation";
 import type { MorphAction, MorphSettings } from "../audio/morph";
 import { MorphPad } from "./MorphCard";
-import { CrossfadeSlider } from "./CrossfaderCard";
+import { CrossfadeSlider, DeckPanel } from "./CrossfaderCard";
+import { deckOf, type Crossfader, type DeckSettings } from "../audio/crossfader";
 import RangeSlider from "./RangeSlider";
 
 export type PerformanceTab = "scenes" | "decks" | "footswitch";
@@ -14,14 +15,17 @@ export type DeckCard = { id: string; name: string; playing: boolean; waveform?: 
  * C four huge footswitch pads (tap or keys 1-4). No duplicate
  * state: every control calls the same handlers as the canvas. */
 export function PerformancePage({ scenes, activeScene, launchScene, morph, onMorph,
-  crossfader, onCrossfade, deckA, deckB, toggleCard, anyPlaying, transportPlay,
+  crossfader, onCrossfade, onDeckChange, onDeckTempo, onDeckNudge, deckA, deckB, toggleCard, anyPlaying, transportPlay,
   transportStop, nextScene, recordLoop, recording, undo, canUndo, panic, bpm,
   onBpm, close }: {
   scenes: Scene[]; activeScene?: Scene; launchScene: (scene: Scene) => void;
   morph?: { id: string; name: string; value: MorphSettings };
   onMorph: (id: string, action: MorphAction) => void;
-  crossfader?: { id: string; position: number };
+  crossfader?: { id: string; value: Crossfader };
   onCrossfade: (id: string, position: number) => void;
+  onDeckChange?: (id: string, value: Crossfader) => void;
+  onDeckTempo?: (id: string, side: "a" | "b", deck: DeckSettings) => void;
+  onDeckNudge?: (id: string, side: "a" | "b", factor: number) => void;
   deckA: DeckCard[]; deckB: DeckCard[];
   toggleCard: (id: string) => void;
   anyPlaying: boolean; transportPlay: () => void; transportStop: () => void;
@@ -55,6 +59,13 @@ export function PerformancePage({ scenes, activeScene, launchScene, morph, onMor
 
   const deck = (label: string, cards: DeckCard[]) => <section className="perf-deck" aria-label={`Deck ${label}`}>
     <h3>Deck {label}</h3>
+    {crossfader && onDeckChange && <DeckPanel side={label.toLowerCase() as "a" | "b"}
+      deck={deckOf(crossfader.value, label.toLowerCase() as "a" | "b")} masterBpm={bpm}
+      onDeck={next => onDeckChange(crossfader.id, { ...crossfader.value,
+        decks: { a: deckOf(crossfader.value, "a"), b: deckOf(crossfader.value, "b"),
+          [label.toLowerCase()]: next } })}
+      onTempo={next => onDeckTempo?.(crossfader.id, label.toLowerCase() as "a" | "b", next)}
+      onNudge={factor => onDeckNudge?.(crossfader.id, label.toLowerCase() as "a" | "b", factor)} />}
     {cards.length ? cards.map(card => <div key={card.id} className="perf-deck-card">
       <span className="perf-deck-name">{card.name}</span>
       {card.waveform?.length ? <svg className="perf-wave" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
@@ -112,7 +123,7 @@ export function PerformancePage({ scenes, activeScene, launchScene, morph, onMor
       {deck("A", deckA)}
       <div className="perf-crossfade">
         {crossfader
-          ? <CrossfadeSlider id={crossfader.id} position={crossfader.position}
+          ? <CrossfadeSlider id={crossfader.id} position={crossfader.value.position}
               change={position => onCrossfade(crossfader.id, position)} />
           : <p className="perf-empty">Add a Crossfader card to blend A and B.</p>}
       </div>

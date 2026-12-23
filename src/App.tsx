@@ -6,6 +6,7 @@ import { parameterTarget, availableTargetParameters, applyParameterPositionToDat
 import { sameTempoClock, changedBeatPlacement, sampleLoopTempo, runningLoopTempo, loopPlaybackBpm,
   cardTempoRate, proposedSyncLink, reconcileLinkedLoops } from "./audio/loopTiming";
 import { CrossfaderCard } from "./components/CrossfaderCard";
+import type { DeckSettings } from "./audio/crossfader";
 import { MorphCard } from "./components/MorphCard";
 import { MacroXyCard } from "./components/MacroXyCard";
 import { defaultMacroXy, macroAssignments, normalizeMacroXy, remapMacroXy, type MacroTarget, type MacroXyAction, type MacroXySettings } from "./audio/macroXy";
@@ -908,6 +909,9 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     onMacro={action => data.onMacroXy?.(id, action)} />;
   if (data.crossfader) return <CrossfaderCard id={id} name={data.sourceName} value={data.crossfader}
     sources={signalSources.filter(source => !effects.some(effect => effect.id === source.id))}
+    masterBpm={bpm}
+    onDeckTempo={(side, deck) => data.onDeckTempo?.(id, side, deck)}
+    onDeckNudge={(side, factor) => data.onDeckNudge?.(id, side, factor)}
     change={crossfader => data.onCardChange(id, { crossfader })} />;
   if (data.pattern) {
     return <PatternCard id={id} name={data.sourceName} settings={data.pattern} playing={data.playing}
@@ -4121,6 +4125,37 @@ function Canvas() {
       ? { ...node, data: { ...node.data, tempo, playbackRate, ...(!keepsPlaying && { playing: false, paused: false }) } } : node));
   }, [cancelOverdub, editNodes]);
 
+
+  // DJ decks: deck tempo drives member loops (BPM knob = playback
+  // rate against each loop's original BPM; Sync = repitch to master;
+  // Key lock = Stretch). Nudge bends loops and timer cards alike.
+  const applyDeckTempo = useCallback((faderId: string, side: "a" | "b", deck: DeckSettings) => {
+    const fader = nodesRef.current.find((node) => node.id === faderId)?.data.crossfader;
+    if (!fader) return;
+    const bpm = deck.sync ? masterBpmRef.current : deck.bpm ?? masterBpmRef.current;
+    for (const memberId of fader[side]) {
+      const member = nodesRef.current.find((node) => node.id === memberId)?.data;
+      if (!member?.sourceId || member.rack || !member.loop) continue;
+      const original = member.tempo?.originalBpm
+        ?? deriveLoopTempo(member.sampleEnd - member.sampleStart, masterBpmRef.current)?.originalBpm
+        ?? masterBpmRef.current;
+      updateTempo(memberId, { originalBpm: original, sync: deck.sync ? "repitch" : "off",
+        quantize: member.tempo?.quantize === "beat" ? "beat" : "bar",
+        beatOrigin: member.tempo?.beatOrigin, offsetBeats: member.tempo?.offsetBeats });
+      updateSettings(memberId, { playbackRate: Math.max(minPlaybackRate,
+        Math.min(maxPlaybackRate, bpm / original)) });
+      changeCard(memberId, { stretch: Boolean(deck.keyLock) || undefined });
+    }
+  }, [changeCard, updateSettings, updateTempo]);
+  const deckNudge = useCallback((faderId: string, side: "a" | "b", factor: number) => {
+    const fader = nodesRef.current.find((node) => node.id === faderId)?.data.crossfader;
+    if (!fader) return;
+    for (const memberId of fader[side]) {
+      setLoopBend(memberId, factor);
+      djBend(memberId, factor);
+    }
+  }, [djBend]);
+
   const alignBeats = useCallback((targetId: string, referenceId: string) => {
     if (operationInProgress.current || targetId === referenceId) return;
     const target = nodesRef.current.find((node) => node.id === targetId)?.data;
@@ -6284,6 +6319,8 @@ function Canvas() {
         onRackSequenceStop: stopRackSequence,
         onDjNudge: djNudge,
         onDjBend: djBend,
+        onDeckTempo: applyDeckTempo,
+        onDeckNudge: deckNudge,
         onImageModeChange: (id: string, mode: ImageSoundMode) => void changeImageMode(id, mode),
         onRandomize: randomizeCard,
         onMorph: handleMorph,
@@ -6292,7 +6329,7 @@ function Canvas() {
       },
     };
   }, [appendOrEditParts, changeCard, changeLoopRecording, changePadPage, createInstrument, createRack, dropOnCard, duplicate, editSoundAudio, generateCardAudio,
-    loadImpulse, overdub, pause, play, playPad, randomizeCard, handleMorph, handleMacroXy, playPattern, playRackSequence, playSequencer, setOverdubSource, stageCardFile, makeStaged, changeCreation, changeImageMode, stop, stopPattern, stopRackSequence, stopSequencer, djNudge, djBend, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSequencer, updateSettings, updateTempo]);
+    loadImpulse, overdub, pause, play, playPad, randomizeCard, handleMorph, handleMacroXy, playPattern, playRackSequence, playSequencer, setOverdubSource, stageCardFile, makeStaged, changeCreation, changeImageMode, stop, stopPattern, stopRackSequence, stopSequencer, djNudge, djBend, applyDeckTempo, deckNudge, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSequencer, updateSettings, updateTempo]);
 
 
   // Render every audible pad in order into one editable waveform card.
@@ -9322,7 +9359,10 @@ function Canvas() {
           launchScene={scene => void launchScene(scene)}
           morph={morphNode?.data.morph ? { id: morphNode.id, name: morphNode.data.sourceName, value: morphNode.data.morph } : undefined}
           onMorph={handleMorph}
-          crossfader={xf?.data.crossfader ? { id: xf.id, position: xf.data.crossfader.position } : undefined}
+          crossfader={xf?.data.crossfader ? { id: xf.id, value: xf.data.crossfader } : undefined}
+          onDeckChange={(id, crossfader) => editNodes(current => current.map(node =>
+            node.id === id ? { ...node, data: { ...node.data, crossfader } } : node))}
+          onDeckTempo={applyDeckTempo} onDeckNudge={deckNudge}
           onCrossfade={(id, position) => editNodes(current => current.map(node =>
             node.id === id && node.data.crossfader
               ? { ...node, data: { ...node.data, crossfader: { ...node.data.crossfader, position } } } : node))}

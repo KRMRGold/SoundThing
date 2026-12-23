@@ -224,7 +224,9 @@ The **Master** meter in the footer shows the peak level. **Clip** lights when th
 
 **Stretch** beside BPM compensates for playback speed so the recording keeps its pitch. The Pitch knob still transposes it. Try small tempo changes first. This real-time pitch shifter can soften attacks or add a flutter at large speed changes.
 
-Choose **Crossfader** from **Add → Effect** (Dynamics & mix), then check the sounds or racks for A and B. Assigning a card to the other side moves it. Once both groups have members, drag the slider to blend them. The mix follows the handle while you drag. Release to save the position as one undo step. Double-click to center. Playback continues on both sides. The center uses equal power, so each group is about 3 dB lower. Removing a whole side bypasses the blend.
+Choose **Crossfader** from **Add → Effect** (Dynamics & mix), then check the sounds or racks for **Deck A** and **Deck B** — each deck is a playable group, so a deck can hold a whole beat (drums on one side, bass and melody on the other, and you crossfade just the drums). Assigning a card to the other side moves it. Drag the slider to blend; the mix follows the handle while you drag, release saves one undo step, double-click centers. Playback continues on both sides; the center uses equal power, so each group is about 3 dB lower.
+
+Each deck has DJ controls: **BPM** (member loops play at this tempo), **Sync** (beatmatch to the master BPM), **Nudge −/+** (hold to bend tempo), **Key lock** (tempo changes keep pitch, via Stretch), **Gain**, **Low/Mid/High** EQ with **L/M/H kill** buttons, a **Filter** sweep (left closes a low-pass, right opens a high-pass), and **Cue** — hear that deck at full level regardless of the crossfader while you prepare it. Deck gain/EQ/filter apply even before the other deck has members. Add a second Crossfader card to mix C/D-style pairs, or blend two crossfaders' groups with a third.
 
 ### Live Input
 
@@ -376,7 +378,7 @@ Click **Perf** in the footer. It shows measured FPS, average/p95/worst frame tim
 **Perform** in the bottom transport (after Panic) opens a performance page over the canvas; editing controls hide behind it and every control calls the same handlers as the canvas, so nothing can drift out of sync. Three tabs, and it remembers which one you left open:
 
 - **Scenes** — big colored scene pads (the active one outlined; click to launch), the Morph XY pad with **Mutate** when a Morph card exists, a tempo slider, Play/Stop and Panic.
-- **Decks** — Deck A / Deck B lists of playable cards with waveforms and round play toggles. When a Crossfader card exists its A/B groups decide the sides and a crossfader slider sits between the decks; ungrouped cards alternate A/B so it works immediately.
+- **Decks** — Deck A / Deck B lists of playable cards with waveforms and round play toggles, plus the same DJ deck controls (BPM/Sync/Nudge/Key lock/Gain/EQ kills/Filter/Cue) as the Crossfader card. When a Crossfader card exists its A/B groups decide the sides and a crossfader slider sits between the decks; ungrouped cards alternate A/B so it works immediately.
 - **Footswitch** — four huge pads: **Play/Stop**, **Next scene**, **Record loop** (overdubs the playing loop; it says so if none is playing) and **Panic**. Keys **1–4** trigger them hands-free, **Undo** sits underneath, and **Esc** closes the page.
 
 

@@ -21,7 +21,7 @@ import { envelopeStep, lfoBaseRate, modulationTargetKey, type EnvelopeSettings, 
 import { ModulationEngine, readModulationFeedback, type ParameterBinding } from "./modulationEngine";
 import { createReverbBuffer, maxReverbPreDelay } from "./reverb";
 import { defaultBpm } from "./tempo";
-import { blendGains, type Crossfader } from "./crossfader";
+import { blendGains, deckFilter, deckForCard, type Crossfader } from "./crossfader";
 import { createSamplePitch } from "./samplePitch";
 import { defaultStereoWidth, type CardMix } from "./cardPresentation";
 
@@ -30,6 +30,7 @@ type MixerOutput = { send: GainNode; connections: Map<string, RouteConnection> }
 export type LiveMix = CardMix & { stretchSemitones?: number };
 type SoundChannel = MixerOutput & {
   playback?: GainNode; correction?: ReturnType<typeof createSamplePitch>; interval?: number; input: GainNode; level: GainNode; pan: StereoPannerNode; gate: GainNode;
+  deckLow: BiquadFilterNode; deckMid: BiquadFilterNode; deckHigh: BiquadFilterNode; deckFilterNode: BiquadFilterNode;
   pitch?: ReturnType<typeof createSamplePitch>; semitones?: number; width?: ReturnType<typeof connectStereoWidth> };
 type ReadSource = (sourceId: string) => AudioBuffer | undefined;
 type ModulationPlan = {
@@ -938,6 +939,21 @@ class CardMixer {
     return Math.sqrt(sum / tap.samples.length);
   }
 
+  /** DJ deck EQ/filter for the deck this card belongs to (first
+   * crossfader containing it). Flat/open when in no deck. */
+  private applyDeck(id: string, channel: SoundChannel, instant = false) {
+    const deck = deckForCard(this.faders.values(), id);
+    const now = this.context.currentTime;
+    const set = (param: AudioParam, value: number) =>
+      instant ? param.value = value : param.setTargetAtTime(value, now, 0.01);
+    set(channel.deckLow.gain, deck?.lowDb ?? 0);
+    set(channel.deckMid.gain, deck?.midDb ?? 0);
+    set(channel.deckHigh.gain, deck?.highDb ?? 0);
+    const filter = deck ? deckFilter(deck) : { type: "lowpass" as BiquadFilterType, frequency: 20000 };
+    if (channel.deckFilterNode.type !== filter.type) channel.deckFilterNode.type = filter.type;
+    set(channel.deckFilterNode.frequency, filter.frequency);
+  }
+
   private blend() {
     return blendGains(Array.from(this.faders, ([id, fader]) => {
       const position = this.previews.get(id);
@@ -1093,12 +1109,21 @@ class CardMixer {
   private channel(id: string) {
     const existing = this.channels.get(id);
     if (existing) return existing;
+    const deckNode = (type: BiquadFilterType, frequency: number) => {
+      const node = this.context.createBiquadFilter();
+      node.type = type; node.frequency.value = frequency; node.Q.value = type === "peaking" ? 0.8 : 0.707;
+      return node;
+    };
     const channel: SoundChannel = { input: this.context.createGain(), level: this.context.createGain(), pan: this.context.createStereoPanner(),
-      gate: this.context.createGain(), send: this.context.createGain(), connections: new Map() };
+      gate: this.context.createGain(), send: this.context.createGain(), connections: new Map(),
+      deckLow: deckNode("lowshelf", 200), deckMid: deckNode("peaking", 1000),
+      deckHigh: deckNode("highshelf", 4000), deckFilterNode: deckNode("lowpass", 20000) };
     // Explicit stereo upmix preserves the old unity center gain for mono sources.
     channel.pan.channelCount = 2;
     channel.pan.channelCountMode = "explicit";
-    channel.input.connect(channel.level).connect(channel.pan).connect(channel.gate).connect(channel.send);
+    channel.input.connect(channel.level).connect(channel.pan).connect(channel.gate)
+      .connect(channel.deckLow).connect(channel.deckMid).connect(channel.deckHigh)
+      .connect(channel.deckFilterNode).connect(channel.send);
     const mix = this.mix.get(id);
     this.setSamplePitch(channel, (mix?.samplePitch ?? 0) + (this.activeLock(id)?.pitch ?? 0));
     if (mix?.width !== undefined && mix.width !== defaultStereoWidth) {
@@ -1107,6 +1132,7 @@ class CardMixer {
     channel.pan.pan.value = Math.max(-1, Math.min(1, (mix?.pan ?? 0) + (this.activeLock(id)?.pan ?? 0) / 100));
     channel.level.gain.value = 10 ** ((this.activeLock(id)?.level ?? 0) / 20);
     channel.gate.gain.value = this.gateLevel(id);
+    this.applyDeck(id, channel, true);
     for (const [capture, includes] of this.captures) {
       if (includes(id)) channel.level.connect(capture);
     }
@@ -1306,6 +1332,7 @@ class CardMixer {
       channel.level.gain.setTargetAtTime(10 ** ((lock?.level ?? 0) / 20),
         this.context.currentTime, 0.01);
       channel.gate.gain.setTargetAtTime(this.gateLevel(id), this.context.currentTime, 0.01);
+      this.applyDeck(id, channel);
     }
     this.masterSends = new Set(masterSends);
     this.silentRouted = new Set(silentRouted);
@@ -1355,6 +1382,8 @@ class CardMixer {
         channel.width?.dispose();
         channel.pan.disconnect();
         channel.gate.disconnect();
+        channel.deckLow.disconnect(); channel.deckMid.disconnect();
+        channel.deckHigh.disconnect(); channel.deckFilterNode.disconnect();
         this.disconnectAll(channel);
         this.channels.delete(id);
       }

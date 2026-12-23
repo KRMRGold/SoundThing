@@ -2359,3 +2359,18 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .own-sequence .step-grid { margin-top: 6px; }
 .own-sequence .piano-roll { margin-top: 6px; }
 .rack-roll-toggle[aria-pressed="true"] { background: var(--pg-accent, var(--design-accent, #c99a75)); color: var(--pg-on-accent, #171310); font-weight: 700; }
+
+/* DJ decks (Crossfader card + Perform Decks) */
+.deck-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 10px 0 2px; }
+.deck-panel { min-width: 0; padding: 8px; border: 1px solid var(--design-border, #51453a); border-radius: 8px; }
+.deck-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.deck-knobs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; justify-items: center; }
+.deck-buttons { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.deck-buttons .card-action[aria-pressed="true"], .deck-cue[aria-pressed="true"] {
+  background: var(--design-accent, #c99a75); color: #171310; font-weight: 700;
+}
+.perf-deck .deck-panel { margin-bottom: 10px; }
+@media (max-width: 820px) { .deck-panels { grid-template-columns: 1fr; } }
+.perf-deck .deck-head strong { display: none; }
+.perf-deck .deck-knobs { max-width: 430px; margin: 0 auto; }
+.perf-deck .deck-buttons { justify-content: center; }
