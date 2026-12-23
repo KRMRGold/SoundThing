@@ -6,7 +6,7 @@ import { validMacroXy } from "../audio/macroXy";
 import { defaultStereoWidth, isCardColor, normalizeColorGroups, validSamplePitch, validStereoWidth, validBookmarks, type CardPresentation, type CardMix, type ColorGroups } from "../audio/cardPresentation";
 import { referencedSourceIds, remapRoutingSources, remapSources, unreferencedSourceIds } from "./sourceReferences";
 import { defaultInstrument, normalizeInstrumentSettings, type InstrumentSettings } from "../audio/instrumentSettings";
-import { isBeatOrigin, isBpm, normalizeSampleTempo, type SampleTempo } from "../audio/tempo";
+import { isBeatOrigin, isBpm, isTimeSignature, normalizeSampleTempo, type SampleTempo, type TimeSignature } from "../audio/tempo";
 import { normalizeDrumRack, type DrumRackSettings } from "../audio/drumRack";
 import { isAudioRegion, maxParts, type AudioRegion } from "../audio/sampleEditing";
 import { validateRouting, type RoutingGraph } from "../audio/routing";
@@ -83,6 +83,7 @@ export type WorkspaceSnapshot = {
   soundThings: StoredSoundThing[];
   hasUnsavedChanges: boolean;
   masterBpm?: number;
+  timeSignature?: TimeSignature;
   masterLimiter?: MasterLimiterSettings;
   masterEq?: EqSettings;
   routing?: RoutingGraph;
@@ -412,6 +413,7 @@ function normalizeWorkspaceRecord(record: WorkspaceRecord): WorkspaceSnapshot {
     colorGroups: normalizeColorGroups(record.colorGroups),
     scenes: readScenes(record.scenes, record.soundThings ?? []),
     masterBpm: isBpm(record.masterBpm) ? record.masterBpm : undefined,
+    ...(isTimeSignature(record.timeSignature) && { timeSignature: record.timeSignature }),
     ...(isMasterLimiterSettings(record.masterLimiter) && { masterLimiter: record.masterLimiter }),
     ...(isEqSettings(record.masterEq) && { masterEq: record.masterEq }),
     ...(record.routing && {

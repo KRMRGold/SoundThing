@@ -15,6 +15,7 @@ import CardHeading, { CardIdentity } from "./CardHeading";
 import { patternSourcesContext } from "./PatternCard";
 import DjSyncStrip from "./DjSyncStrip";
 import TimingControls from "./TimingControls";
+import ClockRateSelect from "./ClockRateSelect";
 import EuclidControls from "./EuclidControls";
 import { midiNoteName } from "../audio/noteInputFeedback";
 import PianoRoll from "./PianoRoll";
@@ -134,6 +135,8 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
         onChange={(djSync) => onChange({ ...settings, djSync })} />
       <TimingControls timing={settings.timing}
         onChange={(timing) => onChange({ ...settings, timing })} />
+      <ClockRateSelect value={settings.clockRate} label="Sequencer clock rate"
+        onChange={(clockRate) => onChange({ ...settings, clockRate })} />
       {settings.groove && <div className="groove-strip nodrag nopan nowheel" aria-label="Extracted groove">
         <span title="Timing offsets extracted from audio: bars right of center play late, left early">
           Groove{settings.groove.name ? ` · ${settings.groove.name}` : ""}</span>

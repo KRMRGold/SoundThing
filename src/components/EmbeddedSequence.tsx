@@ -4,6 +4,7 @@ import {
   toggleSequencerStep, updateSequencerRoll, type SequencerSettings,
 } from "../audio/sequencer";
 import PianoRoll from "./PianoRoll";
+import ClockRateSelect from "./ClockRateSelect";
 
 /** Sequencer at the bottom of a sound card: one self row of steps
  * plus the piano roll, playing this card's root/drawn notes. */
@@ -47,6 +48,8 @@ export default function EmbeddedSequence({ cardId, name, settings, rootNote, pla
               .map((value) => <option key={value} value={value}>{value}</option>)}
           </select>
         </label>
+        <ClockRateSelect value={current.clockRate} label={`Clock rate for ${name} sequence`}
+          onChange={(clockRate) => apply({ ...current, clockRate })} />
         <button type="button" className="card-action" aria-label={`Piano roll for ${name} sequence`}
           aria-pressed={rollOpen}
           title="Top-down piano roll: time falls down, pitch left to right; same pattern as the steps — editing either edits both"

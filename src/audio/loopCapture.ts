@@ -1,7 +1,7 @@
 import { masterLimiterNode } from "./masterLimiter";
 import * as Tone from "tone";
 import { captureCards } from "./cardMixer";
-import { monitorCountIn, scheduleLoopCapture, scheduleOverdub } from "./engine";
+import { getRecordingLatencyMs, monitorCountIn, scheduleLoopCapture, scheduleOverdub } from "./engine";
 import type { BlankLoopSettings } from "./loopRecordingSettings";
 import { encodeWave } from "./sampleEditing";
 import { createRecordingMonitor, type RecordingPreviewSource } from "./recordingMonitor";
@@ -58,7 +58,18 @@ export async function startLoopCapture(settings: LoopCaptureSettings, signal: Ab
       ? scheduleOverdub(settings.overdubId, maximumSeconds)
       : "padIndex" in settings ? scheduleLoopCapture(0, maximumSeconds)
       : scheduleLoopCapture(settings.bars, maximumSeconds, settings.countIn);
-    const { start, end } = schedule;
+    // Latency compensation: a late-arriving mic signal is captured
+    // starting that much earlier (same length), so the take lands
+    // on the grid instead of behind it. Only fixed windows shift;
+    // clamped so the window never starts in the past.
+    const latencyFrames = settings.source === "mic"
+      ? Math.round(getRecordingLatencyMs() / 1000 * context.sampleRate) : 0;
+    const fixedWindow = "overdubId" in schedule || ("bars" in settings && settings.bars > 0);
+    const shift = fixedWindow
+      ? Math.min(latencyFrames, Math.max(0, schedule.start - Math.ceil(context.currentTime * context.sampleRate) - 128))
+      : 0;
+    const start = schedule.start - shift;
+    const end = schedule.end - shift;
     const microphone = stream ? context.createMediaStreamSource(stream) : undefined;
     const recorder = tone.createAudioWorkletNode("soundthing-loop-capture", {
       channelCount: 2, channelCountMode: "explicit", outputChannelCount: [1],

@@ -74,13 +74,14 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
   const events: OfflineEvent[] = [];
   const blockers: string[] = [];
   const byId = new Map(nodes.map((node) => [node.id, node]));
-  const step = stepSeconds(bpm);
 
   for (const node of nodes) {
     const { data } = node;
     // --- Sequencer card ---
     if ((data.sequencer || data.ownSequence) && (anyPlaying ? data.sequencePlaying : true)) {
       const seq = (data.sequencer ?? data.ownSequence)!;
+      const seqBpm = bpm * (seq.clockRate ?? 1);
+      const step = stepSeconds(seqBpm);
       for (const row of seq.rows) {
         if (!sequencerRowAudible(seq, row)) continue;
         if (row.chance !== undefined && row.seed === undefined) {
@@ -110,7 +111,7 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
               const absolute = Math.round(cycleStart / step) + note.step;
               if (!sequencerRowStepSounds(row, absolute, rowLength)) continue;
               const time = cycleStart + note.step * step
-                + sequencerDelay(seq, absolute, row.offsets?.[note.step], bpm);
+                + sequencerDelay(seq, absolute, row.offsets?.[note.step], seqBpm);
               if (time >= seconds) continue;
               const velocity = note.velocity ?? 1;
               if (target.data.rack) {
@@ -142,7 +143,7 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
             for (const run of stepRuns(row.steps, seconds, step)) {
               if (!sequencerRowStepSounds(row, run.atStep, rowLength)) continue;
               const index = run.atStep % rowLength;
-              const delay = sequencerDelay(seq, run.atStep, row.offsets?.[index], bpm);
+              const delay = sequencerDelay(seq, run.atStep, row.offsets?.[index], seqBpm);
               const time = run.atStep * step + delay;
               if (time >= seconds) continue;
               const gate = row.gates?.[index];
@@ -156,7 +157,7 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
             if (!on) return;
             const absolute = Math.round(cycleStart / step) + index;
             if (!sequencerRowStepSounds(row, absolute, rowLength)) return;
-            const delay = sequencerDelay(seq, absolute, row.offsets?.[index], bpm);
+            const delay = sequencerDelay(seq, absolute, row.offsets?.[index], seqBpm);
             const time = cycleStart + index * step + delay;
             if (time >= seconds) return;
             const velocity = row.velocities?.[index] ?? 1;
@@ -164,7 +165,7 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
             // duration keeps its own length. Rack pads ring by mode.
             const gate = row.gates?.[index];
             const baseDuration = row.durations?.[index]
-              ? row.durations[index]! * 60 / bpm
+              ? row.durations[index]! * 60 / seqBpm
               : target.data.rack ? undefined : step;
             const duration = gate
               ? Math.min(baseDuration ?? Number.POSITIVE_INFINITY, step * gate / 100)
@@ -192,6 +193,8 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
         && other.data.sequencer.rows.some((row) =>
           row.cardId === node.id && sequencerRowAudible(other.data.sequencer!, row) && row.pad === undefined && !row.roll?.length))) {
       const seq = data.rack.sequence;
+      const seqBpm = bpm * (seq.clockRate ?? 1);
+      const step = stepSeconds(seqBpm);
       if (seq.roll?.length) {
         // Each roll pad's notes loop at that pad's own cycle
         // length; pads without a roll render their steps below.
@@ -199,7 +202,7 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
           const pad = rackRollNotePad(note);
           const padLength = rackPadLength(seq, pad);
           for (let atStep = note.step; atStep * step < seconds; atStep += padLength) {
-            const time = atStep * step + sequencerDelay(seq, atStep, undefined, bpm);
+            const time = atStep * step + sequencerDelay(seq, atStep, undefined, seqBpm);
             if (time >= seconds) continue;
             pushRackPad(node, pad, time, note.velocity ?? 1,
               note.length * step, bufferFor, events, blockers, undefined,
@@ -215,7 +218,7 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
         const on = seq.steps.slice(0, padLength).map((pads) => pads.includes(pad));
         if (padMode(node, pad) !== "trigger") {
           for (const run of stepRuns(on, seconds, step)) {
-            const delay = sequencerDelay(seq, run.atStep, undefined, bpm);
+            const delay = sequencerDelay(seq, run.atStep, undefined, seqBpm);
             const time = run.atStep * step + delay;
             if (time >= seconds) continue;
             pushRackPad(node, pad, time, 1, run.steps * step,
@@ -225,7 +228,7 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
         }
         for (let atStep = 0; atStep * step < seconds; atStep++) {
           if (!on[atStep % padLength]) continue;
-          const delay = sequencerDelay(seq, atStep, undefined, bpm);
+          const delay = sequencerDelay(seq, atStep, undefined, seqBpm);
           pushRackPad(node, pad, atStep * step + delay, 1, undefined,
             bufferFor, events, blockers);
         }

@@ -45,14 +45,18 @@ export class ClickMonitor {
     const now = this.context.currentTime;
     const clock = this.clock();
     clock.anchor(now + 0.02);
-    const first = Math.max(0, Math.ceil(clock.beatAt(now + 0.01) - 1e-9));
+    // Clicks land on the meter unit (eighths in 7/8), accenting
+    // each bar start.
+    const stepBeats = 4 / clock.meter.unit;
+    const first = Math.max(0, Math.ceil(clock.beatAt(now + 0.01) / stepBeats - 1e-9) * stepBeats);
     let next = Math.max(first, this.nextBeat ?? first);
     this.scheduled = this.scheduled.filter(click => click.time + 0.05 >= now);
     while (clock.timeAt(next) < now + 0.12) {
-      const beat = next++;
+      const beat = next;
+      next += stepBeats;
       const time = clock.timeAt(beat);
       if (this.count && time >= this.count.start - 0.001 && time < this.count.end - 0.001) continue;
-      this.scheduled.push(this.click(time, beat % 4 === 0));
+      this.scheduled.push(this.click(time, Math.abs(beat % clock.beatsPerBar) < 1e-9));
     }
     this.nextBeat = next;
   };
@@ -81,7 +85,7 @@ export class ClickMonitor {
       if (click.time < start - 0.001 || click.time >= end - 0.001) return true;
       click.cancel(); return false;
     });
-    const count = { start, end, clicks: times.map((time, i) => this.click(Math.max(time, this.context.currentTime), i % 4 === 0)) };
+    const count = { start, end, clicks: times.map((time, i) => this.click(Math.max(time, this.context.currentTime), i % this.clock().meter.beats === 0)) };
     this.count = count;
     return () => { if (this.count === count) this.cancelCountIn(); };
   }

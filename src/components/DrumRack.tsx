@@ -21,6 +21,7 @@ import PianoRoll from "./PianoRoll";
 import EuclidControls from "./EuclidControls";
 import DjSyncStrip from "./DjSyncStrip";
 import TimingControls from "./TimingControls";
+import ClockRateSelect from "./ClockRateSelect";
 import { PadRecordControl } from "./LoopCaptureControl";
 
 const noPeaks: number[] = [];
@@ -597,6 +598,8 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
           onChange={(djSync) => onChange({ ...rack, sequence: { ...(rack.sequence ?? emptyRackSequence()), djSync } })} />
         <TimingControls timing={rack.sequence?.timing}
           onChange={(timing) => onChange({ ...rack, sequence: { ...(rack.sequence ?? emptyRackSequence()), timing } })} />
+        <ClockRateSelect value={rack.sequence?.clockRate} label="Rack groove clock rate"
+          onChange={(clockRate) => onChange({ ...rack, sequence: { ...(rack.sequence ?? emptyRackSequence()), clockRate } })} />
         <div className="step-grid" role="group" aria-label={`Sequence steps for pad ${index + 1}`}>
           {Array.from({ length: rackPadLength(rack.sequence, index) }, (_, step) => {
             const sequence = rack.sequence ?? emptyRackSequence();

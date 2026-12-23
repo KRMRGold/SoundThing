@@ -1,7 +1,7 @@
 import { readScenes, type Scene } from "../audio/scenes";
 import { strFromU8, strToU8, unzip, zipSync, type Zippable } from "fflate";
 import { instrumentRanges, maxTransposeSemitones, validGateLength } from "../audio/instrumentSettings";
-import { defaultBpm, isBeatOffset, isBeatOrigin, isBpm, isLinkRatio } from "../audio/tempo";
+import { defaultBpm, defaultTimeSignature, isBeatOffset, isBeatOrigin, isBpm, isLinkRatio, isTimeSignature, normalizeTimeSignature, type TimeSignature } from "../audio/tempo";
 import { isDrumSlice, isPadSample, maxDrumPads, validPadVoiceSettings } from "../audio/drumRack";
 import { validLoopCrossfade, validSampleFades } from "../audio/playback";
 import { validPlayheads } from "../audio/playheads";
@@ -62,6 +62,7 @@ type ProjectManifest = {
   soundThings: StoredSoundThing[];
   audioSources: ProjectAudioSource[];
   masterBpm?: number;
+  timeSignature?: TimeSignature;
   masterLimiter?: MasterLimiterSettings;
   masterEq?: EqSettings;
   routing?: RoutingGraph;
@@ -75,6 +76,7 @@ export type ImportedProject = {
   soundThings: StoredSoundThing[];
   audioSources: AudioSourceRecord[];
   masterBpm?: number;
+  timeSignature?: TimeSignature;
   masterLimiter?: MasterLimiterSettings;
   masterEq?: EqSettings;
   routing?: RoutingGraph;
@@ -364,6 +366,7 @@ export async function createProjectFile(
   masterEq: EqSettings = defaultMasterEq,
   scenes?: Scene[],
   theme?: PortableTheme,
+  timeSignature?: TimeSignature,
 ): Promise<Blob> {
   const embeddedTheme = theme ? parsePortableTheme(theme) : undefined;
   const normalized = soundThings.map(normalizeStoredSoundThing);
@@ -414,6 +417,9 @@ export async function createProjectFile(
     soundThings: normalized,
     audioSources,
     masterBpm,
+    ...(timeSignature && normalizeTimeSignature(timeSignature).beats !== defaultTimeSignature.beats
+      || timeSignature && normalizeTimeSignature(timeSignature).unit !== defaultTimeSignature.unit
+      ? { timeSignature: normalizeTimeSignature(timeSignature) } : {}),
     ...(hasLimiter && { masterLimiter }),
     ...(graph && { routing: graph }),
     ...(groups && { colorGroups: groups }),
@@ -457,6 +463,9 @@ export async function readProjectFile(file: File): Promise<ImportedProject> {
   if (!Number.isInteger(parsed.version) || (parsed.version as number) < 1
     || (parsed.version as number) > CURRENT_PROJECT_VERSION) {
     throw new Error(`This project uses an unsupported format version (${String(parsed.version)}).`);
+  }
+  if (parsed.timeSignature !== undefined && !isTimeSignature(parsed.timeSignature)) {
+    throw new Error("The project manifest has an invalid time signature.");
   }
   if (parsed.masterBpm !== undefined && !isBpm(parsed.masterBpm)) {
     throw new Error("This project has an invalid master tempo.");
@@ -539,6 +548,7 @@ export async function readProjectFile(file: File): Promise<ImportedProject> {
 
   return { soundThings, audioSources,
     ...(parsed.masterBpm !== undefined && { masterBpm: parsed.masterBpm as number }),
+    ...(parsed.timeSignature !== undefined && { timeSignature: parsed.timeSignature as TimeSignature }),
     ...(parsed.masterLimiter !== undefined && { masterLimiter: parsed.masterLimiter as MasterLimiterSettings }),
     ...(routing && { routing }),
     ...(parsed.scenes !== undefined && { scenes: readScenes(parsed.scenes, soundThings) }),

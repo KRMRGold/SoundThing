@@ -74,6 +74,9 @@ import {
   resumeAudioEngine,
   retainAudioSource,
   setMasterTempo,
+  setMasterMeter,
+  setRecordingLatencyMs,
+  measuredOutputLatencyMs,
   startMetronome,
   setMetronomeVolume,
   stopMetronome,
@@ -121,7 +124,7 @@ import { readModulationFeedback } from "./audio/modulationEngine";
 import { useMidiInput } from "./audio/useMidiInput";
 import { detectTempo, tempoDetectThreshold, type DetectedTempo } from "./audio/tempoDetect";
 import { knownTempo, type KnownTempo } from "./audio/knownTempo";
-import { bpmFromLoopLength, defaultBpm, deriveLoopTempo, isBeatOrigin, linkRatios, loopBeatsFor, playbackBpmsMatch, resolveBeatOrigin, tapTempoBpm, tapTempoResetMs, type SampleTempo } from "./audio/tempo";
+import { bpmFromLoopLength, defaultBpm, defaultTimeSignature, deriveLoopTempo, isBeatOrigin, linkRatios, loopBeatsFor, meterBeatsPerBar, normalizeTimeSignature, playbackBpmsMatch, resolveBeatOrigin, tapTempoBpm, tapTempoResetMs, timeSignatureLabel, timeSignatures, type SampleTempo, type TimeSignature } from "./audio/tempo";
 import InstrumentControls from "./components/InstrumentControls";
 import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
@@ -1876,6 +1879,16 @@ function Canvas() {
     setNotePlayers((current) => new Set(current).add(id));
   }, [playableNoteTargets, firePlayableNote, scheduleNoteChain, stopNotePlayer]);
   const [masterBpm, setMasterBpm] = useState(defaultBpm);
+  const [timeSignature, setTimeSignature] = useState<TimeSignature>(defaultTimeSignature);
+  const timeSignatureRef = useRef<TimeSignature>(defaultTimeSignature);
+  const [tempoRampBars, setTempoRampBars] = useState(0);
+  const [recordingLatencyMs, setRecordingLatencyState] = useState(() => {
+    try { const value = Number(localStorage.getItem("soundthing-recording-latency-ms"));
+      return Number.isFinite(value) ? Math.max(-100, Math.min(500, value)) : 0; } catch { return 0; }
+  });
+  useEffect(() => { setRecordingLatencyMs(recordingLatencyMs);
+    try { localStorage.setItem("soundthing-recording-latency-ms", String(recordingLatencyMs)); } catch { /* private mode */ }
+  }, [recordingLatencyMs]);
   const tapSeries = useRef<{ times: number[]; group: symbol; timer: number }>({ times: [], group: Symbol(), timer: 0 });
   const [tapCount, setTapCount] = useState(0);
   const [masterLimiter, setMasterLimiterState] = useState<MasterLimiterSettings>(defaultMasterLimiter);
@@ -3634,6 +3647,7 @@ function Canvas() {
       // pad loops at its own length, so on-pads come from the
       // absolute step, not the longest cycle.
       const rack = current.data.rack!;
+      const bpm = masterBpmRef.current * (sequence.clockRate ?? 1);
       // Each pad's roll is its own pitch roll: roll pads sound
       // their notes at their pitch (C4 = pad as-is) for their
       // drawn length, pads without a roll keep sounding their
@@ -3649,7 +3663,7 @@ function Canvas() {
             run.held.push(release);
             run.timers ??= [];
             run.timers.push(scheduler.scheduleIn(
-              note.length * stepSeconds(masterBpmRef.current) * 1000, () => {
+              note.length * stepSeconds(bpm) * 1000, () => {
                 try { release(); } catch { /* voice gone */ }
                 run.held = run.held?.filter((entry) => entry !== release);
               }));
@@ -3681,10 +3695,10 @@ function Canvas() {
       // Absolute step count (192 = LCM of every step length) so
       // shorter pads keep looping inside longer ones.
       run.step = advanceSequencerStep(run.step);
-      run.nextAt += stepSeconds(masterBpmRef.current) * 1000;
+      run.nextAt += stepSeconds(bpm) * 1000;
       const nextStep = run.step % sequence.length;
       const grooveOffset = (sequence.groove?.offsets[nextStep] ?? 0) * (sequence.groove?.amount ?? 0);
-      const delay = timingStepDelayMs(sequence.timing, nextStep, grooveOffset, masterBpmRef.current);
+      const delay = timingStepDelayMs(sequence.timing, nextStep, grooveOffset, bpm);
       run.timer = scheduler.scheduleAt(run.nextAt + delay, tick);
     };
     tick();
@@ -3858,7 +3872,7 @@ function Canvas() {
         }
       }
       const gridAt = run.nextAt;
-      const bpm = masterBpmRef.current;
+      const bpm = masterBpmRef.current * (settings.clockRate ?? 1);
       const grooveOffset = (settings.groove?.offsets[step] ?? 0) * (settings.groove?.amount ?? 0);
       // Per-row feel: captured raw offset (or groove) scaled by
       // Tightness, odd 16ths swung. Rows fire at grid + their delay;
@@ -3904,7 +3918,7 @@ function Canvas() {
                 run.held ??= [];
                 run.held.push(release);
                 run.timers ??= [];
-                run.timers.push(scheduler.scheduleIn(note.length * stepSeconds(masterBpmRef.current) * 1000, () => {
+                run.timers.push(scheduler.scheduleIn(note.length * stepSeconds(bpm) * 1000, () => {
                   try { release(); } catch { /* voice gone */ }
                   run.held = run.held?.filter((entry) => entry !== release);
                 }));
@@ -3940,8 +3954,8 @@ function Canvas() {
             // shorter. No gate/duration: release at the next tick.
             const gate = row.gates?.[rowStep];
             const heldSeconds = Math.min(
-              duration ? duration * 60 / masterBpmRef.current : Number.POSITIVE_INFINITY,
-              gate ? stepSeconds(masterBpmRef.current) * gate / 100 : Number.POSITIVE_INFINITY);
+              duration ? duration * 60 / bpm : Number.POSITIVE_INFINITY,
+              gate ? stepSeconds(bpm) * gate / 100 : Number.POSITIVE_INFINITY);
             if (Number.isFinite(heldSeconds)) {
               run.held ??= [];
               run.held.push(release);
@@ -4713,7 +4727,7 @@ function Canvas() {
   const exportAudio = useCallback(async () => {
     if (exporting.current || operationInProgress.current) return;
     const bpm = masterBpmRef.current;
-    const seconds = exportBars * 4 * 60 / bpm;
+    const seconds = exportBars * meterBeatsPerBar(timeSignatureRef.current) * 60 / bpm;
     const routeNodes = nodesRef.current.map((entry) => ({ id: entry.id,
       outputEffectIds: entry.data.outputEffectIds, masterOutput: entry.data.masterOutput }));
     const stemCards = exportStems ? nodesRef.current.filter(({ data }) =>
@@ -4945,7 +4959,7 @@ function Canvas() {
       const index = list.indexOf(scene);
       const following = nextScene(list, index);
       if (following) {
-        void launchScene(list[following.index], { start: bar, end: bar + 4 * following.bars });
+        void launchScene(list[following.index], { start: bar, end: bar + meterBeatsPerBar(timeSignatureRef.current) * following.bars });
       }
     };
     tick();
@@ -5463,7 +5477,7 @@ function Canvas() {
 
   const readWorkspace = useCallback((): WorkspaceSnapshot => {
     const snapshot = {
-      soundThings: storedSoundThings(nodesRef.current), masterBpm: masterBpmRef.current, masterLimiter: masterLimiterRef.current, masterEq: masterEqRef.current, routing: canvasRouting(nodesRef.current), scenes: readScenes(scenesRef.current, nodesRef.current), colorGroups: colorGroupsRef.current, projectTheme: projectThemeRef.current,
+      soundThings: storedSoundThings(nodesRef.current), masterBpm: masterBpmRef.current, timeSignature: timeSignatureRef.current, masterLimiter: masterLimiterRef.current, masterEq: masterEqRef.current, routing: canvasRouting(nodesRef.current), scenes: readScenes(scenesRef.current, nodesRef.current), colorGroups: colorGroupsRef.current, projectTheme: projectThemeRef.current,
     };
     return { ...snapshot, ...currentProject.current, hasUnsavedChanges: snapshotKey(snapshot) !== lastSavedWorkspace.current };
   }, []);
@@ -5498,7 +5512,7 @@ function Canvas() {
     window.clearTimeout(autosaveTimer.current);
     autosaveTimer.current = window.setTimeout(flushAutosave, 600);
     return () => window.clearTimeout(autosaveTimer.current);
-  }, [nodes, masterBpm, masterLimiter, masterEq, busy, colorGroups, scenes, flushAutosave]);
+  }, [nodes, masterBpm, timeSignature, masterLimiter, masterEq, busy, colorGroups, scenes, flushAutosave]);
   useEffect(() => {
     const flush = () => { window.clearTimeout(autosaveTimer.current); flushAutosave(); };
     const onVisibility = () => { if (document.visibilityState === "hidden") flush(); };
@@ -6532,11 +6546,11 @@ function Canvas() {
       stopPrinted = () => stopPattern(id);
     } else if (data.sequencer) {
       if (!data.sequencer.rows.length) { setMessage("This Sequencer is empty — add a row before printing."); return; }
-      cycle = data.sequencer.length * stepSeconds(bpm);
+      cycle = data.sequencer.length * stepSeconds(bpm * (data.sequencer.clockRate ?? 1));
       start = () => playSequencer(id);
       stopPrinted = () => stopSequencer(id);
     } else if (data.rack?.sequence) {
-      cycle = data.rack.sequence.length * stepSeconds(bpm);
+      cycle = data.rack.sequence.length * stepSeconds(bpm * (data.rack.sequence.clockRate ?? 1));
       start = () => playRackSequence(id);
       stopPrinted = () => stopRackSequence(id);
     } else if (data.rack) {
@@ -6557,7 +6571,7 @@ function Canvas() {
         setMessage("Start the Live Input first, then Record loop or Print to Sound — Monitor can stay off.");
         return;
       }
-      cycle = bars * 4 * 60 / bpm;
+      cycle = bars * meterBeatsPerBar(timeSignatureRef.current) * 60 / bpm;
     } else if (data.sourceId) {
       const rate = cardTempoRate(data, bpm);
       const region = data.loop ? data.loopEnd - data.loopStart : data.sampleEnd - data.sampleStart;
@@ -6726,7 +6740,7 @@ function Canvas() {
   // mutes flip, scenes launch — at their captured beats. Capture is
   // suppressed throughout so replay never records itself.
   const replayActions = useCallback((bars: number) => {
-    const timeline = recentActionsWindow(recentActions(), masterBeatPhase().beat, bars);
+    const timeline = recentActionsWindow(recentActions(), masterBeatPhase().beat, bars, meterBeatsPerBar(timeSignatureRef.current));
     if (!timeline.length) { setMessage("Nothing in that window yet."); return; }
     stopActionsReplay();
     suppressActionCapture.current = true;
@@ -6758,7 +6772,7 @@ function Canvas() {
     timers.push(window.setTimeout(() => {
       stopActionsReplay();
       setMessage(`Replayed ${timeline.length} ${timeline.length === 1 ? "action" : "actions"}.`);
-    }, bars * 4 * msPerBeat + 50));
+    }, bars * meterBeatsPerBar(timeSignatureRef.current) * msPerBeat + 50));
     actionsReplay.current = { timers, cleanups };
   }, [editNodes, firePlayableNote, launchScene, playPad, setParameterPosition, stopActionsReplay]);
   const applyWorkspace = useCallback((snapshot: WorkspaceSnapshot, audio: Map<string, PreparedAudioSource>, lazy?: Map<string, LazyAudioSource>) => {
@@ -6855,17 +6869,21 @@ function Canvas() {
     const bpm = snapshot.masterBpm ?? defaultBpm;
     masterBpmRef.current = bpm;
     setMasterBpm(bpm);
+    const meter = normalizeTimeSignature(snapshot.timeSignature);
+    timeSignatureRef.current = meter;
+    setTimeSignature(meter);
     applyMasterEq(snapshot.masterEq ?? defaultMasterEq);
     applyMasterLimiter(snapshot.masterLimiter ?? defaultMasterLimiter);
     disposeAudioEngine(bpm);
+    setMasterMeter(meter);
     setMetronome(false);
     for (const [sourceId, source] of audio) retainAudioSource(sourceId, source);
     for (const [sourceId, source] of lazy ?? []) registerLazyAudioSource(sourceId, source);
     currentProject.current = { projectHandle: snapshot.projectHandle, downloadName: snapshot.downloadName };
     lastSavedWorkspace.current = snapshot.hasUnsavedChanges ? null
-      : snapshotKey({ masterBpm: bpm, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter, masterEq: snapshot.masterEq ?? defaultMasterEq, soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes), scenes: scenesRef.current, colorGroups: colorGroupsRef.current });
+      : snapshotKey({ masterBpm: bpm, timeSignature: meter, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter, masterEq: snapshot.masterEq ?? defaultMasterEq, soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes), scenes: scenesRef.current, colorGroups: colorGroupsRef.current });
 
-    lastAutosavedKey.current = snapshotKey({ masterBpm: bpm, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter, masterEq: snapshot.masterEq ?? defaultMasterEq,
+    lastAutosavedKey.current = snapshotKey({ masterBpm: bpm, timeSignature: meter, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter, masterEq: snapshot.masterEq ?? defaultMasterEq,
       soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes), scenes: scenesRef.current, colorGroups: colorGroupsRef.current });
     restoredUnmeasured.current = new Set(nextNodes.map(node => node.id));
     setNodes(nextNodes);
@@ -7234,7 +7252,7 @@ function Canvas() {
 
   const captureEventsToSequencer = useCallback((bars: number) => {
     if (operationInProgress.current) return;
-    const captured = actionsToSequencer(recentActions(), masterBeatPhase().beat, bars);
+    const captured = actionsToSequencer(recentActions(), masterBeatPhase().beat, bars, meterBeatsPerBar(timeSignatureRef.current));
     if (!captured.settings.rows.length) { setMessage("No played notes or pads in that window yet."); return; }
     const names = new Set(nodesRef.current.map((node) => node.data.sourceName));
     let index = 1;
@@ -7258,7 +7276,7 @@ function Canvas() {
   const capturePairedMoment = useCallback(async (bars: number) => {
     if (operationInProgress.current) return;
     const { beat, bpm } = masterBeatPhase();
-    const { startBeat, endBeat } = pairedWindow(beat, bars);
+    const { startBeat, endBeat } = pairedWindow(beat, bars, meterBeatsPerBar(timeSignatureRef.current));
     const captured = actionsToSequencerWindow(recentActions(), startBeat, endBeat);
     const snap = mixHistory.snapshot();
     const channels = snap ? slicePairedAudio(snap.channels, snap.rate, snap.startTime,
@@ -7453,7 +7471,7 @@ function Canvas() {
     if (operationInProgress.current || gestureRef.current) return;
     const startPosition = knobPosition(target);
     if (startPosition === undefined) { setMessage("That knob is not on screen to record."); return; }
-    const durationMs = gestureBars * 4 * 60_000 / masterBpmRef.current;
+    const durationMs = gestureBars * meterBeatsPerBar(timeSignatureRef.current) * 60_000 / masterBpmRef.current;
     const gesture = { target, startedAt: performance.now(), durationMs, startPosition,
       samples: [] as { at: number; position: number }[], timer: 0, interval: 0 };
     gesture.interval = window.setInterval(() => {
@@ -7596,7 +7614,7 @@ function Canvas() {
       const embeddedTheme = includeThemeInProject()
         ? projectThemeRef.current ?? portableTheme(activeThemeName(readThemes()), readThemes().colors)
         : undefined;
-      const project = await createProjectFile(soundThings, sources, masterBpm ?? defaultBpm, routing, limiterSettings, snapshot.colorGroups, eqSettings ?? defaultMasterEq, snapshot.scenes, embeddedTheme);
+      const project = await createProjectFile(soundThings, sources, masterBpm ?? defaultBpm, routing, limiterSettings, snapshot.colorGroups, eqSettings ?? defaultMasterEq, snapshot.scenes, embeddedTheme, snapshot.timeSignature);
       const location = handle ? { projectHandle: handle } : { downloadName: filename };
       if (handle) {
         await writeFile(handle, project);
@@ -7604,7 +7622,7 @@ function Canvas() {
         lastSavedWorkspace.current = snapshotKey(snapshot);
       }
       try {
-        await saveWorkspace({ soundThings, masterBpm, masterLimiter: limiterSettings, masterEq: eqSettings, routing, scenes: snapshot.scenes, colorGroups: snapshot.colorGroups, projectTheme: embeddedTheme, ...location, hasUnsavedChanges: false });
+        await saveWorkspace({ soundThings, masterBpm, timeSignature: snapshot.timeSignature, masterLimiter: limiterSettings, masterEq: eqSettings, routing, scenes: snapshot.scenes, colorGroups: snapshot.colorGroups, projectTheme: embeddedTheme, ...location, hasUnsavedChanges: false });
         lastAutosavedKey.current = snapshotKey(snapshot);
       } catch (error) {
         if (!handle) throw error;
@@ -7715,7 +7733,7 @@ function Canvas() {
       const importedThings = project.soundThings.map((thing) => remapSources(thing, sourceIdMap));
       const routing = remapRoutingSources(project.routing, sourceIdMap);
       const result = await replaceWorkspace({ soundThings: importedThings, hasUnsavedChanges: false,
-        masterBpm: project.masterBpm, masterLimiter: project.masterLimiter, masterEq: project.masterEq, routing, scenes: project.scenes, colorGroups: project.colorGroups, projectTheme: project.theme, projectHandle, downloadName: projectHandle ? undefined : file.name }, previous, importedSources);
+        masterBpm: project.masterBpm, timeSignature: project.timeSignature, masterLimiter: project.masterLimiter, masterEq: project.masterEq, routing, scenes: project.scenes, colorGroups: project.colorGroups, projectTheme: project.theme, projectHandle, downloadName: projectHandle ? undefined : file.name }, previous, importedSources);
       applyWorkspace(result.current, new Map(), await lazyWorkspaceAudio(result.current));
       rememberProject(file.name, projectHandle);
       // Offer the embedded theme only when it would actually change the
@@ -7912,11 +7930,21 @@ function Canvas() {
     if (bpm === undefined || bpm === masterBpmRef.current || operationInProgress.current
       || captureActive.current?.fixed || captureActive.current?.countIn) return;
     recordEdit(group);
-    masterBpmRef.current = bpm;
-    setMasterBpm(bpm);
-    setMasterTempo(bpm);
+    if (tempoRampBars > 0) {
+      // Glide over the chosen bars, phase preserved; the displayed
+      // BPM follows the ramp, sequencers read the live value.
+      setMasterTempo(bpm, tempoRampBars, (current, done) => {
+        masterBpmRef.current = current;
+        setMasterBpm(Math.round(current * 10) / 10);
+        if (done) { masterBpmRef.current = bpm; setMasterBpm(bpm); }
+      });
+    } else {
+      masterBpmRef.current = bpm;
+      setMasterBpm(bpm);
+      setMasterTempo(bpm);
+    }
     setNodes(nodesRef.current);
-  }, [recordEdit, setNodes]);
+  }, [recordEdit, setNodes, tempoRampBars]);
 
   // Tap tempo: each tap averages the recent intervals into master BPM;
   // a pause over tapTempoResetMs starts a fresh series. One undo step
@@ -9181,6 +9209,9 @@ function Canvas() {
             onChange={event => setCountInBars(Number(event.currentTarget.value))}>
             {[1, 2, 4].map(bars => <option key={bars} value={bars}>{bars} {bars === 1 ? "bar" : "bars"}</option>)}
           </select></label>
+          <label>Recording latency <RangeSlider aria-label="Recording latency compensation" min={-100} max={500} step={1} value={recordingLatencyMs}
+            onChange={event => setRecordingLatencyState(event.currentTarget.valueAsNumber)} /> <span>{recordingLatencyMs} ms</span></label>
+          <p>Positive = your input arrives late, so mic captures start that much earlier and land on the grid. Browser output latency here: {measuredOutputLatencyMs()} ms.</p>
         </section>
         <section className="midi-controls" aria-label="MIDI">
           <h3>MIDI</h3>
@@ -9547,7 +9578,7 @@ function Canvas() {
               setScenes(list);
               if (activeScene) {
                 const next = nextScene(list, scenes.indexOf(activeScene));
-                if (next) void launchScene(list[next.index], { start, end: start + 4 * next.bars });
+                if (next) void launchScene(list[next.index], { start, end: start + meterBeatsPerBar(timeSignatureRef.current) * next.bars });
               }
             }}
             replace={scene => {
@@ -9600,6 +9631,25 @@ function Canvas() {
             onPointerUp={endKnobHold} onPointerLeave={endKnobHold} onPointerCancel={endKnobHold}>Hold knobs</button>
         </div>
         <span className="master-cluster"><span className="master-tempo"><label>BPM <BpmInput label="Master BPM" value={masterBpm} disabled={busy !== null || Boolean(loopCapture.status?.fixed || loopCapture.status?.countIn)} onChange={(bpm) => applyMasterBpm(bpm)} /></label>
+          <label className="meter-select">Meter <select aria-label="Time signature" value={timeSignatureLabel(timeSignature)}
+            title="Project meter: bar launches, count-ins, metronome accents and scene bars follow it (odd meters included)"
+            onChange={(event) => {
+              const next = timeSignatures.find((entry) => timeSignatureLabel(entry) === event.currentTarget.value)
+                ?? defaultTimeSignature;
+              timeSignatureRef.current = next;
+              setTimeSignature(next);
+              setMasterMeter(next);
+              setMessage(`Meter ${timeSignatureLabel(next)} — bars are ${meterBeatsPerBar(next)} beats.`);
+            }}>
+            {timeSignatures.map((entry) => <option key={timeSignatureLabel(entry)}
+              value={timeSignatureLabel(entry)}>{timeSignatureLabel(entry)}</option>)}
+          </select></label>
+          <label className="meter-select">Ramp <select aria-label="Tempo ramp bars" value={tempoRampBars}
+            title="Tempo changes glide to the new BPM over this many bars, phase preserved (Instant = jump now)"
+            onChange={(event) => setTempoRampBars(Number(event.currentTarget.value))}>
+            <option value={0}>Instant</option>
+            {[1, 2, 4, 8].map((bars) => <option key={bars} value={bars}>{bars} {bars === 1 ? "bar" : "bars"}</option>)}
+          </select></label>
           <button type="button" className="tap-tempo" aria-label="Tap tempo" data-taps={tapCount}
             title="Tap in time to set master BPM (averages taps; a pause resets)"
             disabled={busy !== null || Boolean(loopCapture.status?.fixed || loopCapture.status?.countIn)}

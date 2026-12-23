@@ -2374,3 +2374,9 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .perf-deck .deck-head strong { display: none; }
 .perf-deck .deck-knobs { max-width: 430px; margin: 0 auto; }
 .perf-deck .deck-buttons { justify-content: center; }
+
+/* Timing system: meter/ramp selects in transport, clock-rate on cards */
+.master-tempo .meter-select select { background: #25211e; color: #eee8df; border: 1px solid #51453a;
+  border-radius: 5px; font: inherit; font-size: 11px; padding: 3px 2px; }
+.clock-rate { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.clock-rate select { font: inherit; }

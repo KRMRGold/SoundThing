@@ -153,8 +153,8 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     ...(bypassedWires.length && { bypassedWires }) };
 }
 
-export function snapshotKey({ soundThings, masterBpm: bpm, masterLimiter, masterEq, routing, colorGroups, scenes }: Omit<WorkspaceSnapshot, "hasUnsavedChanges">) {
-  return JSON.stringify([bpm ?? defaultBpm, masterLimiter ?? defaultMasterLimiter, masterEq ?? defaultMasterEq, soundThings, routing ?? null, colorGroups ?? null, scenes?.length ? scenes : null]);
+export function snapshotKey({ soundThings, masterBpm: bpm, timeSignature, masterLimiter, masterEq, routing, colorGroups, scenes }: Omit<WorkspaceSnapshot, "hasUnsavedChanges">) {
+  return JSON.stringify([bpm ?? defaultBpm, timeSignature ?? null, masterLimiter ?? defaultMasterLimiter, masterEq ?? defaultMasterEq, soundThings, routing ?? null, colorGroups ?? null, scenes?.length ? scenes : null]);
 }
 
 export function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {

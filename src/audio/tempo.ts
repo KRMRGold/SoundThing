@@ -2,7 +2,51 @@ export const defaultBpm = 120;
 export const minBpm = 20;
 export const maxBpm = 400;
 export const maxBeatOffset = 0.5;
-const beatsPerBar = 4;
+
+/** Project meter. `beats` counts notes of `unit` (4 = quarter), so
+ * 7/8 is 3.5 quarter-beats per bar. Odd meters are first-class:
+ * bar-quantized launches, count-ins, metronome accents and scene
+ * bars all follow the meter instead of assuming 4/4. */
+export type TimeSignature = { beats: number; unit: 2 | 4 | 8 | 16 };
+export const defaultTimeSignature: TimeSignature = { beats: 4, unit: 4 };
+export const timeSignatures: readonly TimeSignature[] = [
+  { beats: 2, unit: 4 }, { beats: 3, unit: 4 }, { beats: 4, unit: 4 },
+  { beats: 5, unit: 4 }, { beats: 6, unit: 8 }, { beats: 7, unit: 8 },
+  { beats: 9, unit: 8 }, { beats: 12, unit: 8 }, { beats: 7, unit: 4 },
+];
+export function isTimeSignature(value: unknown): value is TimeSignature {
+  if (!value || typeof value !== "object") return false;
+  const { beats, unit } = value as { beats?: unknown; unit?: unknown };
+  return typeof beats === "number" && Number.isInteger(beats) && beats >= 1 && beats <= 16
+    && (unit === 2 || unit === 4 || unit === 8 || unit === 16)
+    && Object.keys(value as object).length === 2;
+}
+export function normalizeTimeSignature(value: unknown): TimeSignature {
+  return isTimeSignature(value) ? { beats: value.beats, unit: value.unit } : { ...defaultTimeSignature };
+}
+/** Quarter-note beats in one bar of the meter (7/8 -> 3.5). */
+export function meterBeatsPerBar(signature: TimeSignature = defaultTimeSignature) {
+  return signature.beats * 4 / signature.unit;
+}
+export function timeSignatureLabel(signature: TimeSignature) {
+  return `${signature.beats}/${signature.unit}`;
+}
+
+/** Independent-clock rates for Sequencer / rack groove: the card
+ * runs at master BPM x rate, so a 7-step pattern at 3/4 against a
+ * 4-bar loop keeps its relationship through tempo changes. */
+export const clockRates = [
+  { value: 1 / 2, label: "1/2" }, { value: 2 / 3, label: "2/3" },
+  { value: 3 / 4, label: "3/4" }, { value: 1, label: "1" },
+  { value: 4 / 3, label: "4/3" }, { value: 3 / 2, label: "3/2" },
+  { value: 2, label: "2x" },
+] as const;
+export function isClockRate(value: unknown): value is number {
+  return typeof value === "number" && clockRates.some(({ value: rate }) => Math.abs(rate - value) < 1e-9);
+}
+export function normalizeClockRate(value: unknown): number | undefined {
+  return isClockRate(value) && value !== 1 ? value : undefined;
+}
 
 export type Quantize = "none" | "beat" | "bar";
 /** DJ sync (D4): presence = SYNC on; launch quantized to beat/bar on the master clock. */
@@ -33,9 +77,9 @@ export function isBpm(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= minBpm && value <= maxBpm;
 }
 
-export function bpmFromLoopLength(seconds: number, count: number, unit: LoopLengthUnit): number | undefined {
+export function bpmFromLoopLength(seconds: number, count: number, unit: LoopLengthUnit, signature: TimeSignature = defaultTimeSignature): number | undefined {
   if (!Number.isFinite(seconds) || seconds <= 0 || !Number.isSafeInteger(count) || count < 1) return;
-  const beats = unit === "bars" ? count * beatsPerBar : count;
+  const beats = unit === "bars" ? count * meterBeatsPerBar(signature) : count;
   const bpm = Number((beats * 60 / seconds).toPrecision(12));
   return isBpm(bpm) ? bpm : undefined;
 }
@@ -130,28 +174,100 @@ export function beatOffset(beat: number, originalBpm: number, loopLength: number
 export class TempoClock {
   private time: number | null = null;
   private beat = 0;
+  /** Active tempo ramp: BPM moves linearly with beat from `fromBpm`
+   * at `startBeat` to `toBpm` at `endBeat`, then holds. Beat<->time
+   * integrates the ramp exactly, so phase (where every loop, scene
+   * and sequencer sits) survives a tempo change instead of jumping. */
+  private ramp?: { startBeat: number; endBeat: number; fromBpm: number; toBpm: number };
+  meter: TimeSignature = { ...defaultTimeSignature };
 
   constructor(public bpm = defaultBpm) {}
 
+  get beatsPerBar() { return meterBeatsPerBar(this.meter); }
+  get ramping() { return this.ramp !== undefined; }
+  setMeter(signature: TimeSignature) { this.meter = normalizeTimeSignature(signature); }
+
   anchor(earliest: number) {
     this.time ??= earliest;
-    return { time: this.time, beat: this.beat, bpm: this.bpm };
+    return { time: this.time, beat: this.beat, bpm: this.bpmAt(earliest) };
   }
+
+  /** BPM at an absolute beat (ramp-aware). */
+  bpmAtBeat(beat: number) {
+    const ramp = this.ramp;
+    if (!ramp) return this.bpm;
+    if (beat <= ramp.startBeat) return ramp.fromBpm;
+    if (beat >= ramp.endBeat) return ramp.toBpm;
+    const t = (beat - ramp.startBeat) / (ramp.endBeat - ramp.startBeat);
+    return ramp.fromBpm + (ramp.toBpm - ramp.fromBpm) * t;
+  }
+  bpmAt(time: number) { return this.bpmAtBeat(this.beatAt(time)); }
 
   beatAt(time: number) {
     if (this.time === null) return 0;
-    return this.beat + (time - this.time) * this.bpm / 60;
+    const ramp = this.ramp;
+    if (!ramp || time <= this.time) {
+      return this.beat + (time - this.time) * this.bpmAtBeat(this.beat) / 60;
+    }
+    // Seconds to reach beat b under the ramp: integral of 60/bpm(b).
+    // Invert numerically-safe: solve with the log form when the ramp
+    // is still running at `time`, else constant tail.
+    const rampSeconds = this.rampSeconds();
+    const elapsed = time - this.time;
+    if (elapsed >= rampSeconds) {
+      return ramp.endBeat + (elapsed - rampSeconds) * ramp.toBpm / 60;
+    }
+    const span = ramp.endBeat - ramp.startBeat;
+    const k = (ramp.toBpm - ramp.fromBpm) / span; // bpm per beat
+    if (Math.abs(k) < 1e-12) return ramp.startBeat + elapsed * ramp.fromBpm / 60;
+    // elapsed = (60/k) * ln(bpm(b)/fromBpm)
+    const bpmHere = ramp.fromBpm * Math.exp(elapsed * k / 60);
+    return ramp.startBeat + (bpmHere - ramp.fromBpm) / k;
+  }
+
+  private rampSeconds() {
+    const ramp = this.ramp!;
+    const span = ramp.endBeat - ramp.startBeat;
+    const k = (ramp.toBpm - ramp.fromBpm) / span;
+    if (Math.abs(k) < 1e-12) return span * 60 / ramp.fromBpm;
+    return 60 / k * Math.log(ramp.toBpm / ramp.fromBpm);
   }
 
   timeAt(beat: number) {
-    return (this.time ?? 0) + (beat - this.beat) * 60 / this.bpm;
+    const anchorTime = this.time ?? 0;
+    const ramp = this.ramp;
+    if (!ramp) return anchorTime + (beat - this.beat) * 60 / this.bpm;
+    if (beat <= ramp.startBeat) {
+      return anchorTime + (beat - ramp.startBeat) * 60 / ramp.fromBpm;
+    }
+    if (beat >= ramp.endBeat) {
+      return anchorTime + this.rampSeconds() + (beat - ramp.endBeat) * 60 / ramp.toBpm;
+    }
+    const span = ramp.endBeat - ramp.startBeat;
+    const k = (ramp.toBpm - ramp.fromBpm) / span;
+    if (Math.abs(k) < 1e-12) return anchorTime + (beat - ramp.startBeat) * 60 / ramp.fromBpm;
+    return anchorTime + 60 / k * Math.log(this.bpmAtBeat(beat) / ramp.fromBpm);
   }
 
+  /** Instant tempo change, phase preserved (cancels any ramp). */
   change(bpm: number, time: number) {
     if (this.time !== null && time >= this.time) {
       this.beat = this.beatAt(time);
       this.time = time;
     }
+    this.ramp = undefined;
+    this.bpm = bpm;
+  }
+
+  /** Ramp to `bpm` over `overBeats` beats starting now. Phase is
+   * continuous: beatAt/timeAt stay exact inverses through the ramp,
+   * so quantized launches and paired capture keep their grid. */
+  rampTo(bpm: number, overBeats: number, time: number) {
+    if (!(overBeats > 0) || bpm === this.bpmAt(time)) { this.change(bpm, time); return; }
+    const startBeat = this.time === null ? this.beat : this.beatAt(time);
+    this.beat = startBeat;
+    this.time = time;
+    this.ramp = { startBeat, endBeat: startBeat + overBeats, fromBpm: this.bpmAtBeat(startBeat), toBpm: bpm };
     this.bpm = bpm;
   }
 
@@ -160,9 +276,9 @@ export class TempoClock {
     const time = Math.max(earliest, this.time);
     const beat = this.beatAt(time);
     if (quantize === "none") return { time, beat };
-    const division = quantize === "bar" ? beatsPerBar : 1;
+    const division = quantize === "bar" ? this.beatsPerBar : 1;
     const nextBeat = Math.max(0, Math.ceil((beat - 1e-9) / division) * division);
-    return { time: Math.max(time, time + (nextBeat - beat) * 60 / this.bpm), beat: nextBeat };
+    return { time: Math.max(time, this.timeAt(nextBeat)), beat: nextBeat };
   }
 }
 
@@ -175,7 +291,12 @@ export function planLoopStart(clock: TempoClock, earliest: number, bars: number,
     return { ...launch, countInTimes: [] as number[] };
   }
   clock.anchor(earliest);
-  const beats = countInBars * beatsPerBar;
-  const launch = clock.launch(earliest + beats * 60 / clock.bpm, "bar");
-  return { ...launch, countInTimes: Array.from({ length: beats }, (_, i) => clock.timeAt(launch.beat - beats + i)) };
+  const beats = countInBars * clock.beatsPerBar;
+  const launch = clock.launch(clock.timeAt(clock.beatAt(earliest) + beats), "bar");
+  // Clicks land on the meter unit (7 eighth-note clicks in 7/8,
+  // quarter clicks in 4/4), accenting each bar start.
+  const clickBeats = 4 / clock.meter.unit;
+  const clicks = Math.round(beats / clickBeats);
+  return { ...launch, countInTimes: Array.from({ length: clicks },
+    (_, i) => clock.timeAt(launch.beat - beats + i * clickBeats)) };
 }

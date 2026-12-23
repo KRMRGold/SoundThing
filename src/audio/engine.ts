@@ -4,7 +4,7 @@ import { prepareLoopBuffer, type LoopBuffer } from "./loopBuffer";
 import { NoteVoiceBank, type NoteVoiceOptions } from "./noteVoices";
 import { maxPlaybackRate, minPlaybackRate, normalizeSampleFades, planPlayback, playheadAt, validLoopCrossfade, type PlaybackSettings } from "./playback";
 import { SyncedLoop } from "./syncedLoop";
-import { alignBeatOffset, beatOffset, defaultBpm, playbackBpmsMatch, resolveBeatOrigin, TempoClock, type Quantize, type SampleTempo } from "./tempo";
+import { alignBeatOffset, beatOffset, defaultBpm, normalizeTimeSignature, playbackBpmsMatch, resolveBeatOrigin, TempoClock, type Quantize, type SampleTempo, type TimeSignature } from "./tempo";
 import { padAudible, padTriggerMode, rackPadCount, rackSlice, type DrumRackSettings } from "./drumRack";
 import { createRecordingMonitor, type RecordingPreviewSource } from "./recordingMonitor";
 import { defaultPadEnvelope } from "./instrumentSettings";
@@ -54,10 +54,10 @@ function monitorClicks() {
   return clickMonitor;
 }
 /** Master DJ clock: anchor on first use, phase for beat dots, quantized launch delay. */
-export function masterBeatPhase(): { beat: number; bpm: number; anchored: boolean } {
+export function masterBeatPhase(): { beat: number; bpm: number; anchored: boolean; meter: TimeSignature; beatsPerBar: number } {
   const context = Tone.getContext().rawContext as AudioContext;
   const anchor = tempoClock.anchor(context.currentTime);
-  return { beat: tempoClock.beatAt(context.currentTime), bpm: tempoClock.bpm, anchored: anchor.time <= context.currentTime };
+  return { beat: tempoClock.beatAt(context.currentTime), bpm: tempoClock.bpmAt(context.currentTime), anchored: anchor.time <= context.currentTime, meter: { ...tempoClock.meter }, beatsPerBar: tempoClock.beatsPerBar };
 }
 /** Audio-context time of a master-clock beat (paired capture slices
  * the mix history by beats). Exact while BPM held over the window. */
@@ -109,7 +109,7 @@ export function transitionLoopSync(id: string, settings: PlaybackSettings, tempo
   }
   if (!synced) return undefined;
   const originalBpm = tempo?.originalBpm ?? synced.voice.tempo.originalBpm;
-  const rate = Math.min(maxPlaybackRate, Math.max(minPlaybackRate, tempoClock.bpm / originalBpm));
+  const rate = Math.min(maxPlaybackRate, Math.max(minPlaybackRate, tempoClock.bpmAt(time) / originalBpm));
   const position = synced.voice.getPosition(time);
   const buffer = new Tone.ToneAudioBuffer(synced.voice.audio);
   syncedLoops.delete(id);
@@ -333,12 +333,14 @@ export function isAudioEngineRunning() {
 export function scheduleLoopCapture(bars: number, maximumSeconds: number, countIn: boolean | number = false) {
   const rate = Tone.getContext().sampleRate;
   const earliest = Tone.immediate() + 0.05;
-  const bpm = tempoClock.bpm;
   const launch = planLoopStart(tempoClock, earliest, bars, countIn);
+  const bpm = tempoClock.bpmAt(launch.time);
   const start = Math.ceil(launch.time * rate);
-  const frames = Math.round((bars ? bars * 4 * 60 / bpm : maximumSeconds) * rate);
+  const barBeats = bars * tempoClock.beatsPerBar;
+  const frames = Math.round((bars
+    ? tempoClock.timeAt(launch.beat + barBeats) - launch.time : maximumSeconds) * rate);
   const tempo: SampleTempo | undefined = bars
-    ? { originalBpm: bpm, sync: "repitch", quantize: "none", phaseBeat: launch.beat % (bars * 4) }
+    ? { originalBpm: bpm, sync: "repitch", quantize: "none", phaseBeat: launch.beat % barBeats }
     : undefined;
   return { start, end: start + frames, tempo, countInTimes: launch.countInTimes };
 }
@@ -637,11 +639,8 @@ function startSyncedLoop(soundThingId: string, audio: AudioBuffer, settings: Syn
   return voice;
 }
 
-export function setMasterTempo(bpm: number) {
-  if (tempoClock.bpm === bpm) return;
-  const now = Tone.immediate();
-  tempoClock.change(bpm, now);
-  clickMonitor?.reschedule();
+let tempoRampTimer: number | undefined;
+function applyTempoToSyncedLoops(now: number) {
   for (const [soundThingId, active] of syncedLoops) {
     const { voice } = active;
     if (now < voice.startedAt && voice.fadeIn === 0) {
@@ -656,6 +655,52 @@ export function setMasterTempo(bpm: number) {
       head.player.playbackRate = voice.playbackRate * head.head.speed;
     }
   }
+}
+/** Master tempo change. With `rampBars` > 0 the tempo glides to the
+ * target over that many bars (meter-aware) with phase preserved:
+ * synced loops bend with it, sequencers reading the live BPM follow,
+ * and `onRamp` reports the current BPM until it lands. */
+export function setMasterTempo(bpm: number, rampBars = 0, onRamp?: (bpm: number, done: boolean) => void) {
+  const now = Tone.immediate();
+  window.clearInterval(tempoRampTimer);
+  tempoRampTimer = undefined;
+  if (rampBars > 0 && tempoClock.bpmAt(now) !== bpm) {
+    tempoClock.rampTo(bpm, rampBars * tempoClock.beatsPerBar, now);
+    clickMonitor?.reschedule();
+    tempoRampTimer = window.setInterval(() => {
+      const at = Tone.immediate();
+      const current = tempoClock.bpmAt(at);
+      applyTempoToSyncedLoops(at);
+      const done = Math.abs(current - bpm) < 0.01;
+      onRamp?.(done ? bpm : current, done);
+      if (done) { window.clearInterval(tempoRampTimer); tempoRampTimer = undefined; }
+    }, 50);
+    return;
+  }
+  if (tempoClock.bpm === bpm && !tempoClock.ramping) return;
+  tempoClock.change(bpm, now);
+  clickMonitor?.reschedule();
+  applyTempoToSyncedLoops(now);
+}
+/** Project meter: bar launches, count-ins and click accents follow. */
+export function setMasterMeter(signature: TimeSignature) {
+  tempoClock.setMeter(normalizeTimeSignature(signature));
+  clickMonitor?.reschedule();
+}
+export function masterMeter(): TimeSignature { return { ...tempoClock.meter }; }
+
+/** Recording latency compensation (ms, persisted by the app):
+ * positive = the input arrives late, so mic captures start that
+ * much earlier and land on the grid. */
+let recordingLatencyMs = 0;
+export function setRecordingLatencyMs(ms: number) {
+  recordingLatencyMs = Number.isFinite(ms) ? Math.max(-100, Math.min(500, ms)) : 0;
+}
+export function getRecordingLatencyMs() { return recordingLatencyMs; }
+/** Browser-reported output latency, for the Settings readout. */
+export function measuredOutputLatencyMs(): number {
+  const context = Tone.getContext().rawContext as AudioContext;
+  return Math.round(((context.outputLatency ?? 0) + (context.baseLatency ?? 0)) * 1000);
 }
 
 export function getModulationClock() {
@@ -840,7 +885,7 @@ function handoffSyncedLoop(id: string, active: { voice: SyncedLoop }, audio: Aud
   if (entry) {
     stopHeadVoices(entry.heads, time);
     entry.heads = startHeadVoices(id, audio, region as PlaybackSettings,
-      tempoClock.bpm / tempo.originalBpm, time);
+      tempoClock.bpmAt(time) / tempo.originalBpm, time);
   }
   active.voice = startSyncedLoop(id, audio, region, tempo, repaired, { time, beat, position, fadeIn });
   if (pending) old.dispose();
@@ -1129,7 +1174,7 @@ export function disposeAudioEngine(masterBpm = defaultBpm): void {
   for (const id of [...players.keys()]) stopSoundThing(id);
   for (const id of syncedLoops.keys()) stopSoundThing(id);
   resetCardMixer();
-  tempoClock = new TempoClock(masterBpm);
+  window.clearInterval(tempoRampTimer); tempoRampTimer = undefined; tempoClock = new TempoClock(masterBpm);
   releaseAudioSources([...buffers.keys(), ...lazySources.keys()]);
   pausedOffsets.clear();
   startOffsets.clear();

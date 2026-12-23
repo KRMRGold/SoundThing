@@ -3,7 +3,7 @@
 // FL-style channel rack whose rows trigger racks/instruments. Pattern
 // cards stay the DJ/multilooper launcher; this is the step layer.
 // Steps are 16th notes on the master BPM clock.
-import { isDjSync, normalizeDjSync, type DjSync } from "./tempo";
+import { isClockRate, isDjSync, normalizeClockRate, normalizeDjSync, type DjSync } from "./tempo";
 import { parameterRegistry, type ParameterId } from "./modulation";
 import {
   euclideanSteps, isEuclidean, normalizeEuclidean, type EuclideanSettings,
@@ -27,6 +27,8 @@ export type RackSequence = {
    * 16-step default, so extending one pad never extends the others. */
   padLengths?: Record<number, number>;
   djSync?: DjSync;
+  /** Independent clock: groove runs at master BPM x clockRate. */
+  clockRate?: number;
   /** Euclidean generator settings per pad, kept for re-fill/live tweak. */
   euclid?: Record<number, EuclideanSettings>;
   groove?: GrooveSettings;
@@ -179,6 +181,8 @@ export type SequencerSettings = {
   rows: SequencerRow[];
   length: number;
   djSync?: DjSync;
+  /** Independent clock: steps run at master BPM x clockRate. */
+  clockRate?: number;
   groove?: GrooveSettings;
   timing?: TimingSettings;
 };
@@ -329,6 +333,7 @@ export function normalizeRackSequence(value: unknown): RackSequence | undefined 
     return [...new Set([...kept, ...starts])].sort((a, b) => a - b);
   });
   const djSync = normalizeDjSync(value.djSync);
+  const clockRate = normalizeClockRate(value.clockRate);
   const euclid = normalizeRackEuclid(value.euclid, padLength);
   const groove = normalizeGroove(value.groove, length);
   const timing = normalizeTiming(value.timing);
@@ -336,10 +341,11 @@ export function normalizeRackSequence(value: unknown): RackSequence | undefined 
   // non-default length was chosen, a pad length was set, or a roll
   // division was picked — those choices must survive painting
   // every step off).
-  return steps.some((pads) => pads.length) || djSync || euclid || groove || timing || roll
+  return steps.some((pads) => pads.length) || djSync || clockRate || euclid || groove || timing || roll
     || rollPads.length || padRollDivisions || rollDivision
     || length !== defaultStepLength || padLengths
     ? { length, steps, ...(padLengths && { padLengths }), ...(djSync && { djSync }),
+      ...(clockRate && { clockRate }),
       ...(euclid && { euclid }), ...(groove && { groove }), ...(timing && { timing }),
       ...(roll && { roll }), ...(rollPads.length && { rollPads }),
       ...(padRollDivisions && { padRollDivisions }),
@@ -442,6 +448,7 @@ export function isRackSequence(value: unknown): value is RackSequence {
     ? (value.padLengths as Record<number, number>)[pad] ?? defaultStepLength
     : value.length as number;
   if (value.djSync !== undefined && !isDjSync(value.djSync)) return false;
+  if (value.clockRate !== undefined && !(isClockRate(value.clockRate) && value.clockRate !== 1)) return false;
   if (value.timing !== undefined && !isTiming(value.timing)) return false;
   if (value.groove !== undefined && !isGroove(value.groove, value.length as number)) return false;
   if (value.roll !== undefined && !isPianoRoll(value.roll, value.length as number)) return false;
@@ -839,7 +846,9 @@ export function normalizeSequencerSettings(value: unknown): SequencerSettings {
   for (const row of rows) if (row.length === length) delete row.length;
   const groove = normalizeGroove(value.groove, length);
   const timing = normalizeTiming(value.timing);
-  return { rows, length, ...(djSync && { djSync }), ...(groove && { groove }), ...(timing && { timing }) };
+  const clockRate = normalizeClockRate(value.clockRate);
+  return { rows, length, ...(djSync && { djSync }), ...(clockRate && { clockRate }),
+    ...(groove && { groove }), ...(timing && { timing }) };
 }
 
 export function isSequencerSettings(value: unknown): value is SequencerSettings {
@@ -847,6 +856,7 @@ export function isSequencerSettings(value: unknown): value is SequencerSettings 
   if (!isRowStepLength(value.length)) return false;
   if (value.rows.length > maxSequencerRows) return false;
   if (value.djSync !== undefined && !isDjSync(value.djSync)) return false;
+  if (value.clockRate !== undefined && !(isClockRate(value.clockRate) && value.clockRate !== 1)) return false;
   if (value.groove !== undefined && !isGroove(value.groove, value.length as number)) return false;
   if (value.timing !== undefined && !isTiming(value.timing)) return false;
   return value.rows.every((row) => {

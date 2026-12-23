@@ -9,9 +9,9 @@
  * the history buffer pads with silence, so the sound card is always
  * exactly `bars` long and loops in time with the pattern.
  */
-export function pairedWindow(nowBeat: number, bars: number) {
-  const endBeat = (Math.floor(nowBeat / 4) + 1) * 4;
-  return { startBeat: endBeat - bars * 4, endBeat };
+export function pairedWindow(nowBeat: number, bars: number, beatsPerBar = 4) {
+  const endBeat = (Math.floor(nowBeat / beatsPerBar) + 1) * beatsPerBar;
+  return { startBeat: endBeat - bars * beatsPerBar, endBeat };
 }
 
 /** Slice [startTime, endTime) (audio-context seconds) out of a mix

@@ -48,7 +48,7 @@ export class SyncedLoop {
       Math.min(this.source.buffer!.duration, Math.max(0, time - offset));
     this.source.loopStart = clampOffset(region.sampleStart);
     this.source.loopEnd = clampOffset(region.sampleEnd);
-    this.source.playbackRate.value = clock.bpm / tempo.originalBpm;
+    this.source.playbackRate.value = clock.bpmAt(time) / tempo.originalBpm;
     this.output = context.createGain();
     this.setVolume(region.volumeDb);
     this.source.connect(this.output);
@@ -62,7 +62,7 @@ export class SyncedLoop {
       : clampOffset(startPosition));
   }
 
-  get playbackRate() { return this.clock.bpm / this.tempo.originalBpm * this.bendFactor; }
+  get playbackRate() { return this.clock.bpmAt(this.context.currentTime) / this.tempo.originalBpm * this.bendFactor; }
   /** DJ tempo bend: hold to speed/slow temporarily, release returns to beatmatch. */
   setBend(factor: number, time: number) {
     this.bendFactor = factor;

@@ -98,9 +98,9 @@ export function shiftRecentAction(id: string, steps: number) {
 
 /** Actions in the last `bars` bars (current bar last), with beats made
  * relative to the window start — the replay/edit timeline. */
-export function recentActionsWindow(all: readonly RecentAction[], nowBeat: number, bars: number) {
-  const end = (Math.floor(nowBeat / 4) + 1) * 4;
-  const start = end - bars * 4;
+export function recentActionsWindow(all: readonly RecentAction[], nowBeat: number, bars: number, beatsPerBar = 4) {
+  const end = (Math.floor(nowBeat / beatsPerBar) + 1) * beatsPerBar;
+  const start = end - bars * beatsPerBar;
   return all.filter((event) => event.beat >= start && event.beat < end)
     .map((event) => ({ ...event, beat: event.beat - start }))
     .sort((a, b) => a.beat - b.beat);
@@ -122,9 +122,9 @@ export type CapturedPattern = {
  * and the Sequencer's Tightness dial scales offsets back to the grid
  * without destroying them. Steps stay editable like any painted row.
  */
-export function actionsToSequencer(all: readonly RecentAction[], nowBeat: number, bars: number): CapturedPattern {
-  const end = (Math.floor(nowBeat / 4) + 1) * 4;
-  return actionsToSequencerWindow(all, end - bars * 4, end);
+export function actionsToSequencer(all: readonly RecentAction[], nowBeat: number, bars: number, beatsPerBar = 4): CapturedPattern {
+  const end = (Math.floor(nowBeat / beatsPerBar) + 1) * beatsPerBar;
+  return actionsToSequencerWindow(all, end - bars * beatsPerBar, end);
 }
 
 /** Same capture over an explicit beat window — paired audio+MIDI
