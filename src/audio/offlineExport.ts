@@ -1,12 +1,13 @@
-// Fast (offline) export: render the loop cards and their downstream
-// effect chains in an OfflineAudioContext, faster than realtime.
-// This is a reconstruction, not the live graph: it covers looping
-// sound cards (selection, playhead start, reverse, rate, level, pan)
-// through Filter/EQ/Delay/Reverb/Drive/Compressor/Limiter/Bus.
-// Anything else sounding (Chain, Sequencer, racks, Synth, modulation,
-// other effects, section/spectral edits, extra heads) makes the
-// caller fall back to the realtime capture instead of silently
-// rendering something different.
+// Fast (offline) export: render cards and their downstream effect
+// chains in an OfflineAudioContext, faster than realtime. This is a
+// reconstruction, not the live graph: looping sound cards plus
+// scheduled one-shot events (Sequencer steps/piano roll, Chain cells,
+// rack grooves) through Filter/EQ/Delay/Reverb/Drive/Compressor/
+// Limiter/Bus (incl. Bus width), with LFO/Automation curves applied
+// to supported parameters. Anything else sounding (Synth, envelope/
+// playhead modulation, other effects, section/spectral edits, extra
+// heads) makes the caller fall back to realtime capture instead of
+// silently rendering something different.
 import type { EffectSettings } from "./routing";
 import { delaySeconds } from "./routing";
 import { defaultDraw, drawBandFrequencies, drawBandGains } from "./creativeFilterSettings";
@@ -28,6 +29,32 @@ export type OfflineCard = {
   effect?: EffectSettings;
   outputs: readonly string[];
   masterOutput?: boolean;
+  width?: number;
+};
+
+/** One scheduled trigger (Sequencer/Chain/rack) rendered offline. */
+export type OfflineEvent = {
+  cardId: string;
+  /** Sequencer/Chain/rack card that scheduled this event (stems). */
+  sourceId?: string;
+  buffer?: AudioBuffer;
+  start: number;
+  end: number;
+  time: number;
+  duration?: number;
+  rate: number;
+  levelDb: number;
+  pan: number;
+  reverse?: boolean;
+  loop?: boolean;
+};
+
+/** Sampled modulation curve in AudioParam units, evenly spaced. */
+export type OfflineAutomation = {
+  cardId: string;
+  parameter: string;
+  values: readonly number[];
+  interval: number;
 };
 
 const supportedEffects = new Set(["delay", "reverb", "eq", "distortion", "compressor", "limiter", "bus",
@@ -43,7 +70,7 @@ export function offlineUnsupported(cards: readonly OfflineCard[]): string | unde
   return undefined;
 }
 
-function selectionBuffer(context: OfflineAudioContext, card: OfflineCard): AudioBuffer | undefined {
+function selectionBuffer(context: OfflineAudioContext, card: { buffer?: AudioBuffer; start: number; end: number; reverse?: boolean }): AudioBuffer | undefined {
   const source = card.buffer;
   if (!source) return undefined;
   const rate = source.sampleRate;
@@ -75,16 +102,45 @@ function impulse(context: OfflineAudioContext, seconds: number, decayPercent: nu
   return buffer;
 }
 
+/** Mid/side stereo width: 100% = unchanged, 0 = mono, 200 = wide.
+ * Returns nodes plus the side-gain param (width% / 100) for automation. */
+function widthChain(context: OfflineAudioContext, widthPercent: number) {
+  const input = context.createGain();
+  const output = context.createGain();
+  const splitter = context.createChannelSplitter(2);
+  const merger = context.createChannelMerger(2);
+  const side = context.createGain();
+  side.gain.value = Math.max(0, widthPercent) / 100;
+  const gains = [0.5, 0.5, -0.5, 0.5].map((value) => {
+    const gain = context.createGain(); gain.gain.value = value; return gain;
+  });
+  // mid = (L+R)/2 -> both; side = (L-R)/2 * width -> L +, R -
+  input.connect(splitter);
+  splitter.connect(gains[0], 0); splitter.connect(gains[1], 1);
+  gains[0].connect(merger, 0, 0); gains[0].connect(merger, 0, 1);
+  gains[1].connect(merger, 0, 0); gains[1].connect(merger, 0, 1);
+  splitter.connect(gains[2], 1); // -R/2
+  const leftHalf = context.createGain(); leftHalf.gain.value = 0.5;
+  splitter.connect(leftHalf, 0);
+  leftHalf.connect(side); gains[2].connect(side);
+  const sideRight = context.createGain(); sideRight.gain.value = -1;
+  side.connect(merger, 0, 0); side.connect(sideRight).connect(merger, 0, 1);
+  merger.connect(output);
+  return { input, output, sideGain: side.gain };
+}
+
 /** Build one effect's offline chain: input -> output. */
 function effectChain(context: OfflineAudioContext, settings: EffectSettings, bpm: number) {
   const input = context.createGain();
   const output = context.createGain();
-  if (settings.bypass) { input.connect(output); return { input, output }; }
+  const params: Record<string, AudioParam> = {};
+  if (settings.bypass) { input.connect(output); return { input, output, params }; }
   const wetDry = (wetNode: AudioNode, mix: number, dryLevel?: number) => {
     const wet = context.createGain(); wet.gain.value = mix / 100;
     const dry = context.createGain(); dry.gain.value = dryLevel ?? 1 - mix / 100;
     input.connect(dry).connect(output);
     wetNode.connect(wet).connect(output);
+    params.mix = wet.gain; params.mixDry = dry.gain;
     return input;
   };
   switch (settings.type) {
@@ -94,6 +150,7 @@ function effectChain(context: OfflineAudioContext, settings: EffectSettings, bpm
       const feedback = context.createGain();
       feedback.gain.value = Math.min(0.95, settings.feedback / 100);
       input.connect(delay); delay.connect(feedback).connect(delay);
+      params.feedback = feedback.gain;
       wetDry(delay, settings.mix);
       break;
     }
@@ -155,7 +212,10 @@ function effectChain(context: OfflineAudioContext, settings: EffectSettings, bpm
       level.gain.value = 10 ** (settings.levelDb / 20);
       const pan = context.createStereoPanner();
       pan.pan.value = settings.pan / 100;
-      input.connect(level).connect(pan).connect(output);
+      const width = widthChain(context, settings.width ?? 100);
+      params.busLevel = level.gain; params.busPan = pan.pan; params.busWidth = width.sideGain;
+      input.connect(level).connect(pan).connect(width.input);
+      width.output.connect(output);
       break;
     }
     case "draw": {
@@ -176,12 +236,30 @@ function effectChain(context: OfflineAudioContext, settings: EffectSettings, bpm
       const s = settings as { type: BiquadFilterType; cutoff: number; resonance: number; gainDb?: number };
       filter.type = s.type; filter.frequency.value = s.cutoff;
       filter.Q.value = s.resonance; filter.gain.value = s.gainDb ?? 0;
+      params.cutoff = filter.frequency; params.resonance = filter.Q;
       input.connect(filter).connect(output);
     }
   }
   const gainDb = settings.outputGainDb ?? 0;
   if (gainDb) output.gain.value = 10 ** (gainDb / 20);
-  return { input, output };
+  params.outputGain = output.gain;
+  return { input, output, params };
+}
+
+function stemReaches(cards: readonly OfflineCard[], from: string, stemId: string): boolean {
+  // A stem render includes events on cards wired into the stem card
+  // (e.g. Sequencer-triggered sounds feeding a Bus stem) and events
+  // on the stem card itself.
+  const seen = new Set<string>();
+  const queue = [from];
+  while (queue.length) {
+    const id = queue.pop()!;
+    if (id === stemId) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    queue.push(...(cards.find((card) => card.id === id)?.outputs ?? []));
+  }
+  return false;
 }
 
 export type OfflineRender = { channels: Float32Array[]; sampleRate: number; peak: number };
@@ -189,12 +267,14 @@ export type OfflineRender = { channels: Float32Array[]; sampleRate: number; peak
 /** Render `seconds` of the given cards. With `onlyCardId`, render just
  * that card through its downstream chain (a stem). */
 export async function renderOffline(cards: readonly OfflineCard[], seconds: number, bpm: number,
-  onlyCardId?: string): Promise<OfflineRender> {
+  onlyCardId?: string, events: readonly OfflineEvent[] = [],
+  automation: readonly OfflineAutomation[] = []): Promise<OfflineRender> {
   const sampleRate = 48000;
   const context = new OfflineAudioContext(2, Math.ceil(seconds * sampleRate), sampleRate);
   const byId = new Map(cards.map((card) => [card.id, card]));
   const inputs = new Map<string, GainNode>();
   const outputs = new Map<string, GainNode>();
+  const cardParams = new Map<string, Record<string, AudioParam>>();
   for (const card of cards) {
     const input = context.createGain();
     const output = context.createGain();
@@ -204,9 +284,31 @@ export async function renderOffline(cards: readonly OfflineCard[], seconds: numb
       const chain = effectChain(context, card.effect, bpm);
       input.connect(chain.input);
       chain.output.connect(output);
-    } else if (!card.effect) input.connect(output);
+      cardParams.set(card.id, chain.params);
+    } else if (!card.effect) {
+      // Sound-card level/pan/width stage so modulation can move them;
+      // loop/event sources connect here instead of straight to input.
+      const level = context.createGain();
+      const pan = context.createStereoPanner();
+      const width = widthChain(context, card.width ?? 100);
+      level.connect(width.input); width.output.connect(pan).connect(output);
+      inputs.set(card.id, level);
+      cardParams.set(card.id, { level: level.gain, pan: pan.pan, width: width.sideGain });
+    }
     // Unsupported effect cards stay disconnected: the caller only
     // fast-renders when none of them are reachable from a sounding card.
+  }
+  for (const curve of automation) {
+    const param = cardParams.get(curve.cardId)?.[curve.parameter];
+    if (!param || !curve.values.length) continue;
+    param.setValueCurveAtTime(Float32Array.from(curve.values), 0,
+      Math.max(curve.interval, curve.interval * (curve.values.length - 1)));
+    if (curve.parameter === "mix") {
+      const dry = cardParams.get(curve.cardId)?.mixDry;
+      if (dry) dry.setValueCurveAtTime(
+        Float32Array.from(curve.values, (value) => 1 - value), 0,
+        Math.max(curve.interval, curve.interval * (curve.values.length - 1)));
+    }
   }
   const anySolo = cards.some((card) => card.solo && !card.effect);
   for (const card of cards) {
@@ -226,16 +328,43 @@ export async function renderOffline(cards: readonly OfflineCard[], seconds: numb
     source.buffer = buffer;
     source.loop = card.loop;
     source.playbackRate.value = Math.max(0.05, Math.min(4, card.rate));
+    const automated = new Set(automation.filter((curve) => curve.cardId === card.id)
+      .map((curve) => curve.parameter));
     const level = context.createGain();
-    level.gain.value = 10 ** (card.levelDb / 20);
+    level.gain.value = automated.has("level") ? 1 : 10 ** (card.levelDb / 20);
     const pan = context.createStereoPanner();
-    pan.pan.value = Math.max(-1, Math.min(1, card.pan));
+    pan.pan.value = automated.has("pan") ? 0 : Math.max(-1, Math.min(1, card.pan));
     source.connect(level).connect(pan).connect(inputs.get(card.id)!);
     const offset = card.playheadStart !== undefined
       ? Math.max(0, Math.min(buffer.duration - 0.001,
           card.reverse ? card.end - card.playheadStart : card.playheadStart - card.start))
       : 0;
     source.start(0, offset);
+  }
+  for (const event of events) {
+    const card = byId.get(event.cardId);
+    if (!card || event.time >= seconds) continue;
+    if (onlyCardId && event.cardId !== onlyCardId && event.sourceId !== onlyCardId
+      && !stemReaches(cards, event.cardId, onlyCardId)) continue;
+    if (card.muted || (anySolo && !card.solo && !card.effect)) continue;
+    const buffer = selectionBuffer(context, event);
+    if (!buffer) continue;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = Boolean(event.loop);
+    source.playbackRate.value = Math.max(0.05, Math.min(8, event.rate));
+    const level = context.createGain();
+    level.gain.value = 10 ** (event.levelDb / 20);
+    const pan = context.createStereoPanner();
+    pan.pan.value = Math.max(-1, Math.min(1, event.pan));
+    source.connect(level).connect(pan).connect(inputs.get(event.cardId)!);
+    const startAt = Math.max(0, event.time);
+    if (event.duration !== undefined && event.duration > 0.02) {
+      const endAt = startAt + event.duration;
+      level.gain.setValueAtTime(level.gain.value, Math.max(startAt, endAt - 0.015));
+      level.gain.linearRampToValueAtTime(0, endAt);
+      source.start(startAt); source.stop(Math.min(seconds, endAt + 0.02));
+    } else source.start(startAt);
   }
   const rendered = await context.startRendering();
   const channels = [rendered.getChannelData(0).slice(), rendered.getChannelData(1).slice()];

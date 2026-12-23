@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import { planOfflineEvents } from "../../src/audio/offlineEvents";
+import type { SoundThingNode } from "../../src/cardTypes";
+
+const buffer = { duration: 2, sampleRate: 48000, numberOfChannels: 1, length: 96000,
+  getChannelData: () => new Float32Array(96000) } as unknown as AudioBuffer;
+const bufferFor = () => buffer;
+
+function node(id: string, data: Record<string, unknown>): SoundThingNode {
+  return { id, position: { x: 0, y: 0 }, data: {
+    sourceId: "", sourceName: id, duration: 2, waveform: [], playing: false, paused: false,
+    sampleStart: 0, sampleEnd: 2, volumeDb: 0, loop: true, playbackRate: 1, ...data,
+  } } as unknown as SoundThingNode;
+}
+
+describe("offline event planning", () => {
+  it("schedules sequencer steps and piano-roll notes", () => {
+    const sound = node("s1", { sourceId: "a", instrument: { rootNote: 60 } });
+    const seq = node("seq", { sequencer: { length: 16, rows: [
+      { cardId: "s1", steps: [true, false, false, false, true, false, false, false,
+        false, false, false, false, false, false, false, false] },
+      { cardId: "s1", steps: Array(16).fill(false),
+        roll: [{ step: 2, midi: 72, length: 4, velocity: 0.5 }] },
+    ] } });
+    const plan = planOfflineEvents([sound, seq], 2, 120, bufferFor, false);
+    expect(plan.blockers).toEqual([]);
+    // 2s at 120bpm = 1 bar of 16ths: steps 0 and 4, plus the roll note.
+    expect(plan.events).toHaveLength(3);
+    expect(plan.events.map((event) => event.time).sort()).toEqual([0, 0.25, 0.5]);
+    const roll = plan.events.find((event) => event.duration === 0.5);
+    expect(roll?.rate).toBeCloseTo(2, 5);
+  });
+
+  it("schedules chain cells with gate, region and p-locks", () => {
+    const sound = node("s1", { sourceId: "a" });
+    const chain = node("chain", { pattern: { columns: [{ lengthBeats: 4, cells: [
+      { cardId: "s1", beats: 2, gate: 50, regionStart: 25, regionEnd: 75, lockPitch: 12 },
+      { cardId: null, beats: 2 },
+    ] }] } });
+    const plan = planOfflineEvents([sound, chain], 4, 120, bufferFor, false);
+    expect(plan.events).toHaveLength(2);
+    expect(plan.events[0]).toMatchObject({ start: 0.5, end: 1.5, duration: 0.5 });
+    expect(plan.events[0].rate).toBeCloseTo(2, 5);
+  });
+
+  it("reports effect rows and envelope modulation as blockers", () => {
+    const seq = node("seq", { sequencer: { length: 16, rows: [
+      { cardId: "fx", steps: Array(16).fill(true), effect: { mode: "gate" } }] } });
+    const env = node("env", { modulator: { type: "envelope", attackMs: 1, releaseMs: 1, gain: 1, bypass: false },
+      modulationTargets: [{ targetId: "s1", parameter: "level" }] });
+    const plan = planOfflineEvents([seq, env], 2, 120, bufferFor, false);
+    expect(plan.blockers).toContain("Sequencer effect rows");
+    expect(plan.blockers).toContain("envelope-follower modulation");
+  });
+
+  it("samples LFO modulation onto supported parameters", () => {
+    const filter = node("fx", { effect: { type: "lowpass", cutoff: 1000, resonance: 1, bypass: false } });
+    const lfo = node("lfo", { modulator: { type: "lfo", shape: "sine", rateMode: "hz",
+      hz: 1, beats: 1, depth: 100, bypass: false },
+      modulationTargets: [{ targetId: "fx", parameter: "cutoff" }] });
+    const plan = planOfflineEvents([filter, lfo], 2, 120, bufferFor, false);
+    expect(plan.blockers).toEqual([]);
+    expect(plan.automation).toHaveLength(1);
+    const values = plan.automation[0].values;
+    expect(Math.max(...values)).toBeGreaterThan(1000);
+    expect(Math.min(...values)).toBeLessThan(1000);
+  });
+});

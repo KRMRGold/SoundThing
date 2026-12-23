@@ -470,7 +470,7 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
           {[1, 2, 4, 8, 16].map((bars) => <option key={bars} value={bars}>{bars}</option>)}
         </select>
       </label>
-      <label className="export-stems" title="Fast render: offline, faster than realtime (loop cards through Filter/EQ/Delay/Reverb/Drive/Compressor/Limiter/Bus; anything else falls back to realtime)">
+      <label className="export-stems" title="Fast render: offline, faster than realtime (loops, Sequencer, Chain, racks, Devices and modulation through supported effects; anything else falls back to realtime)">
         <input type="checkbox" checked={audioExport.fast}
           onChange={(event) => audioExport.onFast(event.currentTarget.checked)} /> Fast render
       </label>

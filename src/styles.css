@@ -2268,3 +2268,11 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .piano-roll-cell.piano-roll-note { background: var(--cell-tint, var(--pg-accent, var(--design-accent, #c99a75))); border-radius: 3px 3px 0 0; }
 .piano-roll-cell.piano-roll-held { background: color-mix(in srgb, var(--cell-tint, var(--pg-accent, var(--design-accent, #c99a75))) 55%, transparent); }
 .piano-roll-cell.piano-roll-current { box-shadow: inset 0 0 0 1px var(--pg-text, var(--design-text, #eee8df)); }
+.wire-visibility-actions { display: flex; gap: 5px; }
+.wire-visibility-actions button, .group-row button { font-size: 12px; padding: 2px 8px; }
+.groups-menu { min-width: 230px; }
+.group-row { display: flex; gap: 6px; align-items: center; font-size: 12px; white-space: nowrap; }
+.group-swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.group-name { flex: 1; }
+.group-empty { font-size: 12px; opacity: 0.75; white-space: nowrap; }
+.group-assign { display: flex; gap: 6px; align-items: center; font-size: 12px; white-space: nowrap; }

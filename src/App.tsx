@@ -130,6 +130,7 @@ import { addPatternColumn, updatePatternCellBeats, expandPatternColumn, normaliz
 import { capturePrintedOutput, printChainIds, printTailSeconds, printTerminalIds } from "./audio/printToSound";
 import { encodeExport, exportFileName, type ExportFormat } from "./audio/exportAudio";
 import { offlineUnsupported, renderOffline, type OfflineCard } from "./audio/offlineExport";
+import { planOfflineEvents } from "./audio/offlineEvents";
 import { zipSync } from "fflate";
 import EmptySound from "./components/EmptySound";
 import { buildDemoWorkspace } from "./demoProject";
@@ -1438,6 +1439,9 @@ function Canvas() {
     return () => { document.removeEventListener("pointerdown", dismiss, true); document.removeEventListener("keydown", escape); document.removeEventListener("toggle", pickerToggle, true); };
   }, []);
   const [hiddenWires, setHiddenWires] = useState<Set<string>>(() => new Set());
+  // Collapsed canvas groups (by card color / named color group):
+  // member cards and their wires hide until expanded again.
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<CardColor>>(() => new Set());
   const [perfInspectorOpen, setPerfInspectorOpen] = useState(false);
   const [performanceMode, setPerformanceMode] = useState(() => {
     try { return localStorage.getItem("soundthing-performance-mode") === "1"; } catch { return false; }
@@ -4153,32 +4157,46 @@ function Canvas() {
       let captures: { channels: Float32Array[]; sampleRate: number; peak: number }[] | undefined;
       if (exportFast) {
         const nodes = nodesRef.current;
-        const sounding = nodes.filter(({ data }) => data.sourceId && data.loop && !data.effect && !data.modulator
-          && !data.pattern && !data.sequencer && !data.rack && !data.deviceParentId);
-        const anyPlaying = sounding.some(({ data }) => data.playing);
-        const blockers: string[] = [];
-        if (nodes.some(({ data }) => (data.pattern || data.sequencer || data.device) && (data.playing || data.sequencePlaying))) blockers.push("Chain/Sequencer/Device playback");
-        if (nodes.some(({ data }) => data.rack?.sequence && data.sequencePlaying)) blockers.push("rack grooves");
-        if (nodes.some(({ data }) => data.modulator && data.modulationTargets?.length && !data.modulator.bypass)) blockers.push("modulation");
+        const anyPlaying = nodes.some(({ data }) => data.playing || data.sequencePlaying);
+        const plan = planOfflineEvents(nodes, seconds + tail, bpm, getDecodedAudio, anyPlaying);
+        const blockers: string[] = [...plan.blockers];
         if (nodes.some(({ data }) => data.crossfader || data.morph)) blockers.push("Crossfader/Morph");
-        if (sounding.some(({ data }) => data.sectionAutomation || data.spectralEdits?.length || data.playheads?.length)) blockers.push("section/spectral/head edits");
-        if (exportStems && stemCards.some(({ data }) => !data.sourceId || data.pattern || data.sequencer || data.device || data.rack)) blockers.push("non-loop stems");
         const descriptors: OfflineCard[] = nodes
-          .filter(({ data }) => !data.modulator && !data.pattern && !data.sequencer && !data.device && !data.deviceParentId)
+          .filter(({ data }) => !data.modulator && !data.pattern && !data.sequencer)
           .map(({ id, data }) => ({
             id,
-            buffer: data.sourceId ? getDecodedAudio(data.sourceId) : undefined,
+            buffer: data.sourceId && !data.rack ? getDecodedAudio(data.sourceId) : undefined,
             start: data.sampleStart, end: data.sampleEnd,
             playheadStart: data.playheadStart, reverse: data.reversePlayback,
             rate: cardTempoRate(data, bpm) * 2 ** ((data.samplePitch ?? 0) / 12),
-            levelDb: data.volumeDb, pan: data.pan ?? 0,
+            levelDb: data.volumeDb, pan: data.pan ?? 0, width: data.width ?? 100,
             muted: data.muted, solo: data.solo, loop: data.loop,
-            playing: Boolean(data.sourceId && data.loop && (anyPlaying ? data.playing : true)),
+            playing: Boolean(data.sourceId && data.loop && !data.rack && !data.effect
+              && !plan.eventCardIds.has(id)
+              && (anyPlaying ? data.playing : true)),
             effect: data.effect,
             outputs: data.outputEffectIds ?? [], masterOutput: data.masterOutput,
           }));
+        // Device children: audio-output children feed the device card,
+        // which carries the external wires onward.
+        for (const node of nodes) {
+          if (!node.data.device) continue;
+          for (const childId of node.data.device.audioOutputs) {
+            const child = descriptors.find((card) => card.id === childId);
+            if (child && !child.outputs.includes(node.id)) {
+              child.outputs = [...child.outputs, node.id];
+              child.masterOutput = false;
+            }
+          }
+        }
+        const activeIds = new Set(descriptors.filter((card) => card.playing).map((card) => card.id));
+        for (const id of plan.eventCardIds) activeIds.add(id);
+        const editedActive = nodes.some(({ id, data }) => activeIds.has(id)
+          && (data.sectionAutomation || data.spectralEdits?.length || data.playheads?.length));
+        if (editedActive) blockers.push("section/spectral/head edits");
         const reachable = new Set<string>();
-        const queue = descriptors.filter((card) => card.playing).flatMap((card) => card.outputs);
+        const queue = descriptors.filter((card) => activeIds.has(card.id))
+          .flatMap((card) => card.outputs);
         while (queue.length) {
           const id = queue.pop()!;
           if (reachable.has(id)) continue;
@@ -4188,13 +4206,14 @@ function Canvas() {
         const unsupported = offlineUnsupported(descriptors.filter((card) =>
           card.effect && reachable.has(card.id)));
         if (unsupported) blockers.push(unsupported);
-        if (!sounding.length) blockers.push("no loop cards");
+        if (!activeIds.size) blockers.push("nothing playing");
         if (blockers.length) {
           fallbackNote = ` Fast render can't do ${[...new Set(blockers)].join(", ")} yet — used realtime capture.`;
         } else {
           captures = await Promise.all([
-            renderOffline(descriptors, seconds + tail, bpm),
-            ...stemCards.map((node) => renderOffline(descriptors, seconds + tail, bpm, node.id)),
+            renderOffline(descriptors, seconds + tail, bpm, undefined, plan.events, plan.automation),
+            ...stemCards.map((node) => renderOffline(descriptors, seconds + tail, bpm,
+              node.id, plan.events, plan.automation)),
           ]);
         }
       }
@@ -7718,14 +7737,61 @@ function Canvas() {
             <button type="button" className="toolbar-button" title="Zoom to selected card(s) (Shift+F)"
               disabled={busy !== null || !visibleNodes.some((node) => node.selected)} onClick={zoomToSelection}>Zoom selection</button>
             <details className="wire-visibility" ref={wireMenu}>
-              <summary className="toolbar-button">Wires</summary>
-              <div className="wire-visibility-menu">
+              <summary className="toolbar-button" title="Show or hide wires by kind">Wires{hiddenWires.size ? ` (${6 - hiddenWires.size}/6)` : ""}</summary>
+              <div className="wire-visibility-menu" role="group" aria-label="Wire visibility by kind">
                 {["audio", "note", "modulation", "sync", "control", "event"].map(kind => <label key={kind}>
-                  <input type="checkbox" checked={!hiddenWires.has(kind)} onChange={event => {
+                  <input type="checkbox" aria-label={`Show ${kind} wires`} checked={!hiddenWires.has(kind)} onChange={event => {
                     const visible = event.currentTarget.checked;
                     setHiddenWires(current => { const next = new Set(current); if (visible) next.delete(kind); else next.add(kind); return next; });
-                  }} />{kind}
+                  }} />{kind} ({edges.filter(edge => edge.sourceHandle === `${kind}-out`).length})
                 </label>)}
+                <div className="wire-visibility-actions">
+                  <button type="button" onClick={() => setHiddenWires(new Set())}>All</button>
+                  <button type="button" onClick={() => setHiddenWires(new Set(
+                    ["audio", "note", "modulation", "sync", "control", "event"]))}>None</button>
+                </div>
+              </div>
+            </details>
+            <details className="wire-visibility">
+              <summary className="toolbar-button" title="Named card groups (by color): collapse, expand, select, or put selected cards in a group">Groups{collapsedGroups.size ? ` (${collapsedGroups.size} collapsed)` : ""}</summary>
+              <div className="wire-visibility-menu groups-menu" role="group" aria-label="Canvas groups">
+                {cardColors.map(color => {
+                  const members = visibleNodes.filter(node => node.data.color === color);
+                  if (!members.length) return null;
+                  const name = colorGroups?.[color] ?? color[0].toUpperCase() + color.slice(1);
+                  return <div key={color} className="group-row">
+                    <span className="group-swatch" style={{ background: cardColorHex[color] }} />
+                    <span className="group-name">{name} ({members.length})</span>
+                    <button type="button" aria-pressed={collapsedGroups.has(color)}
+                      aria-label={`${collapsedGroups.has(color) ? "Expand" : "Collapse"} group ${name}`}
+                      onClick={() => setCollapsedGroups(current => {
+                        const next = new Set(current);
+                        if (next.has(color)) next.delete(color); else next.add(color);
+                        return next;
+                      })}>{collapsedGroups.has(color) ? "Expand" : "Collapse"}</button>
+                    <button type="button" aria-label={`Select group ${name}`}
+                      onClick={() => setNodes(current => current.map(node => ({
+                        ...node, selected: node.data.color === color
+                          && (node.data.deviceParentId ?? undefined) === openDeviceId })))}>Select</button>
+                  </div>;
+                })}
+                {!visibleNodes.some(node => node.data.color) &&
+                  <span className="group-empty">Color a card to start a group.</span>}
+                <label className="group-assign">Put selected in
+                  <select aria-label="Put selected cards in group" defaultValue=""
+                    disabled={!visibleNodes.some(node => node.selected)}
+                    onChange={event => {
+                      const color = event.currentTarget.value as CardColor | "";
+                      event.currentTarget.value = "";
+                      if (!color) return;
+                      editNodes(current => current.map(node => node.selected
+                        ? { ...node, data: { ...node.data, color } } : node));
+                    }}>
+                    <option value="">Choose…</option>
+                    {cardColors.map(color => <option key={color} value={color}>
+                      {colorGroups?.[color] ?? color[0].toUpperCase() + color.slice(1)}</option>)}
+                  </select>
+                </label>
               </div>
             </details>
             {document.fullscreenEnabled && <button type="button" className="toolbar-button" aria-label="Fullscreen" title="Fullscreen" aria-pressed={fullscreen}
@@ -7937,6 +8003,7 @@ function Canvas() {
               }}
               onPaneClick={() => { setSelectedWireId(null); setPortMenu(null); setWireContextMenu(null); setCardContextMenu(null); }}
               nodes={visibleNodes.map(node => ({ ...node,
+                hidden: Boolean(node.data.color && collapsedGroups.has(node.data.color)),
                 // Estimates let visible-only rendering cull (and the minimap
                 // place) cards before they have ever been measured on screen.
                 initialWidth: node.data.device ? 460 : node.data.rack ? rackCardWidth
@@ -7960,7 +8027,11 @@ function Canvas() {
                 selected: edge.id === selectedWireId,
                 data: { ...edge.data, hovered: edge.id === hoveredWire?.id },
                 className: [edge.className, edge.id === hoveredWire?.id ? "wire-hovered" : ""].filter(Boolean).join(" "),
-                hidden: hiddenWires.has(edge.sourceHandle?.replace(/-out$/, "") ?? "") }))}
+                hidden: hiddenWires.has(edge.sourceHandle?.replace(/-out$/, "") ?? "")
+                  || [edge.source, edge.target].some((id) => {
+                    const color = nodes.find((node) => node.id === id)?.data.color;
+                    return Boolean(color && collapsedGroups.has(color));
+                  }) }))}
               onNodeMouseLeave={cancelHoverDecode}
               onNodeMouseEnter={(event, node) => {
                 cancelHoverDecode();
