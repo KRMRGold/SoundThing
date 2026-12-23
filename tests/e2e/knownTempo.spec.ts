@@ -21,6 +21,13 @@ test("filename BPM wins over detection, Match master, duplicate keeps tempo", as
   await expect(card.getByLabel("Loop tempo")).toContainText("174 BPM → master 120");
   await card.getByRole("button", { name: "Match master", exact: true }).click();
   await expect(card.getByRole("spinbutton", { name: "Playback BPM", exact: true })).toHaveValue("120");
+  // Below the BPM knob the value reads as a tempo, not a bare number:
+  // "120 BPM", with the unit under the dial.
+  const bpmValue = card.locator(".card-playback-tempo .bpm-value");
+  await expect(bpmValue).toHaveText("BPM");
+  const dialBox = await card.locator(".card-playback-tempo .card-knob-body").boundingBox();
+  const valueBox = await bpmValue.boundingBox();
+  expect(dialBox && valueBox && valueBox.y).toBeGreaterThan(dialBox!.y + dialBox!.height - 1);
 
   // Loop + Stretch: SYNC rate follows master/original.
   await card.getByLabel("Mode").selectOption("loop");

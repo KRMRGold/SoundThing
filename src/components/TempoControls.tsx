@@ -57,7 +57,7 @@ export function PlaybackTempoControl({ originalBpm, rate, minRate = minPlaybackR
   return <div className="card-playback-tempo">
     <CardKnob label="BPM" modulationParameter="cardBpm" resetValue={originalBpm} min={min} max={max} step={1} value={bpm} dragRange={originalBpm} exactValue
       display={(value) => `${value} BPM`} onChange={changeBpm}
-      renderValue={(value) => <BpmInput label="Playback BPM" min={min} max={max} value={value} onChange={changeBpm} />} />
+      renderValue={(value) => <span className="bpm-value"><BpmInput label="Playback BPM" min={min} max={max} value={value} onChange={changeBpm} /><span aria-hidden="true">BPM</span></span>} />
   </div>;
 }
 

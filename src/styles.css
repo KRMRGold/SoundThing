@@ -1306,8 +1306,12 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .card-mute-solo .card-action { min-height: 20px; min-width: 30px; padding: 0 6px; }
 .linked-playback-bpm { color: #d6bda6; font-size: 11px; font-variant-numeric: tabular-nums; }
 .card-rate { flex: 1; grid-template-columns: 28px minmax(0, 1fr) 35px; margin-top: 0; }
+.card-playback-tempo .bpm-value {
+  display: inline-flex; align-items: center; gap: 3px; white-space: nowrap;
+  color: #c9b7a6; font-size: calc(var(--design-font, 13px) - 1px); font-variant-numeric: tabular-nums;
+}
 .card-playback-tempo input[type="number"] {
-  width: 66px; min-width: 0; padding: 2px 4px; border: 1px solid #51453a; border-radius: 4px;
+  width: 42px; min-width: 0; padding: 2px 4px; border: 1px solid #51453a; border-radius: 4px;
   background: #25211e; color: #eee8df; font: inherit; font-variant-numeric: tabular-nums;
 }
 .card-knob { display: grid; justify-items: center; gap: 2px; min-width: 57px; color: #d6bda6; font-size: var(--design-font, 13px); }
