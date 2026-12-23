@@ -1489,7 +1489,7 @@ function Canvas() {
   // While a wire is being dragged, the card body under the pointer that
   // would accept it (dropping anywhere on the card connects, not just
   // on its exact port).
-  const [wireDrag, setWireDrag] = useState<{ nodeId: string; handleId: string; handleType: "source" | "target"; overId: string | null } | null>(null);
+  const [wireDrag, setWireDrag] = useState<{ nodeId: string; handleId: string; handleType: "source" | "target"; overId: string | null; wire: Connection | null } | null>(null);
   // Mirror for onConnectEnd: the drop should land where the highlight
   // showed, even if layout shifted between the last move and release.
   const wireDragRef = useRef<typeof wireDrag>(null);
@@ -3881,28 +3881,42 @@ function Canvas() {
       : { source: overNodeId, target: fromNodeId, sourceHandle: `${kind}-out`, targetHandle: `${kind}-in` };
     return validConnection(wire) ? wire : null;
   }, [validConnection]);
-  const cardIdAtPoint = useCallback((x: number, y: number) =>
-    document.elementFromPoint(x, y)?.closest(".react-flow__node")?.getAttribute("data-id") ?? null, []);
   const handleIdAtPoint = useCallback((x: number, y: number) =>
     document.elementFromPoint(x, y)?.closest("[data-handleid]")?.getAttribute("data-handleid") ?? null, []);
+  // One connection decision for hover highlight, release, and commit
+  // (Bespoke-style common compatibility check): scan every card under
+  // the point top-to-bottom and take the first that accepts this wire
+  // kind. Two wide cards can overlap at fit zoom, so the topmost card
+  // at the release point may be the source itself while the intended
+  // target sits underneath — elementFromPoint alone lost that drop
+  // (note-wire body drop, CI #473/#475). An exact port of a different
+  // kind still wins: dropping on it stays invalid, never rerouted.
+  const connectionDecisionAt = useCallback((drag: NonNullable<typeof wireDragRef.current>, x: number, y: number) => {
+    const overHandle = handleIdAtPoint(x, y);
+    const matching = `${drag.handleId.replace(/-(?:in|out)$/, "")}-${drag.handleType === "source" ? "in" : "out"}`;
+    if (overHandle && overHandle !== matching) return null;
+    const seen = new Set<string>();
+    for (const element of document.elementsFromPoint(x, y)) {
+      const id = element.closest(".react-flow__node")?.getAttribute("data-id");
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const wire = wireDropConnection(drag.nodeId, drag.handleId, drag.handleType, id);
+      if (wire) return { overId: id, wire };
+    }
+    return null;
+  }, [handleIdAtPoint, wireDropConnection]);
   const trackWireDrag = useCallback((x: number, y: number) => {
     // Read/update the ref synchronously instead of inside a setState
-    // updater: onConnectEnd must see the last highlighted card even if
+    // updater: release must see the last highlighted card even if
     // React has not rendered the final pointermove yet (slow runner).
     const current = wireDragRef.current;
     if (!current) return;
-    const overId = cardIdAtPoint(x, y);
-    // Over an exact port of a different kind the body-drop would not
-    // apply (see onConnectEnd), so don't highlight the card either.
-    const overHandle = handleIdAtPoint(x, y);
-    const matching = `${current.handleId.replace(/-(?:in|out)$/, "")}-${current.handleType === "source" ? "in" : "out"}`;
-    const accepts = overId && (!overHandle || overHandle === matching) &&
-      wireDropConnection(current.nodeId, current.handleId, current.handleType, overId)
-      ? overId : null;
-    if (accepts === current.overId) return;
-    wireDragRef.current = { ...current, overId: accepts };
+    const decision = connectionDecisionAt(current, x, y);
+    const overId = decision?.overId ?? null;
+    if (overId === current.overId) return;
+    wireDragRef.current = { ...current, overId, wire: decision?.wire ?? null };
     setWireDrag(wireDragRef.current);
-  }, [cardIdAtPoint, handleIdAtPoint, wireDropConnection]);
+  }, [connectionDecisionAt]);
 
   // One removal path for every wire kind: the x on a hovered/selected
   // wire, the port menu, Delete key, and drag-off all land here.
@@ -7805,6 +7819,16 @@ function Canvas() {
         }}
         onPointerMoveCapture={(event) => { trackWireDrag(event.clientX, event.clientY); }}
         onPointerUpCapture={(event) => {
+          // Commit a body drop on pointer-up with the same decision the
+          // highlight showed, instead of depending solely on React
+          // Flow's connection-end state firing on a slow runner. Exact
+          // port drops still go through onConnect; a second commit from
+          // onConnectEnd is a validity-checked no-op.
+          const drag = wireDragRef.current;
+          if (drag?.overId && !handleIdAtPoint(event.clientX, event.clientY)) {
+            const wire = connectionDecisionAt(drag, event.clientX, event.clientY)?.wire ?? drag.wire;
+            if (wire) connectWire(wire);
+          }
           const press = portPress.current;
           portPress.current = null;
           if (!press) return;
@@ -7960,7 +7984,7 @@ function Canvas() {
               onConnect={connectWire}
               onConnectStart={(_event, { nodeId, handleId, handleType }) => {
                 if (nodeId && handleId && handleType) {
-                  wireDragRef.current = { nodeId, handleId, handleType, overId: null };
+                  wireDragRef.current = { nodeId, handleId, handleType, overId: null, wire: null };
                   setWireDrag(wireDragRef.current);
                 }
               }}
@@ -7968,30 +7992,18 @@ function Canvas() {
                 const highlighted = wireDragRef.current;
                 wireDragRef.current = null;
                 setWireDrag(null);
-                // A drop on the exact port already connected via onConnect.
-                if (state.isValid || !state.fromNode || !state.fromHandle) return;
+                // A drop on the exact port already connected via onConnect
+                // (or via the pointer-up commit below; connectWire's
+                // validity check makes a second commit a no-op).
+                if (state.isValid || !highlighted) return;
                 const point = "changedTouches" in event ? event.changedTouches[0] : event;
                 if (!point) return;
-                // Dropped on an exact port: a valid drop already connected
-                // via onConnect, and an invalid one (e.g. audio onto a
-                // control port) stays invalid — body-drop must not reroute
-                // it to the matching port instead. But if a card was
-                // highlighted as the drop target, the drop lands there:
-                // tracking clears the highlight over a wrong-kind port,
-                // so a live highlight means layout shifted a port under
-                // the release point after the highlight showed.
-                const overHandle = handleIdAtPoint(point.clientX, point.clientY);
-                const overId = overHandle ? null : cardIdAtPoint(point.clientX, point.clientY);
-                const wire = overId
-                  ? wireDropConnection(state.fromNode.id, state.fromHandle.id ?? "",
-                    state.fromHandle.type, overId)
-                  : null;
-                if (wire) { connectWire(wire); return; }
-                if (highlighted?.overId) {
-                  const fallback = wireDropConnection(highlighted.nodeId, highlighted.handleId,
-                    highlighted.handleType, highlighted.overId);
-                  if (fallback) connectWire(fallback);
-                }
+                // Same decision as the hover highlight, recomputed at the
+                // release point; if layout shifted so nothing accepts
+                // there now, the highlighted wire still lands.
+                const wire = connectionDecisionAt(highlighted, point.clientX, point.clientY)?.wire
+                  ?? highlighted.wire;
+                if (wire) connectWire(wire);
               }}
               onReconnect={() => { /* Dropping on a port leaves the old connection intact. */ }}
               onReconnectEnd={(event, edge, _handle, state) => {
