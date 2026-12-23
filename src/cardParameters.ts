@@ -6,7 +6,7 @@ import { parameterRegistry, targetParameters, type ParameterId } from "./audio/m
 import { applyEffectParameter } from "./audio/effectSequencer";
 import { parameterPosition } from "./audio/performanceControls";
 import type { MorphCardState, MorphState } from "./audio/morph";
-import { normalizeRackSequence } from "./audio/sequencer";
+import { normalizeRackSequence, normalizeSequencerSettings } from "./audio/sequencer";
 
 export function parameterTarget(data?: SoundThingData) {
   if (data?.morph) return "morph" as const;
@@ -272,11 +272,25 @@ export function applyMorphCardState(
     next = applyParameterPositionToData(next, parameter, position);
   }
   if (withSteps && card.steps?.length && next.sequencer) {
-    const length = Math.max(1, Math.min(64, card.steps[0].length));
-    next = { ...next, sequencer: { ...next.sequencer, length,
-      rows: next.sequencer.rows.map((row, index) => card.steps![index]
-        ? { ...row, steps: Array.from({ length }, (_, step) => card.steps![index][step] ?? false) }
-        : row) } };
+    // Per-row lengths: polymeter rows keep their own cycle, metadata
+    // arrays resize with them, lock values follow on/off steps, and
+    // a piano roll clears so the mutated steps are what sounds.
+    const rows = next.sequencer.rows.map((row, index) => {
+      const captured = card.steps![index];
+      if (!captured) return row;
+      const length = Math.max(1, Math.min(64, captured.length));
+      const steps = Array.from({ length }, (_, step) => captured[step] ?? false);
+      const resize = <T,>(values: T[] | undefined) => values
+        ? Array.from({ length }, (_, step) => values[step] ?? null) as T[] : undefined;
+      return { ...row, length, steps, roll: undefined,
+        velocities: resize(row.velocities), offsets: resize(row.offsets),
+        durations: resize(row.durations),
+        ...(row.effect?.mode === "lock" && { effect: { ...row.effect,
+          locks: steps.map((on, step) => on
+            ? row.effect!.locks?.[step] ?? row.effect!.lockValue ?? 75 : null) } }) };
+    });
+    next = { ...next, sequencer: normalizeSequencerSettings({ ...next.sequencer,
+      length: Math.max(...rows.map((row) => row.length ?? next.sequencer!.length)), rows }) };
   }
   if (withSteps && card.rackSteps?.length && next.rack?.sequence) {
     next = { ...next, rack: { ...next.rack, sequence: normalizeRackSequence({

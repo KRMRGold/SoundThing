@@ -2,7 +2,7 @@ import { blockedChildren, type ChainNode } from "../audio/chainGraph";
 import { Handle, Position, useReactFlow } from "@xyflow/react";
 import { createContext, useContext, useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, useRef } from "react";
 import {
-  addPatternCell, addPatternColumn, chainRange, duplicatePatternColumn, maxPatternBeats, maxLaneBeats, maxPatternEntries,
+  addPatternCell, addPatternColumn, chainRange, duplicatePatternCell, duplicatePatternColumn, maxPatternBeats, maxLaneBeats, maxPatternEntries,
   minPatternBeats, movePatternCellTo, movePatternColumn, patternBpm, patternEntryCount,
   removePatternCell, removePatternColumn, softMaxPatternColumns, togglePatternCellMuted,
   togglePatternColumnStopped, updatePatternCellBeats, updatePatternCellCard, updatePatternCellControl,
@@ -82,6 +82,14 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
   const entryCount = patternEntryCount(settings);
   const [cellDrag, setCellDrag] = useState<{ column: number; cell: number } | null>(null);
   const [selected, setSelected] = useState<{ column: number; cell: number }>({ column: 0, cell: 0 });
+  // Keep the selected-step editor on a real step after remove/undo/load
+  // shrinks the Chain, instead of the editor vanishing.
+  useEffect(() => {
+    if (!settings.columns.length) return;
+    const column = Math.min(selected.column, settings.columns.length - 1);
+    const cell = Math.min(selected.cell, settings.columns[column].cells.length - 1);
+    if (column !== selected.column || cell !== selected.cell) setSelected({ column, cell });
+  }, [settings.columns, selected]);
   const [dropAt, setDropAt] = useState<{ column: number; index: number } | null>(null);
   // Pointer drag (native HTML5 drag from inside the canvas node is flaky):
   // press a cell name, move, release over a cell/column to insert there.
@@ -245,7 +253,7 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
             value={(settings.playheadStep ?? start) + 1}
             display={(v) => `step ${v}`} title="Where Play starts, inside the Start-End selection"
             onChange={(v) => setRange(start, end, v - 1)} />
-          <CardKnob label="Seed" min={0} max={999} step={1} resetValue={0} value={settings.seed ?? 0}
+          <CardKnob label="Seed" min={0} max={9999} step={1} resetValue={0} value={settings.seed ?? 0}
             display={(v) => v === 0 ? "off" : `#${v}`}
             title="Seeded Chance: same seed, same pattern every Play"
             onChange={(v) => onChange({ ...settings, seed: v === 0 ? undefined : v })} />
@@ -489,14 +497,19 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
         const source = cell.cardId ? names.get(cell.cardId) : undefined;
         const label = cell.cardId === null ? "Pause" : source ? source.name : "Missing card";
         return <div className="pattern-step-editor nodrag nopan nowheel" aria-label="Selected step controls">
-          <span className="pattern-step-title">Step · {label}</span>
+          <span className="pattern-step-title">Step · {label}
+            <button type="button" className="card-action" aria-label="Duplicate selected step"
+              title="Duplicate this step right after itself"
+              onClick={() => onChange(duplicatePatternCell(settings, selected.column, selected.cell))}>⧉</button>
+          </span>
           <div className="pattern-knobs">
-            <CardKnob label="Beats" ariaLabel="Step Beats" min={0.25} max={16} step={0.25} resetValue={1}
+            <CardKnob label="Beats" ariaLabel="Step Beats" min={0.25} max={64} step={0.25} resetValue={1}
               value={cell.beats / (cell.repeats ?? 1)} display={(v) => `${v} bt`}
               onChange={(beats) => resize(selected.column, selected.cell, beats, cell.repeats ?? 1)} />
-            <CardKnob label="Repeats" ariaLabel="Step Repeats" min={1} max={16} step={1} resetValue={1} value={cell.repeats ?? 1}
+            {cell.cardId !== null && <CardKnob label="Repeats" ariaLabel="Step Repeats" min={1} max={64} step={1} resetValue={1} value={cell.repeats ?? 1}
               display={(v) => `×${v}`}
-              onChange={(passes) => resize(selected.column, selected.cell, cell.beats / (cell.repeats ?? 1), passes)} />
+              onChange={(passes) => resize(selected.column, selected.cell, cell.beats / (cell.repeats ?? 1), passes)} />}
+            {cell.cardId !== null && <>
             <CardKnob label="Chance" ariaLabel="Step Chance" min={0} max={100} step={5} resetValue={100} value={cell.chance ?? 100}
               display={(v) => `${v}%`} title="Chance this step sounds each pass"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "chance", v))} />
@@ -524,8 +537,9 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
               display={(v) => v === 0 ? "off" : v > 0 ? `R${v}` : `L${-v}`}
               title="P-lock: pan offset only while this step sounds, then restored"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "lockPan", v))} />
+            </>}
           </div>
-          <div className="pattern-region-presets">
+          {cell.cardId !== null && <div className="pattern-region-presets">
             {([["Whole", 0, 100], ["½ A", 0, 50], ["½ B", 50, 100], ["¼ A", 0, 25], ["¼ D", 75, 100]] as const).map(([label, lo, hi]) => (
               <button key={label} type="button" className="card-action"
                 aria-pressed={(cell.regionStart ?? 0) === lo && (cell.regionEnd ?? 100) === hi}
@@ -534,7 +548,7 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                   updatePatternCellControl(settings, selected.column, selected.cell, "regionStart", lo),
                   selected.column, selected.cell, "regionEnd", hi))}>{label}</button>
             ))}
-          </div>
+          </div>}
         </div>;
       })()}
       <p className="pattern-hint nodrag nopan nowheel">

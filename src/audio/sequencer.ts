@@ -161,6 +161,14 @@ export function grooveStepDelayMs(groove: GrooveSettings | undefined, step: numb
 export const defaultSequencerSettings: SequencerSettings = { rows: [], length: defaultStepLength };
 
 /** One row's cycle length: its own when set, else the shared length. */
+/** Absolute step counter wrap: 192 is the LCM of every step length,
+ * so polymeter rows (24 against 16, say) keep their phase forever
+ * instead of jumping when the longest row wraps. */
+export const sequencerStepCycle = 192;
+export function advanceSequencerStep(step: number): number {
+  return (step + 1) % sequencerStepCycle;
+}
+
 export function sequencerRowLength(settings: SequencerSettings, row: SequencerRow): number {
   return row.length && (stepLengths as readonly number[]).includes(row.length)
     ? row.length : settings.length;
@@ -533,6 +541,15 @@ export function addSequencerRow(settings: SequencerSettings, cardId: string, eff
   }] };
 }
 
+/** Independent copy of a row, inserted right after it. */
+export function duplicateSequencerRow(settings: SequencerSettings, rowIndex: number): SequencerSettings {
+  const row = settings.rows[rowIndex];
+  if (!row || settings.rows.length >= maxSequencerRows) return settings;
+  const copy = structuredClone(row);
+  return { ...settings, rows: [...settings.rows.slice(0, rowIndex + 1), copy,
+    ...settings.rows.slice(rowIndex + 1)] };
+}
+
 export function removeSequencerRow(settings: SequencerSettings, rowIndex: number): SequencerSettings {
   if (!settings.rows[rowIndex]) return settings;
   return { ...settings, rows: settings.rows.filter((_, index) => index !== rowIndex) };
@@ -591,10 +608,14 @@ export function resizeSequencerRow(settings: SequencerSettings, rowIndex: number
     };
   });
   const shared = Math.max(...rows.map((entry) => entry.length!));
-  return { ...settings, rows, length: shared,
+  const resized = { ...settings, rows, length: shared,
     ...(settings.groove && { groove: normalizeGroove({ ...settings.groove,
       offsets: Array.from({ length: shared }, (_, step) =>
         settings.groove!.offsets[step % settings.length] ?? 0) }, shared) }) };
+  // A generator-owned row refills at its new length, so "5 over 24"
+  // is what actually plays instead of the old 16-step hits.
+  if (rows[rowIndex].euclid) return fillSequencerRowEuclidean(resized, rowIndex);
+  return resized;
 }
 
 export function resizeSequencer(settings: SequencerSettings, length: number): SequencerSettings {
@@ -650,10 +671,16 @@ export function setSequencerStep(settings: SequencerSettings, rowIndex: number, 
   return { ...settings, rows: settings.rows.map((entry, index) => {
     if (index !== rowIndex) return entry;
     const steps = entry.steps.map((was, at) => at === step ? on : was);
-    if (!locking || !entry.effect) return { ...entry, steps };
+    // Painting a captured step off drops its hidden velocity/offset/
+    // duration, so painting it back on doesn't resurrect them.
+    const clearAt = <T,>(values: T[] | undefined) => !on && values
+      ? values.map((value, at) => at === step ? null : value) as T[] : values;
+    const meta = { velocities: clearAt(entry.velocities),
+      offsets: clearAt(entry.offsets), durations: clearAt(entry.durations) };
+    if (!locking || !entry.effect) return { ...entry, steps, ...meta };
     const locks = Array.from({ length: sequencerRowLength(settings, entry) }, (_, at) =>
       at === step ? (on ? paint : null) : entry.effect?.locks?.[at] ?? null);
-    return { ...entry, steps, effect: normalizeSequencerEffectRow({ ...entry.effect, locks }, sequencerRowLength(settings, entry)) };
+    return { ...entry, steps, ...meta, effect: normalizeSequencerEffectRow({ ...entry.effect, locks }, sequencerRowLength(settings, entry)) };
   }) };
 }
 
@@ -682,9 +709,10 @@ export function fillSequencerRowEuclidean(settings: SequencerSettings, rowIndex:
   const paint = row.effect?.lockValue ?? 75;
   return { ...settings, rows: settings.rows.map((entry, index) => {
     if (index !== rowIndex) return entry;
-    if (!locking || !entry.effect) return { ...entry, steps };
+    const cleared = { velocities: undefined, offsets: undefined, durations: undefined };
+    if (!locking || !entry.effect) return { ...entry, steps, ...cleared };
     const locks = steps.map((on) => on ? paint : null);
-    return { ...entry, steps, effect: normalizeSequencerEffectRow({ ...entry.effect, locks }, sequencerRowLength(settings, entry)) };
+    return { ...entry, steps, ...cleared, effect: normalizeSequencerEffectRow({ ...entry.effect, locks }, sequencerRowLength(settings, entry)) };
   }) };
 }
 

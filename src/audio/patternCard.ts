@@ -209,8 +209,10 @@ export function normalizePatternSettings(value: unknown): PatternSettings {
   const stepIndex = (v: unknown) => typeof v === "number" && Number.isFinite(v)
     ? Math.min(maxPatternColumnCells - 1, Math.max(0, Math.round(v))) : undefined;
   let rangeStart = stepIndex(value.rangeStart); let rangeEnd = stepIndex(value.rangeEnd);
-  if (rangeStart !== undefined && rangeEnd !== undefined && rangeEnd < rangeStart) rangeEnd = rangeStart;
   const maxCells = Math.max(0, ...kept.map((c) => c.cells.length));
+  if (rangeStart !== undefined) rangeStart = Math.min(rangeStart, Math.max(0, maxCells - 1));
+  if (rangeEnd !== undefined) rangeEnd = Math.min(rangeEnd, Math.max(0, maxCells - 1));
+  if (rangeStart !== undefined && rangeEnd !== undefined && rangeEnd < rangeStart) rangeEnd = rangeStart;
   if (rangeStart === 0 && (rangeEnd === undefined || rangeEnd >= maxCells - 1)) { rangeStart = undefined; rangeEnd = undefined; }
   let playheadStep = stepIndex(value.playheadStep);
   if (playheadStep !== undefined) {
@@ -564,6 +566,19 @@ export function updatePatternCellControl(settings: PatternSettings, columnIndex:
           if (v < 100) next[control] = v; else delete next[control]; }
         return next;
       }) } : column) };
+}
+
+/** Independent copy of a step, inserted right after it. */
+export function duplicatePatternCell(settings: PatternSettings, columnIndex: number,
+  cellIndex: number): PatternSettings {
+  const column = settings.columns[columnIndex];
+  if (!column?.cells[cellIndex] || column.cells.length >= maxPatternColumnCells
+    || !canAdd(settings)) return settings;
+  return { ...settings, columns: settings.columns.map((entry, index) => index === columnIndex
+    ? { ...entry, cells: [...entry.cells.slice(0, cellIndex + 1),
+        { ...entry.cells[cellIndex] }, ...entry.cells.slice(cellIndex + 1)],
+        lengthBeats: resizedLength(entry, entry.cells[cellIndex].beats) }
+    : entry) };
 }
 
 export function removePatternCell(

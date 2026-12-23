@@ -1,7 +1,7 @@
 import { Handle, Position, useReactFlow } from "@xyflow/react";
 import { Fragment, useContext, useRef, useState, type CSSProperties } from "react";
 import {
-  addSequencerRow, effectRowModes, fillSequencerRowEuclidean, maxSequencerRows,
+  addSequencerRow, duplicateSequencerRow, effectRowModes, fillSequencerRowEuclidean, maxSequencerRows,
   removeSequencerRow, resizeSequencerRow, sequencerRowLength, setSequencerStep, stepLengths,
   seedPianoRoll, toggleSequencerRowMuted, toggleSequencerStep, updateSequencerEffectRow, updateSequencerRoll,
   updateSequencerEuclid, type EffectRowMode, type SequencerSettings,
@@ -41,7 +41,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
   const { deleteElements } = useReactFlow();
   const { compact } = useContext(CardIdentity);
   const sources = useContext(patternSourcesContext)
-    .filter((source) => source.kind === "Drum rack" || source.kind === "Sound" || source.kind === "Effect");
+    .filter((source) => source.kind === "Drum rack" || source.kind === "Sound" || source.kind === "Effect" || source.kind === "Device");
   const names = new Map(sources.map((source) => [source.id, source]));
   const available = sources; // already-added cards stay pickable: duplicate rows are allowed
   const stepPaint = useRef<boolean | undefined>(undefined);
@@ -199,7 +199,14 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                     const rack = source?.kind === "Drum rack";
                     if (!row.roll?.length) onChange(updateSequencerRoll(settings, rowIndex,
                       seedPianoRoll(row, rack ? 36 + (row.pad ?? 0) : undefined)));
-                    setRollBase(rack ? 36 + Math.floor((row.pad ?? 0) / 12) * 12 : 48);
+                    // Open on the notes that exist (captured rows can
+                    // sit far from C3), not a fixed octave.
+                    const seedMidi = row.roll?.length
+                      ? Math.min(...row.roll.map((note) => note.midi))
+                      : rack ? 36 + (row.pad ?? 0) : row.note ?? 60;
+                    setRollBase(rack
+                      ? 36 + Math.floor(Math.max(0, seedMidi - 36) / 12) * 12
+                      : Math.max(12, Math.min(96, Math.floor(seedMidi / 12) * 12 - 12)));
                     setOpenRoll(rowIndex);
                   }}>Roll{row.roll?.length ? ` ${row.roll.length}` : ""}</button>
               )}
@@ -254,8 +261,15 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                 aria-label={`Mute ${label} row`} aria-pressed={Boolean(row.muted)}
                 title={row.muted ? "Muted — click to unmute" : "Mute just this row"}
                 onClick={() => onChange(toggleSequencerRowMuted(settings, rowIndex))}>M</button>
+              <button type="button" className="card-action" aria-label={`Duplicate ${label} row`}
+                title="Duplicate this row as an independent copy"
+                onClick={() => onChange(duplicateSequencerRow(settings, rowIndex))}>⧉</button>
               <button type="button" className="card-action sequencer-row-remove" aria-label={`Remove ${label} row`}
-                onClick={() => onChange(removeSequencerRow(settings, rowIndex))}>×</button>
+                onClick={() => {
+                  if (openRoll === rowIndex) setOpenRoll(null);
+                  else if (openRoll !== null && openRoll > rowIndex) setOpenRoll(openRoll - 1);
+                  onChange(removeSequencerRow(settings, rowIndex));
+                }}>×</button>
               {openRoll === rowIndex && row.roll && (() => {
                 const rackRoll = source?.kind === "Drum rack";
                 const columnLabel = (midi: number) => rackRoll ? `Pad ${midi - 35}` : midiNoteName(midi);
@@ -331,7 +345,14 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                                 setNotes(current.map((note) => note.step === drag.step && note.midi === midi
                                   ? { ...note, length: step - drag.step + 1 } : note));
                               }}
-                              onPointerUp={() => { rollDrag.current = undefined; }} />
+                              onPointerUp={() => { rollDrag.current = undefined; }}
+                              onClick={(event) => {
+                                // Keyboard Enter/Space (detail 0) toggles a note.
+                                if (event.detail !== 0) return;
+                                if (start) { setNotes(notes.filter((note) => note !== start)); setRollSelected(null); }
+                                else if (!covered) { setRollSelected({ step, midi });
+                                  setNotes([...notes, { step, midi, length: 1 }]); }
+                              }} />
                           );
                         })}
                       </Fragment>))}

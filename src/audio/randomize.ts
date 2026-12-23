@@ -11,12 +11,12 @@ import { rackSlices, withRackSlices } from "./drumRack";
 import type { EqSettings } from "./eq";
 import type { InstrumentSettings } from "./instrumentSettings";
 import { lfoDivisions, lfoShapes, patternBars, type ModulatorSettings } from "./modulation";
-import type { PatternSettings } from "./patternCard";
+import { normalizePatternSettings, type PatternSettings } from "./patternCard";
 import { reverbPresets } from "./reverb";
 import { delayDivisions, duckerDivisions, duckerShapes, filterTypes, filterUsesGain, type EffectSettings } from "./routing";
 import { resonatorModes } from "./resonator";
 import { shufflerDivisions } from "./shuffler";
-import { normalizeRackSequence, type SequencerSettings } from "./sequencer";
+import { normalizeRackSequence, normalizeSequencerSettings, sequencerRowLength, type SequencerSettings } from "./sequencer";
 import { euclideanSteps } from "./euclidean";
 import type { SampleTempo } from "./tempo";
 import type { ExtraPlayhead } from "./playheads";
@@ -220,35 +220,45 @@ export function randomizeInstrument(settings: InstrumentSettings, rng: Rng = Mat
 }
 
 export function randomizePattern(settings: PatternSettings, rng: Rng = Math.random): PatternSettings {
-  return { ...settings, columns: settings.columns.map((column) => ({
+  // Normalize the roll: a cell whose repeats no longer divide its new
+  // beats (0.5 beats x16 repeats) is invalid and would break saving.
+  return normalizePatternSettings({ ...settings, columns: settings.columns.map((column) => ({
     ...column, stopped: undefined,
     lengthBeats: pick(rng, [3, 4, 4, 6, 8, 8, 12, 16]),
-    cells: column.cells.map((cell) => ({ ...cell,
-      beats: pick(rng, [0.5, 1, 1, 2, 2, 4]),
-      muted: rng() < 0.15 ? true : undefined })),
-  })) };
+    cells: column.cells.map((cell) => {
+      const beats = pick(rng, [0.5, 1, 1, 2, 2, 4]);
+      const repeats = cell.repeats && beats / cell.repeats >= 0.25 ? cell.repeats : undefined;
+      return { ...cell, beats, repeats,
+        muted: rng() < 0.15 ? true : undefined };
+    }),
+  })) });
 }
 
 export function randomizeSequencer(settings: SequencerSettings, rng: Rng = Math.random): SequencerSettings {
-  const length = pick(rng, [8, 16, 16, 16, 32] as const);
-  return { ...settings, length, rows: settings.rows.map((row) => {
-    // Rows roll Euclidean generators: musical densities, seeded
-    // probability thinning, settings kept so the roll can be tweaked.
+  // Each row keeps its own cycle length (polymeter survives the dice);
+  // captured velocity/offset/duration and piano rolls clear, since
+  // they would otherwise ride silently on the new steps or replace
+  // them inaudibly.
+  const rows = settings.rows.map((row) => {
+    const length = sequencerRowLength(settings, row);
     const euclid = {
-      hits: int(rng, Math.max(1, length / 8), Math.max(2, length / 2)),
+      hits: int(rng, Math.max(1, Math.floor(length / 8)), Math.max(2, Math.floor(length / 2))),
       rotation: int(rng, 0, length - 1),
       probability: pick(rng, [100, 100, 100, 85, 70]),
       seed: int(rng, 1, 9999),
     };
     const steps = euclideanSteps(euclid, length);
     if (!steps.some(Boolean)) steps[int(rng, 0, length - 1)] = true;
-    // Effect rows keep their mode/parameter; Lock steps get fresh values.
     const effect = row.effect?.mode === "lock"
       ? { ...row.effect, lockValue: int(rng, 15, 95),
           locks: steps.map((on) => on ? int(rng, 5, 100) : null) }
       : row.effect;
-    return { ...row, muted: undefined, steps, euclid, ...(effect && { effect }) };
-  }) };
+    return { ...row, length, muted: undefined, steps, euclid,
+      velocities: undefined, offsets: undefined, durations: undefined, roll: undefined,
+      ...(effect && { effect }) };
+  });
+  return normalizeSequencerSettings({ ...settings,
+    length: Math.max(settings.length, ...rows.map((row) => row.length)), rows });
 }
 
 export function randomizeCreation(state: CreationState, rng: Rng = Math.random): CreationState {

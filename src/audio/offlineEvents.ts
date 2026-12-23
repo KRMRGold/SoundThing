@@ -5,7 +5,7 @@
 // represent faithfully is reported as a blocker so the caller falls
 // back to realtime capture instead of rendering something different.
 import type { SoundThingNode } from "../cardTypes";
-import { grooveStepDelayMs, rackPadLength, sequencerRowLength, stepSeconds, timingStepDelayMs } from "./sequencer";
+import { rackPadLength, sequencerRowLength, stepSeconds, timingStepDelayMs } from "./sequencer";
 import { chainRange, patternBpm, seededChanceRoll } from "./patternCard";
 import { padTriggerMode, rackSlice, type PadTriggerMode } from "./drumRack";
 import { cardTempoRate } from "./loopTiming";
@@ -53,6 +53,17 @@ function stepRuns(on: readonly boolean[], seconds: number, step: number):
   return runs;
 }
 
+/** Live Sequencer delay: a captured offset replaces the groove
+ * offset, Tightness scales the kept part, swing delays odd absolute
+ * 16ths. (Export used to add groove + timing at full strength.) */
+function sequencerDelay(seq: { groove?: { offsets: number[]; amount: number };
+  timing?: { tightness: number; swing: number } },
+  absoluteStep: number, rowOffset: number | null | undefined, bpm: number): number {
+  const grooveOffset = seq.groove
+    ? (seq.groove.offsets[absoluteStep % seq.groove.offsets.length] ?? 0) * seq.groove.amount : 0;
+  return timingStepDelayMs(seq.timing, absoluteStep, rowOffset ?? grooveOffset, bpm) / 1000;
+}
+
 function padMode(node: SoundThingNode, padIndex: number): PadTriggerMode {
   const rack = node.data.rack!;
   return padTriggerMode(rack, rack.samples?.[padIndex] ?? rackSlice(rack, padIndex, node.data.duration));
@@ -78,12 +89,23 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
         if (target.data.effect || target.data.pattern || target.data.sequencer || target.data.device) {
           blockers.push("Sequencer rows into Synth/Chain/Device"); continue;
         }
+        if (target.data.rack && row.pad === undefined && !row.roll?.length) {
+          // A groove row restarts the rack's own groove live; that
+          // isn't a pad hit, so fall back instead of exporting pad 1.
+          blockers.push("Sequencer rack-groove rows"); continue;
+        }
+        if ((target.data.noteOutputIds ?? []).some((id) =>
+          !target.data.bypassedWires?.includes(`note:${id}`))) {
+          blockers.push("Sequencer rows with note-wire layers"); continue;
+        }
         const root = target.data.instrument?.rootNote ?? 60;
         const rowLength = sequencerRowLength(seq, row);
         for (let cycleStart = 0; cycleStart < seconds; cycleStart += rowLength * step) {
           if (row.roll?.length) {
             for (const note of row.roll) {
-              const time = cycleStart + note.step * step;
+              const absolute = Math.round(cycleStart / step) + note.step;
+              const time = cycleStart + note.step * step
+                + sequencerDelay(seq, absolute, row.offsets?.[note.step], bpm);
               if (time >= seconds) continue;
               const velocity = note.velocity ?? 1;
               if (target.data.rack) {
@@ -110,8 +132,7 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
             if (cycleStart > 0) continue;
             for (const run of stepRuns(row.steps, seconds, step)) {
               const index = run.atStep % rowLength;
-              const delay = (grooveStepDelayMs(seq.groove, index, bpm)
-                + timingStepDelayMs(seq.timing, index, row.offsets?.[index] ?? 0, bpm)) / 1000;
+              const delay = sequencerDelay(seq, run.atStep, row.offsets?.[index], bpm);
               const time = run.atStep * step + delay;
               if (time >= seconds) continue;
               pushRackPad(target, row.pad, time, row.velocities?.[index] ?? 1,
@@ -121,15 +142,18 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
           }
           row.steps.forEach((on, index) => {
             if (!on) return;
-            const delay = (grooveStepDelayMs(seq.groove, index, bpm)
-              + timingStepDelayMs(seq.timing, index, row.offsets?.[index] ?? 0, bpm)) / 1000;
+            const absolute = Math.round(cycleStart / step) + index;
+            const delay = sequencerDelay(seq, absolute, row.offsets?.[index], bpm);
             const time = cycleStart + index * step + delay;
             if (time >= seconds) return;
             const velocity = row.velocities?.[index] ?? 1;
+            // Live releases a sound row at the next tick; a captured
+            // duration keeps its own length. Rack pads ring by mode.
             const duration = row.durations?.[index]
-              ? row.durations[index]! * 60 / bpm : undefined;
+              ? row.durations[index]! * 60 / bpm
+              : target.data.rack ? undefined : step;
             if (target.data.rack) {
-              pushRackPad(target, row.pad ?? 0, time, velocity, duration, bufferFor, events, blockers, node.id);
+              pushRackPad(target, row.pad!, time, velocity, duration, bufferFor, events, blockers, node.id);
             } else {
               const semis = row.note !== undefined ? row.note - root : 0;
               const event = soundEvent(target, bufferFor, bpm, time, {
@@ -146,7 +170,10 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
     }
     // --- Rack groove ---
     if (data.rack?.sequence && (anyPlaying ? data.sequencePlaying : true)
-      && !nodes.some((other) => other.data.sequencer?.rows.some((row) => row.cardId === node.id))) {
+      && !nodes.some((other) => other.data.sequencer
+        && (anyPlaying ? other.data.sequencePlaying : true)
+        && other.data.sequencer.rows.some((row) =>
+          row.cardId === node.id && !row.muted && row.pad === undefined && !row.roll?.length))) {
       const seq = data.rack.sequence;
       const groovePads = [...new Set(seq.steps.flat())];
       for (const pad of groovePads) {
@@ -155,9 +182,7 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
         const on = seq.steps.slice(0, padLength).map((pads) => pads.includes(pad));
         if (padMode(node, pad) !== "trigger") {
           for (const run of stepRuns(on, seconds, step)) {
-            const index = run.atStep % seq.length;
-            const delay = (grooveStepDelayMs(seq.groove, index, bpm)
-              + timingStepDelayMs(seq.timing, index, 0, bpm)) / 1000;
+            const delay = sequencerDelay(seq, run.atStep, undefined, bpm);
             const time = run.atStep * step + delay;
             if (time >= seconds) continue;
             pushRackPad(node, pad, time, 1, run.steps * step,
@@ -167,9 +192,7 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
         }
         for (let atStep = 0; atStep * step < seconds; atStep++) {
           if (!on[atStep % padLength]) continue;
-          const index = atStep % seq.length;
-          const delay = (grooveStepDelayMs(seq.groove, index, bpm)
-            + timingStepDelayMs(seq.timing, index, 0, bpm)) / 1000;
+          const delay = sequencerDelay(seq, atStep, undefined, bpm);
           pushRackPad(node, pad, atStep * step + delay, 1, undefined,
             bufferFor, events, blockers);
         }
@@ -178,48 +201,78 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
     // --- Chain card ---
     if (data.pattern && (anyPlaying ? data.playing : true)) {
       const chain = data.pattern;
+      if (chain.cue) blockers.push("Chain wait-for-cue");
       const chainBpm = patternBpm(chain, bpm) * ((chain.speed ?? 100) / 100);
       const beat = 60 / chainBpm;
       chain.columns.forEach((column, lane) => {
         if (column.stopped) return;
         const range = chainRange(chain, column);
-        const cells = column.cells.slice(range.start, range.end + 1);
-        const ordered = chain.reverse ? [...cells].reverse() : cells;
-        const laneBeats = ordered.reduce((sum, cell) => sum + cell.beats, 0);
+        // Keep original cell indices: seeded Chance rolls per cell,
+        // and Reverse must not renumber them.
+        let ordered = column.cells
+          .map((cell, cellIndex) => ({ cell, cellIndex }))
+          .filter(({ cellIndex }) => cellIndex >= range.start && cellIndex <= range.end);
+        if (chain.reverse) ordered = [...ordered].reverse();
+        // Playhead: export starts where Play starts, then wraps.
+        if (chain.playheadStep !== undefined) {
+          const at = ordered.findIndex(({ cellIndex }) => cellIndex === chain.playheadStep);
+          if (at > 0) ordered = [...ordered.slice(at), ...ordered.slice(0, at)];
+        }
+        // Lane period mirrors live expandPatternColumn: Total for a
+        // full lane (cells past it clip, short lanes leave a silent
+        // tail), the selected steps' sum for a Clip/Start-End range.
+        const sliced = range.start > 0 || range.end < column.cells.length - 1;
+        const laneBeats = sliced
+          ? ordered.reduce((sum, { cell }) => sum + cell.beats, 0)
+          : column.lengthBeats;
         if (!laneBeats) return;
         for (let cycle = 0, cycleStart = 0; cycleStart < seconds;
           cycle++, cycleStart += laneBeats * beat) {
           if (chain.loop === false && cycle > 0) break;
           let at = cycleStart;
-          ordered.forEach((cell, cellIndex) => {
-            const cellSeconds = cell.beats * beat;
+          let elapsedBeats = 0;
+          ordered.forEach(({ cell, cellIndex }, segmentIndex) => {
+            if (elapsedBeats >= laneBeats) return;
+            const cellBeats = Math.min(cell.beats, laneBeats - elapsedBeats);
+            const cellSeconds = cellBeats * beat;
             const repeats = Math.max(1, cell.repeats ?? 1);
             const chance = (cell.chance ?? 100) * ((chain.chance ?? 100) / 100);
             const everyOk = !cell.every || cycle % cell.every === 0;
+            // Live cycles count from 1.
             const chanceOk = chance >= 100 || (chain.seed !== undefined
-              ? seededChanceRoll(chain.seed, lane, range.start + cellIndex, cycle) < chance
+              ? seededChanceRoll(chain.seed, lane, cellIndex, cycle + 1) < chance
               : Math.random() * 100 < chance);
             if (cell.cardId && !cell.muted && everyOk && chanceOk) {
               const target = byId.get(cell.cardId);
               if (!target || target.data.pattern || target.data.sequencer || target.data.device
-                || target.data.effect) {
-                blockers.push("Chain steps into Chain/Sequencer/Device/Synth");
+                || target.data.effect || target.data.rack) {
+                blockers.push("Chain steps into Chain/Sequencer/Device/Synth/rack");
               } else {
                 const gate = (cell.gate ?? chain.gate ?? 100) / 100;
                 for (let repeat = 0; repeat < repeats; repeat++) {
-                  const swing = (range.start + cellIndex) % 2 === 1
-                    ? ((chain.swing ?? 0) / 100) * beat : 0;
-                  const time = at + repeat * cellSeconds / repeats + swing;
+                  const time = at + repeat * cellSeconds / repeats;
                   if (time >= seconds) continue;
                   const span = target.data.sampleEnd - target.data.sampleStart;
                   const regionStart = target.data.sampleStart
                     + span * ((cell.regionStart ?? 0) / 100);
                   const regionEnd = target.data.sampleStart
                     + span * ((cell.regionEnd ?? 100) / 100);
+                  const duration = cellSeconds / repeats * gate;
+                  // Adjacent same-card steps flow seamlessly live:
+                  // extend the previous event instead of restarting.
+                  const previous = events[events.length - 1];
+                  if (repeats === 1 && gate >= 1 && previous
+                    && previous.cardId === target.id && previous.sourceId === node.id
+                    && previous.start === regionStart
+                    && Math.abs(previous.time + (previous.duration ?? 0) - time) < 0.001) {
+                    previous.duration = (previous.duration ?? 0) + duration;
+                    continue;
+                  }
                   const event = soundEvent(target, bufferFor, bpm, time, {
                     sourceId: node.id, start: regionStart, end: Math.max(regionStart + 0.01, regionEnd),
-                    duration: cellSeconds / repeats * gate,
-                    loop: true,
+                    duration,
+                    // One-shots don't loop inside a step live.
+                    loop: Boolean(target.data.loop),
                     rate: cardTempoRate(target.data, bpm)
                       * 2 ** (((target.data.samplePitch ?? 0) + (cell.lockPitch ?? 0)) / 12),
                     levelDb: target.data.volumeDb + (cell.lockLevel ?? 0),
@@ -230,7 +283,11 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
                 }
               }
             }
-            at += cellSeconds;
+            elapsedBeats += cell.beats;
+            // Live swing stretches/shortens each segment by swing% of
+            // that segment, alternating by segment index.
+            const swing = (chain.swing ?? 0) / 100;
+            at += cellSeconds * (1 + (segmentIndex % 2 === 0 ? swing : -swing));
           });
         }
       });

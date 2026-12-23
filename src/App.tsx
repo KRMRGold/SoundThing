@@ -125,7 +125,7 @@ import DrumRack from "./components/DrumRack";
 import PatternCard, { patternSourcesContext, type PatternSource } from "./components/PatternCard";
 import DjSyncStrip, { SyncPhaseMeter } from "./components/DjSyncStrip";
 import SequencerCard from "./components/SequencerCard";
-import { normalizeSequencerSettings, rackPadsAtStep, sequencerRowLength, stepSeconds, timingStepDelayMs, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
+import { normalizeSequencerSettings, rackPadsAtStep, sequencerRowLength, advanceSequencerStep, stepSeconds, timingStepDelayMs, type SequencerRow, type SequencerSettings } from "./audio/sequencer";
 import { extractGroove } from "./audio/groove";
 import { analyzeSound, type SoundFeatures } from "./audio/similarSounds";
 import { applyEffectLock, defaultEffectParameter } from "./audio/effectSequencer";
@@ -1985,17 +1985,6 @@ function Canvas() {
     if (operationInProgress.current) return;
     editNodes(current => current.map(node => node.id === id ? { ...node, data: { ...node.data, ...changes } } : node));
   }, [editNodes]);
-  const randomizeCard = useCallback((id: string, mode: RandomizeMode = "card") => {
-    if (operationInProgress.current) return;
-    const node = nodesRef.current.find((entry) => entry.id === id);
-    if (!node) return;
-    // One editNodes call: the whole roll is a single undo step.
-    editNodes(current => current.map(entry => entry.id === id
-      ? { ...entry, data: { ...entry.data, ...randomizedCard(entry.data, Math.random, mode) } } : entry));
-    setMessage(mode === "pads" ? `Shuffled pads on ${node.data.sourceName} — Ctrl+Z to undo.`
-      : mode === "knobs" ? `Randomized knobs on ${node.data.sourceName} — Ctrl+Z to undo.`
-      : `Randomized ${node.data.sourceName} — Ctrl+Z to undo.`);
-  }, [editNodes]);
   // Preset morph + seeded mutation. Capture reads the selected cards
   // (or every card on this level when none are selected); XY blends the
   // captured knob positions live as one undo group per drag; Mutate
@@ -3397,7 +3386,7 @@ function Canvas() {
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!node?.data.pattern) return;
     const eligible = new Set(nodesRef.current
-      .filter((entry) => (entry.data.sourceId || entry.data.pattern || entry.data.sequencer) && !entry.data.effect && !entry.data.modulator)
+      .filter((entry) => (entry.data.sourceId || entry.data.pattern || entry.data.sequencer || entry.data.device) && !entry.data.effect && !entry.data.modulator)
       .map((entry) => entry.id));
     const blocked = blockedChildren(nodesRef.current.map(n => ({ id: n.id, pattern: n.data.pattern })), id);
     for (const key of blocked) eligible.delete(key);
@@ -3525,7 +3514,7 @@ function Canvas() {
       setSequenceState(id, true, step);
       // Absolute step count (192 = LCM of every step length) so
       // shorter pads keep looping inside longer ones.
-      run.step = (run.step + 1) % 192;
+      run.step = advanceSequencerStep(run.step);
       run.nextAt += stepSeconds(masterBpmRef.current) * 1000;
       const nextStep = run.step % sequence.length;
       const grooveOffset = (sequence.groove?.offsets[nextStep] ?? 0) * (sequence.groove?.amount ?? 0);
@@ -3553,6 +3542,21 @@ function Canvas() {
     if (run) setSequenceState(id, false, undefined);
   }, [setEffectOverrides, setSequenceState, stopRackSequence]);
 
+  const randomizeCard = useCallback((id: string, mode: RandomizeMode = "card") => {
+    if (operationInProgress.current) return;
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    if (!node) return;
+    // Chain/Sequencer dice is structural: stop first, like other
+    // structural edits, so timers don't carry into the new shape.
+    if (node.data.pattern) stopPattern(id);
+    if (node.data.sequencer) stopSequencer(id);
+    // One editNodes call: the whole roll is a single undo step.
+    editNodes(current => current.map(entry => entry.id === id
+      ? { ...entry, data: { ...entry.data, ...randomizedCard(entry.data, Math.random, mode) } } : entry));
+    setMessage(mode === "pads" ? `Shuffled pads on ${node.data.sourceName} — Ctrl+Z to undo.`
+      : mode === "knobs" ? `Randomized knobs on ${node.data.sourceName} — Ctrl+Z to undo.`
+      : `Randomized ${node.data.sourceName} — Ctrl+Z to undo.`);
+  }, [editNodes, stopPattern, stopSequencer]);
   const midiEffectToggles = useRef(new Map<string, boolean>());
   const triggerSequencerTarget = useCallback((sequencerId: string, cardId: string, row?: SequencerRow, velocity = 1): (() => void) | undefined => {
     const target = nodesRef.current.find((node) => node.id === cardId);
@@ -3679,7 +3683,7 @@ function Canvas() {
       // Tightness, odd 16ths swung. Rows fire at grid + their delay;
       // the tick itself is scheduled at the earliest row delay so
       // early-played notes can sound before the grid.
-      const rowDelay = (row: SequencerRow) => timingStepDelayMs(settings.timing, step,
+      const rowDelay = (row: SequencerRow) => timingStepDelayMs(settings.timing, run.step,
         row.offsets?.[run.step % sequencerRowLength(settings, row)] ?? grooveOffset, bpm);
       const overrides = new Map<string, EffectSettings>();
       const applyOverrides = () => setEffectOverrides(id, overrides);
@@ -3799,12 +3803,14 @@ function Canvas() {
       });
       if (!overridesPending) applyOverrides();
       setSequenceState(id, true, step);
-      run.step = step + 1;
+      // Absolute counter (LCM wrap): shorter rows keep looping inside
+      // longer ones without a phase jump at the longest row's wrap.
+      run.step = advanceSequencerStep(run.step);
       run.nextAt += stepSeconds(bpm) * 1000;
       const nextStep = run.step % settings.length;
       const nextGroove = (settings.groove?.offsets[nextStep] ?? 0) * (settings.groove?.amount ?? 0);
       const delays = settings.rows.filter((row) => !row.muted).map((row) =>
-        timingStepDelayMs(settings.timing, nextStep,
+        timingStepDelayMs(settings.timing, run.step,
           row.offsets?.[run.step % sequencerRowLength(settings, row)] ?? nextGroove, bpm));
       const delay = delays.length ? Math.min(...delays) : 0;
       run.timer = scheduler.scheduleAt(run.nextAt + delay, tick);
@@ -3817,7 +3823,8 @@ function Canvas() {
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!node?.data.sequencer) return;
     const eligible = new Set(nodesRef.current
-      .filter((entry) => entry.data.effect || (entry.data.sourceId && (entry.data.rack || entry.data.instrument)))
+      .filter((entry) => entry.data.effect || entry.data.device
+        || (entry.data.sourceId && (entry.data.rack || entry.data.instrument)))
       .map((entry) => entry.id));
     const known = new Set(nodesRef.current.map((entry) => entry.id));
     const normalized = normalizeSequencerSettings(settings);
@@ -3834,13 +3841,14 @@ function Canvas() {
       if (!next.rows.some((entry) => entry.cardId === row.cardId)
         && rackRuns.current.get(row.cardId)?.owner === id) stopRackSequence(row.cardId);
     }
-    // Muting/removing an effect row hands the effect back now; the
-    // next tick reapplies whatever rows remain.
-    if ((node.data.sequencer.rows.some((row) => row.effect)
-      && next.rows.some((row, index) => row.effect && row.muted && !node.data.sequencer!.rows[index]?.muted))
-      || node.data.sequencer.rows.filter((row) => row.effect).length
-        > next.rows.filter((row) => row.effect).length) {
+    // Any effect-row edit hands effects/inputs back now; the next
+    // tick reapplies whatever rows remain. (Removing a Send row or
+    // switching its mode/source used to leave the old route gated
+    // closed until the Sequencer stopped.)
+    if (node.data.sequencer.rows.some((row) => row.effect)
+      || next.rows.some((row) => row.effect)) {
       setEffectOverrides(id, null);
+      clearRouteSendGates(id);
     }
     editNodes((current) => current.map((entry) => entry.id === id
       ? { ...entry, data: { ...entry.data, sequencer: next } } : entry));
@@ -3971,6 +3979,8 @@ function Canvas() {
     if (!target) return;
     const { data } = target;
     if (link.action === "randomize") {
+      if (data.pattern) stopPattern(link.targetId);
+      if (data.sequencer) stopSequencer(link.targetId);
       setNodes((current) => current.map((node) => node.id === link.targetId
         ? { ...node, data: { ...node.data, ...randomizedCard(node.data, Math.random, "card") } } : node));
       return;
@@ -5115,6 +5125,12 @@ function Canvas() {
     for (const id of [...sequencerRuns.current.keys()]) {
       const after = entry.nodes.find((node) => node.id === id)?.data;
       if (!after?.sequencer) stopSequencer(id);
+      else if (after.sequencer !== present.get(id)?.data.sequencer) {
+        // Undoing past a Send/effect row must not leave its gate or
+        // override stuck; the next tick reapplies remaining rows.
+        setEffectOverrides(id, null);
+        clearRouteSendGates(id);
+      }
     }
     const restored = entry.nodes.map((node) => {
       const old = present.get(node.id);
@@ -5302,7 +5318,8 @@ function Canvas() {
         patternCells: undefined,
         sequencer: original.data.sequencer ? { ...clone(original.data.sequencer),
           rows: original.data.sequencer.rows.map((row) => ({ ...row, cardId: remap(row.cardId), steps: [...row.steps],
-            effect: row.effect ? { ...row.effect, locks: row.effect.locks ? [...row.effect.locks] : undefined } : undefined })) } : undefined,
+            effect: row.effect ? { ...row.effect, locks: row.effect.locks ? [...row.effect.locks] : undefined,
+              sendSourceId: row.effect.sendSourceId ? remap(row.effect.sendSourceId) : undefined } : undefined })) } : undefined,
         sequencePlaying: undefined,
         sequenceStep: undefined,
         modulationTargets: clone(original.data.modulationTargets)?.map((target) => ({ ...target, targetId: remap(target.targetId) })),
@@ -6641,7 +6658,10 @@ function Canvas() {
       })) } : undefined,
       sequencer: card.sequencer ? { ...structuredClone(card.sequencer),
         rows: card.sequencer.rows.filter((row) => ids.has(row.cardId))
-          .map((row) => ({ ...row, cardId: ids.get(row.cardId)! })) } : undefined,
+          .map((row) => ({ ...row, cardId: ids.get(row.cardId)!,
+            effect: row.effect ? { ...row.effect,
+              sendSourceId: row.effect.sendSourceId && ids.has(row.effect.sendSourceId)
+                ? ids.get(row.effect.sendSourceId)! : undefined } : undefined })) } : undefined,
       crossfader: card.crossfader ? { ...card.crossfader,
         a: card.crossfader.a.filter((id) => ids.has(id)).map(remap),
         b: card.crossfader.b.filter((id) => ids.has(id)).map(remap) } : undefined,
