@@ -1,7 +1,7 @@
 import { maxReverbPreDelay } from "./reverb";
 import { isCardColor, validBookmarks, type CardPresentation } from "./cardPresentation";
 
-export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "noteEcho" | "vocoder" | "noteFx" | "spectral" | "wavefolder" | "repeater" | "freqShift" | "granularDelay" | "crossSynth" | "physical" | "bus" | "modulator" | "morph" | "macroXy" | "device";
+export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "noteEcho" | "vocoder" | "noteFx" | "spectral" | "wavefolder" | "repeater" | "freqShift" | "granularDelay" | "crossSynth" | "physical" | "bus" | "liveInput" | "modulator" | "morph" | "macroXy" | "device";
 
 type ParameterSpec = {
   label: string;
@@ -12,7 +12,7 @@ type ParameterSpec = {
   targets: readonly ParameterTarget[];
 };
 
-const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter", "eq", "resonator", "tape", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "noteEcho", "vocoder", "noteFx", "spectral", "wavefolder", "repeater", "freqShift", "granularDelay", "crossSynth", "physical", "bus"] as const;
+const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter", "eq", "resonator", "tape", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "noteEcho", "vocoder", "noteFx", "spectral", "wavefolder", "repeater", "freqShift", "granularDelay", "crossSynth", "physical", "bus", "liveInput"] as const;
 export const parameterRegistry = {
   level: { label: "Level", min: -60, max: 6, scale: "linear", unit: "dB", targets: ["sound"] },
   pan: { label: "Pan", min: -1, max: 1, scale: "linear", unit: "", targets: ["sound"] },
@@ -143,6 +143,9 @@ export const parameterRegistry = {
   busLevel: { label: "Bus level", min: -60, max: 12, scale: "linear", unit: "dB", targets: ["bus"] },
   busPan: { label: "Bus pan", min: -100, max: 100, scale: "linear", unit: "", targets: ["bus"] },
   busWidth: { label: "Bus width", min: 0, max: 200, scale: "linear", unit: "%", targets: ["bus"] },
+  liveGain: { label: "Live gain", min: -24, max: 24, scale: "linear", unit: "dB", targets: ["liveInput"] },
+  liveGate: { label: "Live gate", min: -60, max: -6, scale: "linear", unit: "dB", targets: ["liveInput"] },
+  liveMonitor: { label: "Live monitor", min: -24, max: 0, scale: "linear", unit: "dB", targets: ["liveInput"] },
   outputGain: { label: "Gain", min: -24, max: 24, scale: "linear", unit: "dB", targets: effectTargets },
   lfoRate: { label: "Rate", min: 0.05, max: 20, scale: "log", unit: "Hz", targets: ["modulator"] },
   lfoDepth: { label: "Depth", min: 0, max: 100, scale: "linear", unit: "%", targets: ["modulator"] },

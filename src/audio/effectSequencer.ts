@@ -22,6 +22,7 @@ export function defaultEffectParameter(settings: EffectSettings): ParameterId {
     case "noteFx": return "noteFxOctaves";
     case "ducker": return "amount";
     case "bus": return "busLevel";
+    case "liveInput": return "liveGain";
     case "distortion": return "drive";
     case "compressor": return "threshold";
     case "limiter": return "ceiling";
@@ -184,6 +185,11 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
       if (parameter === "physicalPitch") return { ...base, pitch: Math.round(value) };
       if (parameter === "physicalDecay") return { ...base, decay: value };
       if (parameter === "physicalBright") return { ...base, brightness: Math.round(value) };
+      return base;
+    case "liveInput":
+      if (parameter === "liveGain") return { ...base, gainDb: Math.round(value) };
+      if (parameter === "liveGate") return { ...base, gateDb: Math.round(value) };
+      if (parameter === "liveMonitor") return { ...base, monitorDb: Math.round(value) };
       return base;
     case "bus":
       if (parameter === "busLevel") return { ...base, levelDb: Math.round(value) };

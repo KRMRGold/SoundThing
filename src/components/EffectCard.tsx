@@ -86,7 +86,7 @@ export function OutputPicker({ selfId, destinations, outputIds, masterOutput, on
 export default function EffectCard({ id, name, outputIds, masterOutput, destinations, onOutputs, controlOutput, modulationInput, kind, bypass, onBypass, gainDb, onGainChange, children, onDragOver, onDrop }: EffectCardPorts & {
   gainDb?: number;
   onGainChange: (outputGainDb: number) => void;
-  kind: "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "vocoder" | "spectral" | "wavefolder" | "repeater" | "freqShift" | "granularDelay" | "crossSynth" | "physical" | "bus";
+  kind: "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "vocoder" | "spectral" | "wavefolder" | "repeater" | "freqShift" | "granularDelay" | "crossSynth" | "physical" | "bus" | "liveInput";
   bypass: boolean;
   onBypass: () => void;
   children: ReactNode;
@@ -98,8 +98,8 @@ export default function EffectCard({ id, name, outputIds, masterOutput, destinat
   const updateNodeInternals = useCardMeasurement();
   useLayoutEffect(() => { updateNodeInternals(id); }, [controlOutput, id, kind, modulationInput, updateNodeInternals]);
   return <article className={`sound-thing effect-card ${kind}-card${compact ? " card-compact" : ""}`} aria-label={name} onDragOver={onDragOver} onDrop={onDrop}>
-    <Handle type="target" position={Position.Left} id="audio-in" className="audio-port"
-      aria-label={`Audio input for ${name}`} title={`Audio input for ${name}`} />
+    {kind !== "liveInput" && <Handle type="target" position={Position.Left} id="audio-in" className="audio-port"
+      aria-label={`Audio input for ${name}`} title={`Audio input for ${name}`} />}
     <Handle type="source" position={Position.Right} id="audio-out" className="audio-port"
       aria-label={`Audio output for ${name}`} title={`Audio output for ${name}`} />
     {kind === "ducker" && <Handle type="target" position={Position.Left} id="control-in" className="control-port"

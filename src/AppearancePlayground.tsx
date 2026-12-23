@@ -21,6 +21,7 @@ import { defaultNoteFx } from "./audio/noteFx";
 import { defaultVocoder } from "./audio/vocoder";
 import { defaultCrossSynth, defaultPhysical } from "./audio/crossPhysical";
 import { defaultBus } from "./audio/bus";
+import { defaultLiveInput } from "./audio/liveInput";
 import { defaultFreqShift, defaultGranularDelay, defaultRepeater, defaultSpectral, defaultWavefolder } from "./audio/experimentalEffects";
 import { defaultMorph } from "./audio/morph";
 import { defaultMacroXy } from "./audio/macroXy";
@@ -136,6 +137,7 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
   {id:"preview-crossSynth",name:"Cross-synthesis",data:{effect:defaultCrossSynth}},
   {id:"preview-physical",name:"Physical modeling",data:{effect:defaultPhysical}},
   {id:"preview-bus",name:"Bus",data:{effect:defaultBus}},
+  {id:"preview-liveInput",name:"Live Input",data:{effect:defaultLiveInput}},
   {id:"preview-sync",name:"Synced sound",data:{loop:true,instrument:defaultInstrument,tempo:{originalBpm:97,sync:"off",quantize:"bar",linkReferenceId:"preview-sample"}}},
   {id:"preview-blank",name:"Blank sound",data:{sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[]}},
   {id:"preview-sequencer",name:"Sequencer",data:{color:"amber",sourceId:"",duration:0,sampleEnd:0,loopEnd:0,waveform:[],sequencer:{length:16,timing:{tightness:80,swing:20},rows:[
@@ -387,10 +389,10 @@ function Playground() {
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-blank")}>Sound</button>
           <select className="toolbar-button" aria-label="Add effects or modulation" value=""
             onChange={event=>{const type=event.currentTarget.value;
-              const id={Filter:"preview-filter",EQ:"preview-eq",Delay:"preview-delay",Reverb:"preview-reverb",Ducker:"preview-ducker",Drive:"preview-distortion",Compressor:"preview-compressor",Limiter:"preview-limiter",Resonator:"preview-resonator",Tape:"preview-tape",Synth:"preview-synth",Slicer:"preview-shuffler",Granulator:"preview-granulator",Degrade:"preview-bitcrush","Note Echo":"preview-noteEcho","Note Player":"preview-noteFx",Vocoder:"preview-vocoder","Cross-synthesis":"preview-crossSynth","Physical modeling":"preview-physical",Bus:"preview-bus","Frequency shifter":"preview-freqShift",Crossfader:"preview-crossfader",Morph:"preview-morph","Macro XY":"preview-macroXy"}[type];
+              const id={Filter:"preview-filter",EQ:"preview-eq",Delay:"preview-delay",Reverb:"preview-reverb",Ducker:"preview-ducker",Drive:"preview-distortion",Compressor:"preview-compressor",Limiter:"preview-limiter",Resonator:"preview-resonator",Tape:"preview-tape",Synth:"preview-synth",Slicer:"preview-shuffler",Granulator:"preview-granulator",Degrade:"preview-bitcrush","Note Echo":"preview-noteEcho","Note Player":"preview-noteFx",Vocoder:"preview-vocoder","Cross-synthesis":"preview-crossSynth","Physical modeling":"preview-physical",Bus:"preview-bus","Live Input":"preview-liveInput","Frequency shifter":"preview-freqShift",Crossfader:"preview-crossfader",Morph:"preview-morph","Macro XY":"preview-macroXy"}[type];
               if(id)addExample(id);}}>
             <option value="" disabled hidden>Effect</option>
-            {["Filter","EQ","Delay","Reverb","Ducker","Drive","Compressor","Limiter","Resonator","Tape","Synth","Slicer","Granulator","Degrade","Note Echo","Note Player","Vocoder","Cross-synthesis","Physical modeling","Bus","Frequency shifter","Crossfader","Morph","Macro XY"].map(type=><option key={type} value={type}>{type}</option>)}
+            {["Filter","EQ","Delay","Reverb","Ducker","Drive","Compressor","Limiter","Resonator","Tape","Synth","Slicer","Granulator","Degrade","Note Echo","Note Player","Vocoder","Cross-synthesis","Physical modeling","Bus","Live Input","Frequency shifter","Crossfader","Morph","Macro XY"].map(type=><option key={type} value={type}>{type}</option>)}
           </select>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-pattern")}>Chain</button>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-sequencer")}>Sequencer</button>

@@ -119,6 +119,8 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onRandomize?: (id: string, mode?: RandomizeMode) => void;
   onMorph?: (id: string, action: MorphAction) => void;
   onMacroXy?: (id: string, action: MacroXyAction) => void;
+  /** Live Input Record loop (1 bar) / Print to Sound (4 bars). */
+  onLiveCapture?: (id: string, bars: number) => void;
 };
 
 export type SoundThingNode = Node<SoundThingData, "soundThing">;

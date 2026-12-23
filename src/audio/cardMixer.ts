@@ -13,6 +13,7 @@ import { createBitcrush, createMultitap, createNoisify, type BitcrushSettings, t
 import { createVocoder, type VocoderSettings } from "./vocoder";
 import { createCrossSynth, createPhysical, type CrossSynthSettings, type PhysicalSettings } from "./crossPhysical";
 import type { BusSettings } from "./bus";
+import { syncLiveInputChannel } from "./liveInput";
 import { createFreqShift, createGranularDelay, createRepeater, createSpectral, createWavefolder, type FreqShiftSettings, type GranularDelaySettings, type RepeaterSettings, type SpectralSettings, type WavefolderSettings } from "./experimentalEffects";
 import { effectGainLinear } from "./effectGain";
 import { envelopeStep, lfoBaseRate, type EnvelopeSettings, type ModulationClock, type ModulationRoute, type ModulationSourceSettings, type ParameterId } from "./modulation";
@@ -218,6 +219,10 @@ class EffectChannel implements MixerOutput {
       this.busPan = context.createStereoPanner();
       this.processor.connect(this.busPan);
       this.busWidth = connectStereoWidth(context, this.processor, this.busPan, settings.width);
+    } else if (settings.type === "liveInput") {
+      // The live stream feeds this card's input from the engine;
+      // the processor is a plain gain in the wet path.
+      this.processor = context.createGain();
     } else if (settings.type === "noteEcho" || settings.type === "noteFx") {
       // Note processor: no audio DSP. A gain keeps the (unused) audio
       // path harmless if a legacy route ever points at it.
@@ -371,8 +376,12 @@ class EffectChannel implements MixerOutput {
     const previousMix = previous && "mix" in previous ? previous.mix : 100;
     const mix = "mix" in settings ? settings.mix : 100;
     const ready = !("buffer" in this.processor) || this.processor.buffer !== null;
+    // Live Input is a source, not a thru effect: bypass silences it
+    // (no dry path), and its gain/gate/monitor live in the engine.
+    if (settings.type === "liveInput") syncLiveInputChannel(this.input, settings);
     const wet = settings.bypass || !ready ? 0 : mix / 100;
-    const dry = settings.bypass || !ready ? 1
+    const dry = settings.type === "liveInput" ? 0
+      : settings.bypass || !ready ? 1
       : settings.type === "reverb" && settings.dry !== undefined ? settings.dry / 100 : 1 - wet;
     const previousDry = previous?.type === "reverb" ? previous.dry : undefined;
     const nextDry = settings.type === "reverb" ? settings.dry : undefined;
@@ -619,6 +628,13 @@ class EffectChannel implements MixerOutput {
             [key]: key === "decay" ? value : Math.round(value) };
           this.physical?.update({ ...settings, ...this.physicalLive });
         } };
+    }
+    if (settings.type === "liveInput"
+      && (id === "liveGain" || id === "liveGate" || id === "liveMonitor")) {
+      const key = id === "liveGain" ? "gainDb" : id === "liveGate" ? "gateDb" : "monitorDb";
+      return { base: settings[key], outputs: [], enabled: !settings.bypass,
+        apply: (value) => syncLiveInputChannel(this.input,
+          { ...settings, [key]: Math.round(value) }) };
     }
     if (settings.type === "bus" && this.busPan && "gain" in this.processor
       && (id === "busLevel" || id === "busPan" || id === "busWidth")) {
@@ -1064,6 +1080,10 @@ class CardMixer {
     return this.effects.get(id)?.send ?? (this.soundIds.has(id) ? this.channel(id).send : undefined);
   }
 
+  effectInput(id: string) {
+    return this.effects.get(id)?.input;
+  }
+
   limiterReduction(id: string) {
     return this.effects.get(id)?.limiterReduction ?? 0;
   }
@@ -1317,6 +1337,12 @@ export function previewCrossfade(id: string, position?: number) {
 export function getCardInput(id: string | undefined, playback = false) {
   const context = Tone.getContext().rawContext as BaseAudioContext;
   return (id && mixers.get(context)?.input(id, playback)) || Tone.getDestination();
+}
+
+/** An effect card's audio input node (Live Input feeds its own). */
+export function getEffectInput(id: string) {
+  const context = Tone.getContext().rawContext as BaseAudioContext;
+  return mixers.get(context)?.effectInput(id);
 }
 
 export function getCardOutput(id: string) {

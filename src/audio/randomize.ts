@@ -131,6 +131,9 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
         brightness: int(rng, 25, 95), excite: int(rng, 60, 160), mix: int(rng, 60, 100) };
     case "bus":
       return { ...settings, ...base, levelDb: int(rng, -12, 3), pan: int(rng, -60, 60), width: int(rng, 50, 160) };
+    case "liveInput":
+      // Dice never opens a live mic: gain/gate only, monitor stays as set.
+      return { ...settings, ...base, gainDb: int(rng, -6, 12), gateDb: pick(rng, [-60, -60, -45, -35]) };
     case "noteFx":
       return { ...settings, ...base,
         pattern: pick(rng, ["up", "down", "updown", "random"] as const),

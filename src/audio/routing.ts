@@ -16,6 +16,7 @@ import { isNoteFxSettings, type NoteFxSettings } from "./noteFx";
 import { isVocoderSettings, type VocoderSettings } from "./vocoder";
 import { isCrossSynthSettings, isPhysicalSettings, type CrossSynthSettings, type PhysicalSettings } from "./crossPhysical";
 import { isBusSettings, type BusSettings } from "./bus";
+import { isLiveInputSettings, type LiveInputSettings } from "./liveInput";
 import { isFreqShiftSettings, isGranularDelaySettings, isRepeaterSettings, isSpectralSettings, isWavefolderSettings, type FreqShiftSettings, type GranularDelaySettings, type RepeaterSettings, type SpectralSettings, type WavefolderSettings } from "./experimentalEffects";
 import { isMidiCcBinding, type MidiCcBinding } from "./performanceControls";
 export type { MidiCcBinding };
@@ -74,11 +75,11 @@ export type DuckerSettings = { type: "ducker"; amount: number; releaseMs: number
   mode?: typeof duckerModes[number]; rhythmBeats?: typeof duckerDivisions[number]["beats"];
   rhythmShape?: typeof duckerShapes[number] };
 export const defaultDucker: DuckerSettings = { type: "ducker", amount: 70, releaseMs: 180, bypass: false };
-export type EffectSettings = FilterSettings | DelaySettings | ReverbSettings | DuckerSettings | DynamicsSettings | EqSettings | ResonatorSettings | TapeSettings | SynthSettings | ShufflerSettings | GranulatorSettings | MultitapSettings | BitcrushSettings | NoisifySettings | NoteEchoSettings | NoteFxSettings | VocoderSettings | SpectralSettings | WavefolderSettings | RepeaterSettings | FreqShiftSettings | GranularDelaySettings | CrossSynthSettings | PhysicalSettings | BusSettings;
+export type EffectSettings = FilterSettings | DelaySettings | ReverbSettings | DuckerSettings | DynamicsSettings | EqSettings | ResonatorSettings | TapeSettings | SynthSettings | ShufflerSettings | GranulatorSettings | MultitapSettings | BitcrushSettings | NoisifySettings | NoteEchoSettings | NoteFxSettings | VocoderSettings | SpectralSettings | WavefolderSettings | RepeaterSettings | FreqShiftSettings | GranularDelaySettings | CrossSynthSettings | PhysicalSettings | BusSettings | LiveInputSettings;
 
 export function effectParameterTarget({ type }: EffectSettings): ParameterTarget {
   return type === "delay" || type === "reverb" || type === "ducker"
-    || type === "distortion" || type === "compressor" || type === "limiter" || type === "eq" || type === "resonator" || type === "tape" || type === "synth" || type === "shuffler" || type === "granulator" || type === "multitap" || type === "bitcrush" || type === "noisify" || type === "noteEcho" || type === "noteFx" || type === "vocoder" || type === "spectral" || type === "wavefolder" || type === "repeater" || type === "freqShift" || type === "granularDelay" || type === "crossSynth" || type === "physical" || type === "bus" ? type : "filter";
+    || type === "distortion" || type === "compressor" || type === "limiter" || type === "eq" || type === "resonator" || type === "tape" || type === "synth" || type === "shuffler" || type === "granulator" || type === "multitap" || type === "bitcrush" || type === "noisify" || type === "noteEcho" || type === "noteFx" || type === "vocoder" || type === "spectral" || type === "wavefolder" || type === "repeater" || type === "freqShift" || type === "granularDelay" || type === "crossSynth" || type === "physical" || type === "bus" || type === "liveInput" ? type : "filter";
 }
 
 export function delaySeconds(beats: DelaySettings["beats"], bpm: number) {
@@ -173,6 +174,7 @@ export type RoutingGraph = {
   crossSynths?: StoredEffect<CrossSynthSettings>[];
   physicals?: StoredEffect<PhysicalSettings>[];
   buses?: StoredEffect<BusSettings>[];
+  liveInputs?: StoredEffect<LiveInputSettings>[];
   midiCcBindings?: MidiCcBinding[];
   routes: AudioRoute[];
   // Sources that also send to Master alongside their effect routes.
@@ -191,7 +193,7 @@ export type RoutingGraph = {
 export const wireBypassKey = (kind: string, sourceId: string, targetId: string) =>
   `${kind}:${sourceId}->${targetId}`;
 export function routingEffects(routing: RoutingGraph | undefined): StoredEffect[] {
-  return routing ? [...routing.filters, ...(routing.delays ?? []), ...(routing.reverbs ?? []), ...(routing.duckers ?? []), ...(routing.dynamics ?? []), ...(routing.eqs ?? []), ...(routing.resonators ?? []), ...(routing.tapes ?? []), ...(routing.synths ?? []), ...(routing.shufflers ?? []), ...(routing.granulators ?? []), ...(routing.multitaps ?? []), ...(routing.bitcrushes ?? []), ...(routing.noisifies ?? []), ...(routing.noteEchoes ?? []), ...(routing.noteFxs ?? []), ...(routing.vocoders ?? []), ...(routing.spectrals ?? []), ...(routing.wavefolders ?? []), ...(routing.repeaters ?? []), ...(routing.freqShifters ?? []), ...(routing.granularDelays ?? []), ...(routing.crossSynths ?? []), ...(routing.physicals ?? []), ...(routing.buses ?? [])] : [];
+  return routing ? [...routing.filters, ...(routing.delays ?? []), ...(routing.reverbs ?? []), ...(routing.duckers ?? []), ...(routing.dynamics ?? []), ...(routing.eqs ?? []), ...(routing.resonators ?? []), ...(routing.tapes ?? []), ...(routing.synths ?? []), ...(routing.shufflers ?? []), ...(routing.granulators ?? []), ...(routing.multitaps ?? []), ...(routing.bitcrushes ?? []), ...(routing.noisifies ?? []), ...(routing.noteEchoes ?? []), ...(routing.noteFxs ?? []), ...(routing.vocoders ?? []), ...(routing.spectrals ?? []), ...(routing.wavefolders ?? []), ...(routing.repeaters ?? []), ...(routing.freqShifters ?? []), ...(routing.granularDelays ?? []), ...(routing.crossSynths ?? []), ...(routing.physicals ?? []), ...(routing.buses ?? []), ...(routing.liveInputs ?? [])] : [];
 }
 
 type SignalOutputs = ReadonlyMap<string, ReadonlySet<string>>;
@@ -311,7 +313,7 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
   playableIds: ReadonlySet<string> = soundIds,
   extraParameterTargets?: ReadonlyMap<string, ParameterTarget>): RoutingGraph {
   if (!value || typeof value !== "object") throw new Error("This project has no valid audio routing.");
-  const { filters, delays, reverbs, duckers, dynamics, eqs, resonators, tapes, synths, shufflers, granulators, multitaps, bitcrushes, noisifies, noteEchoes, noteFxs, vocoders, spectrals, wavefolders, repeaters, freqShifters, granularDelays, crossSynths, physicals, buses, midiCcBindings, routes, masterSends, controls, noteLinks, eventLinks, modulators, modulations, bypassedWires } = value as Partial<RoutingGraph>;
+  const { filters, delays, reverbs, duckers, dynamics, eqs, resonators, tapes, synths, shufflers, granulators, multitaps, bitcrushes, noisifies, noteEchoes, noteFxs, vocoders, spectrals, wavefolders, repeaters, freqShifters, granularDelays, crossSynths, physicals, buses, liveInputs, midiCcBindings, routes, masterSends, controls, noteLinks, eventLinks, modulators, modulations, bypassedWires } = value as Partial<RoutingGraph>;
   if (!Array.isArray(filters) || !filters.every((filter) => isStoredEffect(filter, isFilterSettings)) || !Array.isArray(routes)
     || (delays !== undefined && (!Array.isArray(delays) || !delays.every((delay) => isStoredEffect(delay, isDelaySettings))))
     || (reverbs !== undefined && (!Array.isArray(reverbs) || !reverbs.every((reverb) => isStoredEffect(reverb, isReverbSettings))))
@@ -337,6 +339,7 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
     || (crossSynths !== undefined && (!Array.isArray(crossSynths) || !crossSynths.every(effect => isStoredEffect(effect, isCrossSynthSettings))))
     || (physicals !== undefined && (!Array.isArray(physicals) || !physicals.every(effect => isStoredEffect(effect, isPhysicalSettings))))
     || (buses !== undefined && (!Array.isArray(buses) || !buses.every(effect => isStoredEffect(effect, isBusSettings))))
+    || (liveInputs !== undefined && (!Array.isArray(liveInputs) || !liveInputs.every(effect => isStoredEffect(effect, isLiveInputSettings))))
     || (midiCcBindings !== undefined && (!Array.isArray(midiCcBindings) || !midiCcBindings.every(isMidiCcBinding)))
     || (controls !== undefined && (!Array.isArray(controls)))
     || (noteLinks !== undefined && (!Array.isArray(noteLinks)))
@@ -352,7 +355,7 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
 
   const effectIds = new Set<string>();
   const routing = { filters, ...(delays?.length && { delays }), ...(reverbs?.length && { reverbs }), ...(duckers?.length && { duckers }),
-    ...(dynamics?.length && { dynamics }), ...(eqs?.length && { eqs }), ...(resonators?.length && { resonators }), ...(tapes?.length && { tapes }), ...(synths?.length && { synths }), ...(shufflers?.length && { shufflers }), ...(granulators?.length && { granulators }), ...(multitaps?.length && { multitaps }), ...(bitcrushes?.length && { bitcrushes }), ...(noisifies?.length && { noisifies }), ...(noteEchoes?.length && { noteEchoes }), ...(noteFxs?.length && { noteFxs: noteFxs.map((effect) => { const { scale: _scale, root: _root, ...settings } = effect.settings as NoteFxSettings & { scale?: unknown; root?: unknown }; return { ...effect, settings }; }) }), ...(vocoders?.length && { vocoders }), ...(spectrals?.length && { spectrals }), ...(wavefolders?.length && { wavefolders }), ...(repeaters?.length && { repeaters }), ...(freqShifters?.length && { freqShifters }), ...(granularDelays?.length && { granularDelays }), ...(crossSynths?.length && { crossSynths }), ...(physicals?.length && { physicals }), ...(buses?.length && { buses }), ...(midiCcBindings?.length && { midiCcBindings }),
+    ...(dynamics?.length && { dynamics }), ...(eqs?.length && { eqs }), ...(resonators?.length && { resonators }), ...(tapes?.length && { tapes }), ...(synths?.length && { synths }), ...(shufflers?.length && { shufflers }), ...(granulators?.length && { granulators }), ...(multitaps?.length && { multitaps }), ...(bitcrushes?.length && { bitcrushes }), ...(noisifies?.length && { noisifies }), ...(noteEchoes?.length && { noteEchoes }), ...(noteFxs?.length && { noteFxs: noteFxs.map((effect) => { const { scale: _scale, root: _root, ...settings } = effect.settings as NoteFxSettings & { scale?: unknown; root?: unknown }; return { ...effect, settings }; }) }), ...(vocoders?.length && { vocoders }), ...(spectrals?.length && { spectrals }), ...(wavefolders?.length && { wavefolders }), ...(repeaters?.length && { repeaters }), ...(freqShifters?.length && { freqShifters }), ...(granularDelays?.length && { granularDelays }), ...(crossSynths?.length && { crossSynths }), ...(physicals?.length && { physicals }), ...(buses?.length && { buses }), ...(liveInputs?.length && { liveInputs: liveInputs.map((effect) => ({ ...effect, settings: { ...effect.settings, monitor: false } })) }), ...(midiCcBindings?.length && { midiCcBindings }),
     routes, ...(masterSends?.length && { masterSends }), ...(controls?.length && { controls }), ...(noteLinks?.length && { noteLinks }), ...(eventLinks?.length && { eventLinks }),
     ...(modulators?.length && { modulators }), ...(modulations?.length && { modulations }),
     ...(bypassedWires?.length && { bypassedWires: [...new Set(bypassedWires)] }) };
@@ -369,7 +372,8 @@ export function validateRouting(value: unknown, soundIds: Set<string>, cardIds =
     if (!entry || typeof entry !== "object") throw new Error("This project has an invalid audio connection.");
     const { soundId, filterId } = entry;
     if ((!soundIds.has(soundId) && !effectIds.has(soundId))
-      || !effectIds.has(filterId) || seenRoutes.has(routeKey(soundId, filterId))) {
+      || !effectIds.has(filterId) || (liveInputs ?? []).some((effect) => effect.id === filterId)
+      || seenRoutes.has(routeKey(soundId, filterId))) {
       throw new Error("This project has an invalid audio connection.");
     }
     seenRoutes.add(routeKey(soundId, filterId));

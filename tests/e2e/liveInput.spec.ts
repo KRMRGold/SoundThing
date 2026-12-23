@@ -1,0 +1,81 @@
+import { expect, test } from "@playwright/test";
+import { readyCanvas } from "../fixtures/canvasActions";
+
+test("live input meters, monitors through a filter, Panic kills monitor", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    const context = new AudioContext();
+    Object.defineProperty(navigator.mediaDevices, "enumerateDevices", {
+      value: async () => [
+        { kind: "audioinput", deviceId: "iface-1", label: "USB Interface", groupId: "usb" },
+      ],
+    });
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+      value: async () => {
+        await context.resume();
+        const feed = context.createMediaStreamDestination();
+        const oscillator = context.createOscillator();
+        oscillator.frequency.value = 440;
+        const level = context.createGain();
+        level.gain.value = 0.5;
+        oscillator.connect(level).connect(feed);
+        oscillator.start();
+        return feed.stream;
+      },
+    });
+  });
+  await page.goto("/");
+  await readyCanvas(page);
+  const add = page.getByRole("combobox", { name: "Add effects or modulation" });
+  await add.selectOption("Filter");
+  await expect(page.getByRole("article", { name: "Filter 1", exact: true })).toBeVisible();
+  await add.selectOption("LiveInput");
+  const live = page.getByRole("article", { name: "Live Input 1", exact: true });
+  await expect(live).toBeVisible();
+  // Source-only card: audio out, no audio in.
+  await expect(live.locator("[data-handleid='audio-out']")).toHaveCount(1);
+  await expect(live.locator("[data-handleid='audio-in']")).toHaveCount(0);
+
+  // Wire into the filter via the Output picker.
+  await live.locator("details.card-output summary[aria-label='Audio output']").click();
+  await live.getByLabel("Filter 1", { exact: true }).check();
+
+  const rms = () => page.evaluate(() => window.__soundthingTest!.rms());
+  await live.getByRole("button", { name: "Start input", exact: true }).click();
+  const meter = live.getByRole("meter", { name: "Live input level" });
+  await expect.poll(async () => Number(await meter.getAttribute("aria-valuenow")))
+    .toBeGreaterThan(10);
+  // Monitor off by default: meter moves, master stays silent.
+  await page.waitForTimeout(400);
+  expect(await rms()).toBeLessThan(0.01);
+
+  const monitor = live.getByRole("button", { name: "Monitor", exact: true });
+  await monitor.click();
+  await expect(monitor).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(rms).toBeGreaterThan(0.05);
+
+  // Source tabs highlight the active one.
+  const guitar = live.getByRole("button", { name: "Guitar", exact: true });
+  await guitar.click();
+  await expect(guitar).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(rms).toBeGreaterThan(0.05);
+
+  await live.screenshot({ path: "../../your_files/soundthing-live-input.png" });
+
+  // Panic kills the monitor (and the flag), stream stays open.
+  await page.getByRole("button", { name: "Panic", exact: true }).click();
+  await expect(monitor).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(rms).toBeLessThan(0.01);
+  await expect(live.getByRole("button", { name: "Stop input", exact: true })).toBeVisible();
+
+  // Reload: card + source persist, monitor stays off.
+  await page.waitForTimeout(900);
+  await page.reload();
+  await readyCanvas(page);
+  const restored = page.getByRole("article", { name: "Live Input 1", exact: true });
+  await expect(restored).toBeVisible();
+  await expect(restored.getByRole("button", { name: "Guitar", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect(restored.getByRole("button", { name: "Monitor", exact: true }))
+    .toHaveAttribute("aria-pressed", "false");
+});
