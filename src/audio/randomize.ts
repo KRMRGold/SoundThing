@@ -51,7 +51,7 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
         mode: rng() < 0.5 ? "rhythm" : "sidechain",
         rhythmBeats: pick(rng, duckerDivisions).beats, rhythmShape: pick(rng, duckerShapes) };
     case "distortion":
-      return { ...settings, ...base, drive: int(rng, 2, 28),
+      return { ...settings, ...base, mode: pick(rng, ["clip","saturate","saturate"] as const), flavor: pick(rng, ["tape","tube","transistor"] as const), drive: int(rng, 2, 28),
         tone: Math.round(logRange(rng, 800, 16_000) / 100) * 100,
         output: int(rng, -18, -2), mix: int(rng, 40, 100) };
     case "compressor":
@@ -131,6 +131,14 @@ export function randomizeEffect(settings: EffectSettings, rng: Rng = Math.random
         brightness: int(rng, 25, 95), excite: int(rng, 60, 160), mix: int(rng, 60, 100) };
     case "bus":
       return { ...settings, ...base, levelDb: int(rng, -12, 3), pan: int(rng, -60, 60), width: int(rng, 50, 160) };
+    case "utilityFx":
+      return { ...settings, ...base,
+        mode: pick(rng, ["chorus","flanger","phaser","tremolo","autopan"] as const),
+        rate: round(logRange(rng,.1,6),2), depth: int(rng,20,90), feedback: int(rng,0,65),
+        semitones: pick(rng,[-12,-7,-5,5,7,12]), fine: int(rng,-25,25),
+        attack: int(rng,-60,90), sustain: int(rng,-60,70), threshold: int(rng,-48,-18),
+        range: int(rng,25,75), hold: int(rng,0,180), release: int(rng,40,600),
+        mix: settings.family === "modulation" || settings.family === "pitch" ? int(rng,35,85) : 100 };
     case "liveInput":
       // Dice never opens a live mic: gain/gate only, monitor stays as set.
       return { ...settings, ...base, gainDb: int(rng, -6, 12), gateDb: pick(rng, [-60, -60, -45, -35]) };

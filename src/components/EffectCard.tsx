@@ -36,6 +36,7 @@ export type EffectCardPorts = {
   outputIds?: readonly string[];
   masterOutput?: boolean;
   controlOutput?: boolean;
+  controlInput?: boolean;
   modulationInput?: boolean;
   destinations: readonly Pick<StoredEffect, "id" | "name">[];
   onOutputs: (effectIds: string[], masterOutput: boolean | undefined) => void;
@@ -83,10 +84,10 @@ export function OutputPicker({ selfId, destinations, outputIds, masterOutput, on
   </details>;
 }
 
-export default function EffectCard({ id, name, outputIds, masterOutput, destinations, onOutputs, controlOutput, modulationInput, kind, bypass, onBypass, gainDb, onGainChange, children, onDragOver, onDrop }: EffectCardPorts & {
+export default function EffectCard({ id, name, outputIds, masterOutput, destinations, onOutputs, controlOutput, controlInput, modulationInput, kind, bypass, onBypass, gainDb, onGainChange, children, onDragOver, onDrop }: EffectCardPorts & {
   gainDb?: number;
   onGainChange: (outputGainDb: number) => void;
-  kind: "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "vocoder" | "spectral" | "wavefolder" | "repeater" | "freqShift" | "granularDelay" | "crossSynth" | "physical" | "bus" | "liveInput";
+  kind: "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "vocoder" | "spectral" | "wavefolder" | "repeater" | "freqShift" | "granularDelay" | "crossSynth" | "physical" | "bus" | "liveInput" | "utilityFx";
   bypass: boolean;
   onBypass: () => void;
   children: ReactNode;
@@ -96,7 +97,7 @@ export default function EffectCard({ id, name, outputIds, masterOutput, destinat
   const { deleteElements } = useReactFlow();
   const { compact } = useContext(CardIdentity);
   const updateNodeInternals = useCardMeasurement();
-  useLayoutEffect(() => { updateNodeInternals(id); }, [controlOutput, id, kind, modulationInput, updateNodeInternals]);
+  useLayoutEffect(() => { updateNodeInternals(id); }, [controlOutput, controlInput, id, kind, modulationInput, updateNodeInternals]);
   return <article className={`sound-thing effect-card ${kind}-card${compact ? " card-compact" : ""}`} aria-label={name} onDragOver={onDragOver} onDrop={onDrop}>
     {kind !== "liveInput" && <Handle type="target" position={Position.Left} id="audio-in" className="audio-port"
       aria-label={`Audio input for ${name}`} title={`Audio input for ${name}`} />}
@@ -108,6 +109,8 @@ export default function EffectCard({ id, name, outputIds, masterOutput, destinat
       aria-label={`Carrier input for ${name}`} title="Carrier input: wire any card in to replace the internal carrier" />}
     {kind === "crossSynth" && <Handle type="target" position={Position.Left} id="control-in" className="control-port"
       aria-label={`Shape input for ${name}`} title="Shape input: wire any card in — its spectrum shapes the main input" />}
+    {controlInput && <Handle type="target" position={Position.Left} id="control-in" className="control-port"
+      aria-label={`Sidechain input for ${name}`} title="Sidechain input: this signal opens the gate" />}
     {controlOutput && <Handle type="source" position={Position.Right} id="control-out" className="control-port"
       aria-label={`Control output for ${name}`} title="Send this output as a sidechain trigger" />}
     <Handle type="target" position={Position.Left} id="event-in" className="event-port"

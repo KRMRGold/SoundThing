@@ -64,7 +64,7 @@ const supportedEffects = new Set(["delay", "reverb", "eq", "distortion", "compre
 export function offlineUnsupported(cards: readonly OfflineCard[]): string | undefined {
   for (const card of cards) {
     if (card.effect && !card.effect.bypass && !supportedEffects.has(card.effect.type)) {
-      return `${card.effect.type} cards`;
+      return card.effect.type === "utilityFx" ? `${card.effect.family} cards` : `${card.effect.type} cards`;
     }
   }
   return undefined;
@@ -179,7 +179,7 @@ function effectChain(context: OfflineAudioContext, settings: EffectSettings, bpm
     }
     case "distortion": {
       const shaper = context.createWaveShaper();
-      const drive = 1 + settings.drive / 6;
+      const drive = 1 + (settings.mode === "saturate" ? settings.drive * .55 : settings.drive) / 6;
       const curve = new Float32Array(1025);
       for (let i = 0; i < curve.length; i++) {
         const x = i / (curve.length - 1) * 2 - 1;

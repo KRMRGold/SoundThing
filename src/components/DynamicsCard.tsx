@@ -1,4 +1,4 @@
-import { compressorControls, defaultCompressor, defaultDistortion, defaultLimiter, distortionControls, dynamicsControls, limiterControls, type DynamicsSettings } from "../audio/dynamics";
+import { compressorControls, defaultCompressor, defaultDistortion, defaultLimiter, distortionControls, dynamicsControls, limiterControls, saturateFlavors, type DynamicsSettings } from "../audio/dynamics";
 import CardKnob from "./CardKnob";
 import type { ParameterId } from "../audio/modulation";
 
@@ -14,7 +14,7 @@ export default function DynamicsCard({ settings, onChange, onDriveMode, ...ports
   settings: DynamicsSettings;
   onChange: (settings: DynamicsSettings) => void;
   /** Switch Drive to Fold mode (distortion only). */
-  onDriveMode?: () => void;
+  onDriveMode?: (mode: "clip" | "saturate" | "fold") => void;
 }) {
   function knob(key: keyof typeof dynamicsControls, value: number, resetValue: number) {
     const { label, min, max, step, unit } = dynamicsControls[key];
@@ -25,8 +25,11 @@ export default function DynamicsCard({ settings, onChange, onDriveMode, ...ports
   return <EffectCard {...ports} kind={settings.type} bypass={settings.bypass} gainDb={settings.outputGainDb} onGainChange={outputGainDb => onChange({ ...settings, outputGainDb })}
     onBypass={() => onChange({ ...settings, bypass: !settings.bypass })}>
     {settings.type === "distortion" && onDriveMode && <div className="resonator-top nodrag nopan nowheel">
-      <ModeSegmented label="Drive mode" value="clip" onChange={() => onDriveMode()}
-        options={[{ value: "clip", label: "Clip" }, { value: "fold", label: "Fold" }]} />
+      <ModeSegmented label="Drive mode" value={settings.mode ?? "clip"} onChange={onDriveMode}
+        options={[{ value: "clip", label: "Clip" }, { value: "saturate", label: "Saturate" }, { value: "fold", label: "Fold" }]} />
+      {settings.mode === "saturate" && <ModeSegmented label="Saturate flavor" value={settings.flavor ?? "tape"}
+        onChange={flavor => onChange({ ...settings, flavor })}
+        options={saturateFlavors.map(flavor => ({ value: flavor, label: flavor[0].toUpperCase() + flavor.slice(1) }))} />}
     </div>}
     {settings.type === "limiter" && <LimiterVisual cardId={ports.id} ceiling={settings.ceiling} bypass={settings.bypass} />}
     <EffectKnobs>

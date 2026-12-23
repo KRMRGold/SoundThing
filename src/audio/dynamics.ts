@@ -1,6 +1,9 @@
 import { validEffectGainDb } from "./effectGain";
 
-export type DistortionSettings = { type: "distortion"; drive: number; tone: number; output: number; mix: number; outputGainDb?: number; bypass: boolean };
+export const driveModes = ["clip", "saturate"] as const;
+export const saturateFlavors = ["tape", "tube", "transistor"] as const;
+export type DistortionSettings = { type: "distortion"; drive: number; tone: number; output: number; mix: number; outputGainDb?: number; bypass: boolean;
+  mode?: typeof driveModes[number]; flavor?: typeof saturateFlavors[number] };
 export type CompressorSettings = { type: "compressor"; threshold: number; ratio: number; attack: number; release: number; makeup: number; outputGainDb?: number; bypass: boolean };
 export type LimiterSettings = { type: "limiter"; ceiling: number; release: number; outputGainDb?: number; bypass: boolean };
 export type DynamicsSettings = DistortionSettings | CompressorSettings | LimiterSettings;
@@ -42,7 +45,9 @@ export function isDynamicsSettings(value: unknown): value is DynamicsSettings {
   if (!value || typeof value !== "object") return false;
   const settings = value as Record<string, unknown>;
   const controls = settings.type === "distortion" ? distortionControls : settings.type === "compressor" ? compressorControls : settings.type === "limiter" ? limiterControls : undefined;
-  return !!controls && typeof settings.bypass === "boolean" && validEffectGainDb(settings.outputGainDb) && controls.every(key => {
+  return !!controls && typeof settings.bypass === "boolean"
+    && (settings.mode === undefined || driveModes.includes(settings.mode as typeof driveModes[number]))
+    && (settings.flavor === undefined || saturateFlavors.includes(settings.flavor as typeof saturateFlavors[number])) && validEffectGainDb(settings.outputGainDb) && controls.every(key => {
     const { min, max } = dynamicsControls[key];
     const field = settings[key];
     return typeof field === "number" && field >= min && field <= max;
@@ -62,14 +67,31 @@ export function createDistortion(context: BaseAudioContext) {
   const tone = context.createBiquadFilter();
   tone.type = "lowpass";
   tone.Q.value = Math.SQRT1_2;
-  input.connect(shape).connect(tone);
+  const compensation = context.createGain();
+  input.connect(shape).connect(tone).connect(compensation);
+  let curveKey = "";
   return {
-    input, output: tone, tone,
+    input, output: compensation, tone,
     update(settings: DistortionSettings, apply: ApplyParameter) {
-      apply(input.gain, dBToGain(settings.drive), 0.01);
+      const saturate = settings.mode === "saturate";
+      const flavor = settings.flavor ?? "tape";
+      const key = saturate ? flavor : "clip";
+      if (key !== curveKey) {
+        curveKey = key;
+        shape.curve = saturate ? Float32Array.from({ length: 4097 }, (_, i) => {
+          const x = 2 * i / 4096 - 1;
+          return flavor === "tube" ? Math.tanh(x * 1.4 + .12 * x * x) / Math.tanh(1.52)
+            : flavor === "transistor" ? Math.max(-1, Math.min(1, x * 1.25 - .18 * x ** 3))
+            : Math.tanh(x * 1.2) / Math.tanh(1.2);
+        }) : saturation;
+      }
+      const driveDb = saturate ? settings.drive * .55 : settings.drive;
+      apply(input.gain, dBToGain(driveDb), 0.01);
+      // Level compensation: saturating gets warmer, not just louder.
+      apply(compensation.gain, saturate ? dBToGain(-driveDb * .72) : 1, 0.01);
       apply(tone.frequency, Math.min(settings.tone, context.sampleRate / 2), 0.01);
     },
-    dispose() { input.disconnect(); shape.disconnect(); tone.disconnect(); },
+    dispose() { input.disconnect(); shape.disconnect(); tone.disconnect(); compensation.disconnect(); },
   };
 }
 

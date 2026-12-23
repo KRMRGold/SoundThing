@@ -14,6 +14,7 @@ import { createVocoder, type VocoderSettings } from "./vocoder";
 import { createCrossSynth, createPhysical, type CrossSynthSettings, type PhysicalSettings } from "./crossPhysical";
 import type { BusSettings } from "./bus";
 import { syncLiveInputChannel } from "./liveInput";
+import { createUtilityFx, type UtilityFxSettings } from "./utilityFx";
 import { createFreqShift, createGranularDelay, createRepeater, createSpectral, createWavefolder, type FreqShiftSettings, type GranularDelaySettings, type RepeaterSettings, type SpectralSettings, type WavefolderSettings } from "./experimentalEffects";
 import { effectGainLinear } from "./effectGain";
 import { envelopeStep, lfoBaseRate, modulationTargetKey, type EnvelopeSettings, type ModulationClock, type ModulationRoute, type ModulationSourceSettings, type ParameterId } from "./modulation";
@@ -111,6 +112,8 @@ class EffectChannel implements MixerOutput {
   private readonly crossSynth?: ReturnType<typeof createCrossSynth>;
   private crossSynthLive?: Pick<CrossSynthSettings, "amount" | "release">;
   private readonly physical?: ReturnType<typeof createPhysical>;
+  private readonly utilityFx?: ReturnType<typeof createUtilityFx>;
+  private utilityLive?: Partial<UtilityFxSettings>;
   private readonly busPan?: StereoPannerNode;
   private readonly busWidth?: ReturnType<typeof connectStereoWidth>;
   private busLive?: Pick<BusSettings, "levelDb" | "pan" | "width">;
@@ -219,6 +222,9 @@ class EffectChannel implements MixerOutput {
       this.busPan = context.createStereoPanner();
       this.processor.connect(this.busPan);
       this.busWidth = connectStereoWidth(context, this.processor, this.busPan, settings.width);
+    } else if (settings.type === "utilityFx") {
+      this.utilityFx = createUtilityFx(context, settings, onParametersChanged);
+      this.processor = this.utilityFx.input;
     } else if (settings.type === "liveInput") {
       // The live stream feeds this card's input from the engine;
       // the processor is a plain gain in the wet path.
@@ -250,7 +256,7 @@ class EffectChannel implements MixerOutput {
     else this.input.connect(this.processor);
     if (this.wetLimiter) (this.resonator?.output ?? this.processor).connect(this.wetLimiter).connect(this.wet);
     else if (this.standardFilterWet) this.processor.connect(this.standardFilterWet).connect(this.wet);
-    else (this.distortion?.output ?? this.compressor?.output ?? this.limiter?.output ?? this.eq?.output ?? this.resonator?.output ?? this.tape?.output ?? this.synth?.output ?? this.shuffler?.output ?? this.granulator?.output ?? this.multitap?.output ?? this.bitcrush?.output ?? this.noisify?.output ?? this.vocoder?.output ?? this.spectral?.output ?? this.wavefolder?.output ?? this.repeater?.output ?? this.freqShift?.output ?? this.granularDelay?.output ?? this.crossSynth?.output ?? this.physical?.output ?? this.busPan ?? this.processor).connect(this.wet);
+    else (this.distortion?.output ?? this.compressor?.output ?? this.limiter?.output ?? this.eq?.output ?? this.resonator?.output ?? this.tape?.output ?? this.synth?.output ?? this.shuffler?.output ?? this.granulator?.output ?? this.multitap?.output ?? this.bitcrush?.output ?? this.noisify?.output ?? this.vocoder?.output ?? this.spectral?.output ?? this.wavefolder?.output ?? this.repeater?.output ?? this.freqShift?.output ?? this.granularDelay?.output ?? this.crossSynth?.output ?? this.physical?.output ?? this.utilityFx?.output ?? this.busPan ?? this.processor).connect(this.wet);
     this.dry.connect(this.send);
     this.wet.connect(this.send);
   }
@@ -325,6 +331,8 @@ class EffectChannel implements MixerOutput {
     } else if (settings.type === "physical" && this.physical) {
       this.physicalLive = { pitch: settings.pitch, decay: settings.decay, brightness: settings.brightness, excite: settings.excite };
       this.physical.update(settings);
+    } else if (settings.type === "utilityFx" && this.utilityFx) {
+      this.utilityFx.update(settings);
     } else if (settings.type === "bus" && this.busPan && "gain" in this.processor) {
       this.busLive = { levelDb: settings.levelDb, pan: settings.pan, width: settings.width };
       apply(this.processor.gain, 10 ** (settings.levelDb / 20), 0.01);
@@ -410,7 +418,7 @@ class EffectChannel implements MixerOutput {
   }
 
   get controlInput() {
-    return this.ducker?.key ?? this.vocoder?.carrierInput ?? this.crossSynth?.shapeInput;
+    return this.ducker?.key ?? this.vocoder?.carrierInput ?? this.crossSynth?.shapeInput ?? (this.settings?.type === "utilityFx" && this.settings.family === "gate" ? this.utilityFx?.key : undefined);
   }
 
   setCarrierConnected(active: boolean) {
@@ -639,6 +647,16 @@ class EffectChannel implements MixerOutput {
           this.physical?.update({ ...settings, ...this.physicalLive });
         } };
     }
+    if (settings.type === "utilityFx" && this.utilityFx) {
+      const fields = { utilityRate: "rate", utilityDepth: "depth", utilityFeedback: "feedback",
+        pitchSemitones: "semitones", pitchFine: "fine", transientAttack: "attack",
+        transientSustain: "sustain", gateThreshold: "threshold", gateRange: "range",
+        gateHold: "hold", gateRelease: "release" } as const;
+      const field = fields[id as keyof typeof fields];
+      if (field) return { base: settings[field], outputs: [], enabled: !settings.bypass,
+        apply: (value) => { this.utilityLive = { ...this.utilityLive, [field]: value };
+          this.utilityFx?.update({ ...settings, ...this.utilityLive }); } };
+    }
     if (settings.type === "liveInput"
       && (id === "liveGain" || id === "liveGate" || id === "liveMonitor")) {
       const key = id === "liveGain" ? "gainDb" : id === "liveGate" ? "gateDb" : "monitorDb";
@@ -788,6 +806,7 @@ class EffectChannel implements MixerOutput {
     this.granularDelay?.dispose();
     this.crossSynth?.dispose();
     this.physical?.dispose();
+    this.utilityFx?.dispose();
     this.wet.disconnect();
     this.dry.disconnect();
   }

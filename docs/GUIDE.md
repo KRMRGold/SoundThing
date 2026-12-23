@@ -381,3 +381,8 @@ Click **Perf** in the footer. It shows measured FPS, average/p95/worst frame tim
 ## Draw (freeform) filter
 
 Filter type **Draw (freeform)**: drag on the graph to draw a response curve (12 bands, 40 Hz–16 kHz, −24…+18 dB). **Curve A / Curve B** segmented buttons pick which curve you edit (the other shows dashed, the live morph faint); **Flat**, **Copy other** and **Swap A/B** help. The **Morph** knob blends A→B and is a modulation/MIDI-Learn/Sequencer-lock target; **Mix** blends dry/wet. Fast render export includes the draw filter.
+
+
+### Saturate, Modulation FX, Pitch, Transient, Gate
+
+**Drive → Saturate** adds gentle harmonic warmth without simply getting louder (level compensation), with **Tape / Tube / Transistor** flavors. **Modulation FX** (Time) switches Chorus / Flanger / Phaser / Tremolo / Autopan with Rate, Depth, Feedback and Mix. **Pitch shifter** (Tone) shifts ±12 semitones plus Fine cents; Mix blends the harmony with dry. **Transient shaper** (Dynamics & mix) boosts or softens Attack and Sustain independently. **Gate** closes below Threshold by Range, with Hold/Release; wire or pick a Sidechain card to open it from another sound. Knobs are modulatable, MIDI-Learnable, bookmarkable and Sequencer-lockable; fast export falls back to realtime for the new utility cards.

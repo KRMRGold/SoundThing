@@ -1,7 +1,7 @@
 import { maxReverbPreDelay } from "./reverb";
 import { isCardColor, validBookmarks, type CardPresentation } from "./cardPresentation";
 
-export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "noteEcho" | "vocoder" | "noteFx" | "spectral" | "wavefolder" | "repeater" | "freqShift" | "granularDelay" | "crossSynth" | "physical" | "bus" | "liveInput" | "modulator" | "envelope" | "chain" | "morph" | "macroXy" | "device";
+export type ParameterTarget = "sound" | "filter" | "delay" | "reverb" | "ducker" | "distortion" | "compressor" | "limiter" | "eq" | "resonator" | "tape" | "synth" | "shuffler" | "granulator" | "multitap" | "bitcrush" | "noisify" | "noteEcho" | "vocoder" | "noteFx" | "spectral" | "wavefolder" | "repeater" | "freqShift" | "granularDelay" | "crossSynth" | "physical" | "bus" | "liveInput" | "utilityFx" | "modulator" | "envelope" | "chain" | "morph" | "macroXy" | "device";
 
 type ParameterSpec = {
   label: string;
@@ -12,7 +12,7 @@ type ParameterSpec = {
   targets: readonly ParameterTarget[];
 };
 
-const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter", "eq", "resonator", "tape", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "noteEcho", "vocoder", "noteFx", "spectral", "wavefolder", "repeater", "freqShift", "granularDelay", "crossSynth", "physical", "bus", "liveInput"] as const;
+const effectTargets = ["filter", "delay", "reverb", "ducker", "distortion", "compressor", "limiter", "eq", "resonator", "tape", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "noteEcho", "vocoder", "noteFx", "spectral", "wavefolder", "repeater", "freqShift", "granularDelay", "crossSynth", "physical", "bus", "liveInput", "utilityFx"] as const;
 export const parameterRegistry = {
   level: { label: "Level", min: -60, max: 6, scale: "linear", unit: "dB", targets: ["sound"] },
   pan: { label: "Pan", min: -1, max: 1, scale: "linear", unit: "", targets: ["sound"] },
@@ -69,7 +69,7 @@ export const parameterRegistry = {
   drawMorph: { label: "Draw morph", min: 0, max: 100, scale: "linear", unit: "%", targets: ["filter"] },
   feedback: { label: "Feedback", min: 0, max: 85, scale: "linear", unit: "%", targets: ["delay", "multitap", "spectral", "freqShift", "granularDelay"] },
   delayTime: { label: "Delay time", min: 0.01, max: 2, scale: "log", unit: "s", targets: ["delay"] },
-  mix: { label: "Mix", min: 0, max: 100, scale: "linear", unit: "%", targets: ["delay", "reverb", "filter", "distortion", "resonator", "tape", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "vocoder", "spectral", "wavefolder", "repeater", "freqShift", "granularDelay", "crossSynth", "physical"] },
+  mix: { label: "Mix", min: 0, max: 100, scale: "linear", unit: "%", targets: ["utilityFx", "delay", "reverb", "filter", "distortion", "resonator", "tape", "synth", "shuffler", "granulator", "multitap", "bitcrush", "noisify", "vocoder", "spectral", "wavefolder", "repeater", "freqShift", "granularDelay", "crossSynth", "physical"] },
   dry: { label: "Dry", min: 0, max: 100, scale: "linear", unit: "%", targets: ["reverb"] },
   preDelay: { label: "Pre-delay", min: 0, max: maxReverbPreDelay, scale: "linear", unit: "ms", targets: ["reverb"] },
   amount: { label: "Amount", min: 0, max: 100, scale: "linear", unit: "%", targets: ["ducker"] },
@@ -181,6 +181,17 @@ export const parameterRegistry = {
   envFollowerAttack: { label: "Envelope attack", min: 0, max: 500, scale: "linear", unit: "ms", targets: ["envelope"] },
   envFollowerRelease: { label: "Envelope release", min: 10, max: 2000, scale: "log", unit: "ms", targets: ["envelope"] },
   envFollowerGain: { label: "Envelope gain", min: 0, max: 400, scale: "linear", unit: "%", targets: ["envelope"] },
+  utilityRate: { label: "Rate", min: 0.05, max: 12, scale: "log", unit: "Hz", targets: ["utilityFx"] },
+  utilityDepth: { label: "Depth", min: 0, max: 100, scale: "linear", unit: "%", targets: ["utilityFx"] },
+  utilityFeedback: { label: "Feedback", min: 0, max: 85, scale: "linear", unit: "%", targets: ["utilityFx"] },
+  pitchSemitones: { label: "Semitones", min: -12, max: 12, scale: "linear", unit: "st", targets: ["utilityFx"] },
+  pitchFine: { label: "Fine", min: -100, max: 100, scale: "linear", unit: "ct", targets: ["utilityFx"] },
+  transientAttack: { label: "Attack", min: -100, max: 100, scale: "linear", unit: "%", targets: ["utilityFx"] },
+  transientSustain: { label: "Sustain", min: -100, max: 100, scale: "linear", unit: "%", targets: ["utilityFx"] },
+  gateThreshold: { label: "Threshold", min: -72, max: 0, scale: "linear", unit: "dB", targets: ["utilityFx"] },
+  gateRange: { label: "Range", min: 0, max: 80, scale: "linear", unit: "dB", targets: ["utilityFx"] },
+  gateHold: { label: "Hold", min: 0, max: 500, scale: "linear", unit: "ms", targets: ["utilityFx"] },
+  gateRelease: { label: "Release", min: 5, max: 2000, scale: "log", unit: "ms", targets: ["utilityFx"] },
   macro4: { label: "Macro 4", min: 0, max: 100, scale: "linear", unit: "%", targets: ["device", "macroXy"] },
 } satisfies Record<string, ParameterSpec>;
 

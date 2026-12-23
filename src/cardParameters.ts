@@ -38,6 +38,13 @@ export function availableTargetParameters(data?: SoundThingData) {
       (data?.instrument || !["attack", "decay", "sustain", "envRelease", "gateLength"].includes(p))
       && (!data?.rack || !["sampleStart", "sampleEnd"].includes(p)));
   }
+  if (effect?.type === "utilityFx") {
+    const byFamily = { modulation: ["utilityRate","utilityDepth","utilityFeedback","mix","outputGain"],
+      pitch: ["pitchSemitones","pitchFine","mix","outputGain"],
+      transient: ["transientAttack","transientSustain","mix","outputGain"],
+      gate: ["gateThreshold","gateRange","gateHold","gateRelease","mix","outputGain"] } as const;
+    return [...byFamily[effect.family]] as ParameterId[];
+  }
   if (effect?.type === "reverb" && effect.dry === undefined) {
     return targetParameters(kind).filter(p => p !== "dry");
   }
@@ -161,6 +168,10 @@ export function currentParameterPosition(data: SoundThingData, parameter: MacroP
       vocoderDrive: "drive", vocoderRelease: "release", repeatReverse: "reverse",
       grainDelayDensity: "density", crossRelease: "release", physicalExcite: "excite",
       noteFxStrum: "strumMs", noteFxVelocity: "velocityCurve",
+      utilityRate: "rate", utilityDepth: "depth", utilityFeedback: "feedback",
+      pitchSemitones: "semitones", pitchFine: "fine", transientAttack: "attack",
+      transientSustain: "sustain", gateThreshold: "threshold", gateRange: "range",
+      gateHold: "hold", gateRelease: "release",
     };
     const eq = /^eqBand([1-4])(Frequency|Gain|Q)$/.exec(param);
     if (eq && Array.isArray(effect.bands)) {

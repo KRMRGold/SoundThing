@@ -174,7 +174,9 @@ import { defaultFreqShift } from "./audio/experimentalEffects";
 import { defaultCrossSynth, defaultPhysical } from "./audio/crossPhysical";
 import { defaultBus } from "./audio/bus";
 import LiveInputCard from "./components/LiveInputCard";
+import UtilityFxCard from "./components/UtilityFxCard";
 import { defaultLiveInput } from "./audio/liveInput";
+import { defaultGate, defaultModulationFx, defaultPitchShift, defaultTransient } from "./audio/utilityFx";
 import { beginLiveCapture, endLiveCapture, isLiveInputRunning, killLiveMonitors } from "./audio/liveInputEngine";
 
 // Note-graph processors (no audio ports): NoteEcho repeats, Note FX
@@ -409,7 +411,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const frame = Math.min(1 / sampleRate, data.duration);
   const frameTime = (time: number) => Math.round(time * sampleRate) / sampleRate;
   const hasAudioOutput = !empty && effects.length > 0;
-  const hasControlOutput = !empty && (effects.some(({ settings }) => settings.type === "ducker" || settings.type === "vocoder" || settings.type === "crossSynth") || hasEnvelope);
+  const hasControlOutput = !empty && (effects.some(({ settings }) => settings.type === "ducker" || settings.type === "vocoder" || settings.type === "crossSynth" || (settings.type === "utilityFx" && settings.family === "gate")) || hasEnvelope);
   const hasModulationInput = !empty && hasModulators;
   const hasModulationOutput = !empty && !rack;
   const playable = Boolean(instrument || rack);
@@ -955,7 +957,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
       onTargets={(ids) => setNoteOutputs(id, ids)} />
   </NoteFxCard>;
   const ports = { id, name: data.sourceName, outputIds: data.outputEffectIds, masterOutput: data.masterOutput,
-    controlOutput: effects.some((effect) => effect.id !== id && (effect.settings.type === "ducker" || effect.settings.type === "vocoder" || effect.settings.type === "crossSynth")) || hasEnvelope,
+    controlOutput: effects.some((effect) => effect.id !== id && (effect.settings.type === "ducker" || effect.settings.type === "vocoder" || effect.settings.type === "crossSynth" || (effect.settings.type === "utilityFx" && effect.settings.family === "gate"))) || hasEnvelope,
     modulationInput: hasModulators,
     destinations: effects.filter((effect) => acceptsAudioInput(effect.settings.type)),
     onOutputs: (effectIds: string[], master: boolean | undefined) => setOutputs(id, effectIds, master) };
@@ -973,7 +975,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "ducker" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "distortion" || data.effect.type === "compressor" || data.effect.type === "limiter") return <DynamicsCard {...ports} settings={data.effect}
     onDriveMode={data.effect.type === "distortion"
-      ? () => data.onEffectChange(id, (current) => current.type === "distortion" ? driveToFold(current) : current)
+      ? (mode) => data.onEffectChange(id, (current) => current.type !== "distortion" ? current : mode === "fold" ? driveToFold(current) : { ...current, mode })
       : undefined}
     onChange={(settings) => data.onEffectChange(id, (current) => current.type === settings.type ? settings : current)} />;
   if (data.effect.type === "resonator") return <ResonatorCard {...ports} settings={data.effect}
@@ -1014,7 +1016,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     onMode={(mode) => data.onEffectChange(id, (current) => current.type === "spectral" ? convertDelayMode(current, mode) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "spectral" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "wavefolder") return <WavefolderCard {...ports} settings={data.effect}
-    onMode={() => data.onEffectChange(id, (current) => current.type === "wavefolder" ? driveToClip(current) : current)}
+    onMode={(mode) => data.onEffectChange(id, (current) => current.type === "wavefolder" ? { ...driveToClip(current), mode: mode === "saturate" ? "saturate" : "clip" } : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "wavefolder" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "repeater") return <RepeaterCard {...ports} settings={data.effect}
     onMode={() => data.onEffectChange(id, (current) => current.type === "repeater" ? slicerToShuffle(current) : current)}
@@ -1037,6 +1039,11 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "physical" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "bus") return <BusCard {...ports} settings={data.effect}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "bus" ? { ...current, ...changes } : current)} />;
+  if (data.effect.type === "utilityFx") return <UtilityFxCard {...ports} settings={data.effect}
+    keyId={data.controlSourceId}
+    keys={signalSources.filter((source) => source.id !== id && canConnectSignal(outputs, source.id, id))}
+    onKey={(sourceId) => setControlSource(id, sourceId)}
+    onChange={(changes) => data.onEffectChange(id, (current) => current.type === "utilityFx" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "liveInput") return <LiveInputCard {...ports} settings={data.effect}
     onCapture={(bars) => data.onLiveCapture?.(id, bars)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "liveInput" ? { ...current, ...changes } : current)} />;
@@ -2359,7 +2366,7 @@ function Canvas() {
   const validControl = useCallback((targetId: string, sourceId: string | undefined) => {
     const cards = nodesRef.current;
     if (!cards.some(({ id, data }) => id === targetId
-      && (data.effect?.type === "ducker" || data.effect?.type === "vocoder" || data.effect?.type === "crossSynth" || data.modulator?.type === "envelope"))) return false;
+      && (data.effect?.type === "ducker" || data.effect?.type === "vocoder" || data.effect?.type === "crossSynth" || (data.effect?.type === "utilityFx" && data.effect.family === "gate") || data.modulator?.type === "envelope"))) return false;
     if (!sourceId) return true;
     if (!cards.some(({ id, data }) => id === sourceId && (data.sourceId || data.effect))) return false;
     return canConnectSignal(signalOutputs(canvasRouting(cards)), sourceId, targetId);
@@ -7261,18 +7268,18 @@ function Canvas() {
     }
   }, [beginOperation, editNodes, finishOperation, makeNode, placeCard, revealCard, updateSequencer]);
 
-  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Drive" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Synth" | "Slicer" | "Granulator" | "Degrade" | "NoteEcho" | "NotePlayer" | "Vocoder" | "FreqShift" | "CrossSynth" | "Physical" | "Bus" | "LiveInput") => {
+  const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Drive" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Synth" | "Slicer" | "Granulator" | "Degrade" | "NoteEcho" | "NotePlayer" | "Vocoder" | "FreqShift" | "CrossSynth" | "Physical" | "Bus" | "LiveInput" | "ModulationFx" | "PitchShift" | "Transient" | "Gate") => {
     if (operationInProgress.current) return;
     const names = new Set(nodesRef.current.filter((node) => node.data.effect).map((node) => node.data.sourceName));
     const displayKind = kind === "NotePlayer" ? "Note Player" : kind === "NoteEcho" ? "Note Echo"
       : kind === "FreqShift" ? "Frequency shifter" : kind === "CrossSynth" ? "Cross-synthesis"
-      : kind === "Physical" ? "Physical modeling" : kind === "LiveInput" ? "Live Input" : kind;
+      : kind === "Physical" ? "Physical modeling" : kind === "LiveInput" ? "Live Input" : kind === "ModulationFx" ? "Modulation FX" : kind === "PitchShift" ? "Pitch shifter" : kind === "Transient" ? "Transient shaper" : kind;
     let index = 1;
     while (names.has(`${displayKind} ${index}`)) index += 1;
     const settings = { Filter: defaultFilter, EQ: defaultEq, Delay: defaultDelay, Reverb: defaultReverb, Ducker: defaultDucker,
       Drive: defaultDistortion, Compressor: defaultCompressor, Limiter: defaultLimiter, Resonator: defaultResonator, Tape: defaultTape, Synth: defaultSynth, Slicer: defaultShuffler, Granulator: defaultGranulator, Degrade: defaultBitcrush, NoteEcho: defaultNoteEcho,
       NotePlayer: noteFxPresets.NotePlayer, Vocoder: defaultVocoder,
-      FreqShift: defaultFreqShift, CrossSynth: defaultCrossSynth, Physical: defaultPhysical, Bus: defaultBus, LiveInput: defaultLiveInput };
+      FreqShift: defaultFreqShift, CrossSynth: defaultCrossSynth, Physical: defaultPhysical, Bus: defaultBus, LiveInput: defaultLiveInput, ModulationFx: defaultModulationFx, PitchShift: defaultPitchShift, Transient: defaultTransient, Gate: defaultGate };
     const card = makeEffect({ id: crypto.randomUUID(), name: `${displayKind} ${index}`, position: placeCard(), settings: settings[kind] });
     editNodes((current) => appendCard(current.map((node) => node.selected ? { ...node, selected: false } : node), { ...card, selected: true }));
     revealCard(card.id);
@@ -8385,18 +8392,18 @@ function Canvas() {
                 if (type === "Morph") return addMorph();
                 if (type === "MacroXY") return addMacroXy();
                 if (type === "Filter" || type === "EQ" || type === "Delay" || type === "Reverb" || type === "Ducker"
-                  || type === "Drive" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Slicer" || type === "Granulator" || type === "Degrade" || type === "NoteEcho" || type === "NotePlayer" || type === "Vocoder" || type === "FreqShift" || type === "CrossSynth" || type === "Physical" || type === "Bus" || type === "LiveInput") addEffect(type);
+                  || type === "Drive" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Slicer" || type === "Granulator" || type === "Degrade" || type === "NoteEcho" || type === "NotePlayer" || type === "Vocoder" || type === "FreqShift" || type === "CrossSynth" || type === "Physical" || type === "Bus" || type === "LiveInput" || type === "ModulationFx" || type === "PitchShift" || type === "Transient" || type === "Gate") addEffect(type);
               }}>
               <option value="" disabled hidden>Effect</option>
               <optgroup label="Tone">
                 <option value="Filter">Filter</option><option value="EQ">EQ</option>
                 <option value="Drive">Drive</option><option value="Degrade">Degrade</option>
-                <option value="FreqShift">Frequency shifter</option>
+                <option value="FreqShift">Frequency shifter</option><option value="PitchShift">Pitch shifter</option>
               </optgroup>
               <optgroup label="Time">
                 <option value="Delay">Delay</option><option value="Reverb">Reverb</option>
                 <option value="Tape">Tape</option>
-                <option value="Slicer">Slicer</option><option value="Granulator">Granulator</option>
+                <option value="Slicer">Slicer</option><option value="Granulator">Granulator</option><option value="ModulationFx">Modulation FX</option>
               </optgroup>
               <optgroup label="Instruments &amp; texture">
                 <option value="Synth">Synth</option><option value="Resonator">Resonator</option>
@@ -8408,7 +8415,7 @@ function Canvas() {
               </optgroup>
               <optgroup label="Dynamics &amp; mix">
                 <option value="Ducker">Ducker</option><option value="Compressor">Compressor</option>
-                <option value="Limiter">Limiter</option><option value="Bus">Bus</option><option value="LiveInput">Live Input</option><option value="Crossfader">Crossfader</option><option value="Morph">Morph</option><option value="MacroXY">Macro XY</option>
+                <option value="Limiter">Limiter</option><option value="Transient">Transient shaper</option><option value="Gate">Gate</option><option value="Bus">Bus</option><option value="LiveInput">Live Input</option><option value="Crossfader">Crossfader</option><option value="Morph">Morph</option><option value="MacroXY">Macro XY</option>
               </optgroup>
             </select>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addPattern}>Chain</button>

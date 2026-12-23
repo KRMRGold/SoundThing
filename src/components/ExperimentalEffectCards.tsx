@@ -60,14 +60,14 @@ export function WavefolderCard({ settings, onChange, onMode, ...ports }: EffectC
   settings: WavefolderSettings;
   onChange: (changes: Partial<WavefolderSettings>) => void;
   /** Switch Drive to Clip mode. */
-  onMode?: () => void;
+  onMode?: (mode: "clip" | "saturate" | "fold") => void;
 }) {
   return <EffectCard {...ports} kind="wavefolder" bypass={settings.bypass} gainDb={settings.outputGainDb}
     onGainChange={outputGainDb => onChange({ outputGainDb })}
     onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="resonator-top nodrag nopan nowheel">
-      {onMode && <ModeSegmented label="Drive mode" value="fold" onChange={() => onMode()}
-        options={[{ value: "clip", label: "Clip" }, { value: "fold", label: "Fold" }]} />}
+      {onMode && <ModeSegmented label="Drive mode" value="fold" onChange={onMode}
+        options={[{ value: "clip", label: "Clip" }, { value: "saturate", label: "Saturate" }, { value: "fold", label: "Fold" }]} />}
       <output aria-label="Drive state">
         {settings.bypass ? "bypassed" : `${Math.round(settings.drive)}% fold`}
       </output>
