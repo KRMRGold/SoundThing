@@ -13,7 +13,7 @@ import { midiNoteName } from "../audio/noteInputFeedback";
  * and splits the grid into those lengths.
  */
 export default function PianoRoll({ label, notes, length, division, rackRoll, fixedPad, alignKeys, playing, currentStep,
-  onChange, onClear }: {
+  baseNote, onBaseNoteChange, onChange, onClear }: {
   label: string;
   notes: PianoRollNote[];
   length: number;
@@ -23,10 +23,16 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
    * pad (C4 = pad as-is, other keys pitch it); notes stay that
    * pad's and can never move onto another pad. */
   fixedPad?: number;
-  /** Sits directly above the card's piano keys (C3–C5): start on
-   * C3 so every roll column lines up with the key below it. Oct
-   * −/+ still reaches notes outside the keys. */
+  /** Sits directly above the card's piano keys: start on the keys'
+   * leftmost C so every roll column lines up with the key below
+   * it. With baseNote/onBaseNoteChange the page is shared with
+   * those keys — Oct −/+ moves roll and keys together by an
+   * octave (C3–C5 → C4–C6 → C5–C7). */
   alignKeys?: boolean;
+  /** Controlled leftmost column (the keys' page); uncontrolled rolls
+   * keep their own. */
+  baseNote?: number;
+  onBaseNoteChange?: (base: number) => void;
   playing?: boolean;
   currentStep?: number;
   onChange: (notes: PianoRollNote[] | undefined, division?: RollDivision) => void;
@@ -34,13 +40,18 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
 }) {
   const div = division ?? 1;
   const padRoll = fixedPad !== undefined;
-  const [base, setBase] = useState(() => {
+  const [ownBase, setOwnBase] = useState(() => {
     if (alignKeys) return 48; // C3, matching the keys below
     const seed = notes.length ? Math.min(...notes.map((note) => note.midi)) : rackRoll && !padRoll ? 36 : 60;
     return rackRoll && !padRoll
       ? 36 + Math.floor(Math.max(0, seed - 36) / 12) * 12
       : Math.max(12, Math.min(96, Math.floor(seed / 12) * 12 - 12));
   });
+  const base = baseNote ?? ownBase;
+  const setBase = (update: (value: number) => number) => {
+    if (onBaseNoteChange) onBaseNoteChange(update(base));
+    else setOwnBase(update);
+  };
   const [selected, setSelected] = useState<{ step: number; midi: number } | null>(null);
   const lastLength = useRef(notes[0]?.length ?? div);
   const drag = useRef<{
@@ -54,6 +65,23 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
   const latest = useRef(notes);
   latest.current = notes;
   const gridRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // Long rolls (up to 256 steps = 6,400 cells) render a window of
+  // rows around the scroll position, with spacers keeping the full
+  // height, so editing stays responsive.
+  const windowSize = 64;
+  const [windowStart, setWindowStart] = useState(0);
+  const renderStart = Math.min(windowStart, Math.max(0, length - windowSize));
+  const renderEnd = Math.min(length, renderStart + windowSize);
+  useEffect(() => {
+    if (!playing || currentStep === undefined || length <= windowSize) return;
+    const step = currentStep % length;
+    if (step >= renderStart && step < renderEnd) return;
+    const next = Math.max(0, Math.min(length - windowSize, step - 8));
+    setWindowStart(next);
+    if (scrollRef.current) scrollRef.current.scrollTop = next * 15;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, currentStep, length]);
   // Releasing outside the grid must end the drag, or the note
   // keeps following the next hover (FL ends edits on release).
   useEffect(() => {
@@ -64,6 +92,13 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
       window.removeEventListener("pointercancel", end); };
   }, []);
   const midis = Array.from({ length: 25 }, (_, index) => base + index);
+  // Cell lookups by step:pitch — a 256-step roll is 6,400 cells, so
+  // scanning every note per cell would crawl.
+  const starts = new Map(notes.map((note) => [`${note.step}:${note.midi}`, note]));
+  const covering = new Map<string, PianoRollNote>();
+  for (const note of notes)
+    for (let step = note.step + 1; step < note.step + note.length; step++)
+      covering.set(`${step}:${note.midi}`, note);
   const columnLabel = (midi: number) => rackRoll && !padRoll ? `Pad ${midi - 35}` : midiNoteName(midi);
   const withPad = (note: PianoRollNote): PianoRollNote =>
     padRoll ? { ...note, pad: fixedPad } : note;
@@ -126,8 +161,14 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
           ))}
         </span>
         <button type="button" className="card-action" aria-label={rackRoll && !padRoll ? "Roll pads down" : "Roll octave down"}
+          title={alignKeys ? "Previous octave — roll columns and the keys below move together"
+            : rackRoll && !padRoll ? "Show earlier pads" : "Show the previous octave"}
           onClick={() => setBase((value) => Math.max(rackRoll && !padRoll ? 36 : 12, value - 12))}>{rackRoll && !padRoll ? "Pads −" : "Oct −"}</button>
+        <span aria-label="Roll range">{rackRoll && !padRoll
+          ? `Pad ${base - 35}–${base - 11}` : `${midiNoteName(base)}–${midiNoteName(base + 24)}`}</span>
         <button type="button" className="card-action" aria-label={rackRoll && !padRoll ? "Roll pads up" : "Roll octave up"}
+          title={alignKeys ? "Next octave — roll columns and the keys below move together (C3–C5 → C4–C6 → C5–C7)"
+            : rackRoll && !padRoll ? "Show later pads" : "Show the next octave"}
           onClick={() => setBase((value) => Math.min(rackRoll && !padRoll ? 103 : 96, value + 12))}>{rackRoll && !padRoll ? "Pads +" : "Oct +"}</button>
         <label>Len
           <input type="number" min={1} max={length} step={div} disabled={!selectedNote}
@@ -151,7 +192,13 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
           title="Clear every note — the steps clear with it (same pattern)"
           onClick={onClear}>Clear</button>
       </div>
-      <div className="piano-roll-scroll nowheel">
+      <div ref={scrollRef} className="piano-roll-scroll nowheel"
+        onScroll={(event) => {
+          if (length <= windowSize) return;
+          const next = Math.max(0, Math.min(length - windowSize,
+            Math.floor((event.currentTarget.scrollTop - 16) / 15) - 12));
+          if (Math.abs(next - windowStart) >= 8) setWindowStart(next);
+        }}>
         <div ref={gridRef} className="piano-roll-grid" role="group" aria-label={`Roll notes for ${label}`}
           onPointerMove={(event) => {
             if (!drag.current || !(event.buttons & 1)) return;
@@ -166,16 +213,18 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
               {rackRoll && !padRoll ? ((midi - 36) % 4 === 0 ? midi - 35 : "") : midi % 12 === 0 ? midiNoteName(midi) : ""}
             </span>
           ))}
-          {Array.from({ length }, (_, step) => (<Fragment key={step}>
+          {renderStart > 0 && <span aria-hidden="true"
+            style={{ gridColumn: "1 / -1", height: renderStart * 15 }} />}
+          {Array.from({ length: renderEnd - renderStart }, (_, at) => renderStart + at)
+            .map((step) => (<Fragment key={step}>
             <span aria-hidden="true" className="piano-roll-stepnum">
               {step % div === 0 ? step + 1 : ""}
             </span>
             {midis.map((midi) => {
-              const start = notes.find((note) => note.step === step && note.midi === midi);
-              const covered = notes.find((note) => note.midi === midi
-                && step > note.step && step < note.step + note.length);
-              const end = notes.find((note) => note.midi === midi
-                && step === note.step + note.length - 1);
+              const start = starts.get(`${step}:${midi}`);
+              const covered = covering.get(`${step}:${midi}`);
+              const end = start?.length === 1 ? start
+                : covered && step === covered.step + covered.length - 1 ? covered : undefined;
               const isSelected = Boolean((start ?? covered) && selected
                 && (start ?? covered)!.step === selected.step && midi === selected.midi);
               return (
@@ -274,6 +323,8 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
               );
             })}
           </Fragment>))}
+          {renderEnd < length && <span aria-hidden="true"
+            style={{ gridColumn: "1 / -1", height: (length - renderEnd) * 15 }} />}
         </div>
       </div>
     </div>

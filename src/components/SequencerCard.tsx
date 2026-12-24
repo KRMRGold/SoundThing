@@ -238,9 +238,9 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
               )}
               <label className="sequencer-row-steps">Steps
                 <select aria-label={`Steps for ${label} row`} value={sequencerRowLength(settings, row)}
-                  title="This row's own cycle length, any 1–64 (odd lengths polymeter against the others)"
+                  title="This row's own cycle length, any 1–256 (odd lengths polymeter against the others)"
                   onChange={(event) => onChange(resizeSequencerRow(settings, rowIndex, Number(event.currentTarget.value)))}>
-                  {Array.from({ length: 64 }, (_, at) => at + 1)
+                  {Array.from({ length: 256 }, (_, at) => at + 1)
                     .map((length) => <option key={length} value={length}>{length}</option>)}
                 </select>
               </label>
@@ -302,7 +302,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                 </span>
               )}
               </span>
-              <div className="step-grid" role="group" aria-label={`Steps for ${label}`}>
+              <div className="step-grid nowheel" role="group" aria-label={`Steps for ${label}`}>
                 {row.steps.map((on, step) => {
                   const lock = effectRow?.mode === "lock" ? effectRow.locks?.[step] ?? null : null;
                   // Gate/Loop pad rows hold across consecutive on-steps.
@@ -419,7 +419,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
         36 is row 1. S solos a row (only solo rows sound), ▶ auditions it;
         click a step to edit its Vel/Gate below the row. Chance/Every
         thin a row per step/cycle — set a Seed and the rolls repeat
-        every Play and in fast export. Steps takes any length 1–64.
+        every Play and in fast export. Steps takes any length 1–256.
       </p>
     </article>
   );

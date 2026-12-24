@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  clearSequencerRow, invertSequencerRow, isSequencerSettings, normalizeSequencerSettings,
+  clearSequencerRow, invertSequencerRow, isRackSequence, isSequencerSettings, normalizeRackSequence,
+  normalizeSequencerSettings,
   resizeSequencerRow, rotateSequencerRow, sequencerRowAudible, sequencerRowStepSounds,
   setSequencerStepMeta, toggleSequencerRowSolo, updateSequencerRowControl,
   type SequencerSettings,
@@ -20,7 +21,7 @@ const steps = (length: number, on: number[] = []) =>
   Array.from({ length }, (_, step) => on.includes(step));
 
 describe("sequencer row solo/velocity/gate/odd lengths/chance", () => {
-  it("any row length 1-64 normalizes, validates, and resizes alone", () => {
+  it("any row length 1-256 normalizes, validates, and resizes alone", () => {
     const settings = normalizeSequencerSettings({ length: 16, rows: [
       { cardId: "a", length: 5, steps: steps(5, [0, 2]) },
       { cardId: "b", length: 7, steps: steps(7, [0]) },
@@ -32,7 +33,22 @@ describe("sequencer row solo/velocity/gate/odd lengths/chance", () => {
     expect(resized.rows.map((row) => row.steps.length)).toEqual([3, 7]);
     expect(resized.rows[0].steps).toEqual([true, false, true]);
     expect(isSequencerSettings(normalizeSequencerSettings(resized))).toBe(true);
-    expect(isSequencerSettings({ length: 65, rows: [] })).toBe(false);
+    expect(isSequencerSettings({ length: 65, rows: [] })).toBe(true);
+    expect(isSequencerSettings({ length: 257, rows: [] })).toBe(false);
+    const long = resizeSequencerRow(settings, 0, 256);
+    expect(long.rows[0].steps).toHaveLength(256);
+    expect(long.rows[1].steps).toHaveLength(7);
+    expect(isSequencerSettings(normalizeSequencerSettings(long))).toBe(true);
+  });
+
+  it("rack pads take long step lengths up to 256", () => {
+    const groove = normalizeRackSequence({ length: 256,
+      steps: Array.from({ length: 256 }, (_, step) => step === 255 ? [0] : []),
+      padLengths: { 0: 256, 1: 128 } });
+    expect(groove?.length).toBe(256);
+    expect(groove?.steps[255]).toEqual([0]);
+    expect(isRackSequence(groove)).toBe(true);
+    expect(normalizeRackSequence(groove)).toEqual(groove);
   });
 
   it("solo silences non-solo rows; mute still wins", () => {

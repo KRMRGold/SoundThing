@@ -7403,7 +7403,7 @@ function Canvas() {
           if (isMidiFileName(file.name)) {
             // MIDI import: one Synth per track + a Sequencer whose
             // rows are the tracks' piano rolls (16th-quantized, up
-            // to 64 steps). File tempo/meter become the master's.
+            // to 256 steps). File tempo/meter become the master's.
             const parsed = parseMidiFile(new Uint8Array(await file.arrayBuffer()));
             const baseName = file.name.replace(/\.midi?$/i, "");
             const cards: SoundThingNode[] = [];
@@ -7422,7 +7422,7 @@ function Canvas() {
                 steps: Array.from({ length }, (_, step) => roll.some((note) => note.step === step)),
                 roll });
             });
-            if (!rows.length) throw new Error("That MIDI file's notes fall outside the first 64 steps.");
+            if (!rows.length) throw new Error("That MIDI file's notes fall outside the first 256 steps.");
             const seqLength = Math.max(...rows.map((row) => row.length ?? 16));
             cards.push(makeNode({ id: crypto.randomUUID(), sourceId: "", duration: 0,
               sourceName: baseName, waveform: [], ...normalizePlaybackSettings({}, 0),
@@ -7442,7 +7442,7 @@ function Canvas() {
             slots[index] = cards;
             setMessage(`Imported ${file.name}: ${rows.length} ${rows.length === 1 ? "track" : "tracks"}`
               + `${parsed.bpm ? ` at ${parsed.bpm} BPM` : ""} — press Play on the Sequencer.`
-              + `${truncated ? " Notes past 64 steps were left out." : ""}`);
+              + `${truncated ? " Notes past 256 steps were left out." : ""}`);
             continue;
           }
           if (isImageFile(file)) {

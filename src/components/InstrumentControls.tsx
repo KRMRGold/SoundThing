@@ -6,6 +6,7 @@ import { applyModulatedVoice, canRetuneInstrument, openInstrumentBank, type Inst
 import EnvelopeControls from "./EnvelopeControls";
 import CardKnob from "./CardKnob";
 import RootHeader from "./RootHeader";
+import { clampKeysBase, keysBaseDefault, keysBaseMax, keysBaseMin, keysOctaveContext } from "./keysOctave";
 
 const notes = Array.from({ length: 128 }, (_, note) => midiNoteName(note));
 const voiceCounts = Array.from({ length: instrumentRanges.polyphony[1] }, (_, index) => index + 1);
@@ -36,6 +37,11 @@ export default function InstrumentControls({ target, onError, onChange, onNoteWi
   const noteWire = useRef(onNoteWire);
   noteWire.current = onNoteWire;
   const [pianoHeld, setPianoHeld] = useState<readonly number[]>([]);
+  // Octave page shared with the roll above the keys: Oct −/+ moves
+  // keys and roll columns together (C3–C5 → C4–C6 → C5–C7).
+  const [keysBase, setKeysBase] = useState(keysBaseDefault);
+  const shiftKeys = (semitones: number) =>
+    setKeysBase((value) => clampKeysBase(value + semitones));
   const [lastPiano, setLastPiano] = useState<{ note: number; previousInput: typeof last }>();
 
   useLayoutEffect(() => {
@@ -137,6 +143,15 @@ export default function InstrumentControls({ target, onError, onChange, onNoteWi
             <option value="loop">Loop held</option>
           </select>
         </label>
+        <span className="keys-octave" role="group" aria-label="Piano keys octave">
+          <button type="button" className="card-action" aria-label="Keys octave down"
+            title="Previous octave for the keys (and the roll above them)"
+            disabled={keysBase <= keysBaseMin} onClick={() => shiftKeys(-12)}>Oct −</button>
+          <span aria-label="Keys range">{notes[keysBase]}–{notes[keysBase + 24]}</span>
+          <button type="button" className="card-action" aria-label="Keys octave up"
+            title="Next octave for the keys (and the roll above them): C3–C5 → C4–C6 → C5–C7"
+            disabled={keysBase >= keysBaseMax} onClick={() => shiftKeys(12)}>Oct +</button>
+        </span>
         <output aria-label="Last note" className="note-readout">
           {lastPiano && lastPiano.previousInput === last ? `Piano · ${notes[lastPiano.note]}`
             : last ? `${last.key ?? "MIDI"} · ${notes[last.note]}` : ""}
@@ -152,11 +167,14 @@ export default function InstrumentControls({ target, onError, onChange, onNoteWi
             onChange={(velocitySensitivity) => onChange({ velocitySensitivity })} />
         } />
       </section>
-      {children}
-      <div className="instrument-keys" role="group" aria-label="Computer keyboard note map">
+      <keysOctaveContext.Provider value={{ base: keysBase, shift: shiftKeys }}>
+        {children}
+      </keysOctaveContext.Provider>
+      <div className="instrument-keys" role="group"
+        aria-label={`Piano keys ${notes[keysBase]} to ${notes[keysBase + 24]}`}>
         {Array.from({ length: 25 }, (_, index) => {
-          const note = 48 + index; // C3 to C5
-          const key = instrumentKeys[note - 60];
+          const note = keysBase + index; // one page: C3–C5, then C4–C6…
+          const key = instrumentKeys[index - 12];
           return <button type="button" key={index} aria-label={`Play ${notes[note]}`} title={`${key ? `${key} plays ` : ""}${notes[note]}${settings.rootNote === note ? " · Root note" : ""} · Alt-click or right-click to set root`}
             data-note={note} data-sharp={notes[note].includes("♯") || undefined} data-root={settings.rootNote === note || undefined}
             data-held={held.includes(note) || pianoHeld.includes(note) || undefined}

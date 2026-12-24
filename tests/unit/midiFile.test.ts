@@ -52,15 +52,17 @@ describe("MIDI file import/export", () => {
     expect(() => parseMidiFile(empty)).toThrow(/no notes/);
   });
 
-  it("quantizes to 16th roll steps and caps at 64", () => {
+  it("quantizes to 16th roll steps and caps at 256", () => {
     const { roll, length, truncated } = midiNotesToRoll([
       { beat: 0.1, lengthBeats: 0.4, midi: 60, velocity: 0.9, channel: 0 },
       { beat: 4, lengthBeats: 1, midi: 62, velocity: 0.5, channel: 0 },
       { beat: 20, lengthBeats: 1, midi: 64, velocity: 0.5, channel: 0 },
+      { beat: 70, lengthBeats: 1, midi: 65, velocity: 0.5, channel: 0 },
     ]);
     expect(roll[0]).toMatchObject({ step: 0, midi: 60, length: 2 });
     expect(roll[1]).toMatchObject({ step: 16, length: 4 });
-    expect(length).toBe(32);
+    expect(roll[2]).toMatchObject({ step: 80, midi: 64 });
+    expect(length).toBe(96);
     expect(truncated).toBe(true);
   });
 

@@ -116,7 +116,7 @@ test("sequencer rows add on the beat, toggle, mute, resize, remove", () => {
   expect(short.rows[0].steps).toHaveLength(8);
   expect(resizeSequencer(short, 16).rows[0].steps[8]).toBe(true); // tiled beat
   expect(removeSequencerRow(settings, 0).rows).toHaveLength(2);
-  expect(normalizeSequencerSettings({ length: 99, rows: [{ cardId: "x", steps: [true] }] }))
+  expect(normalizeSequencerSettings({ length: 999, rows: [{ cardId: "x", steps: [true] }] }))
     .toEqual({ length: 16, rows: [{ cardId: "x", steps: [true, ...Array(15).fill(false)] }] });
 });
 

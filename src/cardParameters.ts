@@ -289,7 +289,7 @@ export function applyMorphCardState(
     const rows = next.sequencer.rows.map((row, index) => {
       const captured = card.steps![index];
       if (!captured) return row;
-      const length = Math.max(1, Math.min(64, captured.length));
+      const length = Math.max(1, Math.min(256, captured.length));
       const steps = Array.from({ length }, (_, step) => captured[step] ?? false);
       const resize = <T,>(values: T[] | undefined) => values
         ? Array.from({ length }, (_, step) => values[step] ?? null) as T[] : undefined;

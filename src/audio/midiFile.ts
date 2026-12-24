@@ -131,7 +131,7 @@ export function parseMidiFile(bytes: Uint8Array): MidiFile {
 }
 
 /** Quantize imported notes to 16th steps for a piano roll, capped at
- * the Sequencer's 64-step row length. Returns roll notes + row length
+ * the Sequencer's 256-step row length. Returns roll notes + row length
  * (whole bars of 16 steps covering the notes, 16 minimum). */
 export function midiNotesToRoll(notes: readonly MidiFileNote[]):
   { roll: { step: number; midi: number; length: number; velocity: number }[]; length: number; truncated: boolean } {
@@ -140,8 +140,8 @@ export function midiNotesToRoll(notes: readonly MidiFileNote[]):
   let truncated = false;
   for (const note of notes) {
     const step = Math.round(note.beat * 4);
-    if (step >= 64) { truncated = true; continue; }
-    const length = Math.max(1, Math.min(64 - step, Math.round(note.lengthBeats * 4)));
+    if (step >= 256) { truncated = true; continue; }
+    const length = Math.max(1, Math.min(256 - step, Math.round(note.lengthBeats * 4)));
     const key = `${step}:${note.midi}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -150,7 +150,7 @@ export function midiNotesToRoll(notes: readonly MidiFileNote[]):
   }
   roll.sort((a, b) => a.step - b.step || a.midi - b.midi);
   const last = roll.reduce((max, note) => Math.max(max, note.step + note.length), 0);
-  const length = Math.max(16, Math.min(64, Math.ceil(last / 16) * 16 || 16));
+  const length = Math.max(16, Math.min(256, Math.ceil(last / 16) * 16 || 16));
   return { roll, length, truncated };
 }
 

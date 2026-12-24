@@ -13,7 +13,9 @@ export type EffectRowMode = "gate" | "toggle" | "lock" | "send";
 export const effectRowModes: readonly EffectRowMode[] = ["gate", "toggle", "lock", "send"];
 export type { DjSync };
 
-export const stepLengths = [4, 8, 12, 16, 24, 32, 48, 64] as const;
+/** Longest sequence cycle: 256 16ths = 16 bars. */
+export const maxSequenceSteps = 256;
+export const stepLengths = [4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256] as const;
 export const defaultStepLength = 16;
 export const maxSequencerRows = 16;
 
@@ -216,15 +218,15 @@ export function grooveStepDelayMs(groove: GrooveSettings | undefined, step: numb
     * stepSeconds(bpm) * 1000;
 }
 
-/** Sequencer rows take any cycle length 1-64 (odd lengths like 5/7
+/** Sequencer rows take any cycle length 1-256 (odd lengths like 5/7
  * are the point of polymeter). Rack pads keep the stepLengths menu. */
 export function isRowStepLength(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 64;
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= maxSequenceSteps;
 }
 export function normalizeRowStepLength(value: unknown, fallback = defaultStepLength): number {
   return isRowStepLength(value) ? value
     : typeof value === "number" && Number.isFinite(value)
-      ? Math.max(1, Math.min(64, Math.round(value))) : fallback;
+      ? Math.max(1, Math.min(maxSequenceSteps, Math.round(value))) : fallback;
 }
 
 /** Absolute step counter: never wraps, so polymeter rows of any
@@ -305,7 +307,7 @@ export function normalizeRackSequence(value: unknown): RackSequence | undefined 
       const pad = rackRollNotePad(note);
       if (note.step >= (padLengths[pad] ?? defaultStepLength)) {
         padLengths = { ...padLengths,
-          [pad]: stepLengths.find((entry) => entry > note.step) ?? 64 };
+          [pad]: stepLengths.find((entry) => entry > note.step) ?? maxSequenceSteps };
       }
     }
     length = Math.max(defaultStepLength, ...Object.values(padLengths));

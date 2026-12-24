@@ -1,10 +1,11 @@
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import {
   resizeSequencerRow, seedPianoRoll, sequencerRowLength, setSequencerStep,
   toggleSequencerStep, updateSequencerRoll, type SequencerSettings,
 } from "../audio/sequencer";
 import PianoRoll from "./PianoRoll";
 import ClockRateSelect from "./ClockRateSelect";
+import { keysOctaveContext } from "./keysOctave";
 
 /** Sequencer at the bottom of a sound card: one self row of steps
  * plus the piano roll, playing this card's root/drawn notes. */
@@ -21,6 +22,8 @@ export default function EmbeddedSequence({ cardId, name, settings, rootNote, pla
   onStop: () => void;
 }) {
   const [rollOpen, setRollOpen] = useState(false);
+  // Oct −/+ in the roll pages the card's piano keys with it.
+  const keysOctave = useContext(keysOctaveContext);
   const fallback: SequencerSettings = { length: 16, rows: [{
     cardId, steps: Array.from({ length: 16 }, (_, step) => step % 4 === 0) }] };
   const current = settings?.rows.length ? settings : fallback;
@@ -42,9 +45,9 @@ export default function EmbeddedSequence({ cardId, name, settings, rootNote, pla
         <span>Sequence</span>
         <label>Steps
           <select aria-label={`Steps for ${name} sequence`} value={length}
-            title="This sequence's cycle length, any 1–64"
+            title="This sequence's cycle length, any 1–256 (256 = 16 bars of 16ths)"
             onChange={(event) => apply(resizeSequencerRow(current, 0, Number(event.currentTarget.value)))}>
-            {Array.from({ length: 64 }, (_, at) => at + 1)
+            {Array.from({ length: 256 }, (_, at) => at + 1)
               .map((value) => <option key={value} value={value}>{value}</option>)}
           </select>
         </label>
@@ -60,7 +63,7 @@ export default function EmbeddedSequence({ cardId, name, settings, rootNote, pla
             setRollOpen(!rollOpen);
           }}>Roll{row.roll?.length ? ` ${row.roll.length}` : ""}</button>
       </div>
-      <div className="step-grid" role="group" aria-label={`Sequence steps for ${name}`}>
+      <div className="step-grid nowheel" role="group" aria-label={`Sequence steps for ${name}`}>
         {row.steps.map((on, step) => {
           const held = !on && row.roll?.some((note) =>
             step > note.step && step < note.step + note.length);
@@ -85,6 +88,8 @@ export default function EmbeddedSequence({ cardId, name, settings, rootNote, pla
       </div>
       {rollOpen && (
         <PianoRoll label={name} notes={row.roll ?? []} length={length} division={row.rollDivision} alignKeys
+          baseNote={keysOctave?.base}
+          onBaseNoteChange={keysOctave ? (base) => keysOctave.shift(base - keysOctave.base) : undefined}
           playing={playing} currentStep={currentStep}
           onChange={(notes, division) => apply(updateSequencerRoll(latest.current, 0, notes ?? [], division))}
           onClear={() => apply(updateSequencerRoll(latest.current, 0, []))} />

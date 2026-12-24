@@ -72,9 +72,9 @@ export function validMorphState(value: unknown): value is MorphState {
     if (!params.every(([parameter, position]) =>
       Object.hasOwn(parameterRegistry, parameter) && bounded(position, 0, 100))) return false;
     if (card.steps !== undefined && (!Array.isArray(card.steps) || card.steps.length > 32
-      || !card.steps.every((row) => Array.isArray(row) && row.length >= 1 && row.length <= 64
+      || !card.steps.every((row) => Array.isArray(row) && row.length >= 1 && row.length <= 256
         && row.every((step) => typeof step === "boolean")))) return false;
-    if (card.rackSteps !== undefined && (!Array.isArray(card.rackSteps) || card.rackSteps.length > 64
+    if (card.rackSteps !== undefined && (!Array.isArray(card.rackSteps) || card.rackSteps.length > 256
       || !card.rackSteps.every((step) => Array.isArray(step) && step.length <= 32
         && step.every((pad) => Number.isInteger(pad) && (pad as number) >= 0 && (pad as number) <= 31)))) return false;
     return true;
