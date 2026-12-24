@@ -22,8 +22,8 @@ test("performance page scenes, decks and footswitch work", async ({ page }) => {
 
   // B: decks list playable cards with toggles.
   await perf.getByRole("tab", { name: "Decks" }).click();
-  await expect(perf.getByLabel("Deck A")).toBeVisible();
-  await expect(perf.getByLabel("Deck B")).toBeVisible();
+  await expect(perf.getByLabel("Deck A", { exact: true })).toBeVisible();
+  await expect(perf.getByLabel("Deck B", { exact: true })).toBeVisible();
   await expect(perf.locator(".perf-toggle").first()).toBeVisible();
 
   // C: footswitch pads + keyboard 1 plays, 4 mutes (stops all).

@@ -7,12 +7,12 @@ test("DJ deck EQ kill, cue audition and tempo work audibly", async ({ page }) =>
   test.setTimeout(90000);
   await page.goto("/?demo=1");
   await readyCanvas(page);
-  await page.getByLabel("Add effects or modulation").selectOption("Crossfader");
-  const card = page.locator(".blend-card").filter({ hasText: "Crossfader 1" });
-  await page.getByRole("button", { name: "Zoom to Crossfader 1" }).click();
+  // The demo ships DJ decks: A = bass + drums, B = hats + arp.
+  const card = page.locator(".blend-card").filter({ hasText: "DJ decks" });
+  await page.getByRole("button", { name: "Zoom to DJ decks" }).click();
   await page.waitForTimeout(400);
-  await card.getByLabel("A · Sound card · Demo bass.wav").check();
-  await card.getByLabel("B · Sound card · Demo hats.wav").check();
+  await expect(card.getByLabel("A · Sound card · Demo bass.wav")).toBeChecked();
+  await expect(card.getByLabel("B · Sound card · Demo hats.wav")).toBeChecked();
   // Deck controls exist on the card, both sides.
   await expect(card.getByLabel("Deck A controls")).toBeVisible();
   await expect(card.getByLabel("Deck B controls")).toBeVisible();
@@ -31,7 +31,7 @@ test("DJ deck EQ kill, cue audition and tempo work audibly", async ({ page }) =>
   const rms = () => page.evaluate(() => window.__soundthingTest!.rms());
   await expect.poll(rms).toBeGreaterThan(0.005);
 
-  await page.getByRole("button", { name: "Zoom to Crossfader 1" }).click();
+  await page.getByRole("button", { name: "Zoom to DJ decks" }).click();
   await page.waitForTimeout(400);
   // Fader hard to B silences A; Cue auditions A anyway.
   await card.getByLabel("Crossfade", { exact: true }).fill("100");
@@ -46,11 +46,11 @@ test("DJ deck EQ kill, cue audition and tempo work audibly", async ({ page }) =>
   await expect.poll(rms).toBeLessThan(beforeKill * 0.6);
   await card.getByRole("button", { name: "Kill low deck A" }).click();
   await expect.poll(rms).toBeGreaterThan(0.005);
-  // Sync + Key lock toggle highlighted; deck BPM knob present.
-  await card.getByRole("button", { name: "Sync deck A" }).click();
+  // Demo Deck A ships Sync + Key lock armed; Deck B toggles highlight.
   await expect(card.getByRole("button", { name: "Sync deck A" })).toHaveAttribute("aria-pressed", "true");
-  await card.getByRole("button", { name: "Key lock deck A" }).click();
   await expect(card.getByRole("button", { name: "Key lock deck A" })).toHaveAttribute("aria-pressed", "true");
+  await card.getByRole("button", { name: "Sync deck B" }).click();
+  await expect(card.getByRole("button", { name: "Sync deck B" })).toHaveAttribute("aria-pressed", "true");
 
   await card.screenshot({ path: "../../your_files/soundthing-dj-decks.png" });
 
@@ -67,7 +67,7 @@ test("DJ deck EQ kill, cue audition and tempo work audibly", async ({ page }) =>
   // Deck settings survive reload (autosave).
   await page.reload();
   await readyCanvas(page);
-  await page.getByRole("button", { name: "Zoom to Crossfader 1" }).click();
+  await page.getByRole("button", { name: "Zoom to DJ decks" }).click();
   await page.waitForTimeout(400);
   await expect(card.getByRole("button", { name: "Cue deck A" })).toHaveAttribute("aria-pressed", "true");
 });

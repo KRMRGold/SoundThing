@@ -9616,7 +9616,7 @@ function Canvas() {
       </div>}
       {demoBannerVisible && (
         <div className="demo-banner" role="note">
-          <span>Demo project — press ▶ Play or launch Intro in Scenes. Try Perform in transport, drag Morph XY, double-click Dream Pluck to open it.</span>
+          <span>Demo project — press ▶ Play or launch Intro in Scenes. Try the DJ decks crossfade, Perform and Moments in transport, drag Morph XY, open the Sequencer Roll, double-click Dream Pluck.</span>
           <button type="button" className="toolbar-button" onClick={() => {
             editNodes((current) => current.filter((node) => !node.id.startsWith("demo-")));
             setScenes((current) => current.filter((scene) =>

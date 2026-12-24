@@ -14,7 +14,7 @@ test("demo workspace is valid: pattern refs, routes and modulation resolve", asy
   }));
   expect(demo).not.toBeNull();
   const things = demo!.soundThings.map(normalizeStoredSoundThing);
-  expect(things.map((thing) => thing.id)).toEqual(["demo-bass", "demo-hats", "demo-arp", "demo-pluck", "demo-device", "demo-pattern", "demo-drums", "demo-sequencer", "demo-chain-inner", "demo-morph"]);
+  expect(things.map((thing) => thing.id)).toEqual(["demo-bass", "demo-hats", "demo-arp", "demo-pluck", "demo-device", "demo-pattern", "demo-drums", "demo-sequencer", "demo-chain-inner", "demo-morph", "demo-decks"]);
   const pattern = things.find((thing) => thing.id === "demo-pattern")!;
   const referenced = pattern.pattern!.columns.flatMap((column) => column.cells.map((cell) => cell.cardId));
   // Chain 1 nests Chain 2 with an explicit repeat, hats in a parallel lane.
@@ -48,13 +48,17 @@ test("demo workspace is valid: pattern refs, routes and modulation resolve", asy
   const soundIds = new Set(things.filter((thing) => thing.sourceId).map((thing) => thing.id));
   const cardIds = new Set(things.map((thing) => thing.id));
   const routing = validateRouting(demo!.routing, soundIds, cardIds);
-  expect(routing.routes).toHaveLength(5);
+  expect(routing.routes).toHaveLength(6);
   expect(routing.tapes).toHaveLength(1);
   expect(routing.shufflers).toHaveLength(1);
   expect(routing.granulators?.[0].deviceParentId).toBe("demo-device");
-  expect(routing.noteFxs?.[0].settings.note).toBe(57);
+  expect(routing.utilityFxs?.[0]).toMatchObject({ id: "demo-chorus", settings: { family: "modulation", mode: "chorus" } });
+  const decks = things.find((thing) => thing.id === "demo-decks")!;
+  expect(decks.crossfader).toMatchObject({ a: ["demo-bass", "demo-drums"],
+    b: ["demo-hats", "demo-arp"], position: 50, decks: { a: { sync: true, keyLock: true } } });
+  expect(arp.ownSequence?.rows[0].roll).toHaveLength(3);
   expect(routing.granulators?.[0].settings.looper).toBe(true);
-  expect(routing.noteLinks).toEqual([{ sourceId: "demo-note-player", targetId: "demo-pluck" }]);
+  expect(routing.noteLinks ?? []).toEqual([]);
   expect(routing.eventLinks?.[0]).toMatchObject({ trigger: "loop", action: "randomize", every: 4 });
   expect(routing.recorders).toBeUndefined();
   expect(routing.modulations).toEqual([
@@ -62,7 +66,9 @@ test("demo workspace is valid: pattern refs, routes and modulation resolve", asy
   ]);
   const sequencer = things.find((thing) => thing.sequencer)!;
   expect(sequencer.sequencer!.rows).toEqual([
-    { cardId: "demo-pluck", steps: expect.arrayContaining([true]),
+    { cardId: "demo-pluck", length: 12, steps: expect.arrayContaining([true]),
+      roll: expect.arrayContaining([{ step: 7, midi: 67, length: 2, velocity: 0.85 }]),
+      velocities: expect.arrayContaining([0.95, 0.75]),
       euclid: { hits: 5, rotation: 0, probability: 100, seed: 1 } },
     { cardId: "demo-drums", steps: [true, ...Array(15).fill(false)] },
     { cardId: "demo-shuffler", steps: expect.arrayContaining([true]),
@@ -78,6 +84,9 @@ test("demo workspace is valid: pattern refs, routes and modulation resolve", asy
   expect(rack.rack!.sequence!.length).toBe(16);
   expect(rack.rack!.sequence!.steps[0]).toContain(0); // kick downbeat
   expect(rack.rack!.sequence!.steps[4]).toContain(1); // snare
+  expect(rack.rack!.sequence!.rollPads).toEqual([3]); // clap owns its pitched roll
+  expect(rack.rack!.sequence!.roll).toEqual([
+    { step: 14, midi: 55, length: 1, pad: 3 }, { step: 15, midi: 67, length: 1, pad: 3 }]);
   const pluck = things.find((thing) => thing.id === "demo-pluck")!;
   expect(pluck.loop).toBe(false);
   expect(pluck.instrument?.rootNote).toBe(57); // A3: keys play true pitches

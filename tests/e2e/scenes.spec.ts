@@ -8,7 +8,8 @@ test("Crossfader changes measured audio before pointer release in overview and f
   test.setTimeout(60000);
   await page.goto("/?demo=1");
   await readyCanvas(page);
-  // Crossfader left the demo (Morph took its spot): add and assign one.
+  // Demo DJ decks already crossfade bass/hats; add a second
+  // Crossfader and assign it to prove a fresh card blends too.
   await page.getByLabel("Add effects or modulation").selectOption("Crossfader");
   const blendCard = page.locator(".blend-card").filter({ hasText: "Crossfader 1" });
   await page.getByRole("button", { name: "Zoom to Crossfader 1" }).click();
@@ -35,7 +36,10 @@ test("Crossfader changes measured audio before pointer release in overview and f
   await bypass.click();
   for (const overview of [true, false]) {
     if (!overview) await page.getByRole("button", { name: "Zoom to Crossfader 1" }).click();
-    const slider = page.getByRole("slider", { name: overview ? "Overview crossfade" : "Crossfade", exact: true });
+    const slider = overview
+      ? page.locator(".card-overview").filter({ hasText: "Crossfader 1" })
+          .getByRole("slider", { name: "Overview crossfade", exact: true })
+      : blendCard.getByRole("slider", { name: "Crossfade", exact: true });
     await slider.hover();
     const box = (await slider.boundingBox())!;
     const y = box.y + box.height / 2;

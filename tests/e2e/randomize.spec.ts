@@ -23,11 +23,11 @@ test("Randomize dice on every demo card rolls values in one undo step, no layout
   }
   // Zoomed to one card, virtualization culls the rest in Firefox;
   // zoom back out until every full card (and its dice) renders.
-  for (let i = 0; i < 8 && (await dice.count()) < 12; i++) {
+  for (let i = 0; i < 8 && (await dice.count()) < 13; i++) {
     await page.getByRole("button", { name: "Zoom Out" }).click();
     await page.waitForTimeout(300);
   }
-  await expect(dice).toHaveCount(12, { timeout: 15_000 });
+  await expect(dice).toHaveCount(13, { timeout: 15_000 });
 
   const filter = page.getByRole("article", { name: "Filter 1" });
   const before = await filter.innerText();

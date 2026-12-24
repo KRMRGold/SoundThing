@@ -1,7 +1,7 @@
 import { encodeWave } from "./audio/sampleEditing";
 import { defaultDelay, defaultFilter } from "./audio/routing";
 import { defaultLfo } from "./audio/modulation";
-import { defaultNoteFx } from "./audio/noteFx";
+import { defaultModulationFx } from "./audio/utilityFx";
 import { defaultMorph } from "./audio/morph";
 import { defaultTape } from "./audio/tape";
 import { defaultShuffler } from "./audio/shuffler";
@@ -16,12 +16,15 @@ import type { PatternCell } from "./audio/patternCard";
 // right-click it to Print to Sound, Make synth on the pluck inside),
 // nested Chains (swing/seeded Chance/step region) with parallel
 // lanes and repeats, Scenes that auto-advance Intro → Groove → Full,
-// a Euclidean Sequencer row triggering the pluck, restarting the
-// drum rack groove and sending only offbeats into the Delay (tails
-// ring), Tape on reversed hats, a Slicer rearranging the arp, a
-// Note Player arpeggiating the pluck, Morph XY over filter/slicer,
-// SYNC'd bass with section automation, arp Playhead + pitched head,
-// Looper granulator, effect/event wires and an LFO.
+// a 12-step Sequencer piano-roll melody on the pluck (polymeter
+// against the 16-step rows), restarting the drum rack groove and
+// sending only offbeats into the Delay (tails ring), Tape on
+// reversed hats, a Slicer + Chorus on the arp (which also carries
+// its own embedded Sequence), DJ decks crossfading bass+drums
+// against hats+arp, Morph XY over filter/slicer, SYNC'd bass with
+// section automation, arp Playhead + pitched head, a pitched
+// per-pad clap roll in the rack, Looper granulator, effect/event
+// wires and an LFO.
 // Synthesized from scratch, so it needs no binary assets; synthesis
 // is deterministic (seeded noise), so repeat untouched loads dedupe by
 // content hash instead of storing new orphan sources.
@@ -143,7 +146,7 @@ function soundCard(id: string, audio: DemoAudio, name: string, color: StoredSoun
 // five the demo cards take the narrow layout (530px, 70px port gap)
 // and fit as full cards; wide cards still apply to sparse projects.
 const col = (index: number) => index * 600;
-const rowY = [0, 960];
+const rowY = [0, 1020]; // sound cards grew with the embedded Sequence strip
 
 export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<WorkspaceSnapshot | null> {
   const [bass, hats, arp, pluckAudio, drums] = await Promise.all([
@@ -157,13 +160,13 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
   const column = (lengthBeats: number,
     cells: PatternCell[]) =>
     ({ cells, lengthBeats });
-  const steps = (on: number[]) => Array.from({ length: 16 }, (_, step) => on.includes(step));
+  const steps = (on: number[], length = 16) => Array.from({ length }, (_, step) => on.includes(step));
   // Rack groove: pad 0 kick, 1 snare, 2 hat, 3 clap (16th steps).
   const groove = Array.from({ length: 16 }, (_, step) => [
     ...([0, 7, 8].includes(step) ? [0] : []),
     ...([4, 12].includes(step) ? [1] : []),
     ...(step % 2 === 0 ? [2] : []),
-    ...(step === 15 ? [3] : []),
+    ...(step === 14 || step === 15 ? [3] : []),
   ]);
   return {
     hasUnsavedChanges: false,
@@ -188,6 +191,11 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
         // at half speed, panned right, under the main head.
         playheads: [{ start: 0.5, end: 1, speed: 0.5, direction: -1, pan: 70, pitch: 12, speedEnd: 1 }],
         playheadStart: 0.5,
+        // Embedded Sequence: press its Play to retrigger the arp as
+        // pitched notes; steps and piano roll are one pattern.
+        ownSequence: { length: 16, rows: [{ cardId: "demo-arp", steps: steps([0, 6, 10]),
+          roll: [{ step: 0, midi: 60, length: 4 }, { step: 6, midi: 64, length: 3 },
+            { step: 10, midi: 67, length: 4 }] }] },
       }),
       // The keys card: one-shot note (Mode can flip it to a loop),
       // root A3 so the C3–C5 strip plays true pitches.
@@ -244,7 +252,12 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
             3: { start: 1.5, end: 2, volumeDb: -4, choke: 0 },
           },
           sequence: { length: 16, steps: groove,
-            euclid: { 2: { hits: 8, rotation: 0, probability: 100, seed: 1 } } },
+            euclid: { 2: { hits: 8, rotation: 0, probability: 100, seed: 1 } },
+            // Clap pad owns a piano roll: low pickup into a pitched-up
+            // clap (C4 = pad as-is, other keys pitch it, FL-style).
+            rollPads: [3],
+            roll: [{ step: 14, midi: 55, length: 1, pad: 3 },
+              { step: 15, midi: 67, length: 1, pad: 3 }] },
         },
       },
       {
@@ -252,8 +265,15 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
         position: { x: col(0), y: rowY[1] }, color: "purple", playbackRate: 1, volumeDb: -6, loop: false,
         sampleStart: 0, sampleEnd: 0, loopStart: 0, loopEnd: 0, mode: "sequencer",
         sequencer: { length: 16, timing: { tightness: 80, swing: 20 }, rows: [
-          // Euclidean row: 5 hits over 16 steps, tweak Hits/Rot/Prob/Seed live.
-          { cardId: "demo-pluck", steps: steps([0, 4, 7, 10, 13]),
+          // Piano-roll melody on a 12-step cycle (polymeter against
+          // the 16-step rows): open Roll to see/edit the notes, the
+          // steps mirror their starts. Euclid settings stay live.
+          { cardId: "demo-pluck", length: 12, steps: steps([0, 2, 5, 7, 10], 12),
+            roll: [{ step: 0, midi: 57, length: 2, velocity: 0.95 },
+              { step: 2, midi: 60, length: 2, velocity: 0.8 },
+              { step: 5, midi: 64, length: 2, velocity: 0.9 },
+              { step: 7, midi: 67, length: 2, velocity: 0.85 },
+              { step: 10, midi: 64, length: 2, velocity: 0.75 }],
             euclid: { hits: 5, rotation: 0, probability: 100, seed: 1 } },
           { cardId: "demo-drums", steps: steps([0]) },
           // Effect row: Shuffler Chance locks up on offbeats.
@@ -291,6 +311,21 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
             null, null],
           original: { "demo-filter": { params: { cutoff: 15 } }, "demo-shuffler": { params: { shuffleChance: 20 } } } },
       },
+      {
+        // DJ decks: Deck A = bass + drums, Deck B = hats + arp, fader
+        // centered with +3 dB deck gain compensating the equal-power
+        // dip, so the demo mix is unchanged until you move it. Sync +
+        // Key lock armed on A; EQ kills/filter/cue per deck, and
+        // Perform → Decks shows the same panels.
+        id: "demo-decks", sourceId: "", sourceName: "DJ decks", duration: 0, waveform: [],
+        position: { x: col(3), y: 1560 }, color: "amber", playbackRate: 1, volumeDb: -6, loop: false,
+        sampleStart: 0, sampleEnd: 0, loopStart: 0, loopEnd: 0, mode: "empty",
+        crossfader: { a: ["demo-bass", "demo-drums"], b: ["demo-hats", "demo-arp"], position: 50,
+          decks: {
+            a: { gainDb: 3, lowDb: 0, midDb: 0, highDb: 0, filter: 0, sync: true, keyLock: true },
+            b: { gainDb: 3, lowDb: 0, midDb: 0, highDb: 0, filter: 0 },
+          } },
+      },
     ],
     // Scene pads: launch Intro and it auto-advances every 2 bars —
     // nested Chain alone, then the parent Chain adds hats, then the
@@ -320,23 +355,24 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
       // buried inside the rack, which is far taller than a row gap.
       shufflers: [{ id: "demo-shuffler", name: "Slicer 1", position: { x: col(3), y: 480 }, color: "pink",
         settings: { ...defaultShuffler, division: 8, chance: 55, reverse: 20, seed: 7, mix: 60 } }],
-      // Note Player: press Play and it arpeggiates the Dream Pluck
-      // from its root (nudged one grid step down: the LFO card ends
-      // just past the row line).
-      noteFxs: [{ id: "demo-note-player", name: "Note Player 1", position: { x: col(3), y: 1560 }, color: "purple",
-        settings: { ...defaultNoteFx, note: 57, velocityCurve: 30, strumMs: 60 } }],
+      // Chorus (Modulation FX) widening the arp in parallel with its
+      // dry master send; Flanger/Phaser/Tremolo/Autopan are one
+      // segmented click away. Below the Sequencer, in the open
+      // corner of the demo footprint.
+      utilityFxs: [{ id: "demo-chorus", name: "Chorus 1", position: { x: col(0), y: 1920 }, color: "pink",
+        settings: { ...defaultModulationFx, mode: "chorus", rate: 0.6, depth: 55, feedback: 20, mix: 45 } }],
       routes: [
         { soundId: "demo-bass", filterId: "demo-filter" },
         { soundId: "demo-pluck", filterId: "demo-delay" },
         { soundId: "demo-pluck", filterId: "demo-granulator" },
         { soundId: "demo-hats", filterId: "demo-tape" },
         { soundId: "demo-arp", filterId: "demo-shuffler" },
+        { soundId: "demo-arp", filterId: "demo-chorus" },
       ],
       masterSends: ["demo-arp", "demo-hats"],
       modulators: [{ id: "demo-lfo", name: "LFO 1", position: { x: col(3), y: rowY[1] }, color: "purple",
         settings: { ...defaultLfo, depth: 45, smooth: 40 } }],
       modulations: [{ sourceId: "demo-lfo", targetId: "demo-filter", parameter: "cutoff", strength: 60 }],
-      noteLinks: [{ sourceId: "demo-note-player", targetId: "demo-pluck" }],
       // Event wire: every 4th bass loop, the Slicer randomizes.
       eventLinks: [{ sourceId: "demo-bass", targetId: "demo-shuffler", trigger: "loop", action: "randomize", every: 4 }],
     },

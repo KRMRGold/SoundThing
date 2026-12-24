@@ -19,7 +19,7 @@ test("Arrange: sound groups grid left, modulators right, effects below modulator
   const lfo = await box("LFO 1");
   const filter = await box("Filter 1");
   // Delay/Granulator live inside the Dream Pluck device, so the
-  // visible effect grid is Filter/Tape/Slicer/Note Player.
+  // visible effect grid is Filter/Tape/Slicer/Chorus.
   const tape = await box("Tape 1");
   await page.screenshot({ path: "../../your_files/soundthing-arrange-grid-actual.png" });
   const soundRight = Math.max(bass.x + bass.width, hats.x + hats.width,
@@ -28,7 +28,7 @@ test("Arrange: sound groups grid left, modulators right, effects below modulator
   expect(lfo.x).toBeGreaterThan(soundRight - 2);
   expect(filter.x).toBeGreaterThan(soundRight - 2);
   // Effect grid sits below the modulator grid; 4 visible effects
-  // = 2x2 (Filter/Tape, then Slicer/Note Player).
+  // = 2x2 (Filter/Tape, then Slicer/Chorus).
   expect(filter.y).toBeGreaterThan(lfo.y + lfo.height - 2);
   expect(Math.abs(tape.y - filter.y)).toBeLessThan(2);
   expect(tape.x).toBeGreaterThan(filter.x + filter.width - 2);

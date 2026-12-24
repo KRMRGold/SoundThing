@@ -113,7 +113,7 @@ test("mixed performance survives portable save and reopen", async ({ page, brows
     await fresh.goto("/");
     await readyCanvas(fresh);
     await open(fresh, path);
-    for (const id of ["outer-device","keys","tape","demo-note-player","demo-sequencer"]) await expect(fresh.locator('[data-id="' + id + '"]')).toHaveCount(1);
+    for (const id of ["outer-device","keys","tape","demo-decks","demo-sequencer"]) await expect(fresh.locator('[data-id="' + id + '"]')).toHaveCount(1);
     await fresh.getByRole("button", { name: "Play all", exact: true }).click();
     await expect.poll(() => fresh.evaluate(() => window.__soundthingTest!.rms())).toBeGreaterThan(.001);
     await expect.poll(() => fresh.evaluate(() => window.__soundthingTest!.inspectEngine().playing
