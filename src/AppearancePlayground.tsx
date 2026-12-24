@@ -179,7 +179,7 @@ function estimatedSize(data:Partial<SoundThingData>, appearance:Appearance): {wi
     ? 280 + appearance.filterGraphHeight + appearance.filterGraphPadding + appearance.filterGraphOffset
     : 500;
   else if (!data.sourceId) { width = appearance.width*1.2; height = 320 + appearance.waveform; }
-  else { width = appearance.width + appearance.gridPitch * 1.5; height = 700 + appearance.waveform + appearance.knob; }
+  else { width = appearance.width + appearance.gridPitch * 1.75; height = 700 + appearance.waveform + appearance.knob; }
   return {width:Math.round(width),height:Math.max(appearance.height,Math.round(height+grow))};
 }
 function nodeSize(node:SoundThingNode, appearance:Appearance): {width:number;height:number} {

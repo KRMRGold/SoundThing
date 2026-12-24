@@ -5959,7 +5959,7 @@ function Canvas() {
       const bottomLimit = window.innerHeight
         - ((document.querySelector(".statusbar")?.getBoundingClientRect().height ?? 32) + 12);
       const visible = top.x >= 0 && top.y >= 0 && bottom.x <= window.innerWidth && bottom.y <= bottomLimit;
-      // Wider sample cards (740px) mean a second card no longer fits
+      // Wider sample cards (770px) mean a second card no longer fits
       // beside the first at zoom 1: panning to the new card culls the
       // one the user was working with (CI #460, 24 failures). On a
       // small canvas, fit everything instead of panning — zooming out

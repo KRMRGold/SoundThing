@@ -84,7 +84,7 @@ export default function EmbeddedSequence({ cardId, name, settings, rootNote, pla
         })}
       </div>
       {rollOpen && (
-        <PianoRoll label={name} notes={row.roll ?? []} length={length} division={row.rollDivision}
+        <PianoRoll label={name} notes={row.roll ?? []} length={length} division={row.rollDivision} alignKeys
           playing={playing} currentStep={currentStep}
           onChange={(notes, division) => apply(updateSequencerRoll(latest.current, 0, notes ?? [], division))}
           onClear={() => apply(updateSequencerRoll(latest.current, 0, []))} />

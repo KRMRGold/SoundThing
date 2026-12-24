@@ -26,12 +26,25 @@ test("sound card bottom sequencer + FL roll editing, wheel never zooms", async (
     const keys = box(".instrument-keys");
     const rollBox = box(".own-sequence .piano-roll");
     const envelope = box(".instrument-envelope");
+    // Roll pitch columns line up with the keys below: C3/C4/C5
+    // cells share x and width with their keys.
+    const columns = [48, 60, 72].map((note) => {
+      const cell = el.querySelector(
+        `.own-sequence .piano-roll-cell[data-roll-midi="${note}"]`)!.getBoundingClientRect();
+      const key = el.querySelector(
+        `.instrument-keys > button[data-note="${note}"]`)!.getBoundingClientRect();
+      return { cellX: cell.x, cellWidth: cell.width, keyX: key.x, keyWidth: key.width };
+    });
     return { cardBottom: cardBox.bottom, keysTop: keys.top, keysBottom: keys.bottom,
-      rollBottom: rollBox.bottom, envelopeBottom: envelope.bottom };
+      rollBottom: rollBox.bottom, envelopeBottom: envelope.bottom, columns };
   });
   expect(geometry.rollBottom).toBeLessThanOrEqual(geometry.keysTop + 1);
   expect(geometry.envelopeBottom).toBeLessThan(geometry.keysTop);
   expect(geometry.cardBottom - geometry.keysBottom).toBeLessThan(24);
+  for (const column of geometry.columns) {
+    expect(Math.abs(column.cellX - column.keyX)).toBeLessThan(1.5);
+    expect(Math.abs(column.cellWidth - column.keyWidth)).toBeLessThan(1.5);
+  }
   await page.getByRole("button", { name: "Fit View" }).click();
   await page.screenshot({ path: "../../your_files/soundthing-keys-bottom-roll.png" });
   await roll.getByRole("button", { name: "Roll division 1/4" }).click();

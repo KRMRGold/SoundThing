@@ -12,7 +12,7 @@ import { midiNoteName } from "../audio/noteInputFeedback";
  * selects. The division selector (1/1 … 1/16) snaps starts/lengths
  * and splits the grid into those lengths.
  */
-export default function PianoRoll({ label, notes, length, division, rackRoll, fixedPad, playing, currentStep,
+export default function PianoRoll({ label, notes, length, division, rackRoll, fixedPad, alignKeys, playing, currentStep,
   onChange, onClear }: {
   label: string;
   notes: PianoRollNote[];
@@ -23,6 +23,10 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
    * pad (C4 = pad as-is, other keys pitch it); notes stay that
    * pad's and can never move onto another pad. */
   fixedPad?: number;
+  /** Sits directly above the card's piano keys (C3–C5): start on
+   * C3 so every roll column lines up with the key below it. Oct
+   * −/+ still reaches notes outside the keys. */
+  alignKeys?: boolean;
   playing?: boolean;
   currentStep?: number;
   onChange: (notes: PianoRollNote[] | undefined, division?: RollDivision) => void;
@@ -31,6 +35,7 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
   const div = division ?? 1;
   const padRoll = fixedPad !== undefined;
   const [base, setBase] = useState(() => {
+    if (alignKeys) return 48; // C3, matching the keys below
     const seed = notes.length ? Math.min(...notes.map((note) => note.midi)) : rackRoll && !padRoll ? 36 : 60;
     return rackRoll && !padRoll
       ? 36 + Math.floor(Math.max(0, seed - 36) / 12) * 12

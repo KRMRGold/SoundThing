@@ -347,7 +347,7 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
       // Tape warms/wows the hats; try Stop for a tape-stop glide.
       // One grid step below the row: the arp card above it is taller
       // than the row gap (multi-playhead row), so rowY[1] overlapped it.
-      tapes: [{ id: "demo-tape", name: "Tape 1", position: { x: col(2), y: 1080 }, color: "amber",
+      tapes: [{ id: "demo-tape", name: "Tape 1", position: { x: col(2), y: 1110 }, color: "amber",
         settings: { ...defaultTape, wow: 30, warmth: 45, mix: 55 } }],
       // Shuffler rearranges the arp bar, same seed every bar. It sits
       // in the open space under the Dream Pluck device, beside the

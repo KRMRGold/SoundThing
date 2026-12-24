@@ -1553,7 +1553,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .sample-performance > :is(.card-performance, .card-mix) { margin-top: 0; }
 .sample-performance > .card-performance { flex: 1 1 100%; min-width: 0; }
 @media (min-width: 760px) {
-  .canvas-wrap .sample-card:not([data-narrow]) { --card-width: calc(var(--design-width, 560px) + var(--design-gridPitch, 120px) * 1.5); }
+  .canvas-wrap .sample-card:not([data-narrow]) { --card-width: calc(var(--design-width, 560px) + var(--design-gridPitch, 120px) * 1.75); padding: calc(var(--design-padding, 13px) + 4px); }
   .canvas-wrap .sample-card .card-performance { justify-content: space-between; gap: 4px; padding-bottom: 0; }
   .canvas-wrap .sample-card .instrument-envelope {
     display: grid; grid-template-columns: 38% 1fr; column-gap: 12px; margin-top: 6px;
@@ -1721,7 +1721,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
    (650px at default), racks +270 and blank/New Sound 1.2x, all following
    the Card width slider instead of the fixed design width. */
 @media (min-width: 760px) {
-  .playground-canvas .sample-card:not([data-narrow]) { --card-width:calc(var(--pg-width) + var(--pg-gridPitch) * 1.5); }
+  .playground-canvas .sample-card:not([data-narrow]) { --card-width:calc(var(--pg-width) + var(--pg-gridPitch) * 1.75); padding:calc(var(--pg-padding) + 4px); }
   .playground-canvas .sample-card .card-performance { justify-content:space-between; gap:4px; padding-bottom:0; }
   .playground-canvas .sample-card .instrument-envelope { display:grid; grid-template-columns:38% 1fr; column-gap:12px; margin-top:6px; }
   .playground-canvas .sample-card .envelope-controls { display:contents; }
@@ -2330,8 +2330,10 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .piano-roll-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 11px; color: var(--pg-muted, var(--design-muted, #c9b7a6)); }
 .piano-roll-tools label { display: inline-flex; align-items: center; gap: 4px; }
 .piano-roll-tools input[type="range"] { width: 64px; accent-color: var(--pg-accent, var(--design-accent, #c99a75)); }
-.piano-roll-scroll { max-height: 330px; overflow: auto; overscroll-behavior: contain; margin-top: 4px; border: 1px solid var(--pg-border, var(--design-border, #51453a)); border-radius: 4px; }
-.piano-roll-grid { display: grid; grid-template-columns: 22px repeat(25, minmax(14px, 1fr)); }
+.piano-roll-scroll { max-height: 330px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; margin-top: 4px; border: 1px solid var(--pg-border, var(--design-border, #51453a)); border-radius: 4px; }
+/* Same column template as the piano keys below (22px gutter +
+   25 columns, 2px gaps) so roll columns line up with keys. */
+.piano-roll-grid { display: grid; grid-template-columns: 22px repeat(25, minmax(0, 1fr)); column-gap: 2px; }
 /* One drum pad's own roll: a single wide lane for just that pad. */
 .piano-roll-key.piano-roll-root { color: var(--pg-accent, var(--design-accent, #c99a75)); }
 .piano-roll-cell.piano-roll-root { box-shadow: inset 1px 0 0 color-mix(in srgb, var(--pg-accent, var(--design-accent, #c99a75)) 55%, transparent), inset -1px 0 0 color-mix(in srgb, var(--pg-accent, var(--design-accent, #c99a75)) 55%, transparent); }
@@ -2375,9 +2377,18 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .own-sequence .piano-roll { margin-top: 6px; transform-origin: bottom center; animation: roll-from-keys .18s ease-out; }
 @keyframes roll-from-keys { from { opacity: 0; transform: translateY(14px) scaleY(.92); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .own-sequence .piano-roll { animation: none; } }
-/* Piano keys are the bottom of a sample card; the Roll opens above them. */
+/* Piano keys are the bottom of a sample card; the Roll opens above
+   them. On a sample card the keys share the roll's column template
+   (22px step-number gutter + 25 columns, 2px gaps, same border and
+   reserved scrollbar gutter) so each pitch column sits directly
+   above its key. */
 .instrument-controls > .instrument-keys { margin-top: 8px; }
 .instrument-controls > .instrument-keys > button { min-height: 42px; }
+.instrument-controls:has(.own-sequence) > .instrument-keys {
+  grid-template-columns: 22px repeat(25, minmax(0, 1fr));
+  overflow-y: auto; scrollbar-gutter: stable; padding: 0 1px;
+}
+.instrument-controls:has(.own-sequence) > .instrument-keys::before { content: ""; }
 .rack-roll-toggle[aria-pressed="true"] { background: var(--pg-accent, var(--design-accent, #c99a75)); color: var(--pg-on-accent, #171310); font-weight: 700; }
 
 /* DJ decks (Crossfader card + Perform Decks) */
