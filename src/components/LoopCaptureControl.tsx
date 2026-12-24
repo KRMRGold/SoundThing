@@ -9,6 +9,7 @@ import { defaultBlankLoop, isBlankLoopSettings, loopBarCounts, type BlankLoopSet
 import type { LoopMidiBindings } from "../audio/loopMidi";
 import LoopMidiControl from "./LoopMidiControl";
 import RecordingPreview from "./RecordingPreview";
+import type { LiveInputChannel } from "../audio/liveInput";
 
 function ActiveLoopCapture({ capture, blank = false }: { capture: CaptureStatus; blank?: boolean }) {
   const { cancel, stop, retry } = useContext(loopCaptureContext);
@@ -66,9 +67,27 @@ export type LoopCaptureControlProps = {
 
 export default function LoopCaptureControl({ id, settings = defaultBlankLoop, bindings, onSettingsChange }: LoopCaptureControlProps) {
   const { status, start } = useContext(loopCaptureContext);
+  // Chosen recording device is a local browser preference (ids mean
+  // nothing on another machine), like Live Input's device choice.
+  const storageKey = `soundthing-blank-record-device:${id}`;
+  const [deviceId, setDeviceId] = useState(() => {
+    try { return localStorage.getItem(storageKey) ?? ""; } catch { return ""; }
+  });
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  useEffect(() => {
+    const refresh = () => {
+      navigator.mediaDevices?.enumerateDevices()
+        .then((all) => setDevices(all.filter((device) => device.kind === "audioinput")))
+        .catch(() => {});
+    };
+    refresh();
+    navigator.mediaDevices?.addEventListener?.("devicechange", refresh);
+    return () => navigator.mediaDevices?.removeEventListener?.("devicechange", refresh);
+  }, []);
   if (status?.cardId === id) return <ActiveLoopCapture capture={status} blank />;
 
   const { source, bars } = settings;
+  const channel = settings.channel ?? "stereo";
   const action = source === "resample" ? (bars ? "Arm resample" : "Start resampling") : bars ? "Arm loop" : "Start loop recording";
   // One Record button on the blank sound card (Alex): press to record,
   // the live waveform draws above it, Stop lands the take on this card.
@@ -80,12 +99,13 @@ export default function LoopCaptureControl({ id, settings = defaultBlankLoop, bi
         aria-label={action}
         title={bars ? `Record ${bars} ${bars === 1 ? "bar" : "bars"} starting on the next bar, into this card`
           : "Record into this card; press Stop when done"}
-        onClick={() => void start(id, { source, bars })}>● Record</button>
+        onClick={() => void start(id, { source, bars, channel, ...(source === "mic" && deviceId ? { deviceId } : {}) })}>● Record</button>
       <label>Input <select aria-label="Loop input" value={source} onChange={(event) =>
-        onSettingsChange({ ...settings, source: event.target.value === "mic" ? "mic" : event.target.value === "resample" ? "resample" : "master" })}>
+        onSettingsChange({ ...settings, source: event.target.value as BlankLoopSettings["source"] })}>
         <option value="master">SoundThing mix</option>
         <option value="resample">Resample master (WAV)</option>
         <option value="mic">Mic / audio input</option>
+        <option value="tab">Browser tab audio</option>
       </select></label>
       <label>Length <select aria-label="Loop length" value={bars} onChange={(event) => {
         const choice = { ...settings, bars: Number(event.target.value) };
@@ -96,6 +116,39 @@ export default function LoopCaptureControl({ id, settings = defaultBlankLoop, bi
         </option>)}
       </select></label>
     </div>
+    {source === "mic" && <div className="blank-recorder-row">
+      <label>Device <select aria-label="Recording device" value={deviceId}
+        title="Which input to record from. Enabled inputs mixes the inputs enabled in Settings; a named device records that input alone."
+        onChange={(event) => {
+          setDeviceId(event.target.value);
+          try { localStorage.setItem(storageKey, event.target.value); } catch { /* private mode */ }
+        }}>
+        <option value="">Enabled inputs / default</option>
+        {devices.filter((device) => device.deviceId && device.deviceId !== "default")
+          .map((device, index) => <option key={device.deviceId} value={device.deviceId}>
+            {device.label || `Input ${index + 1}`}
+          </option>)}
+      </select></label>
+      <label>Channel <select aria-label="Recording channel" value={channel}
+        title="Which channels of the chosen device feed the take"
+        onChange={(event) => onSettingsChange({ ...settings, channel: event.target.value as LiveInputChannel })}>
+        <option value="stereo">Stereo 1–2</option>
+        <option value="left">Input 1</option>
+        <option value="right">Input 2</option>
+        <option value="input3">Input 3</option>
+        <option value="input4">Input 4</option>
+        <option value="input5">Input 5</option>
+        <option value="input6">Input 6</option>
+        <option value="input7">Input 7</option>
+        <option value="input8">Input 8</option>
+        <option value="pair34">Stereo 3–4</option>
+        <option value="pair56">Stereo 5–6</option>
+        <option value="pair78">Stereo 7–8</option>
+      </select></label>
+    </div>}
+    {source === "tab" && <small className="blank-recorder-note">
+      Press Record, then pick a tab and tick “Share tab audio” — what's playing there records into this card.
+    </small>}
     <LoopMidiControl id={id} bindings={bindings} blank />
   </div>;
 }

@@ -178,7 +178,7 @@ Choose **↺ Moments → Recent actions** for the notes themselves: SoundThing r
 ## Record a live loop
 
 1. Choose **Sound** in the top Add group, then press the **Record** tool on the blank card. Recording lives on the blank card itself — no separate recorder card.
-2. Select **SoundThing mix** to capture what is playing, or **Mic / audio input** to record a new part while the current loops keep playing.
+2. Select **SoundThing mix** to capture what is playing, **Mic / audio input** to record a new part while the current loops keep playing, or **Browser tab audio** to record what is playing in another tab (press Record, pick the tab, tick “Share tab audio”). With Mic / audio input, **Device** chooses which input to record from — Enabled inputs / default mixes the inputs enabled in Settings, a named device records that input alone (remembered on this browser, never saved in the project) — and **Channel** picks Stereo 1–2, a single Input 1–8, or a stereo pair from an interface.
 3. Press the one **● Record** button; the live waveform draws on the card as you record. With **Manual** length, press **■ Stop** to finish. For a synced take, choose **1**, **2**, **4**, or **8 bars** first — recording starts on the next bar and finishes automatically. Either way the take lands on that same card.
 
 The same card begins looping as soon as SoundThing prepares the take, at **0 dB Level**, so playback matches what you monitored (and Normalize's −1 dB peak stays −1 dB).

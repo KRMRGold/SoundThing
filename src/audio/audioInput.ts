@@ -31,7 +31,7 @@ export function saveAudioInputDevices(deviceIds: string[]) {
 /** Constraints for one input. "" or "default" means the system default. */
 export function audioInputConstraints(deviceId: string, raw: boolean): MediaStreamConstraints {
   const processing = raw
-    ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 8 } }
     : {};
   return {
     audio: deviceId && deviceId !== "default"

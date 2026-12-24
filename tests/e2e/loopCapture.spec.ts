@@ -201,3 +201,72 @@ test("metronome settings select click volume and count-in length", async ({ page
   await expect(volume).toHaveValue("40");
   await expect(length).toHaveValue("2");
 });
+
+test("chosen recording device and channel feed the blank card alone", async ({ page }) => {
+  await page.addInitScript(() => {
+    const context = new AudioContext();
+    const feed = context.createMediaStreamDestination();
+    const oscillator = context.createOscillator();
+    oscillator.frequency.value = 660;
+    const level = context.createGain();
+    level.gain.value = 0.25;
+    oscillator.connect(level).connect(feed);
+    oscillator.start();
+    Object.defineProperty(navigator.mediaDevices, "enumerateDevices", {
+      value: async () => [{ kind: "audioinput", deviceId: "dev-1", label: "Fake Interface", groupId: "g" }],
+    });
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+      value: async (constraints: MediaStreamConstraints) => {
+        Object.defineProperty(window, "recordConstraints", { value: constraints, configurable: true });
+        await context.resume();
+        return feed.stream;
+      },
+    });
+  });
+  const { backing, blank } = await setUp(page);
+  await blank.getByRole("combobox", { name: "Loop input" }).selectOption("mic");
+  await expect(blank.getByRole("combobox", { name: "Recording device" })).toBeVisible();
+  await blank.getByRole("combobox", { name: "Recording device" }).selectOption("dev-1");
+  await blank.getByRole("combobox", { name: "Recording channel" }).selectOption("left");
+  await blank.getByRole("button", { name: "Start loop recording", exact: true }).click();
+  await expect(blank.getByText("Recording loop…", { exact: true })).toBeVisible();
+  const constraints = await page.evaluate(() =>
+    (window as unknown as { recordConstraints: MediaStreamConstraints }).recordConstraints);
+  expect(constraints.audio).toMatchObject({ deviceId: { exact: "dev-1" } });
+  await backing.getByRole("button", { name: "Stop", exact: true }).press("Enter");
+  await expectRecordingSignal(blank);
+  await blank.getByRole("button", { name: "Stop and loop", exact: true }).click();
+  await expect(captured(page).getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  await hearTone(page, 660);
+});
+
+test("browser tab audio records into the blank card", async ({ page }) => {
+  await page.addInitScript(() => {
+    const context = new AudioContext();
+    const feed = context.createMediaStreamDestination();
+    const oscillator = context.createOscillator();
+    oscillator.frequency.value = 550;
+    const level = context.createGain();
+    level.gain.value = 0.25;
+    oscillator.connect(level).connect(feed);
+    oscillator.start();
+    Object.defineProperty(navigator.mediaDevices, "getDisplayMedia", {
+      value: async () => {
+        await context.resume();
+        return feed.stream;
+      },
+    });
+    Object.defineProperty(window, "tabTrack", { value: feed.stream.getAudioTracks()[0] });
+  });
+  const { backing, blank } = await setUp(page);
+  await blank.getByRole("combobox", { name: "Loop input" }).selectOption("tab");
+  await expect(blank.getByText(/Share tab audio/)).toBeVisible();
+  await blank.getByRole("button", { name: "Start loop recording", exact: true }).click();
+  await expect(blank.getByText("Recording loop…", { exact: true })).toBeVisible();
+  await backing.getByRole("button", { name: "Stop", exact: true }).press("Enter");
+  await expectRecordingSignal(blank);
+  await blank.getByRole("button", { name: "Stop and loop", exact: true }).click();
+  await expect(captured(page).getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  await hearTone(page, 550);
+  expect(await page.evaluate(() => (window as unknown as { tabTrack: MediaStreamTrack }).tabTrack.readyState)).toBe("ended");
+});

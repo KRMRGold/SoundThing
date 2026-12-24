@@ -3026,7 +3026,7 @@ function Canvas() {
 
   const changeLoopRecording = useCallback((id: string, settings: BlankLoopSettings) => {
     if (operationInProgress.current || captureActive.current?.cardId === id) return;
-    const loopRecording = settings.source === defaultBlankLoop.source && settings.bars === defaultBlankLoop.bars ? undefined : settings;
+    const loopRecording = settings.source === defaultBlankLoop.source && settings.bars === defaultBlankLoop.bars && !settings.channel ? undefined : settings;
     editNodes((current) => current.map((node) => node.id === id && !node.data.sourceId && !node.data.effect && !node.data.pattern
       ? { ...node, data: { ...node.data, loopRecording } } : node));
   }, [captureActive, editNodes]);
@@ -5292,7 +5292,12 @@ function Canvas() {
       if (!action) continue;
       if (action === "record") {
         if (captureActive.current?.cardId === id) stopLoopCapture();
-        else if (!captureActive.current) void startCapture(id, data.loopRecording ?? defaultBlankLoop);
+        else if (!captureActive.current) {
+          const settings = data.loopRecording ?? defaultBlankLoop;
+          let deviceId = "";
+          try { deviceId = localStorage.getItem(`soundthing-blank-record-device:${id}`) ?? ""; } catch { /* private mode */ }
+          void startCapture(id, { ...settings, ...(settings.source === "mic" && deviceId ? { deviceId } : {}) });
+        }
       } else if (action === "overdub") overdub(id);
       else if (action === "undoOverdub") undoOverdub(id);
       else if (data.playing) stop(id);

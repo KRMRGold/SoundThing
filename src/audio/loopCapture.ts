@@ -6,14 +6,15 @@ import type { BlankLoopSettings } from "./loopRecordingSettings";
 import { encodeWave } from "./sampleEditing";
 import { createRecordingMonitor, type RecordingPreviewSource } from "./recordingMonitor";
 import type { SampleTempo } from "./tempo";
-import { openSelectedAudioInputs, type OpenAudioInputs } from "./audioInput";
+import { openAudioInputDevice, openSelectedAudioInputs, type OpenAudioInputs } from "./audioInput";
+import { liveInputChannelRoute } from "./liveInput";
 
 const captureUrl = new URL("./loopCapture.worklet.js?no-inline", import.meta.url);
 const modules = new WeakMap<AudioContext, Promise<void>>();
 const maximumSeconds = 120;
 
 export type LoopCaptureSettings =
-  | (BlankLoopSettings & { countIn?: number })
+  | (BlankLoopSettings & { countIn?: number; deviceId?: string })
   | { source: "mic" | "otherCards"; overdubId: string }
   | { source: "card"; overdubId: string; sourceCardId: string }
   // Manual take onto one drum pad (filled or empty); rackId is excluded
@@ -30,6 +31,7 @@ export async function startLoopCapture(settings: LoopCaptureSettings, signal: Ab
   const context = tone.rawContext as AudioContext;
   if (!context.audioWorklet) throw new Error("Loop recording needs a browser with AudioWorklet support.");
   if (settings.source === "mic" && !navigator.mediaDevices?.getUserMedia) throw new Error("Audio input is unavailable in this browser.");
+  if (settings.source === "tab" && !navigator.mediaDevices?.getDisplayMedia) throw new Error("Browser tab recording is unavailable in this browser.");
   const resumed = Tone.start();
   void resumed.catch(() => {});
   let input: OpenAudioInputs | undefined;
@@ -39,8 +41,35 @@ export async function startLoopCapture(settings: LoopCaptureSettings, signal: Ab
   let cancelClicks: (() => void) | undefined;
   try {
     if (settings.source === "mic") {
-      input = await openSelectedAudioInputs(true, context);
-      stream = input.stream;
+      // A device chosen on the card records that input alone (its
+      // channels routed below); no choice keeps the enabled-inputs
+      // mix from Settings.
+      const deviceId = "deviceId" in settings ? settings.deviceId : undefined;
+      if (deviceId) {
+        stream = await openAudioInputDevice(deviceId, true).catch((error: unknown) => {
+          const name = error instanceof DOMException ? error.name : "";
+          if (name === "NotFoundError" || name === "OverconstrainedError") return openAudioInputDevice("", true);
+          throw error;
+        });
+        input = { stream, stop: () => stream!.getTracks().forEach((track) => track.stop()) };
+      } else {
+        input = await openSelectedAudioInputs(true, context);
+        stream = input.stream;
+      }
+    }
+    if (settings.source === "tab") {
+      // Browser record: share a tab/window/screen and take its audio
+      // raw, like Live Input's Tab audio.
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      });
+      if (!stream.getAudioTracks().length) {
+        stream.getTracks().forEach((track) => track.stop());
+        stream = undefined;
+        throw new Error("No audio was shared — pick a tab and tick \u201cShare tab audio\u201d.");
+      }
+      input = { stream, stop: () => stream!.getTracks().forEach((track) => track.stop()) };
     }
     signal.throwIfAborted();
     let module = modules.get(context);
@@ -71,6 +100,20 @@ export async function startLoopCapture(settings: LoopCaptureSettings, signal: Ab
     const start = schedule.start - shift;
     const end = schedule.end - shift;
     const microphone = stream ? context.createMediaStreamSource(stream) : undefined;
+    // Chosen device channels feed the take (mono duplicated, stereo
+    // pairs kept), same routing as Live Input cards.
+    let routed: AudioNode | undefined;
+    const channel = "channel" in settings ? settings.channel : undefined;
+    if (microphone && settings.source === "mic" && channel && channel !== "stereo") {
+      const trackChannels = stream!.getAudioTracks()[0]?.getSettings().channelCount ?? 2;
+      const splitter = context.createChannelSplitter(Math.max(2, Math.min(8, trackChannels)));
+      const merger = context.createChannelMerger(2);
+      const [left, right] = liveInputChannelRoute(channel);
+      microphone.connect(splitter);
+      if (left < splitter.numberOfOutputs) splitter.connect(merger, left, 0);
+      if (right < splitter.numberOfOutputs) splitter.connect(merger, right, 1);
+      routed = merger;
+    }
     const recorder = tone.createAudioWorkletNode("soundthing-loop-capture", {
       channelCount: 2, channelCountMode: "explicit", outputChannelCount: [1],
       processorOptions: { start, end },
@@ -81,7 +124,7 @@ export async function startLoopCapture(settings: LoopCaptureSettings, signal: Ab
     }
     const master = settings.source === "resample" ? masterLimiterNode() : undefined;
     if (settings.source === "resample" && !master) throw new Error("The master output is unavailable.");
-    const source = microphone ?? tap?.input ?? Tone.getDestination();
+    const source = routed ?? microphone ?? tap?.input ?? Tone.getDestination();
     const meter = monitor = createRecordingMonitor(context);
     const duration = ("overdubId" in settings || ("bars" in settings && settings.bars > 0)) ? (end - start) / context.sampleRate : undefined;
     const startedAt = start / context.sampleRate;
