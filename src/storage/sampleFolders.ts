@@ -1,6 +1,6 @@
 import { audioExtensions, isCardPreset, writeFile } from "./fileAccess";
 
-const isListedFile = (name: string) => audioExtensions.test(name) || isCardPreset(name);
+const isListedFile = (name: string) => audioExtensions.test(name) || isCardPreset(name) || /\.midi?$/i.test(name);
 
 export type FolderEntry =
   | { kind: "file"; name: string; read: () => Promise<File> }

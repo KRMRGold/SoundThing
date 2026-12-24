@@ -122,6 +122,7 @@ import { createSilence, encodeWave, generateWave, joinWithSilence, maxParts, reb
 import { applyModulatedVoice, openInstrumentBank, useInstrumentPlayer, type PlayTarget } from "./audio/useInstrumentPlayer";
 import { readModulationFeedback } from "./audio/modulationEngine";
 import { useMidiInput } from "./audio/useMidiInput";
+import { isMidiFileName, midiNotesToRoll, parseMidiFile, writeMidiFile, type MidiExportTrack, type MidiFileNote } from "./audio/midiFile";
 import { detectTempo, tempoDetectThreshold, type DetectedTempo } from "./audio/tempoDetect";
 import { knownTempo, type KnownTempo } from "./audio/knownTempo";
 import { bpmFromLoopLength, defaultBpm, defaultTimeSignature, deriveLoopTempo, isBeatOrigin, linkRatios, loopBeatsFor, meterBeatsPerBar, normalizeTimeSignature, playbackBpmsMatch, resolveBeatOrigin, tapTempoBpm, tapTempoResetMs, timeSignatureLabel, timeSignatures, type SampleTempo, type TimeSignature } from "./audio/tempo";
@@ -1409,6 +1410,24 @@ function Canvas() {
     () => ({ nodes: [], cardContents: [] }),
   );
   const nodesRef = useRef<SoundThingNode[]>([]);
+  // External MIDI output (Settings → MIDI): Sequencer/Chain/Note
+  // Player/note-wire notes also go to the chosen synth. The hook is
+  // created later; triggers read through this ref.
+  const externalMidiRef = useRef<{ send: (note: number, velocity?: number) => (() => void) | undefined;
+    allOff: () => void }>({ send: () => undefined, allOff: () => {} });
+  const withExternalNote = useCallback((note: number, velocity: number,
+    release: (() => void) | undefined): (() => void) | undefined => {
+    const off = externalMidiRef.current.send(note, velocity);
+    if (!off) return release;
+    if (!release) {
+      // One-shot voice with no release path: gate the external note
+      // briefly so it never sticks.
+      window.setTimeout(off, 300);
+      return undefined;
+    }
+    let done = false;
+    return () => { if (done) return; done = true; off(); release(); };
+  }, []);
   const masterBpmRef = useRef(defaultBpm);
   const lastLinkBpm = useRef(defaultBpm);
   const linkRetries = useRef(new Map<string, number>());
@@ -1823,7 +1842,7 @@ function Canvas() {
     for (const id of sourceIds) walk(id, undefined, [], 0);
     return targets;
   }, []);
-  const firePlayableNote = useCallback((id: string, note: number, velocity: number) => {
+  const firePlayableNoteInner = useCallback((id: string, note: number, velocity: number) => {
     const target = nodesRef.current.find((node) => node.id === id)?.data;
     if (!target) return undefined;
     if (isPlayableEffect(target.effect?.type))
@@ -1845,6 +1864,9 @@ function Canvas() {
       try { bank.dispose(); } catch { /* Bank may already be disposed. */ }
     };
   }, [fireEffectNote]);
+  const firePlayableNote = useCallback((id: string, note: number, velocity: number) =>
+    withExternalNote(note, velocity, firePlayableNoteInner(id, note, velocity)),
+  [firePlayableNoteInner, withExternalNote]);
   // Piano keys on a sound card play its note-wire targets too, not just
   // the card itself: walk the wires (through NoteEcho repeats, arp
   // transforms and device note inputs) to every playable card.
@@ -3174,8 +3196,9 @@ function Canvas() {
     if (data.rack) {
       const rack = data.rack;
       if (stepNote?.pad !== undefined) {
-        try { return triggerDrumPad({ ...data, id: cardId, rack }, stepNote.pad, velocity,
-          stepNote.note ?? 60); }
+        try { return withExternalNote(stepNote.note ?? 36 + stepNote.pad, velocity,
+          triggerDrumPad({ ...data, id: cardId, rack }, stepNote.pad, velocity,
+            stepNote.note ?? 60)); }
         catch { return undefined; }
       }
       const sequence = rackPadSequence(rack, data.sampleEnd, data.sourceId);
@@ -3236,11 +3259,11 @@ function Canvas() {
           }
           const fire = (atNote: number, velocity: number) => {
             if (isPlayableEffect(target.effect?.type))
-              return fireEffectNote(id, target.effect.type, atNote, velocity * 0.9);
+              return withExternalNote(atNote, velocity, fireEffectNote(id, target.effect.type, atNote, velocity * 0.9));
             if (!target.sourceId) return undefined;
             if (target.rack)
-              return triggerDrumPad({ id, sourceId: target.sourceId, sampleEnd: target.sampleEnd,
-                volumeDb: target.volumeDb, rack: target.rack }, Math.max(0, atNote - 36), velocity);
+              return withExternalNote(atNote, velocity, triggerDrumPad({ id, sourceId: target.sourceId, sampleEnd: target.sampleEnd,
+                volumeDb: target.volumeDb, rack: target.rack }, Math.max(0, atNote - 36), velocity));
             if (!target.instrument) return undefined;
             const voiceTarget = { id, sourceId: target.sourceId, instrument: target.instrument,
               volumeDb: target.volumeDb, sampleStart: target.sampleStart, sampleEnd: target.sampleEnd,
@@ -3249,10 +3272,10 @@ function Canvas() {
             const bank = openInstrumentBank(voiceTarget);
             applyModulatedVoice(bank, voiceTarget);
             const voice = bank.noteOn(atNote, velocity);
-            return () => {
+            return withExternalNote(atNote, velocity, () => {
               try { voice.release(); } catch { /* Voice may already be gone. */ }
               try { bank.dispose(); } catch { /* Bank may already be disposed. */ }
-            };
+            });
           };
           if (isPlayableEffect(target.effect?.type)
             || (target.sourceId && (target.instrument || target.rack)))
@@ -3299,7 +3322,7 @@ function Canvas() {
         stop(cardId);
       }
     };
-  }, [play, stop, fireEffectNote, firePlayableNote, playableNoteTargets, scheduleNoteChain]);
+  }, [play, stop, fireEffectNote, firePlayableNote, playableNoteTargets, scheduleNoteChain, withExternalNote]);
 
   // Chain event-out firing (wrap/cue-exit/finished), assigned once
   // runEventAction exists below; playPattern schedules through it.
@@ -3677,8 +3700,9 @@ function Canvas() {
         for (const note of sequence.roll.filter((entry) =>
           run.step % rackPadLength(sequence, rackRollNotePad(entry)) === entry.step)) {
           try {
-            const release = triggerDrumPad({ ...current.data, id, rack },
-              rackRollNotePad(note), note.velocity ?? 1, rackRollNotePitch(note));
+            const release = withExternalNote(rackRollNotePitch(note), note.velocity ?? 1,
+              triggerDrumPad({ ...current.data, id, rack },
+                rackRollNotePad(note), note.velocity ?? 1, rackRollNotePitch(note)));
             if (!release) continue;
             run.held ??= [];
             run.held.push(release);
@@ -3705,7 +3729,8 @@ function Canvas() {
       for (const pad of onPads) {
         if (run.heldPads.has(String(pad))) continue; // tied step: keep holding
         try {
-          const release = triggerDrumPad({ ...current.data, id, rack }, pad, 1);
+          const release = withExternalNote(36 + pad, 1,
+            triggerDrumPad({ ...current.data, id, rack }, pad, 1));
           if (release) {
             const mode = padTriggerMode(rack, rack.samples?.[pad] ?? rackSlice(rack, pad, current.data.sampleEnd));
             run.heldPads.set(String(pad), { release, mode });
@@ -3802,32 +3827,32 @@ function Canvas() {
         setSynthHeldState((current) => new Map(current).set(cardId,
           [...new Set([...(current.get(cardId) ?? []), note])].slice(-16)));
         void resumeAudioEngine().then(() => synthNote(cardId, note, 0.9 * velocity, true)).catch(() => {});
-        return () => {
+        return withExternalNote(note, velocity, () => {
           setSynthHeldState((current) => new Map(current).set(cardId,
             (current.get(cardId) ?? []).filter((entry) => entry !== note)));
           synthNote(cardId, note, 0, false);
-        };
+        });
       }
       if (target.data.effect.type === "crossSynth" || target.data.effect.type === "physical") {
         setEffectHeldState((current) => new Map(current).set(cardId,
           [...new Set([...(current.get(cardId) ?? []), note])].slice(-16)));
         void resumeAudioEngine().then(() => effectNote(cardId, note, 0.9 * velocity, true)).catch(() => {});
-        return () => {
+        return withExternalNote(note, velocity, () => {
           setEffectHeldState((current) => new Map(current).set(cardId,
             (current.get(cardId) ?? []).filter((entry) => entry !== note)));
           effectNote(cardId, note, 0, false);
-        };
+        });
       }
       setResonatorHeldState((current) => {
         const next = [...new Set([...(current.get(cardId) ?? []), note])].slice(-8);
         setResonatorNotes(cardId, next);
         return new Map(current).set(cardId, next);
       });
-      return () => setResonatorHeldState((current) => {
+      return withExternalNote(note, velocity, () => setResonatorHeldState((current) => {
         const next = (current.get(cardId) ?? []).filter((entry) => entry !== note);
         setResonatorNotes(cardId, next);
         return new Map(current).set(cardId, next);
-      });
+      }));
     }
     if (!target?.data.sourceId) return undefined;
     if (target.data.rack) {
@@ -3836,7 +3861,8 @@ function Canvas() {
         // A pad row's note is its roll pitch; a whole-rack note
         // names the pad itself and plays it as-is.
         const pitch = row?.pad !== undefined ? row.note ?? 60 : 60;
-        try { return triggerDrumPad({ ...target.data, id: cardId, rack: target.data.rack }, pad, velocity, pitch); }
+        try { return withExternalNote(row?.note ?? 36 + pad, velocity,
+          triggerDrumPad({ ...target.data, id: cardId, rack: target.data.rack }, pad, velocity, pitch)); }
         catch { return undefined; }
       }
       if (target.data.rack.sequence) void playRackSequence(cardId, sequencerId);
@@ -3844,7 +3870,7 @@ function Canvas() {
     }
     if (target.data.instrument) return triggerPatternEntry(sequencerId, cardId, true, row?.note, velocity);
     return undefined;
-  }, [playRackSequence, setEffectOverrides, triggerPatternEntry]);
+  }, [playRackSequence, setEffectOverrides, triggerPatternEntry, withExternalNote]);
 
   const playSequencer = useCallback(async (id: string, sceneLaunch = false) => {
     if (operationInProgress.current || sequencerRuns.current.has(id)) return;
@@ -4658,6 +4684,7 @@ function Canvas() {
   // effect tails flush, metronome stops. Card playing flags reset so
   // UI matches silence. Unmuting only reopens the output.
   const stopAllSound = useCallback(() => {
+    externalMidiRef.current.allOff();
     cancelScene();
     for (const id of [...notePlayerCleanups.current.keys()]) stopNotePlayer(id);
     stopHeldNoteFx();
@@ -4761,6 +4788,69 @@ function Canvas() {
   // for a chosen number of bars plus effect tail. Starts transport
   // if nothing is playing and stops it again after.
   const exporting = useRef(false);
+  // MIDI export: every Sequencer row, embedded Sequence and rack
+  // groove becomes one track (one cycle each), drums on channel 10,
+  // conductor carries master BPM + meter. Chain steps are launches,
+  // not notes, so they stay out — the patterns they launch export.
+  const exportMidi = useCallback((): FileExport | undefined => {
+    const tracks: MidiExportTrack[] = [];
+    const rootOf = (id: string): number => {
+      const data = nodesRef.current.find((node) => node.id === id)?.data;
+      if (data?.effect?.type === "synth" || data?.effect?.type === "resonator") return data.effect.rootNote;
+      if (data?.effect?.type === "physical") return data.effect.pitch;
+      return data?.instrument?.rootNote ?? 60;
+    };
+    const rowNotes = (row: SequencerRow): MidiFileNote[] => {
+      if (row.roll?.length) return row.roll.map((note) => ({
+        beat: note.step / 4, lengthBeats: note.length / 4,
+        midi: note.pad !== undefined ? note.midi : note.midi,
+        velocity: note.velocity ?? 1, channel: 0 }));
+      return row.steps.flatMap((on, step): MidiFileNote[] => on ? [{
+        beat: step / 4, lengthBeats: row.durations?.[step] ?? 0.25,
+        midi: row.note ?? (row.pad !== undefined ? 36 + row.pad : rootOf(row.cardId)),
+        velocity: row.velocities?.[step] ?? 1, channel: 0 }] : []);
+    };
+    for (const node of nodesRef.current) {
+      const settings = node.data.sequencer ?? node.data.ownSequence;
+      if (settings) {
+        for (const row of settings.rows) {
+          if (row.effect) continue;
+          const notes = rowNotes(row);
+          if (!notes.length) continue;
+          const target = nodesRef.current.find((entry) => entry.id === row.cardId);
+          tracks.push({ name: `${node.data.sourceName} · ${target?.data.sourceName ?? "row"}`,
+            channel: target?.data.rack ? 9 : undefined, notes });
+        }
+      }
+      const sequence = node.data.rack?.sequence;
+      if (sequence) {
+        const notes: MidiFileNote[] = [];
+        for (const note of sequence.roll ?? []) notes.push({
+          beat: note.step / 4, lengthBeats: note.length / 4,
+          midi: rackRollNotePitch(note) === 60 ? 36 + rackRollNotePad(note) : rackRollNotePitch(note),
+          velocity: note.velocity ?? 1, channel: 9 });
+        for (let step = 0; step < sequence.length; step += 1) {
+          for (const pad of rackPadsAtStep(sequence, step)) {
+            if (rackPadHasRoll(sequence, pad)) continue;
+            notes.push({ beat: step / 4, lengthBeats: 0.25, midi: 36 + pad, velocity: 1, channel: 9 });
+          }
+        }
+        if (notes.length) tracks.push({ name: node.data.sourceName, channel: 9, notes });
+      }
+    }
+    if (!tracks.length) {
+      setMessage("No Sequencer, embedded Sequence or rack pattern notes to export as MIDI yet.");
+      return undefined;
+    }
+    const meter = timeSignatureRef.current;
+    const bytes = writeMidiFile(tracks, { bpm: masterBpmRef.current,
+      meter: { numerator: meter.beats, denominator: meter.unit }, name: "SoundThing" });
+    const stamp = new Date().toISOString().slice(0, 10);
+    setMessage(`MIDI export: ${tracks.length} ${tracks.length === 1 ? "track" : "tracks"} at ${Math.round(masterBpmRef.current)} BPM.`);
+    return { name: `soundthing-${stamp}.mid`,
+      contents: async () => new Blob([bytes.buffer as ArrayBuffer], { type: "audio/midi" }) };
+  }, []);
+
   const exportAudio = useCallback(async () => {
     if (exporting.current || operationInProgress.current) return;
     const bpm = masterBpmRef.current;
@@ -5233,6 +5323,7 @@ function Canvas() {
     }
   }, [armedId, receiverId, onMidiNote, triggerSequencerTarget, captureEvent, captureEventOff, effectNoteTargets, fireEffectNote, scheduleNoteChain]);
   const midi = useMidiInput(onSequencerMidiNote, releaseAll, onLoopMidi, onMidiPitchBend, onMidiControlChange);
+  externalMidiRef.current = { send: midi.sendExternalNote, allOff: midi.allNotesOff };
   // Computer keys play an armed resonator/synth like an armed
   // instrument (E F T G Y H U J K = D#4..C5); WASD stays canvas pan.
   // Targets behind note wires sound through their echo/FX chain.
@@ -7225,9 +7316,9 @@ function Canvas() {
     if (!beginOperation("Importing audio…")) return;
     try {
       const audioFiles = Array.from(typeof files === "function" ? [await files()] : files)
-        .filter((file) => isAudioFile(file) || isImageFile(file) || isCardPreset(file.name));
+        .filter((file) => isAudioFile(file) || isImageFile(file) || isCardPreset(file.name) || isMidiFileName(file.name));
       if (audioFiles.length === 0) {
-        setMessage("No supported file found. Try WAV, MP3, OGG, FLAC, M4A, AIFF, or a picture (PNG, JPG, WebP, GIF).");
+        setMessage("No supported file found. Try WAV, MP3, OGG, FLAC, M4A, AIFF, MIDI (.mid), or a picture (PNG, JPG, WebP, GIF).");
         return;
       }
       // Import a few files at a time (decode/hash overlap), keeping order.
@@ -7271,6 +7362,51 @@ function Canvas() {
             if (sound) slots[index] = [makeNode({ ...remapSources(standaloneSound(sound), managed), id, position })];
             else if (effect) slots[index] = [makeEffect({ ...effect, id, position })];
             else slots[index] = [makeModulator({ ...modulators[0], id, position })];
+            continue;
+          }
+          if (isMidiFileName(file.name)) {
+            // MIDI import: one Synth per track + a Sequencer whose
+            // rows are the tracks' piano rolls (16th-quantized, up
+            // to 64 steps). File tempo/meter become the master's.
+            const parsed = parseMidiFile(new Uint8Array(await file.arrayBuffer()));
+            const baseName = file.name.replace(/\.midi?$/i, "");
+            const cards: SoundThingNode[] = [];
+            const rows: SequencerRow[] = [];
+            let truncated = false;
+            parsed.tracks.slice(0, 16).forEach((track, trackIndex) => {
+              const synthId = crypto.randomUUID();
+              const { roll, length, truncated: cut } = midiNotesToRoll(track.notes);
+              truncated = truncated || cut;
+              if (!roll.length) return;
+              cards.push(makeEffect({ id: synthId,
+                name: track.name === `Track ${trackIndex + 1}` ? `${baseName} ${trackIndex + 1}` : track.name,
+                position: { x: position.x + (trackIndex % 4) * 560, y: position.y + Math.floor(trackIndex / 4) * 460 },
+                settings: structuredClone(defaultSynth) }));
+              rows.push({ cardId: synthId, length,
+                steps: Array.from({ length }, (_, step) => roll.some((note) => note.step === step)),
+                roll });
+            });
+            if (!rows.length) throw new Error("That MIDI file's notes fall outside the first 64 steps.");
+            const seqLength = Math.max(...rows.map((row) => row.length ?? 16));
+            cards.push(makeNode({ id: crypto.randomUUID(), sourceId: "", duration: 0,
+              sourceName: baseName, waveform: [], ...normalizePlaybackSettings({}, 0),
+              mode: "sequencer", sequencer: { rows, length: seqLength },
+              position: { x: position.x, y: position.y + Math.ceil(cards.length / 4) * 460 } }));
+            if (parsed.bpm) {
+              masterBpmRef.current = parsed.bpm;
+              setMasterBpm(parsed.bpm);
+              setMasterTempo(parsed.bpm);
+            }
+            if (parsed.meter && [2, 4, 8, 16].includes(parsed.meter.denominator)) {
+              const signature = { beats: parsed.meter.numerator,
+                unit: parsed.meter.denominator as TimeSignature["unit"] };
+              timeSignatureRef.current = signature;
+              setTimeSignature(signature);
+            }
+            slots[index] = cards;
+            setMessage(`Imported ${file.name}: ${rows.length} ${rows.length === 1 ? "track" : "tracks"}`
+              + `${parsed.bpm ? ` at ${parsed.bpm} BPM` : ""} — press Play on the Sequencer.`
+              + `${truncated ? " Notes past 64 steps were left out." : ""}`);
             continue;
           }
           if (isImageFile(file)) {
@@ -8824,6 +8960,7 @@ function Canvas() {
         selected={filesCard && { id: filesCard.id, canExportSelection: Boolean(filesCard.data.sourceId && !filesCard.data.rack) }}
         exportSelection={(id, transfer) => selectionExport(nodesRef.current.find((node) => node.id === id)?.data, transfer)}
         exportCard={cardExport}
+        exportMidi={exportMidi}
         audioExport={{ open: exportOpen, onToggle: () => setExportOpen((open) => !open),
           format: exportFormat, onFormat: setExportFormat, bars: exportBars, onBars: setExportBars,
           stems: exportStems, onStems: setExportStems, fast: exportFast, onFast: setExportFast, onExport: () => void exportAudio() }}
@@ -9386,6 +9523,24 @@ function Canvas() {
               </select></label>
             </>
           ) : <p role="status">No MIDI input</p>}
+          {midi.enabled && <>
+            <h3>MIDI output</h3>
+            {midi.outputs.length ? <>
+              <button type="button" className="toolbar-button" aria-pressed={midi.outputEnabled}
+                title="Send Sequencer, Chain, Note Player and note-wire notes to an external synth. Live MIDI input is never echoed."
+                onClick={() => midi.setOutputEnabled(!midi.outputEnabled)}>
+                {midi.outputEnabled ? "Output on" : "Output off"}</button>
+              <label>Output <select aria-label="MIDI output" value={midi.output?.id ?? ""}
+                onChange={(event) => midi.setSelectedOutput(event.target.value)}>
+                {midi.outputs.map((output, index) => <option key={output.id} value={output.id}>{output.name || `MIDI output ${index + 1}`}</option>)}
+              </select></label>
+              <label>Channel <select aria-label="MIDI output channel" value={midi.outputChannel}
+                onChange={(event) => midi.setOutputChannel(Number(event.target.value))}>
+                {Array.from({ length: 16 }, (_, index) => <option key={index + 1} value={index + 1}>Ch {index + 1}</option>)}
+              </select></label>
+              <p>Sequencer, Chain, Note Player and note-wire notes play the external synth too. Mute sends all-notes-off.</p>
+            </> : <p role="status">No MIDI output device</p>}
+          </>}
           {midi.enabled && !receiverId && nodes.some((node) => node.data.instrument || node.data.rack)
             && <p role="status">Select or arm a sound card</p>}
           {midi.error && <p role="status">{midi.error}</p>}

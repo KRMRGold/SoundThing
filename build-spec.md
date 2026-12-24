@@ -328,7 +328,7 @@ Deferred concept from 2026-12-15; explore after Pattern Rack and shared event/tr
 
 ## 8. Non-goals (do NOT build yet)
 
-- VST or other third-party plugin support, MIDI file import, MIDI output to hardware, SysEx.
+- VST or other third-party plugin support, SysEx. (MIDI file import/export and MIDI output to hardware shipped 0.288.0 after Alex changed scope.)
 - A conventional timeline or arrangement view (automation patterns are loops locked to master tempo).
 - Cloud sync, accounts, collaboration, telemetry, a backend.
 - Mobile-first layout, Safari support.

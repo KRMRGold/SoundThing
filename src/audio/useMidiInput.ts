@@ -8,12 +8,82 @@ export function useMidiInput(onNote: (note: MidiNote) => void, releaseNotes: () 
   onControlChange?: (control: { channel: number; number: number; value: number }) => boolean) {
   const [access, setAccess] = useState<MIDIAccess | null>(null);
   const [inputs, setInputs] = useState<MIDIInput[]>([]);
+  const [outputs, setOutputs] = useState<MIDIOutput[]>([]);
   const [selected, setSelected] = useState("");
+  const [selectedOutput, setSelectedOutputState] = useState(() => {
+    try { return localStorage.getItem("soundthing-midi-output") ?? ""; } catch { return ""; }
+  });
+  // External synth output is opt-in (default off): Sequencer/Chain/
+  // Note Player/note-wire notes also go to the chosen device+channel.
+  // Live MIDI input is never echoed, so a controller can't loop itself.
+  const [outputEnabled, setOutputEnabledState] = useState(() => {
+    try { return localStorage.getItem("soundthing-midi-output-on") === "1"; } catch { return false; }
+  });
+  const [outputChannel, setOutputChannelState] = useState(() => {
+    try { const value = Number(localStorage.getItem("soundthing-midi-output-channel"));
+      return value >= 1 && value <= 16 ? value : 1; } catch { return 1; }
+  });
   const [channel, setChannel] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const requestPending = useRef(false);
   const input = inputs.find((port) => port.id === selected) ?? inputs[0];
+  const output = outputs.find((port) => port.id === selectedOutput) ?? outputs[0];
+  const outputRef = useRef<{ port?: MIDIOutput; enabled: boolean; channel: number }>(
+    { enabled: false, channel: 1 });
+  outputRef.current = { port: output, enabled: outputEnabled, channel: outputChannel };
+  const heldExternal = useRef(new Map<number, number>());
+  const allNotesOff = useCallback(() => {
+    const { port, channel: outChannel } = outputRef.current;
+    heldExternal.current.clear();
+    if (!port || port.state !== "connected") return;
+    try {
+      port.send([0xb0 | (outChannel - 1), 123, 0]); // all notes off
+      port.send([0xb0 | (outChannel - 1), 120, 0]); // all sound off
+    } catch { /* device gone */ }
+  }, []);
+  /** Send one note to the external synth; returns its note-off.
+   * Overlapping same-pitch notes refcount so an early release does
+   * not cut a later one. Undefined when output is off/unavailable. */
+  const sendExternalNote = useCallback((note: number, velocity = 0.9): (() => void) | undefined => {
+    const { port, enabled, channel: outChannel } = outputRef.current;
+    if (!enabled || !port || port.state !== "connected") return undefined;
+    const midi = Math.max(0, Math.min(127, Math.round(note)));
+    const count = heldExternal.current.get(midi) ?? 0;
+    heldExternal.current.set(midi, count + 1);
+    if (count === 0) {
+      try { port.send([0x90 | (outChannel - 1), midi,
+        Math.max(1, Math.min(127, Math.round(velocity * 127)))]); }
+      catch { heldExternal.current.delete(midi); return undefined; }
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const next = (heldExternal.current.get(midi) ?? 1) - 1;
+      if (next > 0) { heldExternal.current.set(midi, next); return; }
+      heldExternal.current.delete(midi);
+      const current = outputRef.current;
+      if (current.port?.state === "connected") {
+        try { current.port.send([0x80 | (current.channel - 1), midi, 0]); } catch { /* gone */ }
+      }
+    };
+  }, []);
+  const setSelectedOutput = useCallback((id: string) => {
+    allNotesOff();
+    setSelectedOutputState(id);
+    try { localStorage.setItem("soundthing-midi-output", id); } catch { /* private mode */ }
+  }, [allNotesOff]);
+  const setOutputEnabled = useCallback((enabled: boolean) => {
+    if (!enabled) allNotesOff();
+    setOutputEnabledState(enabled);
+    try { localStorage.setItem("soundthing-midi-output-on", enabled ? "1" : "0"); } catch { /* private mode */ }
+  }, [allNotesOff]);
+  const setOutputChannel = useCallback((value: number) => {
+    allNotesOff();
+    setOutputChannelState(value);
+    try { localStorage.setItem("soundthing-midi-output-channel", String(value)); } catch { /* private mode */ }
+  }, [allNotesOff]);
   const activeInputId = useRef<string | undefined>(undefined);
 
   const enable = useCallback(async (userInitiated = true) => {
@@ -71,6 +141,8 @@ export function useMidiInput(onNote: (note: MidiNote) => void, releaseNotes: () 
       const connected = Array.from(access.inputs.values()).filter((port) => port.state === "connected");
       setInputs(connected);
       setSelected((id) => connected.some((port) => port.id === id) ? id : connected[0]?.id ?? "");
+      const connectedOutputs = Array.from(access.outputs.values()).filter((port) => port.state === "connected");
+      setOutputs(connectedOutputs);
     };
     refresh();
     access.addEventListener("statechange", refresh);
@@ -111,5 +183,7 @@ export function useMidiInput(onNote: (note: MidiNote) => void, releaseNotes: () 
     };
   }, [channel, input, onNote, onTrigger, onPitchBend, onControlChange, releaseNotes]);
 
-  return { enabled: access !== null, enable, pending, error, inputs, input, setSelected, channel, setChannel };
+  return { enabled: access !== null, enable, pending, error, inputs, input, setSelected, channel, setChannel,
+    outputs, output, setSelectedOutput, outputEnabled, setOutputEnabled,
+    outputChannel, setOutputChannel, sendExternalNote, allNotesOff };
 }

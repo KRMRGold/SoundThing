@@ -19,7 +19,7 @@ const entryName = (entry: FolderEntry) => entry.kind === "file" ? entry.name : e
 
 
 export default function FilesPanel({ open, disabled, onClose, onImport, onDragFile, onDragEnd, selected,
-  exportSelection, exportCard, canvasSounds, onSelectCanvasSound, recentProjects, onOpenRecent, onClearRecent, onImportFiles,
+  exportSelection, exportCard, exportMidi, canvasSounds, onSelectCanvasSound, recentProjects, onOpenRecent, onClearRecent, onImportFiles,
   devices, canSaveDevice, onSaveDevice, onInsertDevice, onDeleteDevice, onAnalyzeCanvasSounds,
   snapshots, activeSnapshotId, currentNames, onTakeSnapshot, onRestoreSnapshot, onBranchSnapshot, onDeleteSnapshot,
   audioExport }: {
@@ -32,6 +32,7 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
   selected?: { id: string; canExportSelection: boolean };
   exportSelection: (cardId: string, transfer?: DataTransfer) => FileExport | undefined;
   exportCard: (id: string) => FileExport | undefined;
+  exportMidi: () => FileExport | undefined;
   canvasSounds: CanvasSound[];
   onSelectCanvasSound: (id: string) => void;
   recentProjects: RecentProject[];
@@ -307,7 +308,7 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
         else setMessage("No files found in that folder.");
       }} />
     <input ref={filesInput} type="file" className="hidden-input" multiple
-      accept="audio/*,image/png,image/jpeg,image/webp,image/gif,.wav,.mp3,.ogg,.flac,.m4a,.aif,.aiff,.png,.jpg,.jpeg,.webp,.gif,.soundthing-card"
+      accept="audio/*,image/png,image/jpeg,image/webp,image/gif,.wav,.mp3,.ogg,.flac,.m4a,.aif,.aiff,.png,.jpg,.jpeg,.webp,.gif,.soundthing-card,.mid,.midi"
       aria-label="Add sound files"
       onChange={(event) => {
         const files = Array.from(event.currentTarget.files ?? []);
@@ -456,6 +457,9 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
       <button type="button" className="toolbar-button" aria-expanded={audioExport.open} disabled={disabled}
         title="Export the mix (and optionally stems) — choose WAV, MP3 or FLAC"
         onClick={audioExport.onToggle}>Export</button>
+      <button type="button" className="toolbar-button" disabled={disabled}
+        title="Export Sequencer, embedded Sequence and rack patterns as a MIDI file (one track per row, drums on channel 10)"
+        onClick={() => queueFile(exportMidi())}>Export MIDI</button>
     </div>}
     {audioExport.open && !queued && <div className="files-export" role="group" aria-label="Export audio">
       <label>Format
@@ -522,7 +526,7 @@ export default function FilesPanel({ open, disabled, onClose, onImport, onDragFi
             onClick={() => onImport(entry.read)}
             onDragStart={(event) => onDragFile(event.dataTransfer, entry.read)} onDragEnd={onDragEnd}>
             <span className="files-entry-icon" aria-hidden="true">{isCardPreset(entry.name) ? "▣" : "♪"}</span><span>{entry.name}</span>
-          </button>{!isCardPreset(entry.name) && <button type="button" className="files-audition" disabled={disabled || pending}
+          </button>{!isCardPreset(entry.name) && !/\.midi?$/i.test(entry.name) && <button type="button" className="files-audition" disabled={disabled || pending}
             aria-label={`${auditionName === entry.name ? "Stop preview" : "Preview"} ${entry.name}`}
             title={auditionName === entry.name ? "Stop preview" : "Preview audio"}
             onClick={() => void preview(entry)}>{auditionName === entry.name ? "■" : "▶"}</button>}</li>)}
