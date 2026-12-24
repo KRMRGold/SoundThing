@@ -607,7 +607,15 @@ export function normalizePianoRoll(value: unknown, length: number): PianoRollNot
       ? Math.max(0.05, Math.min(1, entry.velocity)) : undefined;
     return [{ step, midi, length: noteLength, ...(pad !== undefined && { pad }),
       ...(velocity !== undefined && velocity !== 1 && { velocity }) }];
-  }).sort((a, b) => a.step - b.step || (a.pad ?? -1) - (b.pad ?? -1) || a.midi - b.midi).slice(0, 512);
+  }).sort((a, b) => a.step - b.step || (a.pad ?? -1) - (b.pad ?? -1) || a.midi - b.midi)
+    // Same pitch never overlaps itself (FL): an earlier note is
+    // truncated where the next same-pitch note starts.
+    .map((note, index, all) => {
+      const next = all.slice(index + 1).find((other) =>
+        other.midi === note.midi && other.pad === note.pad);
+      return next && next.step < note.step + note.length
+        ? { ...note, length: Math.max(1, next.step - note.step) } : note;
+    }).slice(0, 512);
   return notes.length ? notes : undefined;
 }
 export function isPianoRoll(value: unknown, length: number): value is PianoRollNote[] {

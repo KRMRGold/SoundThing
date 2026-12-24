@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import {
   rollDivisions, snapRollStep, type PianoRollNote, type RollDivision,
 } from "../audio/sequencer";
@@ -53,6 +53,16 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
   } | undefined>(undefined);
   const latest = useRef(notes);
   latest.current = notes;
+  const gridRef = useRef<HTMLDivElement>(null);
+  // Releasing outside the grid must end the drag, or the note
+  // keeps following the next hover (FL ends edits on release).
+  useEffect(() => {
+    const end = () => { drag.current = undefined; };
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    return () => { window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end); };
+  }, []);
   const midis = Array.from({ length: 25 }, (_, index) => base + index);
   const columnLabel = (midi: number) => rackRoll && !padRoll ? `Pad ${midi - 35}` : midiNoteName(midi);
   const withPad = (note: PianoRollNote): PianoRollNote =>
@@ -86,9 +96,17 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
       ...(active.velocity !== undefined && { velocity: active.velocity }) });
   };
   const replace = (from: { step: number; midi: number }, to: PianoRollNote) => {
-    const rest = latest.current.filter((note) =>
-      !(note.step === from.step && note.midi === from.midi)
-      && !(note.step === to.step && note.midi === to.midi));
+    // FL never stacks same-pitch notes: a note drawn/moved/resized
+    // over another truncates the one underneath at its start (or
+    // removes it when it starts inside), instead of double voices.
+    const rest = latest.current.flatMap((note) => {
+      if (note.step === from.step && note.midi === from.midi) return [];
+      if (note.midi !== to.midi || (note.pad ?? fixedPad) !== (to.pad ?? fixedPad)) return [note];
+      if (note.step >= to.step && note.step < to.step + to.length) return [];
+      if (note.step < to.step && note.step + note.length > to.step)
+        return [{ ...note, length: to.step - note.step }];
+      return [note];
+    });
     setNotes([...rest, withPad(to)]);
     setSelected({ step: to.step, midi: to.midi });
   };
@@ -134,7 +152,7 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
           onClick={onClear}>Clear</button>
       </div>
       <div className="piano-roll-scroll nowheel">
-        <div className="piano-roll-grid" role="group" aria-label={`Roll notes for ${label}`}
+        <div ref={gridRef} className="piano-roll-grid" role="group" aria-label={`Roll notes for ${label}`}
           onPointerMove={(event) => {
             if (!drag.current || !(event.buttons & 1)) return;
             const cell = (event.target as Element).closest<HTMLElement>("[data-roll-step]");
@@ -197,7 +215,7 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
                       lastLength.current = hit.length;
                       return;
                     }
-                    const snapped = Math.min(length - 1, snapRollStep(step, div));
+                    const snapped = Math.min(length - 1, Math.floor(step / div) * div);
                     const noteLength = Math.max(div, Math.min(length - snapped, lastLength.current));
                     drag.current = { kind: "draw", step: snapped, midi, grabStep: 0, grabMidi: 0, length: noteLength };
                     replace({ step: snapped, midi }, { step: snapped, midi, length: noteLength });
@@ -213,21 +231,34 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
                     const hit = start ?? covered;
                     if (!hit) return;
                     if (event.key === "Delete" || event.key === "Backspace") {
-                      event.preventDefault();
+                      // Keep Delete inside the roll: React Flow would
+                      // otherwise delete the selected card.
+                      event.preventDefault(); event.stopPropagation();
                       setNotes(latest.current.filter((note) => note !== hit)); setSelected(null);
                     } else if (event.key.startsWith("Arrow")) {
-                      event.preventDefault();
+                      event.preventDefault(); event.stopPropagation();
                       const dStep = event.key === "ArrowDown" ? div : event.key === "ArrowUp" ? -div : 0;
                       const dMidi = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
                       if (event.shiftKey) {
                         const noteLength = Math.max(div, Math.min(length - hit.step, hit.length + dStep));
                         lastLength.current = noteLength;
                         replace(hit, { ...hit, length: noteLength });
+                        requestAnimationFrame(() => gridRef.current
+                          ?.querySelector<HTMLElement>(
+                            `[data-roll-step="${hit.step}"][data-roll-midi="${hit.midi}"]`)
+                          ?.focus());
                       } else {
-                        replace(hit, { ...hit,
+                        const next = { ...hit,
                           step: Math.max(0, Math.min(length - hit.length, hit.step + dStep)),
                           midi: Math.max(rackRoll && !padRoll ? 36 : 0,
-                            Math.min(127, hit.midi + dMidi)) });
+                            Math.min(127, hit.midi + dMidi)) };
+                        replace(hit, next);
+                        // Focus follows the note so repeated arrows
+                        // keep moving it (the old cell is empty now).
+                        requestAnimationFrame(() => gridRef.current
+                          ?.querySelector<HTMLElement>(
+                            `[data-roll-step="${next.step}"][data-roll-midi="${next.midi}"]`)
+                          ?.focus());
                       }
                     }
                   }}
@@ -236,7 +267,7 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
                     if (event.detail !== 0) return;
                     const hit = start ?? covered;
                     if (hit) { setSelected({ step: hit.step, midi: hit.midi }); return; }
-                    const snapped = Math.min(length - 1, snapRollStep(step, div));
+                    const snapped = Math.min(length - 1, Math.floor(step / div) * div);
                     replace({ step: snapped, midi },
                       { step: snapped, midi, length: Math.min(length - snapped, lastLength.current) });
                   }} />

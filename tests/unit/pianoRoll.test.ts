@@ -27,6 +27,15 @@ describe("top-down piano roll", () => {
     ]);
     expect(isPianoRoll(roll, 16)).toBe(true);
     expect(isPianoRoll([{ step: 15, midi: 60, length: 2 }], 16)).toBe(false);
+    // Same pitch never overlaps itself: earlier note truncates
+    // where the next starts; chords and other pads are untouched.
+    expect(normalizePianoRoll([
+      { step: 0, midi: 60, length: 8 }, { step: 4, midi: 60, length: 2 },
+      { step: 2, midi: 64, length: 8 }, { step: 1, midi: 60, pad: 1, length: 8 },
+    ], 16)).toEqual([
+      { step: 0, midi: 60, length: 4 }, { step: 1, midi: 60, pad: 1, length: 8 },
+      { step: 2, midi: 64, length: 8 }, { step: 4, midi: 60, length: 2 },
+    ]);
   });
   it("seeds from on-steps and survives resize/settings validation", () => {
     const settings = normalizeSequencerSettings({ length: 16, rows: [{
