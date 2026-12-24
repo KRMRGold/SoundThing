@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultLiveInput, isLiveInputSettings, liveGateOpen } from "../../src/audio/liveInput";
+import { defaultLiveInput, isLiveInputSettings, liveGateOpen, liveInputChannelRoute } from "../../src/audio/liveInput";
 import { validateRouting } from "../../src/audio/routing";
 
 describe("live input settings", () => {
@@ -33,5 +33,15 @@ describe("live input settings", () => {
         settings: defaultLiveInput }],
       routes: [{ soundId: "live1", filterId: "live1" }],
     }, new Set())).toThrow();
+  });
+});
+
+describe("separate multi-input channels", () => {
+  it("routes mono inputs and stereo pairs from one interface", () => {
+    expect(liveInputChannelRoute("left")).toEqual([0, 0]);
+    expect(liveInputChannelRoute("input3")).toEqual([2, 2]);
+    expect(liveInputChannelRoute("input8")).toEqual([7, 7]);
+    expect(liveInputChannelRoute("pair56")).toEqual([4, 5]);
+    expect(isLiveInputSettings({ ...defaultLiveInput, channel: "pair78" })).toBe(true);
   });
 });

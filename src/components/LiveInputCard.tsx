@@ -120,9 +120,18 @@ export default function LiveInputCard({ settings, onChange, onCapture, ...ports 
       {settings.source !== "tab" && <label className="effect-option">Channel
         <select aria-label="Live input channel" value={settings.channel}
           onChange={(event) => changeChannel(event.currentTarget.value as LiveInputChannel)}>
-          <option value="stereo">Stereo</option>
-          <option value="left">Left (input 1)</option>
-          <option value="right">Right (input 2)</option>
+          <option value="stereo">Stereo 1–2</option>
+          <option value="left">Input 1</option>
+          <option value="right">Input 2</option>
+          <option value="input3">Input 3</option>
+          <option value="input4">Input 4</option>
+          <option value="input5">Input 5</option>
+          <option value="input6">Input 6</option>
+          <option value="input7">Input 7</option>
+          <option value="input8">Input 8</option>
+          <option value="pair34">Stereo 3–4</option>
+          <option value="pair56">Stereo 5–6</option>
+          <option value="pair78">Stereo 7–8</option>
         </select>
       </label>}
     </div>

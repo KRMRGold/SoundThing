@@ -6,7 +6,7 @@ import { parameterTarget, availableTargetParameters, applyParameterPositionToDat
 import { sameTempoClock, changedBeatPlacement, sampleLoopTempo, runningLoopTempo, loopPlaybackBpm,
   cardTempoRate, proposedSyncLink, reconcileLinkedLoops } from "./audio/loopTiming";
 import { CrossfaderCard } from "./components/CrossfaderCard";
-import type { DeckSettings } from "./audio/crossfader";
+import { blendGains, deckForCard, type DeckSettings } from "./audio/crossfader";
 import { MorphCard } from "./components/MorphCard";
 import { MacroXyCard } from "./components/MacroXyCard";
 import { defaultMacroXy, macroAssignments, normalizeMacroXy, remapMacroXy, type MacroTarget, type MacroXyAction, type MacroXySettings } from "./audio/macroXy";
@@ -4875,7 +4875,10 @@ function Canvas() {
         const anyPlaying = nodes.some(({ data }) => data.playing || data.sequencePlaying);
         const plan = planOfflineEvents(nodes, seconds + tail, bpm, getDecodedAudio, anyPlaying);
         const blockers: string[] = [...plan.blockers];
-        if (nodes.some(({ data }) => data.crossfader || data.morph)) blockers.push("Crossfader/Morph");
+        if (nodes.some(({ data }) => data.morph?.autoMutate)) blockers.push("Morph auto-mutate");
+        const faders = nodes.flatMap(({ data }) => data.crossfader ? [data.crossfader] : []);
+        const deckGains = blendGains(faders, new Set(nodes.filter(({ data }) =>
+          !data.effect && !data.modulator).map(({ id }) => id)));
         const descriptors: OfflineCard[] = nodes
           .filter(({ data }) => !data.modulator && !data.pattern && !data.sequencer)
           .map(({ id, data }) => ({
@@ -4890,6 +4893,7 @@ function Canvas() {
               && !plan.eventCardIds.has(id)
               && (anyPlaying ? data.playing : true)),
             effect: data.effect,
+            deckGain: deckGains.get(id), deck: deckForCard(faders, id), controlSourceId: data.controlSourceId,
             outputs: data.outputEffectIds ?? [], masterOutput: data.masterOutput,
           }));
         // Device children: audio-output children feed the device card,

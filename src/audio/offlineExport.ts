@@ -12,6 +12,10 @@ import type { EffectSettings } from "./routing";
 import { delaySeconds } from "./routing";
 import { defaultDraw, drawBandFrequencies, drawBandGains } from "./creativeFilterSettings";
 import { createCompressor } from "./dynamics";
+import { createUtilityFx } from "./utilityFx";
+import { createResonator } from "./resonator";
+import { createSynth } from "./synth";
+import { deckFilter, type DeckSettings } from "./crossfader";
 
 export type OfflineCard = {
   id: string;
@@ -31,6 +35,11 @@ export type OfflineCard = {
   outputs: readonly string[];
   masterOutput?: boolean;
   width?: number;
+  /** Crossfader/deck blend gain for this card (1 = untouched). */
+  deckGain?: number;
+  /** DJ deck EQ/filter for this card. */
+  deck?: DeckSettings;
+  controlSourceId?: string;
 };
 
 /** One scheduled trigger (Sequencer/Chain/rack) rendered offline. */
@@ -48,6 +57,9 @@ export type OfflineEvent = {
   pan: number;
   reverse?: boolean;
   loop?: boolean;
+  /** Play a Synth card note instead of a sample buffer. */
+  synthNote?: number;
+  velocity?: number;
 };
 
 /** Sampled modulation curve in AudioParam units, evenly spaced. */
@@ -59,13 +71,14 @@ export type OfflineAutomation = {
 };
 
 const supportedEffects = new Set(["delay", "reverb", "eq", "distortion", "compressor", "limiter", "bus",
-  "lowpass", "highpass", "bandpass", "notch", "allpass", "lowshelf", "highshelf", "peaking", "draw"]);
+  "lowpass", "highpass", "bandpass", "notch", "allpass", "lowshelf", "highshelf", "peaking", "draw",
+  "utilityFx", "resonator", "synth"]);
 
 /** Why fast render cannot represent this set of cards, or undefined. */
 export function offlineUnsupported(cards: readonly OfflineCard[]): string | undefined {
   for (const card of cards) {
     if (card.effect && !card.effect.bypass && !supportedEffects.has(card.effect.type)) {
-      return card.effect.type === "utilityFx" ? `${card.effect.family} cards` : `${card.effect.type} cards`;
+      return `${card.effect.type} cards`;
     }
   }
   return undefined;
@@ -135,7 +148,10 @@ function effectChain(context: OfflineAudioContext, settings: EffectSettings, bpm
   const input = context.createGain();
   const output = context.createGain();
   const params: Record<string, AudioParam> = {};
-  if (settings.bypass) { input.connect(output); return { input, output, params }; }
+  let ready: Promise<void> = Promise.resolve();
+  let synth: ReturnType<typeof createSynth> | undefined;
+  let key: AudioNode | undefined;
+  if (settings.bypass) { input.connect(output); return { input, output, params, ready, synth, key }; }
   const wetDry = (wetNode: AudioNode, mix: number, dryLevel?: number) => {
     const wet = context.createGain(); wet.gain.value = mix / 100;
     const dry = context.createGain(); dry.gain.value = dryLevel ?? 1 - mix / 100;
@@ -230,6 +246,29 @@ function effectChain(context: OfflineAudioContext, settings: EffectSettings, bpm
       wetDry(head, draw.mix);
       break;
     }
+    case "utilityFx": {
+      // Same graph as live (modulation/pitch native; transient/gate
+      // worklet awaited by the renderer before it starts).
+      const utility = createUtilityFx(context, settings);
+      ready = utility.ready;
+      key = utility.key;
+      input.connect(utility.input);
+      wetDry(utility.output, settings.mix);
+      break;
+    }
+    case "resonator": {
+      const resonator = createResonator(context);
+      resonator.update(settings, (param, value) => { param.value = value; });
+      input.connect(resonator.input);
+      wetDry(resonator.output, settings.mix);
+      break;
+    }
+    case "synth": {
+      synth = createSynth(context);
+      synth.update(settings);
+      wetDry(synth.output, settings.mix);
+      break;
+    }
     default: {
       // Standard filter types.
       const filter = context.createBiquadFilter();
@@ -243,7 +282,7 @@ function effectChain(context: OfflineAudioContext, settings: EffectSettings, bpm
   const gainDb = settings.outputGainDb ?? 0;
   if (gainDb) output.gain.value = 10 ** (gainDb / 20);
   params.outputGain = output.gain;
-  return { input, output, params };
+  return { input, output, params, ready, synth, key };
 }
 
 function stemReaches(cards: readonly OfflineCard[], from: string, stemId: string): boolean {
@@ -275,6 +314,9 @@ export async function renderOffline(cards: readonly OfflineCard[], seconds: numb
   const inputs = new Map<string, GainNode>();
   const outputs = new Map<string, GainNode>();
   const cardParams = new Map<string, Record<string, AudioParam>>();
+  const synths = new Map<string, ReturnType<typeof createSynth>>();
+  const keys = new Map<string, AudioNode>();
+  const readyPromises: Promise<void>[] = [];
   for (const card of cards) {
     const input = context.createGain();
     const output = context.createGain();
@@ -285,18 +327,40 @@ export async function renderOffline(cards: readonly OfflineCard[], seconds: numb
       input.connect(chain.input);
       chain.output.connect(output);
       cardParams.set(card.id, chain.params);
+      readyPromises.push(chain.ready);
+      if (chain.synth) synths.set(card.id, chain.synth);
+      if (chain.key) keys.set(card.id, chain.key);
     } else if (!card.effect) {
       // Sound-card level/pan/width stage so modulation can move them;
       // loop/event sources connect here instead of straight to input.
       const level = context.createGain();
       const pan = context.createStereoPanner();
       const width = widthChain(context, card.width ?? 100);
-      level.connect(width.input); width.output.connect(pan).connect(output);
+      level.connect(width.input); width.output.connect(pan);
+      if (card.deck || card.deckGain !== undefined) {
+        const deckGain = context.createGain();
+        deckGain.gain.value = card.deckGain ?? 1;
+        const low = context.createBiquadFilter(); low.type = "lowshelf"; low.frequency.value = 200;
+        low.gain.value = card.deck?.lowDb ?? 0;
+        const mid = context.createBiquadFilter(); mid.type = "peaking"; mid.frequency.value = 1000;
+        mid.Q.value = 0.7; mid.gain.value = card.deck?.midDb ?? 0;
+        const high = context.createBiquadFilter(); high.type = "highshelf"; high.frequency.value = 4000;
+        high.gain.value = card.deck?.highDb ?? 0;
+        const filter = context.createBiquadFilter();
+        const deckShape = card.deck ? deckFilter(card.deck) : { type: "lowpass" as BiquadFilterType, frequency: 20000 };
+        filter.type = deckShape.type; filter.frequency.value = deckShape.frequency;
+        pan.connect(deckGain).connect(low).connect(mid).connect(high).connect(filter).connect(output);
+      } else pan.connect(output);
       inputs.set(card.id, level);
       cardParams.set(card.id, { level: level.gain, pan: pan.pan, width: width.sideGain });
     }
     // Unsupported effect cards stay disconnected: the caller only
     // fast-renders when none of them are reachable from a sounding card.
+  }
+  for (const card of cards) {
+    const key = keys.get(card.id);
+    const source = card.controlSourceId ? outputs.get(card.controlSourceId) : undefined;
+    if (key && source) source.connect(key);
   }
   for (const curve of automation) {
     const param = cardParams.get(curve.cardId)?.[curve.parameter];
@@ -341,12 +405,22 @@ export async function renderOffline(cards: readonly OfflineCard[], seconds: numb
       : 0;
     source.start(0, offset);
   }
+  const synthActions: { at: number; run: () => void }[] = [];
   for (const event of events) {
     const card = byId.get(event.cardId);
     if (!card || event.time >= seconds) continue;
     if (onlyCardId && event.cardId !== onlyCardId && event.sourceId !== onlyCardId
       && !stemReaches(cards, event.cardId, onlyCardId)) continue;
     if (card.muted || (anySolo && !card.solo && !card.effect)) continue;
+    if (event.synthNote !== undefined) {
+      const synth = synths.get(event.cardId);
+      if (!synth) continue;
+      const at = Math.max(0, event.time);
+      const offAt = Math.min(seconds, at + Math.max(0.03, event.duration ?? 0.25));
+      synthActions.push({ at, run: () => synth.noteOn(event.synthNote!, event.velocity ?? 0.9) });
+      synthActions.push({ at: offAt, run: () => synth.noteOff(event.synthNote!) });
+      continue;
+    }
     const buffer = selectionBuffer(context, event);
     if (!buffer) continue;
     const source = context.createBufferSource();
@@ -365,6 +439,22 @@ export async function renderOffline(cards: readonly OfflineCard[], seconds: numb
       level.gain.linearRampToValueAtTime(0, endAt);
       source.start(startAt); source.stop(Math.min(seconds, endAt + 0.02));
     } else source.start(startAt);
+  }
+  await Promise.all(readyPromises);
+  // Synth notes are scheduled by suspending the offline clock at
+  // each note on/off, so the live voice code renders identically.
+  const byTime = new Map<number, (() => void)[]>();
+  for (const action of synthActions) {
+    const at = Math.min(seconds - 0.001, Math.round(action.at * 1000) / 1000);
+    if (at < 0) continue;
+    byTime.set(at, [...(byTime.get(at) ?? []), action.run]);
+  }
+  for (const [at, runs] of [...byTime].sort((a, b) => a[0] - b[0])) {
+    if (at === 0) { runs.forEach((run) => run()); continue; }
+    void context.suspend(at).then(() => {
+      runs.forEach((run) => run());
+      return context.resume();
+    });
   }
   const rendered = await context.startRendering();
   const channels = [rendered.getChannelData(0).slice(), rendered.getChannelData(1).slice()];

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { planOfflineEvents } from "../../src/audio/offlineEvents";
+import { defaultSynth } from "../../src/audio/synth";
 import type { SoundThingNode } from "../../src/cardTypes";
 
 const buffer = { duration: 2, sampleRate: 48000, numberOfChannels: 1, length: 96000,
@@ -98,6 +99,21 @@ describe("offline event planning", () => {
     const loop = planOfflineEvents([rackWith("loop", groove)], 2, 120, bufferFor, false);
     expect(loop.events).toHaveLength(1);
     expect(loop.events[0]).toMatchObject({ time: 0, duration: 0.375, loop: true });
+  });
+
+  it("schedules Synth rows and Chain steps as synth notes", () => {
+    const synth = node("synth", { effect: defaultSynth });
+    const seq = node("seq", { sequencer: { length: 16, rows: [
+      { cardId: "synth", steps: Array(16).fill(false),
+        roll: [{ step: 2, midi: 72, length: 4, velocity: 0.5 }] }] } });
+    const chain = node("chain", { pattern: { columns: [{ lengthBeats: 4, cells: [
+      { cardId: "synth", beats: 1, note: 65, velocity: 80 }, { cardId: null, beats: 3 }] }] } });
+    const plan = planOfflineEvents([synth, seq, chain], 2, 120, bufferFor, false);
+    expect(plan.blockers).toEqual([]);
+    expect(plan.events).toEqual(expect.arrayContaining([
+      expect.objectContaining({ synthNote: 72, time: 0.25, duration: 0.5, velocity: 0.5 }),
+      expect.objectContaining({ synthNote: 65, time: 0, duration: 0.5, velocity: 0.8 }),
+    ]));
   });
 
   it("reports effect rows and envelope modulation as blockers", () => {

@@ -91,8 +91,9 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
         if (row.effect) { blockers.push("Sequencer effect rows"); continue; }
         const target = byId.get(row.cardId);
         if (!target) continue;
-        if (target.data.effect || target.data.pattern || target.data.sequencer || target.data.device) {
-          blockers.push("Sequencer rows into Synth/Resonator/Device/Chain"); continue;
+        const synthTarget = target.data.effect?.type === "synth" ? target.data.effect : undefined;
+        if ((target.data.effect && !synthTarget) || target.data.pattern || target.data.sequencer || target.data.device) {
+          blockers.push("Sequencer rows into Resonator/Device/Chain"); continue;
         }
         if (target.data.rack && row.pad === undefined && !row.roll?.length) {
           // A groove row restarts the rack's own groove live; that
@@ -103,7 +104,7 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
           !target.data.bypassedWires?.includes(`note:${id}`))) {
           blockers.push("Sequencer rows with note-wire layers"); continue;
         }
-        const root = target.data.instrument?.rootNote ?? 60;
+        const root = synthTarget?.rootNote ?? target.data.instrument?.rootNote ?? 60;
         const rowLength = sequencerRowLength(seq, row);
         for (let cycleStart = 0; cycleStart < seconds; cycleStart += rowLength * step) {
           if (row.roll?.length) {
@@ -114,6 +115,12 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
                 + sequencerDelay(seq, absolute, row.offsets?.[note.step], seqBpm);
               if (time >= seconds) continue;
               const velocity = note.velocity ?? 1;
+              if (synthTarget) {
+                events.push({ cardId: target.id, sourceId: node.id, start: 0, end: 0, time,
+                  duration: note.length * step, rate: 1, levelDb: 0, pan: 0,
+                  synthNote: note.midi, velocity });
+                continue;
+              }
               if (target.data.rack) {
                 // Pad rows: pitch columns for that pad (C4 = as-is).
                 // Whole-rack rows: pad columns, stored MIDI 36 + pad.
@@ -170,7 +177,11 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
             const duration = gate
               ? Math.min(baseDuration ?? Number.POSITIVE_INFINITY, step * gate / 100)
               : baseDuration;
-            if (target.data.rack) {
+            if (synthTarget) {
+              events.push({ cardId: target.id, sourceId: node.id, start: 0, end: 0, time,
+                duration: duration ?? step, rate: 1, levelDb: 0, pan: 0,
+                synthNote: row.note ?? root, velocity });
+            } else if (target.data.rack) {
               pushRackPad(target, row.pad!, time, velocity, duration, bufferFor, events, blockers, node.id);
             } else {
               const semis = row.note !== undefined ? row.note - root : 0;
@@ -283,9 +294,20 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
               : Math.random() * 100 < chance);
             if (cell.cardId && !cell.muted && everyOk && chanceOk) {
               const target = byId.get(cell.cardId);
+              const chainSynth = target?.data.effect?.type === "synth" ? target.data.effect : undefined;
               if (!target || target.data.pattern || target.data.sequencer || target.data.device
-                || target.data.effect || (target.data.rack && cell.pad === undefined)) {
-                blockers.push("Chain steps into Chain/Sequencer/Device/Synth/rack");
+                || (target.data.effect && !chainSynth) || (target.data.rack && cell.pad === undefined)) {
+                blockers.push("Chain steps into Chain/Sequencer/Device/rack");
+              } else if (chainSynth) {
+                const gate = (cell.gate ?? column.gate ?? chain.gate ?? 100) / 100;
+                for (let repeat = 0; repeat < repeats; repeat++) {
+                  const time = at + repeat * cellSeconds / repeats;
+                  if (time >= seconds) continue;
+                  events.push({ cardId: target.id, sourceId: node.id, start: 0, end: 0, time,
+                    duration: cellSeconds / repeats * gate, rate: 1, levelDb: 0, pan: 0,
+                    synthNote: (cell.note ?? chainSynth.rootNote) + (cell.lockPitch ?? 0),
+                    velocity: (cell.velocity ?? 100) / 100 });
+                }
               } else {
                 const gate = (cell.gate ?? column.gate ?? chain.gate ?? 100) / 100;
                 for (let repeat = 0; repeat < repeats; repeat++) {

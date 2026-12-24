@@ -7,7 +7,7 @@
 // Streams stop when the card goes away.
 import * as Tone from "tone";
 import { getEffectInput } from "./cardMixer";
-import { liveGateOpen, registerLiveInputChannel, unregisterLiveInputChannel, type LiveInputSettings } from "./liveInput";
+import { liveGateOpen, liveInputChannelRoute, registerLiveInputChannel, unregisterLiveInputChannel, type LiveInputSettings } from "./liveInput";
 
 type LiveEntry = {
   stream: MediaStream;
@@ -24,9 +24,45 @@ type LiveEntry = {
   capturing: boolean;
   gateOpen: boolean;
   timer: number;
+  releaseStream: () => void;
 };
 
 const entries = new Map<string, LiveEntry>();
+// Cards sharing one interface/device share one browser stream and
+// fan it out by channel; opening the same device once per card can
+// fail or steal the device on some drivers. Tab shares stay unique.
+const sharedStreams = new Map<string, { promise: Promise<MediaStream>; refs: number }>();
+
+async function acquireStream(settings: LiveInputSettings, deviceId: string) {
+  if (settings.source === "tab") {
+    const stream = await openStream(settings, deviceId);
+    return { stream, release: () => stream.getTracks().forEach((track) => track.stop()) };
+  }
+  const key = deviceId || "default";
+  let shared = sharedStreams.get(key);
+  if (!shared) {
+    shared = { promise: openStream(settings, deviceId), refs: 0 };
+    sharedStreams.set(key, shared);
+  }
+  shared.refs++;
+  try {
+    const stream = await shared.promise;
+    let released = false;
+    return { stream, release: () => {
+      if (released) return;
+      released = true;
+      shared!.refs--;
+      if (shared!.refs <= 0) {
+        if (sharedStreams.get(key) === shared) sharedStreams.delete(key);
+        stream.getTracks().forEach((track) => track.stop());
+      }
+    } };
+  } catch (error) {
+    shared.refs--;
+    if (sharedStreams.get(key) === shared) sharedStreams.delete(key);
+    throw error;
+  }
+}
 
 function applySettings(entry: LiveEntry, settings: LiveInputSettings) {
   entry.settings = settings;
@@ -58,7 +94,7 @@ async function openStream(settings: LiveInputSettings, deviceId: string): Promis
   }
   // Any incoming audio (mic, instrument, interface) is taken raw:
   // browser echo/noise processing would mangle instruments and loops.
-  const processing = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  const processing = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 8 } };
   const audio: MediaTrackConstraints = deviceId && deviceId !== "default"
     ? { ...processing, deviceId: { exact: deviceId } }
     : processing;
@@ -79,7 +115,8 @@ export async function startLiveInput(id: string, settings: LiveInputSettings, de
   stopLiveInput(id);
   await Tone.start();
   const context = Tone.getContext().rawContext as AudioContext;
-  const stream = await openStream(settings, deviceId);
+  const acquired = await acquireStream(settings, deviceId);
+  const stream = acquired.stream;
   const source = context.createMediaStreamSource(stream);
   const inputGain = context.createGain();
   const analyser = context.createAnalyser();
@@ -89,31 +126,27 @@ export async function startLiveInput(id: string, settings: LiveInputSettings, de
   monitorGain.gain.value = 0;
   const destination = getEffectInput(id);
   if (!destination) {
-    stream.getTracks().forEach((track) => track.stop());
+    acquired.release();
     throw new Error("The Live Input card is not ready yet — try Start again.");
   }
 
-  let splitter: ChannelSplitterNode | undefined;
-  let merger: ChannelMergerNode | undefined;
-  if (settings.channel === "stereo") {
-    source.connect(inputGain);
-  } else {
-    // One side of an interface (e.g. input 1) to both ears.
-    splitter = context.createChannelSplitter(2);
-    merger = context.createChannelMerger(2);
-    const side = settings.channel === "left" ? 0 : 1;
-    source.connect(splitter);
-    splitter.connect(merger, side, 0);
-    splitter.connect(merger, side, 1);
-    merger.connect(inputGain);
-  }
+  // Route this card's device channels: mono input duplicated, or a
+  // stereo pair. Splitter is sized to the stream the browser gave.
+  const trackChannels = stream.getAudioTracks()[0]?.getSettings().channelCount ?? 2;
+  const splitter = context.createChannelSplitter(Math.max(2, Math.min(8, trackChannels)));
+  const merger = context.createChannelMerger(2);
+  const [left, right] = liveInputChannelRoute(settings.channel);
+  source.connect(splitter);
+  if (left < splitter.numberOfOutputs) splitter.connect(merger, left, 0);
+  if (right < splitter.numberOfOutputs) splitter.connect(merger, right, 1);
+  merger.connect(inputGain);
   inputGain.connect(analyser);
   inputGain.connect(gateGain).connect(monitorGain).connect(destination);
 
   const entry: LiveEntry = {
     stream, source, splitter, merger, inputGain, analyser,
     samples: new Float32Array(analyser.fftSize), gateGain, monitorGain,
-    destination, settings, capturing: false, gateOpen: true, timer: 0,
+    destination, settings, capturing: false, gateOpen: true, timer: 0, releaseStream: acquired.release,
   };
   entry.timer = window.setInterval(() => {
     const peak = readLiveInputLevel(id);
@@ -144,7 +177,7 @@ export function stopLiveInput(id: string) {
   entry.analyser.disconnect();
   entry.gateGain.disconnect();
   entry.monitorGain.disconnect();
-  entry.stream.getTracks().forEach((track) => track.stop());
+  entry.releaseStream();
 }
 
 export function isLiveInputRunning(id: string) {

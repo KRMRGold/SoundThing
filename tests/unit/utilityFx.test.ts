@@ -21,12 +21,12 @@ describe("utility fx", () => {
     expect(routing.utilityFxs?.[0].settings.family).toBe("gate");
     expect(routing.controls).toHaveLength(1);
   });
-  test("locks, randomize, offline fallback", () => {
+  test("locks, randomize, offline supported", () => {
     expect(defaultEffectParameter(defaultPitchShift)).toBe("pitchSemitones");
     const locked = applyEffectLock(defaultModulationFx, "utilityDepth", 80);
     expect(locked.type === "utilityFx" && locked.depth).toBe(80);
     expect(isUtilityFxSettings(randomizeEffect(defaultTransient, () => .42))).toBe(true);
     expect(offlineUnsupported([{ id: "g", start: 0, end: 1, rate: 1, levelDb: 0, pan: 0,
-      loop: false, playing: true, effect: defaultGate, outputs: [] }])).toContain("gate");
+      loop: false, playing: true, effect: defaultGate, outputs: [] }])).toBeUndefined();
   });
 });

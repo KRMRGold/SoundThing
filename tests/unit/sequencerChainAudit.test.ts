@@ -111,7 +111,7 @@ describe("sequencer/chain audit fixes", () => {
     const chain = node("chain", { pattern: { columns: [{ lengthBeats: 4,
       cells: [{ cardId: "rack", beats: 4 }] }] } });
     expect(planOfflineEvents([rack, chain], 2, 120, bufferFor, false).blockers)
-      .toContain("Chain steps into Chain/Sequencer/Device/Synth/rack");
+      .toContain("Chain steps into Chain/Sequencer/Device/rack");
     const seq = node("seq", { sequencer: { length: 16,
       rows: [{ cardId: "rack", steps: steps(16, [0]) }] } });
     expect(planOfflineEvents([rack, seq], 2, 120, bufferFor, false).blockers)

@@ -6,7 +6,8 @@ import { validEffectGainDb } from "./effectGain";
 
 export const liveInputSources = ["mic", "tab"] as const;
 export type LiveInputSource = typeof liveInputSources[number];
-export const liveInputChannels = ["stereo", "left", "right"] as const;
+export const liveInputChannels = ["stereo", "left", "right", "input3", "input4", "input5", "input6",
+  "input7", "input8", "pair34", "pair56", "pair78"] as const;
 export type LiveInputChannel = typeof liveInputChannels[number];
 
 export type LiveInputSettings = {
@@ -68,4 +69,24 @@ export function liveGateOpen(peak: number, gateDb: number, wasOpen: boolean): bo
   if (gateDb <= -60) return true;
   const threshold = 10 ** (gateDb / 20);
   return wasOpen ? peak > threshold * 0.7 : peak > threshold;
+}
+
+/** Zero-based device channels feeding left/right. Mono inputs are
+ * duplicated; stereo pairs keep their sides. Several Live Input
+ * cards can therefore take different inputs from one interface. */
+export function liveInputChannelRoute(channel: LiveInputChannel): [number, number] {
+  switch (channel) {
+    case "left": return [0, 0];
+    case "right": return [1, 1];
+    case "input3": return [2, 2];
+    case "input4": return [3, 3];
+    case "input5": return [4, 4];
+    case "input6": return [5, 5];
+    case "input7": return [6, 6];
+    case "input8": return [7, 7];
+    case "pair34": return [2, 3];
+    case "pair56": return [4, 5];
+    case "pair78": return [6, 7];
+    default: return [0, 1];
+  }
 }

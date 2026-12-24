@@ -43,6 +43,7 @@ export function createUtilityFx(context: BaseAudioContext, initial: UtilityFxSet
   let settings = initial, disposed = false;
   let nodes: AudioNode[] = [], oscs: OscillatorNode[] = [], pitch: ReturnType<typeof createSamplePitch> | undefined;
   let processor: AudioWorkletNode | undefined;
+  let ready: Promise<void> = Promise.resolve();
   const clear = () => {
     pitch?.dispose(); pitch = undefined;
     for (const osc of oscs) { try { osc.stop(); } catch {} osc.disconnect(); }
@@ -88,7 +89,7 @@ export function createUtilityFx(context: BaseAudioContext, initial: UtilityFxSet
       pitch = createSamplePitch(context, input, output, settings.semitones + settings.fine / 100);
       return;
     }
-    if (settings.family === "transient" || settings.family === "gate") { void buildWorklet(); return; }
+    if (settings.family === "transient" || settings.family === "gate") { ready = buildWorklet(); return; }
     const depth = settings.depth / 100;
     if (settings.mode === "tremolo") {
       const gain = context.createGain(); input.connect(gain).connect(output); nodes.push(gain);
@@ -118,7 +119,7 @@ export function createUtilityFx(context: BaseAudioContext, initial: UtilityFxSet
     nodes.push(delay, fb); lfo(settings.rate, swing, delay.delayTime, baseDelay);
   }
   build();
-  return { input, output, key,
+  return { input, output, key, get ready() { return ready; },
     update(next: UtilityFxSettings) {
       const rebuild = next.family !== settings.family || next.mode !== settings.mode
         || (next.family === "modulation" && (next.rate !== settings.rate || next.depth !== settings.depth || next.feedback !== settings.feedback));
