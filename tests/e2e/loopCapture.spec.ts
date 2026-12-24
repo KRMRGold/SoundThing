@@ -21,9 +21,9 @@ async function setUp(page: Page) {
 test("resample captures the master and leaves the new loop stopped", async ({ page }) => {
   const { backing, blank } = await setUp(page);
   await blank.getByLabel("Loop input").selectOption("resample");
-  await blank.getByText("Start resampling").click();
+  await blank.getByRole("button", { name: "Start resampling", exact: true }).click();
   await expectRecordingSignal(blank, 0.4);
-  await blank.getByText("Stop and save").click();
+  await blank.getByRole("button", { name: "Stop and save", exact: true }).click();
   const result = page.getByRole("article", { name: "Resampled mix.wav", exact: true });
   await expect(result.getByRole("button", { name: "Play", exact: true })).toBeVisible();
   await backing.getByRole("button", { name: "Stop", exact: true }).click();
@@ -53,8 +53,12 @@ async function loopDuration(page: Page, card: Locator) {
 
 test("manual capture records a playing mix into the same card and starts it looping", async ({ page }) => {
   const { backing, blank } = await setUp(page);
+  // One Record button on the blank card, waveform area above it.
+  await expect(blank.getByRole("img", { name: "Recording waveform", exact: true })).toBeVisible();
+  await expect(blank.getByText("● Record", { exact: true })).toBeVisible();
   await blank.getByRole("button", { name: "Start loop recording", exact: true }).click();
   await expect(blank.getByText("Recording loop…", { exact: true })).toBeVisible();
+  await expect(blank.getByText("■ Stop", { exact: true })).toBeVisible();
   await expect(backing.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await expect(blank).toHaveAttribute("data-capture-phase", "recording");
   await expectRecordingSignal(blank, 0.4);
@@ -121,7 +125,7 @@ test("cancelling a loop take releases capture and keeps other cards playing", as
   await blank.getByRole("button", { name: "Start loop recording", exact: true }).click();
   await expect(blank.getByText("Recording loop…", { exact: true })).toBeVisible();
   await blank.getByRole("button", { name: "Cancel take", exact: true }).click();
-  await expect(blank.getByText("Record loop", { exact: true })).toBeVisible();
+  await expect(blank.getByRole("button", { name: "Start loop recording", exact: true })).toBeVisible();
   await expect(blank.getByRole("group", { name: "Recording preview", exact: true })).toHaveCount(0);
   await expect(captured(page)).toHaveCount(0);
   await expect(backing.getByRole("button", { name: "Pause", exact: true })).toBeVisible();

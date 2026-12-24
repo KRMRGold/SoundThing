@@ -124,9 +124,10 @@ export default function EmptySound({ onStageFile, onMakeStaged, onGenerate, prev
     else if (tool === "draw") onGenerate("Draw", drawing, length, pitchHz);
   }
 
-  if (status?.cardId === recording.id) {
-    return <div className="empty-sound nodrag nopan nowheel"><LoopCaptureControl {...recording} /></div>;
-  }
+  // Recording lives on the blank card itself (Alex): the recorder takes
+  // the waveform area, one Record/Stop button, take lands on this card.
+  const recordingActive = status?.cardId === recording.id;
+  const showRecorder = tool === "record" || recordingActive;
 
   return <div className="empty-sound creation-card nodrag nopan nowheel">
     <input type="file" hidden ref={picker} accept="audio/*,image/png,image/jpeg,image/webp,image/gif,.wav,.mp3,.ogg,.flac,.m4a,.aiff,.png,.jpg,.jpeg,.webp,.gif" onChange={(event) => {
@@ -134,7 +135,7 @@ export default function EmptySound({ onStageFile, onMakeStaged, onGenerate, prev
       if (chosen) onStageFile(chosen);
       event.target.value = "";
     }} />
-    <svg role="img" aria-label="Draw waveform" className="wave-drawing creation-canvas drawable"
+    {showRecorder ? <LoopCaptureControl {...recording} /> : <svg role="img" aria-label="Draw waveform" className="wave-drawing creation-canvas drawable"
       viewBox="0 0 511 100" preserveAspectRatio="none"
       onPointerDown={(event) => {
         // Dragging the waveform always draws — no need to press Draw first.
@@ -146,17 +147,17 @@ export default function EmptySound({ onStageFile, onMakeStaged, onGenerate, prev
       onPointerUp={() => { stroke.current = null; }} onPointerCancel={() => { stroke.current = null; }} onLostPointerCapture={() => { stroke.current = null; }}>
       <path className="drawing-center" d="M0 50H511" />
       <polyline points={preview.map((value, index) => `${index},${50 - value * 47}`).join(" ")} />
-    </svg>
+    </svg>}
     <div className="creation-tools" role="group" aria-label="Create sound">
       {(Object.keys(toolLabels) as CreationTool[]).map((name) => (
         <button key={name} type="button" className={`creation-tool${tool === name ? " active" : ""}`}
-          aria-pressed={tool === name} onClick={() => setTool(name)}>
+          aria-pressed={tool === name} disabled={recordingActive} onClick={() => setTool(name)}>
           {toolIcons[name]}<span>{toolLabels[name]}</span>
         </button>
       ))}
       <div className="creation-make">
         <button type="button" className="card-action creation-make-button" disabled={!canMake}
-          title={tool === "record" ? "Arm or start the loop recording below" : undefined} onClick={make}>
+          title={tool === "record" ? "Press Record above — the take lands on this card" : undefined} onClick={make}>
           Make sample card →
         </button>
       </div>
@@ -179,7 +180,6 @@ export default function EmptySound({ onStageFile, onMakeStaged, onGenerate, prev
         </select></label>
         <label>Seconds <input type="number" min={0.02} max={30} step={0.01} value={seconds} onChange={(event) => setSeconds(event.target.value)} /></label>
       </div>}
-      {tool === "record" && <LoopCaptureControl {...recording} defaultOpen />}
       {tool === "file" && <div className="source-options">
         <button type="button" className="card-action" onClick={() => { if (!previewOnly) picker.current?.click(); }}>Open file</button>
         {file && <span className="creation-file-name">{file.name}</span>}

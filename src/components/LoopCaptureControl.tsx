@@ -7,10 +7,10 @@ import type { CaptureStatus } from "./useLoopCapture";
 import { isOverdubMode, isOverdubSource, overdubModeLabels, overdubModes, type OverdubMode, type OverdubSource } from "../audio/overdub";
 import { defaultBlankLoop, isBlankLoopSettings, loopBarCounts, type BlankLoopSettings } from "../audio/loopRecordingSettings";
 import type { LoopMidiBindings } from "../audio/loopMidi";
-import LoopMidiControl, { loopMidiContext } from "./LoopMidiControl";
+import LoopMidiControl from "./LoopMidiControl";
 import RecordingPreview from "./RecordingPreview";
 
-function ActiveLoopCapture({ capture }: { capture: CaptureStatus }) {
+function ActiveLoopCapture({ capture, blank = false }: { capture: CaptureStatus; blank?: boolean }) {
   const { cancel, stop, retry } = useContext(loopCaptureContext);
   const labels = capture.padIndex !== undefined
     ? {
@@ -26,6 +26,25 @@ function ActiveLoopCapture({ capture }: { capture: CaptureStatus }) {
         preparing: "Preparing input…", waiting: capture.countIn ? `Count-in · ${capture.countIn} ${capture.countIn === 1 ? "bar" : "bars"}…` : "Waiting for the bar…", recording: "Recording loop…",
         finishing: "Saving loop…", retry: "Loop ready",
       };
+  if (blank) {
+    // Blank sound card recorder (Alex): the live waveform is the card's
+    // waveform area and one button toggles Record/Stop; the take lands
+    // on this same card.
+    return <div className="blank-recorder active" data-phase={capture.phase}>
+      {capture.preview
+        ? <RecordingPreview source={capture.preview} />
+        : <div className="blank-recorder-wave" role="img" aria-label="Recording waveform" />}
+      <div className="blank-recorder-row">
+        <span role="status">{labels[capture.phase]}</span>
+        {capture.phase === "recording" && !capture.fixed &&
+          <button type="button" className="card-action blank-record-button loop-record-active"
+            aria-label={capture.resample ? "Stop and save" : "Stop and loop"} onClick={stop}>■ Stop</button>}
+        {capture.phase === "retry" && <button type="button" className="card-action" onClick={retry}>Keep take</button>}
+        {capture.phase !== "finishing" &&
+          <button type="button" className="card-action" onClick={cancel}>Cancel take</button>}
+      </div>
+    </div>;
+  }
   return <div className="loop-capture-row" data-phase={capture.phase}>
       <span role="status">{labels[capture.phase]}</span>
       {capture.phase === "recording" && !capture.fixed &&
@@ -42,21 +61,26 @@ export type LoopCaptureControlProps = {
   id: string;
   settings?: BlankLoopSettings;
   bindings?: LoopMidiBindings;
-  defaultOpen?: boolean;
   onSettingsChange: (settings: BlankLoopSettings) => void;
 };
 
-export default function LoopCaptureControl({ id, settings = defaultBlankLoop, bindings, defaultOpen, onSettingsChange }: LoopCaptureControlProps) {
+export default function LoopCaptureControl({ id, settings = defaultBlankLoop, bindings, onSettingsChange }: LoopCaptureControlProps) {
   const { status, start } = useContext(loopCaptureContext);
-  const { cancel } = useContext(loopMidiContext);
-  if (status?.cardId === id) return <ActiveLoopCapture capture={status} />;
+  if (status?.cardId === id) return <ActiveLoopCapture capture={status} blank />;
 
   const { source, bars } = settings;
-  return <details className="loop-capture" open={defaultOpen} onToggle={(event) => {
-    if (!event.currentTarget.open) cancel(id);
-  }}>
-    <summary>Record loop</summary>
-    <div className="source-options">
+  const action = source === "resample" ? (bars ? "Arm resample" : "Start resampling") : bars ? "Arm loop" : "Start loop recording";
+  // One Record button on the blank sound card (Alex): press to record,
+  // the live waveform draws above it, Stop lands the take on this card.
+  // Input/length stay beside it; no separate recorder card or disclosure.
+  return <div className="blank-recorder">
+    <div className="blank-recorder-wave" role="img" aria-label="Recording waveform" />
+    <div className="blank-recorder-row">
+      <button type="button" className="card-action blank-record-button" disabled={status !== null}
+        aria-label={action}
+        title={bars ? `Record ${bars} ${bars === 1 ? "bar" : "bars"} starting on the next bar, into this card`
+          : "Record into this card; press Stop when done"}
+        onClick={() => void start(id, { source, bars })}>● Record</button>
       <label>Input <select aria-label="Loop input" value={source} onChange={(event) =>
         onSettingsChange({ ...settings, source: event.target.value === "mic" ? "mic" : event.target.value === "resample" ? "resample" : "master" })}>
         <option value="master">SoundThing mix</option>
@@ -71,12 +95,9 @@ export default function LoopCaptureControl({ id, settings = defaultBlankLoop, bi
           {count === 0 ? "Manual" : `${count} ${count === 1 ? "bar" : "bars"}`}
         </option>)}
       </select></label>
-      <button type="button" className="card-action" disabled={status !== null} onClick={() => void start(id, { source, bars })}>
-        {source === "resample" ? (bars ? "Arm resample" : "Start resampling") : bars ? "Arm loop" : "Start loop recording"}
-      </button>
     </div>
     <LoopMidiControl id={id} bindings={bindings} blank />
-  </details>;
+  </div>;
 }
 
 // Tap exactly the signal used by overdub. Never request microphone access

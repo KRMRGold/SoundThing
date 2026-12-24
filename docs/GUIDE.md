@@ -177,9 +177,9 @@ Choose **↺ Moments → Recent actions** for the notes themselves: SoundThing r
 
 ## Record a live loop
 
-1. Choose **Sound** in the top Add group, then open **Record loop**.
+1. Choose **Sound** in the top Add group, then press the **Record** tool on the blank card. Recording lives on the blank card itself — no separate recorder card.
 2. Select **SoundThing mix** to capture what is playing, or **Mic / audio input** to record a new part while the current loops keep playing.
-3. Choose **Manual**, click **Start loop recording**, and finish with **Stop and loop**. For a synced take, choose **1**, **2**, **4**, or **8 bars** and click **Arm loop**. Recording starts on the next bar and finishes automatically.
+3. Press the one **● Record** button; the live waveform draws on the card as you record. With **Manual** length, press **■ Stop** to finish. For a synced take, choose **1**, **2**, **4**, or **8 bars** first — recording starts on the next bar and finishes automatically. Either way the take lands on that same card.
 
 The same card begins looping as soon as SoundThing prepares the take, at **0 dB Level**, so playback matches what you monitored (and Normalize's −1 dB peak stays −1 dB).
 
@@ -189,7 +189,7 @@ The same card begins looping as soon as SoundThing prepares the take, at **0 dB 
 
 To flatten a performance, add **Sound**, open **Record** and choose **Resample master (WAV)** as the loop input. Choose manual or a bar count and start the take. With manual length, use **Stop and save**. The new loop contains the mix after master EQ and limiting. It starts stopped so it won't double the live mix. Playing it through the same master settings applies them again.
 
-For hands-free recording, open **MIDI Learn** inside **Record loop** and learn **Record** with a MIDI key, pad, or momentary CC button. In **Manual**, press once to start and again while recording to finish the loop. With a fixed bar count, press once to arm the take. SoundThing starts at the next bar and finishes automatically.
+For hands-free recording, open **MIDI Learn** under the Record button and learn **Record** with a MIDI key, pad, or momentary CC button. In **Manual**, press once to start and again while recording to finish the loop. With a fixed bar count, press once to arm the take. SoundThing starts at the next bar and finishes automatically.
 
 Once the take starts looping, the same button becomes **Overdub**. Each press arms one pass at the next loop boundary. A mic take keeps **Mic / audio input** as its overdub source. A mix take defaults to **Other cards**. You can change it in **Record from**. Saved projects keep the binding, and undoing the first take restores the blank card's recording setup.
 
