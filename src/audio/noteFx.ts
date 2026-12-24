@@ -36,7 +36,7 @@ export type NoteFxSettings = {
   /** Note Player root note (MIDI) held while Play is on. */
   note?: number;
   /** Hold/latch: input notes keep arpeggiating after release until a
-   * new note replaces them or Hold/Bypass/Panic stops them. */
+   * new note replaces them or Hold/Bypass/Mute stops them. */
   hold?: boolean;
   /** Strum spread: ms between chord tones in Strum mode. */
   strumMs?: number;

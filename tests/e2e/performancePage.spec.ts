@@ -26,15 +26,18 @@ test("performance page scenes, decks and footswitch work", async ({ page }) => {
   await expect(perf.getByLabel("Deck B")).toBeVisible();
   await expect(perf.locator(".perf-toggle").first()).toBeVisible();
 
-  // C: footswitch pads + keyboard 1 plays, 4 panics.
+  // C: footswitch pads + keyboard 1 plays, 4 mutes (stops all).
   await perf.getByRole("tab", { name: "Footswitch" }).click();
   await expect(perf.getByRole("button", { name: /Next scene/ })).toBeEnabled();
-  await page.keyboard.press("4"); // panic: known stopped state
+  await page.keyboard.press("4"); // mute: stops everything
   await expect(perf.getByRole("button", { name: /Play/ }).first()).toBeVisible();
+  await expect(perf.getByRole("button", { name: /Muted/ })).toBeVisible();
+  await page.keyboard.press("4"); // unmute: output reopens
   await page.keyboard.press("1");
   await expect(perf.getByRole("button", { name: /Stop/ }).first()).toBeVisible();
-  await page.keyboard.press("4");
+  await page.keyboard.press("4"); // mute stops it again
   await expect(perf.getByRole("button", { name: /Play/ }).first()).toBeVisible();
+  await page.keyboard.press("4"); // leave unmuted
 
   await page.keyboard.press("Escape");
   await expect(perf).toBeHidden();

@@ -140,7 +140,7 @@ export function createCrossSynth(context: BaseAudioContext, initial: CrossSynthS
   }
   return {
     input, output, update, shapeInput, playNote,
-    // Panic: envelopes ring briefly; nothing sustains on its own.
+    // Mute: envelopes ring briefly; nothing sustains on its own.
     flush: () => {
       for (const note of [...carrierVoices.keys()]) playNote(note, 0, false);
       buildBands();
@@ -310,7 +310,7 @@ export function createPhysical(context: BaseAudioContext, initial: PhysicalSetti
   }
   return {
     input, output, update, playNote,
-    // Panic: fresh delay lines so the ring dies immediately.
+    // Mute: fresh delay lines so the ring dies immediately.
     flush: () => {
       for (const note of [...breathVoices.keys()]) playNote(note, 0, false);
       if (!disposed) build();

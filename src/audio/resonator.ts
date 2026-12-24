@@ -120,7 +120,7 @@ export function createResonator(context: BaseAudioContext) {
       retune((param, value, glide) => param.setTargetAtTime(value, time, glide));
     },
     get heldNotes() { return heldNotes; },
-    // Panic: drop Q and voice gains so the ring dies now instead of
+    // Mute: drop Q and voice gains so the ring dies now instead of
     // re-emerging when the wet mute lifts; retune restores settings.
     flush() {
       const time = context.currentTime;

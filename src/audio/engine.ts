@@ -523,15 +523,15 @@ export function releaseAllNoteVoices() {
   for (const id of [...rackBanks.keys()]) stopDrumRack(id);
 }
 
-// Panic: silence everything now — sample players and synced loops stop
+// Mute: silence everything now — sample players and synced loops stop
 // (not pause), pending/paused starts are dropped, note voices choke in
 // ~5 ms instead of ringing through their release, drum racks stop, and
 // delay/reverb/feedback tails inside effects are flushed. The caller
 // also stops Pattern runs and clears held-note UI state.
-export function panicAudioEngine() {
+export function stopAllAudioEngine() {
   for (const id of [...players.keys(), ...syncedLoops.keys()]) stopSoundThing(id);
   pendingStarts.clear();
-  // Paused resumes are dropped; Playhead start points survive Panic.
+  // Paused resumes are dropped; Playhead start points survive Mute.
   pausedOffsets.clear();
   for (const bank of noteBanks.keys()) bank.choke();
   for (const id of [...rackBanks.keys()]) stopDrumRack(id);

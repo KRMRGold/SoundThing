@@ -73,13 +73,13 @@ export function createMultitap(context: BaseAudioContext, initial: MultitapSetti
   update(initial, bpm);
   return {
     input, output, update,
-    // Panic: stored head audio would otherwise emerge seconds later,
+    // Mute: stored head audio would otherwise emerge seconds later,
     // after the wet mute ends. Collapse every delay line muted, then
     // restore spacing/feedback once the stored samples have flushed.
     flush: () => {
       // Replace the delay nodes outright: collapsing delayTime and
       // restoring it sweeps the read pointer back through stored
-      // audio, replaying it after Panic. Fresh lines are silent.
+      // audio, replaying it after Mute. Fresh lines are silent.
       for(const head of heads){
         try{input.disconnect(head.delay);}catch{/* gone */}
         head.delay.disconnect();

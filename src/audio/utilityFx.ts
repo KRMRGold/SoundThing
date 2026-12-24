@@ -127,7 +127,7 @@ export function createUtilityFx(context: BaseAudioContext, initial: UtilityFxSet
       else if (next.family === "pitch") pitch?.tune(next.semitones + next.fine / 100);
       else syncParams();
     },
-    flush() { /* native tails are short; card wet mute covers panic */ },
+    flush() { /* native tails are short; card wet mute covers mute */ },
     dispose() { disposed = true; clear(); output.disconnect(); },
   };
 }

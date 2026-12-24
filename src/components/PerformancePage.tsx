@@ -16,7 +16,7 @@ export type DeckCard = { id: string; name: string; playing: boolean; waveform?: 
  * state: every control calls the same handlers as the canvas. */
 export function PerformancePage({ scenes, activeScene, launchScene, morph, onMorph,
   crossfader, onCrossfade, onDeckChange, onDeckTempo, onDeckNudge, deckA, deckB, toggleCard, anyPlaying, transportPlay,
-  transportStop, nextScene, recordLoop, recording, undo, canUndo, panic, bpm,
+  transportStop, nextScene, recordLoop, recording, undo, canUndo, muted, toggleMute, bpm,
   onBpm, close }: {
   scenes: Scene[]; activeScene?: Scene; launchScene: (scene: Scene) => void;
   morph?: { id: string; name: string; value: MorphSettings };
@@ -30,7 +30,7 @@ export function PerformancePage({ scenes, activeScene, launchScene, morph, onMor
   toggleCard: (id: string) => void;
   anyPlaying: boolean; transportPlay: () => void; transportStop: () => void;
   nextScene: () => void; recordLoop: () => void; recording: boolean;
-  undo: () => void; canUndo: boolean; panic: () => void;
+  undo: () => void; canUndo: boolean; muted: boolean; toggleMute: () => void;
   bpm: number; onBpm: (bpm: number) => void; close: () => void;
 }) {
   const [tab, setTab] = useState<PerformanceTab>(() => {
@@ -51,11 +51,11 @@ export function PerformancePage({ scenes, activeScene, launchScene, morph, onMor
       if (event.key === "1") anyPlaying ? transportStop() : transportPlay();
       else if (event.key === "2") nextScene();
       else if (event.key === "3") recordLoop();
-      else if (event.key === "4") panic();
+      else if (event.key === "4") toggleMute();
     };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
-  }, [tab, anyPlaying, transportPlay, transportStop, nextScene, recordLoop, panic, close]);
+  }, [tab, anyPlaying, transportPlay, transportStop, nextScene, recordLoop, toggleMute, close]);
 
   const deck = (label: string, cards: DeckCard[]) => <section className="perf-deck" aria-label={`Deck ${label}`}>
     <h3>Deck {label}</h3>
@@ -115,7 +115,7 @@ export function PerformancePage({ scenes, activeScene, launchScene, morph, onMor
         </label>
         <button type="button" className="perf-wide" onClick={anyPlaying ? transportStop : transportPlay}>
           {anyPlaying ? "■ Stop" : "▶ Play"}</button>
-        <button type="button" className="perf-wide panic-button" onClick={panic}>Panic</button>
+        <button type="button" className="perf-wide" aria-pressed={muted} onClick={toggleMute}>{muted ? "Muted" : "Mute"}</button>
       </section>
     </div>}
 
@@ -138,8 +138,8 @@ export function PerformancePage({ scenes, activeScene, launchScene, morph, onMor
         <strong>Next scene</strong><span>2</span></button>
       <button type="button" className="perf-foot" aria-pressed={recording} onClick={recordLoop}>
         <strong>{recording ? "● Recording…" : "Record loop"}</strong><span>3</span></button>
-      <button type="button" className="perf-foot" onClick={panic}>
-        <strong>Panic</strong><span>4</span></button>
+      <button type="button" className="perf-foot" aria-pressed={muted} onClick={toggleMute}>
+        <strong>{muted ? "Muted" : "Mute"}</strong><span>4</span></button>
       <button type="button" className="perf-undo" disabled={!canUndo} onClick={undo}>Undo</button>
       <p className="perf-empty">Tap, or press 1–4. Esc closes.</p>
     </div>}

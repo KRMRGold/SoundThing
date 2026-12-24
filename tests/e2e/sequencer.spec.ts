@@ -61,8 +61,8 @@ test("rack groove loops, pads play live over it, sequencer row triggers and mute
   await sequencer.getByRole("button", { name: "Mute two-hits.wav row", exact: true }).click();
   await expectRms(page, true);
 
-  // Panic stops sequencers too.
-  await page.getByRole("button", { name: "Panic", exact: true }).click();
+  // Mute stops sequencers too.
+  await page.getByRole("button", { name: "Emergency mute", exact: true }).click();
   await expect(sequencer.getByRole("button", { name: "Play", exact: true })).toBeVisible();
   await expectRms(page, false);
 

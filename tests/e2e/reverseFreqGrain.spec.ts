@@ -79,9 +79,9 @@ test("frequency shifter moves a 440 tone to 560 Hz", async ({ page }) => {
   await page.waitForTimeout(1200);
   await expect.poll(() => rms(page), { timeout: 5_000 }).toBeGreaterThan(0.005);
   await expect.poll(() => bandDb(page, 560), { timeout: 5_000 }).toBeGreaterThan(-50);
-  // Release + Panic: silence.
+  // Release + Mute: silence.
   await hold.click();
-  await page.getByRole("button", { name: "Panic", exact: true }).click();
+  await page.getByRole("button", { name: "Emergency mute", exact: true }).click();
   await page.waitForTimeout(800);
   await expect.poll(() => rms(page), { timeout: 5_000 }).toBeLessThan(0.003);
 });
@@ -103,8 +103,8 @@ test("granular delay echoes keep granulating after the source ends", async ({ pa
   await expect.poll(() => rms(page), { timeout: 5_000 }).toBeGreaterThan(0.003);
   await page.getByRole("button", { name: /fit view/i }).click();
   await page.screenshot({ path: "../../your_files/soundthing-freqshift-granular-delay.png" });
-  // Panic flushes the grain ring.
-  await page.getByRole("button", { name: "Panic", exact: true }).click();
+  // Mute flushes the grain ring.
+  await page.getByRole("button", { name: "Emergency mute", exact: true }).click();
   await page.waitForTimeout(800);
   await expect.poll(() => rms(page), { timeout: 5_000 }).toBeLessThan(0.003);
 });

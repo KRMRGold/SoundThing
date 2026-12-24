@@ -11,13 +11,13 @@ Record failures with exact steps in the main chat / TEST_RECORD.
 - [ ] Two inputs selected at once (Audio inputs panel): both audible,
   level sane (mixed at 1/√n), no device dropout.
 - [ ] Record onto a drum-rack pad and onto every pad.
-- [ ] Panic during recording/feedback: sound stops, nothing restarts.
+- [ ] Mute during recording/feedback: sound stops, nothing restarts.
 
 ## MIDI controller
 - [ ] Play an armed Synth/sample card from keys; velocity feels right.
 - [ ] MIDI Learn a knob, turn the hardware knob: soft takeover (no
   jump), then follows; Settings → MIDI lists and clears the binding.
-- [ ] Note Player Hold latch with real keys; Panic releases it.
+- [ ] Note Player Hold latch with real keys; Mute releases it.
 - [ ] Scene launch from MIDI; footswitch pads (Perform → Footswitch)
   from keys 1–4.
 - [ ] Unplug/replug the controller mid-session: no stuck notes.

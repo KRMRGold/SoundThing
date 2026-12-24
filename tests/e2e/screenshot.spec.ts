@@ -68,7 +68,7 @@ test("capture appearance playground recent chrome", async ({ page }) => {
   await expect(page.locator(".playground-canvas .card-overview").first()).toBeVisible();
   await page.getByRole("button", { name: "Files", exact: true }).click();
   await expect(page.getByRole("complementary", { name: "Files preview" })).toBeVisible();
-  await page.locator(".playground-statusbar").getByRole("button", { name: "Panic", exact: true }).click();
+  await page.locator(".playground-statusbar").getByRole("button", { name: "Emergency mute", exact: true }).click();
   await expect(page.locator(".playground-toast")).toBeVisible();
   await page.locator(".playground-statusbar").getByRole("button", { name: "EQ", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Master EQ" })).toBeVisible();

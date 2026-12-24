@@ -106,10 +106,10 @@ export default function MasterMeter({ selected, limiter, onLimiterChange, eq, on
       title={mute.muted
         ? mute.trip
           ? mute.hot
-            ? "Safety mute: runaway output detected and still hot. Stop the source, then click to unmute. (Ctrl/⌘ + .)"
-            : "Safety mute: runaway output was detected. Click to fade back in. (Ctrl/⌘ + .)"
-          : "Emergency mute on. Click to fade back in. (Ctrl/⌘ + .)"
-        : "Emergency mute: silence the final output now, including feedback, tails and metronome. (Ctrl/⌘ + .)"}
+            ? "Safety mute: runaway output detected and still hot; all sound was stopped. Click to unmute once calm. (Ctrl/⌘ + .)"
+            : "Safety mute: runaway output was detected and all sound stopped. Click to unmute. (Ctrl/⌘ + .)"
+          : "Muted — all sound stopped. Click to unmute. (Ctrl/⌘ + .)"
+        : "Mute: stop everything now — loops, Chains, held notes, tails, metronome — and silence the output. (Ctrl/⌘ + .)"}
       onClick={() => setEmergencyMute(!mute.muted)}>
       {mute.muted ? (mute.trip ? "Muted — feedback" : "Muted") : "Mute"}
     </button>

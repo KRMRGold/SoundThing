@@ -427,7 +427,7 @@ class EffectChannel implements MixerOutput {
     this.vocoder?.setExternalCarrier(active);
   }
 
-  // Panic: kill tails still ringing inside this effect. Delay feedback
+  // Mute: kill tails still ringing inside this effect. Delay feedback
   // is cut and restored, the reverb impulse is swapped for silence and
   // restored, and the wet path is briefly muted so comb/formant and
   // other resonant tails die instead of ringing on.
@@ -437,7 +437,7 @@ class EffectChannel implements MixerOutput {
     if (this.feedback && settings?.type === "delay" && "delayTime" in this.processor) {
       // Replace the delay line outright: collapsing delayTime and
       // restoring it sweeps the read pointer back through stored
-      // audio, so echoes restarted after Panic with nothing playing.
+      // audio, so echoes restarted after Mute with nothing playing.
       const old = this.processor;
       try { this.input.disconnect(old); } catch { /* gone */ }
       old.disconnect();

@@ -59,7 +59,7 @@ async function wireMidpoint(page: Page, wire: Locator) {
   });
 }
 
-test("Panic stops playback, patterns and effect tails immediately", async ({ page }) => {
+test("Mute stops playback, patterns and effect tails immediately", async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto("/");
   const sound = await importTone(page);
@@ -72,8 +72,8 @@ test("Panic stops playback, patterns and effect tails immediately", async ({ pag
   await sound.getByRole("button", { name: "Play", exact: true }).press("Enter");
   await expect.poll(() => masterRms(page)).toBeGreaterThan(0.01);
 
-  await page.getByRole("button", { name: "Panic", exact: true }).click();
-  await expect(page.locator(".status-toast")).toContainText("Panic — all sound stopped");
+  await page.getByRole("button", { name: "Emergency mute", exact: true }).click();
+  await expect(page.locator(".status-toast")).toContainText("Muted — all sound stopped");
   // Source stopped and the feedback tail flushed, not left decaying.
   await expect.poll(() => masterRms(page), { timeout: 3000 }).toBeLessThan(0.005);
   await expect(sound.getByRole("button", { name: "Play", exact: true })).toBeVisible();

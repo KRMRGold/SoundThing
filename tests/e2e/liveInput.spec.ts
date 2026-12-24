@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readyCanvas } from "../fixtures/canvasActions";
 
-test("live input records silently without Monitor, monitors through a filter, Panic kills monitor", async ({ page }) => {
+test("live input records silently without Monitor, monitors through a filter, Mute kills monitor", async ({ page }) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => {
     const context = new AudioContext();
@@ -79,8 +79,8 @@ test("live input records silently without Monitor, monitors through a filter, Pa
 
   await live.screenshot({ path: "../../your_files/soundthing-live-input.png" });
 
-  // Panic kills the monitor (and the flag), stream stays open.
-  await page.getByRole("button", { name: "Panic", exact: true }).click();
+  // Mute kills the monitor (and the flag), stream stays open.
+  await page.getByRole("button", { name: "Emergency mute", exact: true }).click();
   await expect(monitor).toHaveAttribute("aria-pressed", "false");
   await expect.poll(rms).toBeLessThan(0.01);
   await expect(live.getByRole("button", { name: "Stop input", exact: true })).toBeVisible();

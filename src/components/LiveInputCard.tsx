@@ -140,7 +140,7 @@ export default function LiveInputCard({ settings, onChange, onCapture, ...ports 
         {busy ? "Opening…" : running ? "Stop input" : "Start input"}
       </button>
       <button type="button" className="card-action" aria-pressed={settings.monitor}
-        title="Let the live signal through the wires. Feedback risk on speakers — headphones recommended. Panic turns this off."
+        title="Let the live signal through the wires. Feedback risk on speakers — headphones recommended. Mute turns this off."
         onClick={() => onChange({ monitor: !settings.monitor })}>
         Monitor
       </button>

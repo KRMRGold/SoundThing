@@ -117,7 +117,7 @@ test("Project left, Add middle, View right; transport in bottom panel", async ({
   expect(Math.abs(boxes[1].y - boxes[2].y)).toBeLessThan(2);
   const footer = page.locator("footer.statusbar");
   await expect(footer.getByRole("group", { name: "Transport", exact: true })).toBeVisible();
-  for (const name of ["Play all", "Stop all", "Metronome", "Recording count-in", "Panic", "Perform", "Tap tempo"])
+  for (const name of ["Play all", "Stop all", "Metronome", "Recording count-in", "Perform", "Tap tempo", "Emergency mute"])
     await expect(footer.getByRole("button", { name, exact: true })).toBeVisible();
   await expect(footer.locator(".record-dot")).toBeVisible();
   await expect(page.locator(".project-status")).toHaveCount(0);
@@ -130,17 +130,18 @@ test("Project left, Add middle, View right; transport in bottom panel", async ({
   await expect(pattern.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
   await footer.getByRole("button", { name: "Stop all", exact: true }).click();
   await expect(pattern.getByRole("button", { name: "Play", exact: true })).toBeVisible();
-  // Panic status is a transient toast, not permanent footer text, and
+  // Mute status is a transient toast, not permanent footer text, and
   // showing it does not shift the footer.
   const footerBefore = await footer.boundingBox();
-  await footer.getByRole("button", { name: "Panic", exact: true }).click();
-  await expect(page.locator(".status-toast")).toContainText("Panic — all sound stopped");
+  await footer.getByRole("button", { name: "Emergency mute", exact: true }).click();
+  await expect(page.locator(".status-toast")).toContainText("Muted — all sound stopped");
   // Poll: under CI load the perf indicator can transiently wrap the
   // footer to two rows; the toast itself is fixed and shifts nothing.
   await expect.poll(async () => (await footer.boundingBox())!.y, { timeout: 3000 })
     .toBe(footerBefore!.y);
-  await expect(page.locator(".status-toast", { hasText: "Panic — all sound stopped" }))
+  await expect(page.locator(".status-toast", { hasText: "Muted — all sound stopped" }))
     .toHaveCount(0, { timeout: 12000 });
+  await footer.getByRole("button", { name: "Emergency mute", exact: true }).click();
   // Settings and shortcuts scrollbars match the Files panel style.
   const scrollbar = async (selector: string) => page.locator(selector).evaluate((el) => {
     const style = getComputedStyle(el);

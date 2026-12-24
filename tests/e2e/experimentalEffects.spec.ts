@@ -73,8 +73,8 @@ test("spectral delay bands keep ringing after the source stops", async ({ page }
   await page.waitForTimeout(300);
   // Dry is gone; delayed bands are still smearing out.
   await expect.poll(() => rms(page), { timeout: 5_000 }).toBeGreaterThan(0.003);
-  // Panic flushes the band delay lines: no restart afterwards.
-  await page.getByRole("button", { name: "Panic", exact: true }).click();
+  // Mute flushes the band delay lines: no restart afterwards.
+  await page.getByRole("button", { name: "Emergency mute", exact: true }).click();
   await page.waitForTimeout(800);
   await expect.poll(() => rms(page), { timeout: 5_000 }).toBeLessThan(0.003);
 });

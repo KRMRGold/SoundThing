@@ -534,7 +534,7 @@ function Playground() {
               </div>
             </div>
             <div className="component-row component-stack"><span>Toast + scrollbar</span>
-              <div className="status-toast playground-toast-example" role="status">Panic — all sound stopped</div>
+              <div className="status-toast playground-toast-example" role="status">Muted — all sound stopped</div>
               <div className="playground-scroll-example" aria-label="Scrollbar example" tabIndex={0}>
                 {["Recent projects","In canvas","kick.wav","snare.wav","break-loop.wav","sub.wav","pad.wav","arp.wav"].map(row=><div key={row}>{row}</div>)}
               </div>
@@ -675,8 +675,6 @@ function Playground() {
             </details>
             <button type="button" className="toolbar-button" title="Moments: recent audio and recent actions (preview)"
               onClick={()=>showToast("Moments (preview)")}>↺ Moments</button>
-            <button type="button" className="toolbar-button panic-button"
-              onClick={()=>{setTransportPlaying(false);showToast("Panic — all sound stopped");}}>Panic</button>
             <button type="button" className="toolbar-button" aria-pressed={perform}
               title="Hide detailed editing controls while performing" onClick={()=>setPerform(v=>!v)}>Perform</button>
           </div>

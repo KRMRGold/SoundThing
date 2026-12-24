@@ -99,11 +99,11 @@ test("sample note wire to Synth sounds from the sample card's keys", async ({ pa
   await expect(synth.getByLabel("Synth notes")).toHaveText("—");
 });
 
-test("Panic flushes multitap heads so sound does not restart", async ({ page }) => {
+test("Mute flushes multitap heads so sound does not restart", async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto("/");
-  await dropAudio(page, { name: "panic-tone.wav", mimeType: "audio/wav", buffer: Buffer.from(wav) });
-  const sound = page.getByRole("article", { name: "panic-tone.wav", exact: true });
+  await dropAudio(page, { name: "mute-tone.wav", mimeType: "audio/wav", buffer: Buffer.from(wav) });
+  const sound = page.getByRole("article", { name: "mute-tone.wav", exact: true });
   await expect(sound).toBeVisible();
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Delay");
   await page.locator(".delay-card").getByRole("slider", { name: "Taps", exact: true }).fill("4");
@@ -120,7 +120,7 @@ test("Panic flushes multitap heads so sound does not restart", async ({ page }) 
   await expect.poll(() => masterRms(page)).toBeGreaterThan(0.01);
   await page.waitForTimeout(1200); // heads store seconds of tone
 
-  await page.getByRole("button", { name: "Panic", exact: true }).click();
+  await page.getByRole("button", { name: "Emergency mute", exact: true }).click();
   await expect.poll(() => masterRms(page), { timeout: 3000 }).toBeLessThan(0.005);
   // Stored head audio used to emerge after the wet mute lifted.
   await page.waitForTimeout(2500);

@@ -21,7 +21,7 @@ export type LiveInputSettings = {
   monitorDb: number;
   /** Let the live signal through the wires. Off by default:
    * feedback guard — start the input, watch the meter, then monitor
-   * (headphones recommended). Panic turns this back off. */
+   * (headphones recommended). Mute turns this back off. */
   monitor: boolean;
   outputGainDb?: number;
   bypass: boolean;

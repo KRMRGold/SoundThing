@@ -468,8 +468,9 @@ test("playground previews recent chrome and Theme/UI controls affect it", async 
   await footer.getByRole("button",{name:"Perform",exact:true}).click();
   await expect(topbar.getByText("Wires",{exact:true})).toBeVisible();
   await expect(footer.getByRole("button",{name:"Play all"})).toBeVisible();
-  await footer.getByRole("button",{name:"Panic",exact:true}).click();
-  await expect(page.locator(".playground-toast")).toHaveText("Panic — all sound stopped");
+  await footer.getByRole("button",{name:"Emergency mute",exact:true}).click();
+  await expect(footer.getByRole("button",{name:"Emergency mute",exact:true})).toHaveAttribute("aria-pressed","true");
+  await footer.getByRole("button",{name:"Emergency mute",exact:true}).click();
   await footer.getByRole("button",{name:"EQ",exact:true}).click();
   const eq=page.getByRole("dialog",{name:"Master EQ"});
   await expect(eq).toBeVisible();
@@ -515,8 +516,8 @@ test("playground previews recent chrome and Theme/UI controls affect it", async 
   await page.getByRole("slider",{name:"Bar padding",exact:true}).fill("14");
   await expect(topbar).toHaveCSS("padding-top","14px");
   await page.getByRole("slider",{name:"Button height",exact:true}).fill("40");
-  const panicBox=await footer.getByRole("button",{name:"Panic",exact:true}).boundingBox();
-  expect(panicBox!.height).toBeGreaterThanOrEqual(40);
+  const performBox=await footer.getByRole("button",{name:"Perform",exact:true}).boundingBox();
+  expect(performBox!.height).toBeGreaterThanOrEqual(40);
   // Zooming out to fit shows real overview tiles with Arm.
   await page.getByRole("button",{name:"Fit view",exact:true}).click();
   await expect(page.locator(".playground-canvas .card-overview").first()).toBeVisible();

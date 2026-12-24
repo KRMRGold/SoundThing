@@ -108,8 +108,9 @@ test("piano and computer keys trigger every head", async ({ page }) => {
   await card.getByRole("button", { name: "Play C4", exact: true }).click();
   await expect.poll(rightHotter, { timeout: 15_000 }).toBeGreaterThan(0.01);
   await card.screenshot({ path: "../../your_files/soundthing-heads-keys.png" });
-  await page.getByRole("button", { name: "Panic", exact: true }).click();
+  await page.getByRole("button", { name: "Emergency mute", exact: true }).click();
   await expect.poll(async () => Math.max(...await channels()), { timeout: 10_000 }).toBeLessThan(0.01);
+  await page.getByRole("button", { name: "Emergency mute", exact: true }).click(); // unmute
 
   // Computer keyboard (card selected = receiver).
   await card.locator(".sound-thing-heading").click();

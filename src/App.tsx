@@ -63,7 +63,7 @@ import {
   setLoopBend,
   hasAudioInUse,
   normalizePlaybackSettings,
-  panicAudioEngine,
+  stopAllAudioEngine,
   pauseSoundThing,
   playSoundThing,
   seekSoundThing,
@@ -205,7 +205,7 @@ import { noteName } from "./audio/resonator";
 import { firstTakeCandidates, inferFirstTakeTempo, startTempoAudition } from "./audio/firstTakeTempo";
 import { defaultEq, defaultMasterEq, type EqSettings } from "./audio/eq";
 import { defaultCompressor, defaultDistortion, defaultLimiter, defaultMasterLimiter, type MasterLimiterSettings } from "./audio/dynamics";
-import { setMasterLimiter } from "./audio/masterLimiter";
+import { emergencyMuteState, setEmergencyMute, setMasterLimiter, subscribeEmergencyMute } from "./audio/masterLimiter";
 import ModulationCard, { type ModulationDestination } from "./components/ModulationCard";
 import MasterMeter from "./components/MasterMeter";
 import WireEdge, { wireActions } from "./components/WireEdge";
@@ -1869,7 +1869,7 @@ function Canvas() {
   }, [playableNoteTargets, firePlayableNote, scheduleNoteChain]);
   // Note Player: Play on an Arpeggiator card holds its root note and
   // arpeggiates it into every card wired from its Notes out. Stop (or
-  // Panic) releases it. Changing root/rate while playing applies on
+  // Mute) releases it. Changing root/rate while playing applies on
   // the next Play.
   const [notePlayers, setNotePlayers] = useState<ReadonlySet<string>>(new Set());
   const notePlayerCleanups = useRef(new Map<string, (() => void)[]>());
@@ -4652,14 +4652,16 @@ function Canvas() {
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", endKnobHold); };
   }, [startKnobHold, endKnobHold]);
 
-  // Panic silences everything: Pattern runs stop, held notes clear,
-  // players/loops stop (not pause), voices choke, effect tails flush,
-  // metronome stops. Card playing flags reset so UI matches silence.
-  const panic = useCallback(() => {
+  // Mute is the stop-everything button: engaging it silences the final
+  // output (masterLimiter) and stops everything — Chain runs stop,
+  // held notes clear, players/loops stop (not pause), voices choke,
+  // effect tails flush, metronome stops. Card playing flags reset so
+  // UI matches silence. Unmuting only reopens the output.
+  const stopAllSound = useCallback(() => {
     cancelScene();
     for (const id of [...notePlayerCleanups.current.keys()]) stopNotePlayer(id);
     stopHeldNoteFx();
-    // A take finishing after Panic would save and start playing again;
+    // A take finishing after Mute would save and start playing again;
     // same for tempo-audition clicks. Cancel both, and drop child
     // transport holds so a late release cannot restart a groove.
     cancelLoopCapture();
@@ -4671,7 +4673,7 @@ function Canvas() {
     patternOwned.current.clear();
     releaseAll();
     killLiveMonitors();
-    panicAudioEngine();
+    stopAllAudioEngine();
     stopMetronome();
     setMetronome(false);
     setNodes((current) => current.map((node) => node.data.playing || node.data.paused || node.data.patternCells !== undefined
@@ -4679,12 +4681,26 @@ function Canvas() {
           sequencePlaying: undefined, sequenceStep: undefined } }
       : node.data.effect?.type === "liveInput" && node.data.effect.monitor
         ? { ...node, data: { ...node.data, effect: { ...node.data.effect, monitor: false } } } : node));
-    setMessage("Panic — all sound stopped.");
+    setMessage("Muted — all sound stopped.");
   }, [cancelLoopCapture, cancelScene, releaseAll, setNodes, stopNotePlayer, stopPattern, stopRackSequence, stopSequencer, stopTempoAudition]);
+  const [masterMuted, setMasterMuted] = useState(() => emergencyMuteState().muted);
+  const toggleMasterMute = useCallback(() => {
+    setEmergencyMute(!emergencyMuteState().muted);
+  }, []);
+  useEffect(() => {
+    let wasMuted = emergencyMuteState().muted;
+    return subscribeEmergencyMute((state) => {
+      setMasterMuted(state.muted);
+      // Any path into mute — footer Mute, Ctrl/⌘+., Perform pad, or
+      // the runaway-feedback auto-mute — stops all sound.
+      if (state.muted && !wasMuted) stopAllSound();
+      wasMuted = state.muted;
+    });
+  }, [stopAllSound]);
 
   // Bottom transport Play/Stop: start/stop every loop, Pattern,
   // Sequencer and rack groove (cards a Pattern/Sequencer drives are
-  // left to that card). Stop is the gentle version of Panic — effect
+  // left to that card). Stop is the gentle version of Mute — effect
   // tails and the metronome keep going.
   // A nested transport belongs to its parents only if they started it.
   // Several columns can hold it. A manual stop invalidates all old releases.
@@ -6787,7 +6803,7 @@ function Canvas() {
   // (downstream effects included) back into itself every cycle, so the
   // loop gradually mutates through its own effect chain. Each capture
   // is peak-capped so recursive feedback cannot grow without bound.
-  // Right-click the card again to stop; Panic/silence also ends it.
+  // Right-click the card again to stop; Mute/silence also ends it.
   const rewriting = useRef(new Set<string>());
   const [rewriteGenerations, setRewriteGenerations] = useState<Record<string, number>>({});
   const toggleRewriteLoop = useCallback((id: string) => {
@@ -9564,7 +9580,7 @@ function Canvas() {
           }}
           undo={() => applyHistory("undo")}
           canUndo={historyControls === "undo" || historyControls === "both"}
-          panic={panic} bpm={masterBpm} onBpm={bpm => applyMasterBpm(bpm)}
+          muted={masterMuted} toggleMute={toggleMasterMute} bpm={masterBpm} onBpm={bpm => applyMasterBpm(bpm)}
           close={() => setPerformanceMode(false)} /></Suspense>;
       })()}
       </div>
@@ -9649,7 +9665,7 @@ function Canvas() {
                 ["Ctrl/⌘ + Shift + Z or Ctrl + Y", "Redo"],
                 ["Ctrl/⌘ + A", "Select all cards"],
                 ["Ctrl/⌘ + D", "Duplicate selected card(s) with settings"],
-                ["Ctrl/⌘ + .", "Emergency mute (final output)"],
+                ["Ctrl/⌘ + .", "Mute (stop all sound + silence output)"],
                 ["Delete / Backspace", "Delete selected card(s) or selected wire"],
                 ["Click wire / port", "Select wire (× removes) / list port wires to remove"],
                 ["Right-click wire", "Wire menu with Delete"],
@@ -9706,7 +9722,7 @@ function Canvas() {
         <div className="transport-group" role="group" aria-label="Transport">
           <button type="button" className="toolbar-button transport-play" aria-label="Play all" title="Play all loops, Chains, Sequencers and rack grooves"
             disabled={busy !== null} onClick={transportPlay}>▶ Play</button>
-          <button type="button" className="toolbar-button" aria-label="Stop all" title="Stop loops, Chains, Sequencers and grooves (effect tails keep ringing; Panic silences everything)"
+          <button type="button" className="toolbar-button" aria-label="Stop all" title="Stop loops, Chains, Sequencers and grooves (effect tails keep ringing; Mute stops and silences everything)"
             onClick={transportStop}>■ Stop</button>
           <ScenePanel scenes={scenes} queued={queuedScene} disabled={busy !== null || !!loopCapture.status}
             active={activeScene} progress={sceneProgress}
@@ -9760,8 +9776,6 @@ function Canvas() {
           <button type="button" className={momentsTab !== null ? "toolbar-button is-active" : "toolbar-button"} aria-pressed={momentsTab !== null}
             title="Moments: recent audio and recent actions from the last minute"
             onClick={() => momentsTab !== null ? closeMoments() : openMoments(lastMomentsTab)}>↺ Moments</button>
-          <button type="button" className="toolbar-button panic-button" title="Stop everything now: patterns, loops, held notes and effect tails"
-            onClick={panic}>Panic</button>
           <button type="button" className="toolbar-button" aria-pressed={performanceMode}
             title="Performance page: scene pads, DJ decks, footswitch (hides detailed editing controls)"
             onClick={() => setPerformanceMode(value => !value)}>Perform</button>

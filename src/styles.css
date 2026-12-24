@@ -1625,8 +1625,6 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .wire-context-delete, .card-context-print { justify-self: start; border: 1px solid #8e4a42; border-radius: 5px; padding: 4px 12px; background: #3a2a26; color: #f0c9c0; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
 .wire-context-delete:hover, .card-context-print:hover { background: #bc4b51; color: #fff; }
 .port-wire-close { justify-self: end; background: #2c251f; color: #d6bda6; }
-.panic-button { border-color: #8e4a42; color: #f0c9c0; font-weight: 700; }
-.panic-button:hover { background: #bc4b51; border-color: #bc4b51; color: #fff; }
 .wire-tooltip {
   position: fixed;
   z-index: 12;

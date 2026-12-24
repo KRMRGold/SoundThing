@@ -3,7 +3,7 @@
 // Start opens the stream (meter only); Monitor lets it through.
 // Record/Print opens a capture feed at the Monitor level without
 // turning Monitor on (the caller mutes the chain's Master sends, so
-// capture stays silent). Panic kills monitors and capture feeds.
+// capture stays silent). Mute kills monitors and capture feeds.
 // Streams stop when the card goes away.
 import * as Tone from "tone";
 import { getEffectInput } from "./cardMixer";
@@ -187,7 +187,7 @@ export function endLiveCapture(id: string) {
 }
 
 
-/** Panic: every monitor and capture feed closes now. Streams keep
+/** Mute: every monitor and capture feed closes now. Streams keep
  * running (meter alive) so the player can re-enable deliberately. */
 export function killLiveMonitors() {
   const context = Tone.getContext().rawContext as AudioContext;

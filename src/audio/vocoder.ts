@@ -156,7 +156,7 @@ export function createVocoder(context: BaseAudioContext, initial: VocoderSetting
       internalGain.gain.setTargetAtTime(active ? 0 : 1, time, 0.01);
       externalGain.gain.setTargetAtTime(active ? 1 : 0, time, 0.01);
     },
-    // Panic: envelopes ring briefly; muting the carrier kills the tail
+    // Mute: envelopes ring briefly; muting the carrier kills the tail
     // instantly and it returns once the wet mute has passed.
     flush: () => {
       const time = context.currentTime;

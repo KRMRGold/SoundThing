@@ -86,7 +86,7 @@ export function createSpectral(context: BaseAudioContext, initial: SpectralSetti
   buildBands();
   return {
     input, output, update,
-    // Panic: fresh delay lines, like Multitap — collapsing delayTime
+    // Mute: fresh delay lines, like Multitap — collapsing delayTime
     // would sweep stored audio back out after the wet mute ends.
     flush: () => {
       bandNodes.forEach((band, index) => {

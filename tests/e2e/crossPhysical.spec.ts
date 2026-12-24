@@ -95,8 +95,8 @@ test("physical modeling: input excites a ringing body", async ({ page }) => {
   expect(await rms()).toBeGreaterThan(0.003);
   await page.getByRole("button", { name: /fit view/i }).click();
   await page.screenshot({ path: "../../your_files/soundthing-physical-modeling.png" });
-  // Panic kills the ring.
-  await page.getByRole("button", { name: "Panic", exact: true }).click();
+  // Mute kills the ring.
+  await page.getByRole("button", { name: "Emergency mute", exact: true }).click();
   await page.waitForTimeout(700);
   expect(await rms()).toBeLessThan(0.003);
 });
@@ -116,9 +116,10 @@ test("playable: Physical keys ring, Cross keys wear a sampler shape", async ({ p
   await expect(physKey).toHaveAttribute("aria-pressed", "true");
   await expect.poll(rms, { timeout: 15_000 }).toBeGreaterThan(0.005);
   await physKey.dispatchEvent("pointerup");
-  await page.getByRole("button", { name: "Panic", exact: true }).click();
+  await page.getByRole("button", { name: "Emergency mute", exact: true }).click();
   await page.waitForTimeout(600);
   expect(await rms()).toBeLessThan(0.003);
+  await page.getByRole("button", { name: "Emergency mute", exact: true }).click(); // unmute for the shape half
 
   // Cross-synthesis: sampler loop as shape, keys play the carrier.
   await dropAudio(page, { name: "shape.wav", mimeType: "audio/wav", buffer: Buffer.from(shape) });
