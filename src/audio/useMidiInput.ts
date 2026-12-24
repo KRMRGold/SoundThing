@@ -9,7 +9,13 @@ export function useMidiInput(onNote: (note: MidiNote) => void, releaseNotes: () 
   const [access, setAccess] = useState<MIDIAccess | null>(null);
   const [inputs, setInputs] = useState<MIDIInput[]>([]);
   const [outputs, setOutputs] = useState<MIDIOutput[]>([]);
-  const [selected, setSelected] = useState("");
+  // Multi-controller: every connected input listens at once (keyboard +
+  // pad controller + knobs). Unchecking one in Settings disables just
+  // that device; the choice persists by device id.
+  const [disabledInputs, setDisabledInputs] = useState<ReadonlySet<string>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem("soundthing-midi-inputs-off") ?? "[]") as string[]); }
+    catch { return new Set(); }
+  });
   const [selectedOutput, setSelectedOutputState] = useState(() => {
     try { return localStorage.getItem("soundthing-midi-output") ?? ""; } catch { return ""; }
   });
@@ -27,7 +33,16 @@ export function useMidiInput(onNote: (note: MidiNote) => void, releaseNotes: () 
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const requestPending = useRef(false);
-  const input = inputs.find((port) => port.id === selected) ?? inputs[0];
+  const activeInputs = inputs.filter((port) => !disabledInputs.has(port.id));
+  const input = activeInputs[0];
+  const setInputEnabled = useCallback((id: string, enabled: boolean) => {
+    setDisabledInputs((current) => {
+      const next = new Set(current);
+      if (enabled) next.delete(id); else next.add(id);
+      try { localStorage.setItem("soundthing-midi-inputs-off", JSON.stringify([...next])); } catch { /* private mode */ }
+      return next;
+    });
+  }, []);
   const output = outputs.find((port) => port.id === selectedOutput) ?? outputs[0];
   const outputRef = useRef<{ port?: MIDIOutput; enabled: boolean; channel: number }>(
     { enabled: false, channel: 1 });
@@ -84,7 +99,9 @@ export function useMidiInput(onNote: (note: MidiNote) => void, releaseNotes: () 
     setOutputChannelState(value);
     try { localStorage.setItem("soundthing-midi-output-channel", String(value)); } catch { /* private mode */ }
   }, [allNotesOff]);
-  const activeInputId = useRef<string | undefined>(undefined);
+  // Same note held on two controllers: second note-on is swallowed and
+  // the note only releases when the last controller lets go.
+  const heldNotes = useRef(new Map<string, Set<string>>());
 
   const enable = useCallback(async (userInitiated = true) => {
     if (access || requestPending.current) return;
@@ -137,10 +154,13 @@ export function useMidiInput(onNote: (note: MidiNote) => void, releaseNotes: () 
   useEffect(() => {
     if (!access) return;
     const refresh = (event?: MIDIConnectionEvent) => {
-      if (event?.port?.type === "input" && event.port.id === activeInputId.current && event.port.state === "disconnected") releaseNotes();
+      if (event?.port?.type === "input" && event.port.state === "disconnected") {
+        let held = false;
+        for (const holders of heldNotes.current.values()) if (holders.delete(event.port.id)) held = true;
+        if (held) releaseNotes();
+      }
       const connected = Array.from(access.inputs.values()).filter((port) => port.state === "connected");
       setInputs(connected);
-      setSelected((id) => connected.some((port) => port.id === id) ? id : connected[0]?.id ?? "");
       const connectedOutputs = Array.from(access.outputs?.values() ?? []).filter((port) => port.state === "connected");
       setOutputs(connectedOutputs);
     };
@@ -150,40 +170,54 @@ export function useMidiInput(onNote: (note: MidiNote) => void, releaseNotes: () 
   }, [access, releaseNotes]);
 
   useLayoutEffect(() => {
-    if (!input) return;
-    activeInputId.current = input.id;
-    const pressedControls = new Set<string>();
-    input.onmidimessage = ({ data }) => {
-      if (!data || input.state !== "connected") return;
-      const note = parseMidiNote(data);
-      if (note) {
-        if (note.type === "on" && onTrigger({ type: "note", channel: note.channel, number: note.note })) return;
-        if (channel === 0 || channel === note.channel) onNote(note);
-        return;
-      }
-      const bend = parseMidiPitchBend(data);
-      if (bend && (channel === 0 || channel === bend.channel)) onPitchBend(bend.position);
-      const control = parseMidiControlChange(data);
-      if (!control) return;
-      // MIDI Learn / CC bindings consume the control before the
-      // momentary-trigger path sees it.
-      if (onControlChange?.(control)) return;
-      const trigger = { type: "cc" as const, channel: control.channel, number: control.number };
-      const key = midiTriggerKey(trigger);
-      if (control.value < 64) pressedControls.delete(key);
-      else if (!pressedControls.has(key)) {
-        pressedControls.add(key);
-        onTrigger(trigger);
-      }
-    };
+    for (const port of activeInputs) {
+      const pressedControls = new Set<string>();
+      port.onmidimessage = ({ data }) => {
+        if (!data || port.state !== "connected") return;
+        const note = parseMidiNote(data);
+        if (note) {
+          if (note.type === "on" && onTrigger({ type: "note", channel: note.channel, number: note.note })) return;
+          if (channel !== 0 && channel !== note.channel) return;
+          const key = `${note.channel}:${note.note}`;
+          const holders = heldNotes.current.get(key);
+          if (note.type === "on") {
+            if (holders && !holders.has(port.id)) { holders.add(port.id); return; }
+            heldNotes.current.set(key, holders ?? new Set([port.id]));
+          } else if (holders) {
+            holders.delete(port.id);
+            if (holders.size) return;
+            heldNotes.current.delete(key);
+          }
+          onNote(note);
+          return;
+        }
+        const bend = parseMidiPitchBend(data);
+        if (bend && (channel === 0 || channel === bend.channel)) onPitchBend(bend.position);
+        const control = parseMidiControlChange(data);
+        if (!control) return;
+        // MIDI Learn / CC bindings consume the control before the
+        // momentary-trigger path sees it. Any controller can drive them.
+        if (onControlChange?.(control)) return;
+        const trigger = { type: "cc" as const, channel: control.channel, number: control.number };
+        const key = midiTriggerKey(trigger);
+        if (control.value < 64) pressedControls.delete(key);
+        else if (!pressedControls.has(key)) {
+          pressedControls.add(key);
+          onTrigger(trigger);
+        }
+      };
+    }
     return () => {
-      activeInputId.current = undefined;
-      input.onmidimessage = null;
+      for (const port of activeInputs) port.onmidimessage = null;
+      heldNotes.current.clear();
       releaseNotes();
     };
-  }, [channel, input, onNote, onTrigger, onPitchBend, onControlChange, releaseNotes]);
+    // activeInputs identity changes only when the device list or the
+    // disabled set changes; callbacks are stable in App.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channel, inputs, disabledInputs, onNote, onTrigger, onPitchBend, onControlChange, releaseNotes]);
 
-  return { enabled: access !== null, enable, pending, error, inputs, input, setSelected, channel, setChannel,
+  return { enabled: access !== null, enable, pending, error, inputs, input, disabledInputs, setInputEnabled, channel, setChannel,
     outputs, output, setSelectedOutput, outputEnabled, setOutputEnabled,
     outputChannel, setOutputChannel, sendExternalNote, allNotesOff };
 }

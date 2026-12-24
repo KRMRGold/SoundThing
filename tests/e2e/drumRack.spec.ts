@@ -530,7 +530,7 @@ test("Loop while held repeats only its own pad on mouse, keyboard and MIDI until
   await override.selectOption("loop");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("region", { name: "MIDI", exact: true }).getByRole("button", { name: "Enable MIDI" }).click();
-  await expect(page.getByRole("combobox", { name: "MIDI input" })).toHaveValue("pads");
+  await expect(page.getByRole("checkbox", { name: "MIDI input Pad controller" })).toBeChecked();
   await page.getByRole("button", { name: "Close settings" }).click();
   await page.evaluate(() => window.sendPad([0x90, 36, 127]));
   await stillLooping();
@@ -564,7 +564,7 @@ test("click, keyboard and MIDI trigger slices from note 36; related pads choke e
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().noteVoices)).toBe(1);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("region", { name: "MIDI", exact: true }).getByRole("button", { name: "Enable MIDI" }).click();
-  await expect(page.getByRole("combobox", { name: "MIDI input" })).toHaveValue("pads");
+  await expect(page.getByRole("checkbox", { name: "MIDI input Pad controller" })).toBeChecked();
   await page.getByRole("button", { name: "Close settings" }).click();
   await page.evaluate(() => window.sendPad([0x90, 37, 127]));
   await frequency(page, 880);

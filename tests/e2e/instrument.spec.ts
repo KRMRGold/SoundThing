@@ -28,7 +28,8 @@ function closeSettings(page: Page) {
 async function enableMidiInSettings(page: Page, card?: Locator, keepOpen = false) {
   const panel = await openMidiSettings(page, card);
   await panel.getByRole("button", { name: "Enable MIDI", exact: true }).click();
-  await expect(panel.getByRole("combobox", { name: "MIDI input" })).toHaveValue("main");
+  await expect(panel.getByRole("checkbox", { name: "MIDI input Main keyboard" })).toBeChecked();
+  await expect(panel.getByRole("checkbox", { name: "MIDI input Spare keyboard" })).toBeChecked();
   if (!keepOpen) await closeSettings(page);
 }
 
@@ -267,9 +268,13 @@ test("learned MIDI buttons play, overdub, and undo a loop alongside instrument n
   await expect(button("Learn Undo overdub")).toHaveText("Ch 2 · CC 43");
   await send(page, [0xB1, 43, 0]);
   await voices(page, 0);
+  // Multi-controller: the spare keyboard's learned button works too.
   await send(page, [0xB1, 42, 127], "spare");
+  await expect(button("Pause")).toBeVisible();
+  await send(page, [0xB1, 42, 0], "spare");
+  await send(page, [0xB1, 42, 127]);
   await expect(button("Play")).toBeVisible();
-
+  await send(page, [0xB1, 42, 0]);
   await send(page, [0xB1, 42, 127]);
   await expect(button("Pause")).toBeVisible();
   await send(page, [0xB1, 42, 110]);
@@ -345,7 +350,7 @@ test("a saved browser MIDI grant reconnects after reload without asking again", 
   await saved;
   await page.reload();
   const midiSettings = await openMidiSettings(page);
-  await expect(midiSettings.getByRole("combobox", { name: "MIDI input" })).toHaveValue("main");
+  await expect(midiSettings.getByRole("checkbox", { name: "MIDI input Main keyboard" })).toBeChecked();
   await expect(midiSettings.getByRole("button", { name: "Enable MIDI" })).toHaveCount(0);
   await closeSettings(page);
   expect(await page.evaluate(() => window.midiTest.requested)).toEqual([{ sysex: false }]);
@@ -518,12 +523,12 @@ test("filters channels, preserves hardware MIDI across blur and hidden tabs, and
   await voices(page, 4);
   await page.evaluate(() => window.midiTest.change("main", "disconnected"));
   await voices(page, 0);
-  const device = page.getByRole("combobox", { name: "MIDI input" });
-  await expect(device).toHaveValue("spare");
+  // Multi-controller: main disconnects, spare stays checked; main
+  // reconnecting rejoins alongside spare instead of replacing it.
+  await expect(page.getByRole("checkbox", { name: "MIDI input Main keyboard" })).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "MIDI input Spare keyboard" })).toBeChecked();
   await page.evaluate(() => window.midiTest.change("main", "connected"));
-  await expect(device.getByRole("option", { name: "Main keyboard" })).toBeAttached();
-  await expect(device).toHaveValue("spare");
-  await device.selectOption("spare");
+  await expect(page.getByRole("checkbox", { name: "MIDI input Main keyboard" })).toBeChecked();
   await closeSettings(page);
   await send(page, [0x91, 60, 100], "spare");
   await voices(page, 1);

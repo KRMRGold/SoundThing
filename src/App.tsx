@@ -9527,11 +9527,17 @@ function Canvas() {
             <button className="toolbar-button" disabled={busy !== null || midi.pending} onClick={() => void midi.enable()}>
               {midi.pending ? "Enabling MIDI…" : "Enable MIDI"}
             </button>
-          ) : midi.input ? (
+          ) : midi.inputs.length ? (
             <>
-              <label>Input <select aria-label="MIDI input" value={midi.input.id} onChange={(event) => midi.setSelected(event.target.value)}>
-                {midi.inputs.map((input, index) => <option key={input.id} value={input.id}>{input.name || `MIDI input ${index + 1}`}</option>)}
-              </select></label>
+              <p>Inputs — every checked controller plays at once.</p>
+              {midi.inputs.map((input, index) => (
+                <label key={input.id}>
+                  <input type="checkbox" aria-label={`MIDI input ${input.name || `MIDI input ${index + 1}`}`}
+                    checked={!midi.disabledInputs.has(input.id)}
+                    onChange={(event) => midi.setInputEnabled(input.id, event.target.checked)} />
+                  {" "}{input.name || `MIDI input ${index + 1}`}
+                </label>
+              ))}
               <label>Channel <select aria-label="MIDI channel" value={midi.channel} onChange={(event) => midi.setChannel(Number(event.target.value))}>
                 <option value={0}>Omni</option>
                 {Array.from({ length: 16 }, (_, index) => <option key={index + 1} value={index + 1}>Ch {index + 1}</option>)}

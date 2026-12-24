@@ -115,7 +115,7 @@ test("record movement loops knob gesture; MIDI Learn CC drives the armed card", 
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const panel = page.getByRole("region", { name: "MIDI", exact: true });
   await panel.getByRole("button", { name: "Enable MIDI", exact: true }).click();
-  await expect(panel.getByRole("combobox", { name: "MIDI input" })).toHaveValue("main");
+  await expect(panel.getByRole("checkbox", { name: "MIDI input Main keyboard" })).toBeChecked();
   await page.getByRole("button", { name: "Close settings" }).click();
   const pan = card.getByRole("slider", { name: "Pan", exact: true });
   await pan.click({ button: "right" });
