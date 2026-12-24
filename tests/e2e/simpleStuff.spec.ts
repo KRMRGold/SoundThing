@@ -157,7 +157,7 @@ test("Project left, Add middle, View right; transport in bottom panel", async ({
   await expect(page.locator(".shortcuts-panel")).toBeVisible();
   expect(await scrollbar(".shortcuts-panel")).toEqual(filesScrollbar);
   await page.keyboard.press("Escape");
-  await bar.getByRole("button", { name: "LFO", exact: true }).click();
+  await bar.getByRole("button", { name: "Modulator", exact: true }).click();
   await expect(page.getByRole("article", { name: "LFO 2" })).toBeVisible();
 });
 

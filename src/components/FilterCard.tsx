@@ -159,12 +159,14 @@ function DrawControls({ settings, onChange }: { settings: DrawSettings; onChange
   </>;
 }
 
-export default function FilterCard({ settings, onChange, ...ports }: EffectCardPorts & {
+export default function FilterCard({ settings, onChange, onMode, ...ports }: EffectCardPorts & {
   settings: FilterSettings;
   onChange: (changes: Partial<FilterSettings>) => void;
+  onMode?: (mode: "filter" | "eq") => void;
 }) {
   const frequency = `${settings.cutoff.toLocaleString()} Hz`;
   return <EffectCard {...ports} kind="filter" bypass={settings.bypass} gainDb={settings.outputGainDb} onGainChange={outputGainDb => onChange({ outputGainDb })} onBypass={() => onChange({ bypass: !settings.bypass })}>
+    {onMode && <div className="resonator-top nodrag nopan nowheel"><ModeSegmented label="Filter mode" value="filter" onChange={onMode} options={[{ value: "filter", label: "Filter" }, { value: "eq", label: "EQ" }]} /></div>}
     <div className="effect-option filter-type-row nodrag nopan nowheel"><label>Type
       <select aria-label="Filter type" title={hints[settings.type]} value={settings.type} onChange={(event) =>
         onChange({ type: event.target.value as FilterSettings["type"] })}>

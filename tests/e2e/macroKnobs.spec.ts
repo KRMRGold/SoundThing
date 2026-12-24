@@ -16,8 +16,9 @@ test("one macro knob drives multiple assigned knobs, renames, and persists", asy
   const cutoffBefore = await cutoff.getAttribute("aria-valuetext");
   const resonanceBefore = await resonance.getAttribute("aria-valuetext");
 
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("MacroXY");
-  const macro = page.getByRole("article", { name: "Macro XY 1", exact: true });
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("XYControl");
+  await page.locator(".morph-card").getByLabel("XY mode").getByRole("button", { name: "Macro" }).click();
+  const macro = page.getByRole("article", { name: "XY Control 1", exact: true });
   await expect(macro).toBeVisible();
   const knob = macro.getByRole("slider", { name: "Macro 1", exact: true });
   await expect(knob).toBeVisible();
@@ -60,7 +61,7 @@ test("one macro knob drives multiple assigned knobs, renames, and persists", asy
   await page.waitForTimeout(900);
   await page.reload();
   await readyCanvas(page);
-  const restored = page.getByRole("article", { name: "Macro XY 1", exact: true });
+  const restored = page.getByRole("article", { name: "XY Control 1", exact: true });
   await expect(restored).toBeVisible();
   await expect(restored.getByRole("slider", { name: "Sweep", exact: true })).toBeVisible();
   await expect(restored.getByLabel("Sweep target 1 knob")).toHaveValue("cutoff");

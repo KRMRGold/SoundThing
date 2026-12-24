@@ -5,19 +5,20 @@ import CardKnob from "./CardKnob";
 import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import ModeSegmented from "./ModeSegmented";
 
-export default function DuckerCard({ settings, keyId, keys, onKey, onChange, ...ports }: EffectCardPorts & {
+export default function DuckerCard({ settings, keyId, keys, onKey, onChange, onMode, ...ports }: EffectCardPorts & {
   settings: DuckerSettings;
   keyId?: string;
   keys: readonly { id: string; name: string; kind?: string }[];
   onKey: (id: string | undefined) => void;
   onChange: (changes: Partial<DuckerSettings>) => void;
+  onMode?: (mode: "gate" | "duck" | "rhythm") => void;
 }) {
   const available = useSyncExternalStore(subscribeSidechainAvailability, isSidechainAvailable);
   const rhythm = settings.mode === "rhythm";
   return <EffectCard {...ports} kind="ducker" bypass={settings.bypass} gainDb={settings.outputGainDb} onGainChange={outputGainDb => onChange({ outputGainDb })} onBypass={() => onChange({ bypass: !settings.bypass })}>
-    <ModeSegmented label="Ducker mode" value={settings.mode ?? "sidechain"}
-      onChange={(mode) => onChange({ mode })}
-      options={[{ value: "sidechain", label: "Sidechain" }, { value: "rhythm", label: "Rhythm" }]} />
+    <ModeSegmented label="Gate mode" value={settings.mode === "rhythm" ? "rhythm" : "duck"}
+      onChange={(mode) => mode === "gate" ? onMode?.("gate") : onChange({ mode: mode === "rhythm" ? "rhythm" : "sidechain" })}
+      options={[{ value: "gate", label: "Gate" }, { value: "duck", label: "Duck" }, { value: "rhythm", label: "Rhythm" }]} />
     {rhythm ? <>
       <label className="effect-option nodrag nopan nowheel">Division
         <select aria-label="Rhythm division" value={settings.rhythmBeats ?? 1}

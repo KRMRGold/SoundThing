@@ -59,16 +59,17 @@ export function MultitapCard({ settings, onChange, onMode, ...ports }: EffectCar
   </EffectCard>;
 }
 
-function DegradeModeSelect({ mode, onMode }: { mode: "crush" | "noise"; onMode?: () => void }) {
+type DriveMode = "saturate" | "clip" | "fold" | "crush" | "noise";
+function DegradeModeSelect({ mode, onMode }: { mode: "crush" | "noise"; onMode?: (mode: DriveMode) => void }) {
   if (!onMode) return null;
-  return <ModeSegmented label="Degrade mode" value={mode} onChange={() => onMode()}
-    options={[{ value: "crush", label: "Crush" }, { value: "noise", label: "Noise" }]} />;
+  return <ModeSegmented label="Drive mode" value={mode} onChange={onMode}
+    options={[{ value: "saturate", label: "Saturate" }, { value: "clip", label: "Clip" }, { value: "fold", label: "Fold" }, { value: "crush", label: "Crush" }, { value: "noise", label: "Noise" }]} />;
 }
 
 export function BitcrushCard({ settings, onChange, onMode, ...ports }: EffectCardPorts & {
   settings: BitcrushSettings;
   onChange: (changes: Partial<BitcrushSettings>) => void;
-  onMode?: () => void;
+  onMode?: (mode: DriveMode) => void;
 }) {
   return <EffectCard {...ports} kind="bitcrush" bypass={settings.bypass} gainDb={settings.outputGainDb}
     onGainChange={outputGainDb => onChange({ outputGainDb })}
@@ -101,7 +102,7 @@ export function BitcrushCard({ settings, onChange, onMode, ...ports }: EffectCar
 export function NoisifyCard({ settings, onChange, onMode, ...ports }: EffectCardPorts & {
   settings: NoisifySettings;
   onChange: (changes: Partial<NoisifySettings>) => void;
-  onMode?: () => void;
+  onMode?: (mode: DriveMode) => void;
 }) {
   return <EffectCard {...ports} kind="noisify" bypass={settings.bypass} gainDb={settings.outputGainDb}
     onGainChange={outputGainDb => onChange({ outputGainDb })}

@@ -57,7 +57,8 @@ test("multitap heads keep echoing after the source stops", async ({ page }) => {
 test("bitcrush adds harmonics a clean tone does not have", async ({ page }) => {
   test.setTimeout(90_000);
   const card = await toneCard(page);
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Degrade");
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Drive");
+  await page.locator(".distortion-card").getByLabel("Drive mode").getByRole("button", { name: "Crush" }).click();
   const crush = page.locator(".bitcrush-card");
   await expect(crush).toBeVisible();
   const knobNames = await crush.locator(".effect-knobs input[type=range]")
@@ -66,7 +67,7 @@ test("bitcrush adds harmonics a clean tone does not have", async ({ page }) => {
   await crush.getByRole("slider", { name: "Bits", exact: true }).press("Home");
   await expect(crush.getByLabel("Degrade state")).toHaveText("8 kHz · 1-bit");
   await crush.screenshot({ path: "../../your_files/soundthing-bitcrush-card.png" });
-  await routeTo(page, card, "Degrade 1");
+  await routeTo(page, card, "Drive 1");
   await playLoop(card);
   await expect.poll(() => rms(page), { timeout: 20_000 }).toBeGreaterThan(0.01);
   // 1-bit quantization of a 440 Hz tone is a square wave: strong 1320 Hz.
@@ -76,8 +77,8 @@ test("bitcrush adds harmonics a clean tone does not have", async ({ page }) => {
 test("noisify spreads a tone into broadband noise", async ({ page }) => {
   test.setTimeout(90_000);
   const card = await toneCard(page);
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Degrade")
-  await page.locator(".bitcrush-card").getByLabel("Degrade mode").getByRole("button", { name: "Noise" }).click();
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Drive");
+  await page.locator(".distortion-card").getByLabel("Drive mode").getByRole("button", { name: "Noise" }).click();
   const noisify = page.locator(".noisify-card");
   await expect(noisify).toBeVisible();
   const knobNames = await noisify.locator(".effect-knobs input[type=range]")
@@ -87,7 +88,7 @@ test("noisify spreads a tone into broadband noise", async ({ page }) => {
   await noisify.getByRole("slider", { name: "Color", exact: true }).press("End");
   await expect(noisify.getByLabel("Degrade state")).toHaveText("fully noise-multiplied");
   await noisify.screenshot({ path: "../../your_files/soundthing-noisify-card.png" });
-  await routeTo(page, card, "Degrade 1");
+  await routeTo(page, card, "Drive 1");
   await playLoop(card);
   await expect.poll(() => rms(page), { timeout: 20_000 }).toBeGreaterThan(0.005);
   // Noise multiplication puts energy far from the 440 Hz fundamental.

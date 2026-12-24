@@ -122,7 +122,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
   const sampleEnd = Math.min(Math.max(Number.isFinite(value.sampleEnd) ? value.sampleEnd : duration, sampleStart + minimumRegion), duration);
   const loopStart = Math.min(Math.max(Number.isFinite(value.loopStart) ? value.loopStart : sampleStart, sampleStart), sampleEnd - minimumRegion);
   const loopEnd = Math.min(Math.max(Number.isFinite(value.loopEnd) ? value.loopEnd : sampleEnd, loopStart + minimumRegion), sampleEnd);
-  const { crossfader, morph, macroXy, stretch, playheads, sectionAutomation, playheadStart, reversePlayback, spectralEdits, rack, parts, overdubs, overdubSource, overdubMode, midiBindings, loopRecording, pattern, sequencer, ownSequence, linkedTransform, creation, imageSound, device, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
+  const { crossfader, morph, macroXy, xyMode, stretch, playheads, sectionAutomation, playheadStart, reversePlayback, spectralEdits, rack, parts, overdubs, overdubSource, overdubMode, midiBindings, loopRecording, pattern, sequencer, ownSequence, linkedTransform, creation, imageSound, device, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
   const blank = value.mode === "empty";
   const patternCard = value.mode === "pattern";
   const sequencerCard = value.mode === "sequencer";
@@ -154,6 +154,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     ...(blank && validCrossfader(crossfader) && { crossfader }),
     ...(blank && validMorph(morph) && { morph }),
     ...(blank && validMacroXy(macroXy) && { macroXy }),
+    ...(blank && (xyMode === "morph" || xyMode === "macro") && (validMorph(morph) || validMacroXy(macroXy)) && { xyMode }),
     color: isCardColor(value.color) ? value.color : undefined,
     deviceParentId: typeof value.deviceParentId === "string" && value.deviceParentId ? value.deviceParentId : undefined,
     ...(deviceCard && normalizeDevice(device) && { device: normalizeDevice(device) }),

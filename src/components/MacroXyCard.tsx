@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import ModeSegmented from "./ModeSegmented";
 import { Handle, Position, useReactFlow } from "@xyflow/react";
 import CardHeading from "./CardHeading";
 import RangeSlider from "./RangeSlider";
@@ -118,10 +119,11 @@ function TargetRows({ label, targets, destinations, onTargets }: {
 
 /** Macro XY: one pad directly driving assigned knobs — X targets sweep
  * left→right, Y targets bottom→top, each over its own Min–Max range. */
-export function MacroXyCard({ id, name, value, destinations, onMacro }: {
+export function MacroXyCard({ id, name, value, destinations, onMacro, onMode }: {
   id: string; name: string; value: MacroXySettings;
   destinations: MacroDestination[];
   onMacro: (action: MacroXyAction) => void;
+  onMode?: (mode: "morph" | "macro") => void;
 }) {
   const { deleteElements } = useReactFlow();
   const available = destinations.filter((destination) => destination.id !== id && destination.parameters.length);
@@ -137,6 +139,7 @@ export function MacroXyCard({ id, name, value, destinations, onMacro }: {
         <small>Macro XY + knobs</small>
       </CardHeading>
     </div>
+    {onMode && <div className="resonator-top nodrag nopan nowheel"><ModeSegmented label="XY mode" value="macro" onChange={onMode} options={[{ value: "morph", label: "Morph" }, { value: "macro", label: "Macro" }]} /></div>}
     <MacroXyPad value={value} onMacro={onMacro} />
     <div className="morph-xy nodrag nopan nowheel">
       <label>X<RangeSlider aria-label="Macro X" data-modulation-parameter="macroX" title="Right-click for modulation / MIDI Learn" step={0.1} value={value.x}

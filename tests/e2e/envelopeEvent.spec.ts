@@ -24,7 +24,8 @@ test("envelope follower opens a filter from another card's loudness", async ({ p
   const filter = page.getByRole("article", { name: "Filter 1", exact: true });
   await expect(filter).toBeVisible();
   await filter.getByRole("slider", { name: "Cutoff", exact: true }).press("Home");
-  await page.getByRole("button", { name: "Envelope follower", exact: true }).click();
+  await page.getByRole("button", { name: "Modulator", exact: true }).click();
+  await page.getByRole("article", { name: /^LFO \d+$/ }).last().getByRole("button", { name: "Envelope", exact: true }).click();
   const envelope = page.getByRole("article", { name: "Envelope follower 1", exact: true });
   await expect(envelope).toBeVisible();
   await envelope.getByRole("slider", { name: "Gain", exact: true }).press("End");

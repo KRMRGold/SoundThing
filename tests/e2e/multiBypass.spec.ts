@@ -26,7 +26,7 @@ test("bypass/enable selected bypass-capable cards as one undo step", async ({ pa
   await expect(filter).toBeVisible();
   await add.selectOption("Delay");
   await expect(delay).toBeVisible();
-  await page.getByRole("button", { name: "LFO", exact: true }).click();
+  await page.getByRole("button", { name: "Modulator", exact: true }).click();
   await expect(lfo).toBeVisible();
   await page.getByRole("button", { name: "Fit View", exact: true }).click();
   await expect(filter).toBeVisible();

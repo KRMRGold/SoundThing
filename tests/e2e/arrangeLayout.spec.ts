@@ -63,12 +63,12 @@ test("Arrange: modulators and effects follow the count-sized grid rule", async (
   await page.goto("/");
   await readyCanvas(page);
   for (let i = 0; i < 4; i++) {
-    await page.getByRole("button", { name: "LFO", exact: true }).click();
+    await page.getByRole("button", { name: "Modulator", exact: true }).click();
     await expect(page.getByRole("article", { name: `LFO ${i + 1}` })).toBeVisible();
   }
-  for (const kind of ["Filter", "Delay", "Reverb", "EQ", "Ducker", "Drive"]) {
+  for (const [kind, name] of [["Filter", "Filter 1"], ["Delay", "Delay 1"], ["Reverb", "Reverb 1"], ["Filter", "Filter 2"], ["Gate", "Gate 1"], ["Drive", "Drive 1"]] as const) {
     await page.getByLabel("Add effects or modulation").selectOption(kind);
-    await expect(page.getByRole("article", { name: `${kind} 1` })).toBeVisible();
+    await expect(page.getByRole("article", { name })).toBeVisible();
   }
   await page.getByRole("button", { name: "Arrange", exact: true }).click();
   await page.waitForTimeout(700);
@@ -82,7 +82,7 @@ test("Arrange: modulators and effects follow the count-sized grid rule", async (
   expect(Math.abs(lfos[0].y - lfos[1].y)).toBeLessThan(2);
   expect(lfos[2].y).toBeGreaterThan(lfos[0].y + lfos[0].height - 2);
   const effects = await Promise.all(
-    ["Filter 1", "Delay 1", "Reverb 1", "EQ 1", "Ducker 1", "Drive 1"].map(box));
+    ["Filter 1", "Delay 1", "Reverb 1", "Filter 2", "Gate 1", "Drive 1"].map(box));
   // 6 effects = 3x2 grid, below the modulator grid.
   expect(effects[0].y).toBeGreaterThan(lfos[2].y + lfos[2].height - 2);
   expect(Math.abs(effects[0].y - effects[1].y)).toBeLessThan(2);

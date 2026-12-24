@@ -42,7 +42,8 @@ test("note echo repeats a held note to a downstream card", async ({ page }) => {
     { name: "tone.wav", mimeType: "audio/wav", buffer: Buffer.from(tone) },
     { name: "tone2.wav", mimeType: "audio/wav", buffer: Buffer.from(tone) },
   ]);
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("NoteEcho");
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("NotePlayer");
+  await page.locator(".noteFx-card").getByLabel("Note FX mode").getByRole("button", { name: "Echo" }).click();
   const echo = page.locator(".noteEcho-card");
   await expect(echo).toBeVisible();
   await expect(echo.getByLabel("Note Echo state")).toHaveText("3 repeats · 250 ms");
@@ -54,7 +55,7 @@ test("note echo repeats a held note to a downstream card", async ({ page }) => {
   const source = page.getByRole("article", { name: "tone.wav", exact: true });
   const target = page.getByRole("article", { name: "tone2.wav", exact: true });
   await page.getByRole("button", { name: /fit view/i }).click();
-  await linkNotes(page, source, "Note Echo 1");
+  await linkNotes(page, source, "Note FX 1");
   await linkNotes(page, echo, "tone2.wav");
   await expect(page.locator(".note-wire")).toHaveCount(2);
 

@@ -132,7 +132,7 @@ test("wires hang, and click wire / port menu / Delete each remove them", async (
 test("self-modulation wire loops below the card", async ({ page }) => {
   await page.goto("/");
   await readyCanvas(page);
-  await page.getByRole("button", { name: "LFO", exact: true }).click();
+  await page.getByRole("button", { name: "Modulator", exact: true }).click();
   const lfo = page.getByRole("article", { name: "LFO 1", exact: true });
   await expect(lfo).toBeVisible();
   await lfo.getByRole("combobox", { name: "Modulation target" })

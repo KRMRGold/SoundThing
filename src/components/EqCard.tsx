@@ -7,6 +7,7 @@ import {
 import { createLiveScope } from "../audio/liveScope";
 import type { ParameterId } from "../audio/modulation";
 import CardKnob from "./CardKnob";
+import ModeSegmented from "./ModeSegmented";
 import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import { observeVisibility } from "./visibility";
 
@@ -153,6 +154,7 @@ function EqGraph({ cardId, settings, selected, onSelect, onBand }: {
 export function EqEditor({ settings, onChange, spectrumCardId, modulation = false, showGain = false }: {
   settings: EqSettings;
   onChange: (settings: EqSettings) => void;
+  onMode?: (mode: "filter" | "eq") => void;
   spectrumCardId?: string;
   modulation?: boolean;
   showGain?: boolean;
@@ -194,13 +196,15 @@ export function EqEditor({ settings, onChange, spectrumCardId, modulation = fals
   </>;
 }
 
-export default function EqCard({ settings, onChange, ...ports }: EffectCardPorts & {
+export default function EqCard({ settings, onChange, onMode, ...ports }: EffectCardPorts & {
   settings: EqSettings;
   onChange: (settings: EqSettings) => void;
+  onMode?: (mode: "filter" | "eq") => void;
 }) {
   return <EffectCard {...ports} kind="eq" bypass={settings.bypass} gainDb={settings.outputGainDb}
     onGainChange={outputGainDb => onChange({ ...settings, outputGainDb })}
     onBypass={() => onChange({ ...settings, bypass: !settings.bypass })}>
+    {onMode && <div className="resonator-top nodrag nopan nowheel"><ModeSegmented label="Filter mode" value="eq" onChange={onMode} options={[{ value: "filter", label: "Filter" }, { value: "eq", label: "EQ" }]} /></div>}
     <EqEditor settings={settings} onChange={onChange} spectrumCardId={ports.id} modulation />
   </EffectCard>;
 }

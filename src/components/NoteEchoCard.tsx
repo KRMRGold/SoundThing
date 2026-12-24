@@ -3,12 +3,13 @@ import { Handle, Position, useReactFlow } from "@xyflow/react";
 import { useContext, useLayoutEffect, type ReactNode } from "react";
 import CardHeading, { CardIdentity } from "./CardHeading";
 import CardKnob from "./CardKnob";
+import ModeSegmented from "./ModeSegmented";
 import { EffectKnobs } from "./EffectCard";
 import { defaultNoteEcho, noteEchoDivisions, type NoteEchoSettings } from "../audio/noteEcho";
 
 // Note processor card: notes in (from an armed/linked instrument),
 // repeated notes out to downstream instruments/racks. No audio ports.
-export default function NoteEchoCard({ id, name, settings, bpm, armed, onArm, onChange, children }: {
+export default function NoteEchoCard({ id, name, settings, bpm, armed, onArm, onChange, onMode, children }: {
   id: string;
   name: string;
   settings: NoteEchoSettings;
@@ -16,6 +17,7 @@ export default function NoteEchoCard({ id, name, settings, bpm, armed, onArm, on
   armed: boolean;
   onArm: () => void;
   onChange: (changes: Partial<NoteEchoSettings>) => void;
+  onMode?: (mode: "player" | "echo") => void;
   children?: ReactNode;
 }) {
   const { deleteElements } = useReactFlow();
@@ -41,6 +43,7 @@ export default function NoteEchoCard({ id, name, settings, bpm, armed, onArm, on
         actions={<button type="button" className="header-glyph delete-card nodrag nopan nowheel" title="Delete card"
           aria-label="Delete card" onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>} />
     </div>
+    {onMode && <div className="resonator-top nodrag nopan nowheel"><ModeSegmented label="Note FX mode" value="echo" onChange={onMode} options={[{ value: "player", label: "Player" }, { value: "echo", label: "Echo" }]} /></div>}
     <div className="delay-time nodrag nopan nowheel">
       <label className="effect-option">Time
         <select aria-label="Note echo time" value={settings.beats} onChange={(event) => {

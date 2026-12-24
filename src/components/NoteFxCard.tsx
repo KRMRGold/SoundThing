@@ -3,6 +3,7 @@ import { Handle, Position, useReactFlow } from "@xyflow/react";
 import { useContext, useLayoutEffect, type ReactNode } from "react";
 import CardHeading, { CardIdentity } from "./CardHeading";
 import CardKnob from "./CardKnob";
+import ModeSegmented from "./ModeSegmented";
 import { EffectKnobs } from "./EffectCard";
 import {
   arpPatterns, chordTypes, defaultNoteFx, defaultPlayerNote, noteFxDivisions, noteNames,
@@ -20,7 +21,7 @@ const noteLabel = (note: number) => `${noteNames[note % 12]}${Math.floor(note / 
 // Play: the card holds its root note and arpeggiates it into the wired
 // card. Notes in (armed keys/MIDI or a linked instrument) arpeggiate
 // the same way. No audio ports.
-export default function NoteFxCard({ id, name, settings, bpm, armed, playing, onArm, onTogglePlay, onChange, children }: {
+export default function NoteFxCard({ id, name, settings, bpm, armed, playing, onArm, onTogglePlay, onChange, onMode, children }: {
   id: string;
   name: string;
   settings: NoteFxSettings;
@@ -30,6 +31,7 @@ export default function NoteFxCard({ id, name, settings, bpm, armed, playing, on
   onArm: () => void;
   onTogglePlay: () => void;
   onChange: (changes: Partial<NoteFxSettings>) => void;
+  onMode?: (mode: "player" | "echo") => void;
   children?: ReactNode;
 }) {
   const { deleteElements } = useReactFlow();
@@ -58,6 +60,7 @@ export default function NoteFxCard({ id, name, settings, bpm, armed, playing, on
         actions={<button type="button" className="header-glyph delete-card nodrag nopan nowheel" title="Delete card"
           aria-label="Delete card" onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>} />
     </div>
+    {onMode && <div className="resonator-top nodrag nopan nowheel"><ModeSegmented label="Note FX mode" value="player" onChange={onMode} options={[{ value: "player", label: "Player" }, { value: "echo", label: "Echo" }]} /></div>}
     <div className="delay-time nodrag nopan nowheel">
       <button type="button" className="toolbar-button" aria-pressed={playing}
         aria-label={playing ? `Stop ${name}` : `Play ${name}`}

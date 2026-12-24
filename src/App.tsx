@@ -216,8 +216,8 @@ import { pairedAudioSilent, pairedWindow, slicePairedAudio } from "./audio/paire
 import EventHistoryPanel from "./components/EventHistoryPanel";
 import { actionsToSequencer, actionsToSequencerWindow, clearRecentActions, deleteRecentAction, finishRecentAction, recentActions,
   recentActionsWindow, recordRecentAction, shiftRecentAction } from "./audio/recentActions";
-import { convertDelayMode, degradeToCrush, degradeToNoise, delayToMultitap, driveToClip, driveToFold,
-  multitapToDelay, slicerToShuffle, slicerToStutter } from "./audio/effectConsolidation";
+import { compressorToLimiter, convertDelayMode, degradeToCrush, degradeToDrive, degradeToNoise, delayToMultitap, driveToClip, driveToCrush, driveToFold, driveToNoise,
+  duckerToGate, eqToFilter, filterToEq, freqToPitch, gateToDucker, limiterToCompressor, multitapToDelay, noteEchoToPlayer, notePlayerToEcho, pitchToFreq, slicerToShuffle, slicerToStutter } from "./audio/effectConsolidation";
 import RecordingControl from "./components/RecordingControl";
 import AudioInputsPanel from "./components/AudioInputsPanel";
 import SilenceControls from "./components/SilenceControls";
@@ -926,11 +926,17 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     onOpen={() => device.open(id)} onUngroup={() => device.ungroup(id)}
     onMacro={(index, value) => device.macro(id, index, value)}
     onMacroName={(index, name) => device.macroName(id, index, name)} />;
-  if (data.morph) return <MorphCard id={id} name={data.sourceName} value={data.morph}
-    onMorph={action => data.onMorph?.(id, action)} />;
-  if (data.macroXy) return <MacroXyCard id={id} name={data.sourceName} value={data.macroXy}
+  const xyMode = data.xyMode ?? (data.macroXy && !data.morph ? "macro" : "morph");
+  const switchXy = (mode: "morph" | "macro") => data.onCardChange(id, {
+    xyMode: mode,
+    morph: data.morph ?? structuredClone(defaultMorph),
+    macroXy: data.macroXy ?? structuredClone(defaultMacroXy),
+  });
+  if ((data.morph || data.macroXy) && xyMode === "morph") return <MorphCard id={id} name={data.sourceName} value={data.morph ?? structuredClone(defaultMorph)}
+    onMorph={action => data.onMorph?.(id, action)} onMode={switchXy} />;
+  if (data.morph || data.macroXy) return <MacroXyCard id={id} name={data.sourceName} value={data.macroXy ?? structuredClone(defaultMacroXy)}
     destinations={destinations}
-    onMacro={action => data.onMacroXy?.(id, action)} />;
+    onMacro={action => data.onMacroXy?.(id, action)} onMode={switchXy} />;
   if (data.crossfader) return <CrossfaderCard id={id} name={data.sourceName} value={data.crossfader}
     sources={signalSources.filter(source => !effects.some(effect => effect.id === source.id))}
     masterBpm={bpm}
@@ -974,6 +980,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   if (!data.effect) return <SoundThing {...props} />;
   if (data.effect.type === "noteEcho") return <NoteEchoCard id={id} name={data.sourceName} settings={data.effect} bpm={bpm}
     armed={armedId === id} onArm={() => data.onArm(id)}
+    onMode={(mode) => mode === "player" && data.onEffectChange(id, (current) => current.type === "noteEcho" ? noteEchoToPlayer(current) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "noteEcho" ? { ...current, ...changes } : current)}>
     <NotePicker selfId={id} destinations={noteDestinations} targetIds={data.noteOutputIds}
       onTargets={(ids) => setNoteOutputs(id, ids)} />
@@ -981,6 +988,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   if (data.effect.type === "noteFx") return <NoteFxCard id={id} name={data.sourceName} settings={data.effect} bpm={bpm}
     armed={armedId === id} playing={notePlayers.has(id)} onArm={() => data.onArm(id)}
     onTogglePlay={() => toggleNotePlayer(id)}
+    onMode={(mode) => mode === "echo" && data.onEffectChange(id, (current) => current.type === "noteFx" ? notePlayerToEcho(current) : current)}
     onChange={(changes) => { if (changes.hold === undefined && "hold" in changes || changes.bypass) stopHeldNoteFx(id);
       data.onEffectChange(id, (current) => current.type === "noteFx" ? { ...current, ...changes } : current); }}>
     <NotePicker selfId={id} destinations={noteDestinations} targetIds={data.noteOutputIds}
@@ -1002,11 +1010,14 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
   if (data.effect.type === "ducker") return <DuckerCard {...ports} settings={data.effect} keyId={data.controlSourceId}
     keys={signalSources.filter((source) => canConnectSignal(outputs, source.id, id))}
     onKey={(sourceId) => setControlSource(id, sourceId)}
+    onMode={(mode) => mode === "gate" && data.onEffectChange(id, (current) => current.type === "ducker" ? duckerToGate(current) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "ducker" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "distortion" || data.effect.type === "compressor" || data.effect.type === "limiter") return <DynamicsCard {...ports} settings={data.effect}
     onDriveMode={data.effect.type === "distortion"
-      ? (mode) => data.onEffectChange(id, (current) => current.type !== "distortion" ? current : mode === "fold" ? driveToFold(current) : { ...current, mode })
+      ? (mode) => data.onEffectChange(id, (current) => current.type !== "distortion" ? current : mode === "fold" ? driveToFold(current) : mode === "crush" ? driveToCrush(current) : mode === "noise" ? driveToNoise(current) : { ...current, mode })
       : undefined}
+    onDynamicsMode={(mode) => data.onEffectChange(id, (current) => current.type === "compressor" && mode === "limit" ? compressorToLimiter(current)
+      : current.type === "limiter" && mode !== "limit" ? { ...limiterToCompressor(current), mode } : current)}
     onChange={(settings) => data.onEffectChange(id, (current) => current.type === settings.type ? settings : current)} />;
   if (data.effect.type === "resonator") return <ResonatorCard {...ports} settings={data.effect}
     armed={armedId === id} heldNotes={resonatorHeld.get(id) ?? []}
@@ -1032,10 +1043,10 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
       : changes.taps !== undefined && changes.taps <= 1 ? multitapToDelay(current)
       : { ...current, ...changes })} />;
   if (data.effect.type === "bitcrush") return <BitcrushCard {...ports} settings={data.effect}
-    onMode={() => data.onEffectChange(id, (current) => current.type === "bitcrush" ? degradeToNoise(current) : current)}
+    onMode={(mode) => data.onEffectChange(id, (current) => current.type !== "bitcrush" ? current : mode === "noise" ? degradeToNoise(current) : mode === "crush" ? current : mode === "fold" ? driveToFold(degradeToDrive(current)) : { ...degradeToDrive(current), mode })}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "bitcrush" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "noisify") return <NoisifyCard {...ports} settings={data.effect}
-    onMode={() => data.onEffectChange(id, (current) => current.type === "noisify" ? degradeToCrush(current) : current)}
+    onMode={(mode) => data.onEffectChange(id, (current) => current.type !== "noisify" ? current : mode === "crush" ? degradeToCrush(current) : mode === "noise" ? current : mode === "fold" ? driveToFold(degradeToDrive(current)) : { ...degradeToDrive(current), mode })}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "noisify" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "vocoder") return <VocoderCard {...ports} settings={data.effect}
     carrierId={data.controlSourceId}
@@ -1046,12 +1057,13 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     onMode={(mode) => data.onEffectChange(id, (current) => current.type === "spectral" ? convertDelayMode(current, mode) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "spectral" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "wavefolder") return <WavefolderCard {...ports} settings={data.effect}
-    onMode={(mode) => data.onEffectChange(id, (current) => current.type === "wavefolder" ? { ...driveToClip(current), mode: mode === "saturate" ? "saturate" : "clip" } : current)}
+    onMode={(mode) => data.onEffectChange(id, (current) => current.type !== "wavefolder" ? current : mode === "fold" ? current : mode === "crush" ? driveToCrush(driveToClip(current)) : mode === "noise" ? driveToNoise(driveToClip(current)) : { ...driveToClip(current), mode })}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "wavefolder" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "repeater") return <RepeaterCard {...ports} settings={data.effect}
     onMode={() => data.onEffectChange(id, (current) => current.type === "repeater" ? slicerToShuffle(current) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "repeater" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "freqShift") return <FreqShiftCard {...ports} settings={data.effect}
+    onMode={(mode) => mode === "pitch" && data.onEffectChange(id, (current) => current.type === "freqShift" ? freqToPitch(current) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "freqShift" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "granularDelay") return <GranularDelayCard {...ports} settings={data.effect}
     onMode={(mode) => data.onEffectChange(id, (current) => current.type === "granularDelay" ? convertDelayMode(current, mode) : current)}
@@ -1073,13 +1085,18 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
     keyId={data.controlSourceId}
     keys={signalSources.filter((source) => source.id !== id && canConnectSignal(outputs, source.id, id))}
     onKey={(sourceId) => setControlSource(id, sourceId)}
+    onMode={(mode) => data.onEffectChange(id, (current) => current.type !== "utilityFx" ? current
+      : mode === "frequency" && current.family === "pitch" ? pitchToFreq(current)
+      : (mode === "duck" || mode === "rhythm") && current.family === "gate" ? gateToDucker(current, mode === "duck" ? "sidechain" : "rhythm") : current)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "utilityFx" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "liveInput") return <LiveInputCard {...ports} settings={data.effect}
     onCapture={(bars) => data.onLiveCapture?.(id, bars)}
     onChange={(changes) => data.onEffectChange(id, (current) => current.type === "liveInput" ? { ...current, ...changes } : current)} />;
   if (data.effect.type === "eq") return <EqCard {...ports} settings={data.effect}
+    onMode={(mode) => mode === "filter" && data.onEffectChange(id, (current) => current.type === "eq" ? eqToFilter(current) : current)}
     onChange={(settings) => data.onEffectChange(id, (current) => current.type === "eq" ? settings : current)} />;
   return <FilterCard {...ports} settings={data.effect}
+    onMode={(mode) => mode === "eq" && data.onEffectChange(id, (current) => "cutoff" in current ? filterToEq(current) : current)}
     onChange={(changes) => data.onEffectChange(id, (current) =>
       "cutoff" in current ? { ...current, ...changes } : current)} />;
 }
@@ -2521,8 +2538,12 @@ function Canvas() {
   }, [editNodes]);
   const updateModulator = useCallback((id: string, settings: ModulatorSettings) => {
     if (operationInProgress.current) return;
-    editNodes((current) => current.map((node) => node.id === id && node.data.modulator
-      ? { ...node, data: { ...node.data, modulator: settings } } : node));
+    editNodes((current) => current.map((node) => {
+      if (node.id !== id || !node.data.modulator) return node;
+      const label = settings.type === "lfo" ? "LFO" : settings.type === "envelope" ? "Envelope follower" : "Automation";
+      const match = /^(?:LFO|Automation|Envelope follower) (\d+)$/.exec(node.data.sourceName);
+      return { ...node, data: { ...node.data, modulator: settings, ...(match && { sourceName: `${label} ${match[1]}` }) } };
+    }));
   }, [editNodes]);
   // --- Record movement + MIDI Learn (docs idea 4) ---
   // Write a parameter from a normalized 0..100 position (MIDI CC).
@@ -6331,7 +6352,7 @@ function Canvas() {
         sourceName: normalized.sourceName,
         color: normalized.color, bookmarks: normalized.bookmarks, pan: normalized.pan, width: normalized.width,
         muted: normalized.muted, solo: normalized.solo, scenePinned: normalized.scenePinned,
-        crossfader: normalized.crossfader, morph: normalized.morph, macroXy: normalized.macroXy, stretch: normalized.stretch,
+        crossfader: normalized.crossfader, morph: normalized.morph, macroXy: normalized.macroXy, xyMode: normalized.xyMode, stretch: normalized.stretch,
         samplePitch: normalized.samplePitch ?? (normalized.instrument?.tune || undefined),
         onCardChange: changeCard,
         duration: normalized.duration,
@@ -7515,25 +7536,14 @@ function Canvas() {
     if (operationInProgress.current) return;
     const names = new Set(nodesRef.current.map(node => node.data.sourceName));
     let index = 1;
-    while (names.has("Morph " + index)) index++;
-    const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: "Morph " + index, duration: 0,
-      waveform: [], ...normalizePlaybackSettings({}, 0), mode: "empty", morph: structuredClone(defaultMorph), position: placeCard() });
+    while (names.has("XY Control " + index)) index++;
+    const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: "XY Control " + index, duration: 0,
+      waveform: [], ...normalizePlaybackSettings({}, 0), mode: "empty", morph: structuredClone(defaultMorph), macroXy: structuredClone(defaultMacroXy), xyMode: "morph", position: placeCard() });
     editNodes(current => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card),
       { ...node, selected: true }));
     revealCard(node.id);
   };
 
-  const addMacroXy = () => {
-    if (operationInProgress.current) return;
-    const names = new Set(nodesRef.current.map(node => node.data.sourceName));
-    let index = 1;
-    while (names.has("Macro XY " + index)) index++;
-    const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: "Macro XY " + index, duration: 0,
-      waveform: [], ...normalizePlaybackSettings({}, 0), mode: "empty", macroXy: structuredClone(defaultMacroXy), position: placeCard() });
-    editNodes(current => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card),
-      { ...node, selected: true }));
-    revealCard(node.id);
-  };
 
   const addSequencer = useCallback(() => {
     if (operationInProgress.current) return;
@@ -7682,9 +7692,9 @@ function Canvas() {
   const addEffect = useCallback((kind: "Filter" | "EQ" | "Delay" | "Reverb" | "Ducker" | "Drive" | "Compressor" | "Limiter" | "Resonator" | "Tape" | "Synth" | "Slicer" | "Granulator" | "Degrade" | "NoteEcho" | "NotePlayer" | "Vocoder" | "FreqShift" | "CrossSynth" | "Physical" | "Bus" | "LiveInput" | "ModulationFx" | "PitchShift" | "Transient" | "Gate") => {
     if (operationInProgress.current) return;
     const names = new Set(nodesRef.current.filter((node) => node.data.effect).map((node) => node.data.sourceName));
-    const displayKind = kind === "NotePlayer" ? "Note Player" : kind === "NoteEcho" ? "Note Echo"
-      : kind === "FreqShift" ? "Frequency shifter" : kind === "CrossSynth" ? "Cross-synthesis"
-      : kind === "Physical" ? "Physical modeling" : kind === "LiveInput" ? "Live Input" : kind === "ModulationFx" ? "Modulation FX" : kind === "PitchShift" ? "Pitch shifter" : kind === "Transient" ? "Transient shaper" : kind;
+    const displayKind = kind === "NotePlayer" ? "Note FX" : kind === "NoteEcho" ? "Note FX"
+       : kind === "FreqShift" ? "Shift" : kind === "CrossSynth" ? "Cross-synthesis"
+      : kind === "Physical" ? "Physical modeling" : kind === "LiveInput" ? "Live Input" : kind === "ModulationFx" ? "Modulation FX" : kind === "PitchShift" ? "Shift" : kind === "Transient" ? "Transient shaper" : kind;
     let index = 1;
     while (names.has(`${displayKind} ${index}`)) index += 1;
     const settings = { Filter: defaultFilter, EQ: defaultEq, Delay: defaultDelay, Reverb: defaultReverb, Ducker: defaultDucker,
@@ -8833,16 +8843,15 @@ function Canvas() {
               onChange={(event) => {
                 const type = event.currentTarget.value;
                 if (type === "Crossfader") return addCrossfader();
-                if (type === "Morph") return addMorph();
-                if (type === "MacroXY") return addMacroXy();
+                if (type === "XYControl") return addMorph();
                 if (type === "Filter" || type === "EQ" || type === "Delay" || type === "Reverb" || type === "Ducker"
                   || type === "Drive" || type === "Compressor" || type === "Limiter" || type === "Resonator" || type === "Tape" || type === "Synth" || type === "Slicer" || type === "Granulator" || type === "Degrade" || type === "NoteEcho" || type === "NotePlayer" || type === "Vocoder" || type === "FreqShift" || type === "CrossSynth" || type === "Physical" || type === "Bus" || type === "LiveInput" || type === "ModulationFx" || type === "PitchShift" || type === "Transient" || type === "Gate") addEffect(type);
               }}>
               <option value="" disabled hidden>Effect</option>
               <optgroup label="Tone">
-                <option value="Filter">Filter</option><option value="EQ">EQ</option>
-                <option value="Drive">Drive</option><option value="Degrade">Degrade</option>
-                <option value="FreqShift">Frequency shifter</option><option value="PitchShift">Pitch shifter</option>
+                <option value="Filter">Filter / EQ</option>
+                <option value="Drive">Drive</option>
+                <option value="PitchShift">Shift</option>
               </optgroup>
               <optgroup label="Time">
                 <option value="Delay">Delay</option><option value="Reverb">Reverb</option>
@@ -8854,19 +8863,16 @@ function Canvas() {
                 <option value="Vocoder">Vocoder</option>
                 <option value="CrossSynth">Cross-synthesis</option>
                 <option value="Physical">Physical modeling</option>
-                <option value="NoteEcho">Note Echo</option>
-                <option value="NotePlayer">Note Player</option>
+                <option value="NotePlayer">Note FX</option>
               </optgroup>
               <optgroup label="Dynamics &amp; mix">
-                <option value="Ducker">Ducker</option><option value="Compressor">Compressor</option>
-                <option value="Limiter">Limiter</option><option value="Transient">Transient shaper</option><option value="Gate">Gate</option><option value="Bus">Bus</option><option value="LiveInput">Live Input</option><option value="Crossfader">Crossfader</option><option value="Morph">Morph</option><option value="MacroXY">Macro XY</option>
+                <option value="Compressor">Compressor</option>
+                <option value="Transient">Transient shaper</option><option value="Gate">Gate / Duck</option><option value="Bus">Bus</option><option value="LiveInput">Live Input</option><option value="Crossfader">Crossfader</option><option value="XYControl">XY Control</option>
               </optgroup>
             </select>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addPattern}>Chain</button>
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={addSequencer}>Sequencer</button>
-            <button type="button" className="toolbar-button" disabled={busy !== null} onClick={() => addModulator("lfo")}>LFO</button>
-            <button type="button" className="toolbar-button" disabled={busy !== null} onClick={() => addModulator("pattern")}>Automation</button>
-            <button type="button" className="toolbar-button" title="Envelope follower: a sound's loudness drives mapped knobs" disabled={busy !== null} onClick={() => addModulator("envelope")}>Envelope follower</button>
+            <button type="button" className="toolbar-button" title="Modulator: LFO, Automation, or Envelope follower modes" disabled={busy !== null} onClick={() => addModulator("lfo")}>Modulator</button>
             <button type="button" className="toolbar-button" title="Create a device from the selected patch (macro knobs on the front, cards inside)"
               disabled={busy !== null || !visibleNodes.some((node) => node.selected)} onClick={createDevice}>Create Device</button>
           </div>

@@ -5,11 +5,12 @@ import * as Tone from "tone";
 import { createPortal } from "react-dom";
 import { getModulationClock } from "../audio/engine";
 import { isModulationAvailable, subscribeModulationAvailability } from "../audio/modulationEngine";
-import { defaultEnvelope, defaultLfo, lfoDivisions, lfoShapes, lfoSeed, maxLfoHz, minLfoHz, modulationTargetKey, parameterRegistry, patternBars, patternResolutions, resizePattern, smoothedLfoWave,
+import { defaultEnvelope, defaultLfo, defaultPattern, lfoDivisions, lfoShapes, lfoSeed, maxLfoHz, minLfoHz, modulationTargetKey, parameterRegistry, patternBars, patternResolutions, resizePattern, smoothedLfoWave,
   type ModulationTarget, type ModulatorSettings, type ParameterId } from "../audio/modulation";
 import CardKnob from "./CardKnob";
 import RangeSlider from "./RangeSlider";
 import CardHeading, { CardIdentity } from "./CardHeading";
+import ModeSegmented from "./ModeSegmented";
 import { readEnvelopeLevel } from "../audio/cardMixer";
 import { OverviewContext } from "./CardOverview";
 
@@ -253,6 +254,9 @@ export default function ModulationCard({ id, name, settings, bpm, mappings, dest
         actions={<button type="button" className="header-glyph delete-card nodrag nopan nowheel" title="Delete card" aria-label="Delete card"
           onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>} />
     </div>
+    <div className="resonator-top nodrag nopan nowheel"><ModeSegmented label="Modulator mode" value={settings.type}
+      onChange={type => onChange({ ...(type === "lfo" ? defaultLfo : type === "envelope" ? defaultEnvelope : defaultPattern), bypass: settings.bypass })}
+      options={[{ value: "lfo", label: "LFO" }, { value: "pattern", label: "Automation" }, { value: "envelope", label: "Envelope" }]} /></div>
     {settings.type === "envelope"
       ? <EnvelopeMeter id={id} bypass={settings.bypass} />
       : <ModulationGraph settings={settings} bpm={bpm} active={!overview && available && !settings.bypass && mappings.length > 0} onChange={onChange} />}

@@ -723,13 +723,14 @@ test("a Ducker uses a separate control wire, preserves the trigger audio, and re
   await page.goto("/");
   const bass = await importTone(page, "bass.wav", makeToneWav({ segments: [{ freq: 220, seconds: 3 }] }));
   const key = await importTone(page, "key.wav", makeToneWav({ segments: [{ freq: 880, seconds: 3 }] }));
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Ducker");
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Gate");
+  await page.locator(".utilityFx-card").getByLabel("Gate mode").getByRole("button", { name: "Duck" }).click();
   await fit(page);
-  const ducker = page.getByRole("article", { name: "Ducker 1", exact: true });
+  const ducker = page.getByRole("article", { name: "Gate 1", exact: true });
   const sidechain = ducker.getByRole("combobox", { name: "Sidechain source" });
   const bypass = ducker.getByRole("button", { name: "Bypass", exact: true });
-  await expect(sidechain.getByRole("option", { name: "Ducker 1", exact: true })).toHaveCount(0);
-  await chooseOutput(bass, "Ducker 1");
+  await expect(sidechain.getByRole("option", { name: "Gate 1", exact: true })).toHaveCount(0);
+  await chooseOutput(bass, "Gate 1");
   await ducker.getByRole("slider", { name: "Amount", exact: true }).fill("80");
   await ducker.getByRole("slider", { name: "Release", exact: true }).fill("240");
   for (const card of [bass, key]) {
@@ -797,10 +798,11 @@ test("a failed sidechain worklet leaves the program audio audible", async ({ pag
   await page.route(/ducker\.worklet\.js/, (route) => route.abort());
   await page.goto("/");
   const sound = await importTone(page);
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Ducker");
-  const ducker = page.getByRole("article", { name: "Ducker 1", exact: true });
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Gate");
+  await page.locator(".utilityFx-card").getByLabel("Gate mode").getByRole("button", { name: "Duck" }).click();
+  const ducker = page.getByRole("article", { name: "Gate 1", exact: true });
   await expect(ducker.getByText("Sidechain unavailable", { exact: true })).toBeVisible();
-  await chooseOutput(sound, "Ducker 1");
+  await chooseOutput(sound, "Gate 1");
   await sound.getByRole("button", { name: "Play", exact: true }).press("Enter");
   await expect.poll(() => masterRms(page)).toBeGreaterThan(0.03);
 });
@@ -809,14 +811,15 @@ test("a rhythm Ducker ducks at the master tempo with no sidechain source", async
   test.setTimeout(60_000);
   await page.goto("/");
   const sound = await importTone(page);
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Ducker");
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Gate");
+  await page.locator(".utilityFx-card").getByLabel("Gate mode").getByRole("button", { name: "Duck" }).click();
   await fit(page);
-  const ducker = page.getByRole("article", { name: "Ducker 1", exact: true });
-  await ducker.getByLabel("Ducker mode").getByRole("button", { name: "Rhythm" }).click();
+  const ducker = page.getByRole("article", { name: "Gate 1", exact: true });
+  await ducker.getByLabel("Gate mode").getByRole("button", { name: "Rhythm" }).click();
   await ducker.getByRole("combobox", { name: "Rhythm division" }).selectOption("1");
   await ducker.getByRole("combobox", { name: "Rhythm shape" }).selectOption("pump");
   await expect(ducker.getByRole("combobox", { name: "Sidechain source" })).toHaveCount(0);
-  await chooseOutput(sound, "Ducker 1");
+  await chooseOutput(sound, "Gate 1");
   await ducker.getByRole("slider", { name: "Amount", exact: true }).fill("95");
   await ducker.getByRole("slider", { name: "Release", exact: true }).fill("60");
   await sound.getByRole("combobox", { name: "Mode", exact: true }).selectOption("loop");
@@ -1141,8 +1144,9 @@ test("every effect card has a Gain knob that changes value", async ({ page }) =>
 test("limiter card and master limiter controls work", async ({ page }) => {
   await page.goto("/");
   await importTone(page);
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Limiter");
-  const limiter = page.getByRole("article", { name: "Limiter 1", exact: true });
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Compressor");
+  await page.locator(".compressor-card").getByLabel("Compressor mode").getByRole("button", { name: "Limit" }).click();
+  const limiter = page.getByRole("article", { name: "Compressor 1", exact: true });
   await expect(limiter.getByRole("slider", { name: "Ceiling", exact: true })).toHaveValue("-1");
   await limiter.getByRole("slider", { name: "Ceiling", exact: true }).fill("-6");
   await expect(limiter.getByRole("slider", { name: "Ceiling", exact: true })).toHaveValue("-6");
@@ -1165,8 +1169,9 @@ test("limiter card and master limiter controls work", async ({ page }) => {
 test("EQ card graph points and knobs edit bands", async ({ page }) => {
   await page.goto("/");
   await importTone(page);
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("EQ");
-  const eq = page.getByRole("article", { name: "EQ 1", exact: true });
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Filter");
+  await page.locator(".filter-card").getByLabel("Filter mode").getByRole("button", { name: "EQ" }).click();
+  const eq = page.getByRole("article", { name: "Filter 1", exact: true });
   await expect(eq.getByRole("img", { name: /EQ frequency response/ })).toBeVisible();
   await expect(eq.locator(".eq-spectrum")).toBeVisible();
   await expect(eq.getByRole("slider", { name: "Gain", exact: true })).toBeVisible();

@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { useReactFlow } from "@xyflow/react";
 import CardHeading from "./CardHeading";
 import RangeSlider from "./RangeSlider";
+import ModeSegmented from "./ModeSegmented";
 import {
   morphStateStats, type MorphAction, type MorphCorner, type MorphSettings,
 } from "../audio/morph";
@@ -56,9 +57,10 @@ export function MorphPad({ value, onMorph, overview = false }: {
 /** XY preset morph: capture four knob states at the corners, drag the
  * pad to blend them live. Below, seeded musical mutation nudges the
  * captured original (knobs + Sequencer/rack steps) deterministically. */
-export function MorphCard({ id, name, value, onMorph }: {
+export function MorphCard({ id, name, value, onMorph, onMode }: {
   id: string; name: string; value: MorphSettings;
   onMorph: (action: MorphAction) => void;
+  onMode?: (mode: "morph" | "macro") => void;
 }) {
   const { deleteElements } = useReactFlow();
   const captured = value.states.map((state) => morphStateStats(state));
@@ -70,6 +72,7 @@ export function MorphCard({ id, name, value, onMorph }: {
         <small>XY preset morph</small>
       </CardHeading>
     </div>
+    {onMode && <div className="resonator-top nodrag nopan nowheel"><ModeSegmented label="XY mode" value="morph" onChange={onMode} options={[{ value: "morph", label: "Morph" }, { value: "macro", label: "Macro" }]} /></div>}
     <MorphPad value={value} onMorph={onMorph} />
     <div className="morph-xy nodrag nopan nowheel">
       <label>X<RangeSlider aria-label="Morph X" data-modulation-parameter="morphX" title="Right-click for modulation / MIDI Learn" step={0.1} value={value.x}

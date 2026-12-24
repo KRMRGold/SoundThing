@@ -16,8 +16,9 @@ test("macro XY pad drives assigned knobs on both axes without jumping on assign"
   const cutoffBefore = await cutoff.getAttribute("aria-valuetext");
   expect(hz(cutoffBefore)).toBeGreaterThan(100);
 
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("MacroXY");
-  const macro = page.getByRole("article", { name: "Macro XY 1", exact: true });
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("XYControl");
+  await page.locator(".morph-card").getByLabel("XY mode").getByRole("button", { name: "Macro" }).click();
+  const macro = page.getByRole("article", { name: "XY Control 1", exact: true });
   await expect(macro).toBeVisible();
   await expect(macro.getByLabel("Macro XY pad")).toBeVisible();
 
@@ -54,7 +55,7 @@ test("macro XY pad drives assigned knobs on both axes without jumping on assign"
   await page.waitForTimeout(900);
   await page.reload();
   await readyCanvas(page);
-  const restored = page.getByRole("article", { name: "Macro XY 1", exact: true });
+  const restored = page.getByRole("article", { name: "XY Control 1", exact: true });
   await expect(restored).toBeVisible();
   await expect(restored.getByLabel("X target 1 knob")).toHaveValue("cutoff");
   await expect(restored.getByLabel("Y target 1 knob")).toHaveValue("resonance");

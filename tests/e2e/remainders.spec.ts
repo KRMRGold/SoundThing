@@ -47,7 +47,7 @@ test("remainders: bus, strum, LFO envelope/smooth, port labels, knob hold, fast 
   await expect(player.getByRole("slider", { name: "Velocity", exact: true })).toBeVisible();
 
   // LFO envelope shape + Smooth knob.
-  await page.getByRole("button", { name: "LFO", exact: true }).click();
+  await page.getByRole("button", { name: "Modulator", exact: true }).click();
   const lfo = page.locator(".modulation-card");
   await expect(lfo).toBeVisible();
   await lfo.getByLabel("LFO shape").selectOption("envelope");

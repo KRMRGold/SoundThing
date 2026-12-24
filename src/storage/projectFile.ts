@@ -123,6 +123,7 @@ function validateSoundThings(value: unknown): StoredSoundThing[] {
     if (item.morph !== undefined && !validMorph(item.morph)) {
       throw new Error("Invalid preset morph settings.");
     }
+    if (item.xyMode !== undefined && item.xyMode !== "morph" && item.xyMode !== "macro") throw new Error("Invalid XY control mode.");
     if (item.macroXy !== undefined && !validMacroXy(item.macroXy)) {
       throw new Error("Invalid macro XY settings.");
     }

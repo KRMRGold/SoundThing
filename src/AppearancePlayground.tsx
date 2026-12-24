@@ -397,15 +397,14 @@ function Playground() {
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-blank")}>Sound</button>
           <select className="toolbar-button" aria-label="Add effects or modulation" value=""
             onChange={event=>{const type=event.currentTarget.value;
-              const id={Filter:"preview-filter",EQ:"preview-eq",Delay:"preview-delay",Reverb:"preview-reverb",Ducker:"preview-ducker",Drive:"preview-distortion",Compressor:"preview-compressor",Limiter:"preview-limiter",Resonator:"preview-resonator",Tape:"preview-tape",Synth:"preview-synth",Slicer:"preview-shuffler",Granulator:"preview-granulator",Degrade:"preview-bitcrush","Note Echo":"preview-noteEcho","Note Player":"preview-noteFx",Vocoder:"preview-vocoder","Cross-synthesis":"preview-crossSynth","Physical modeling":"preview-physical",Bus:"preview-bus","Live Input":"preview-liveInput","Modulation FX":"preview-modulationFx","Pitch shifter":"preview-pitchShift","Transient shaper":"preview-transient",Gate:"preview-gate","Frequency shifter":"preview-freqShift",Crossfader:"preview-crossfader",Morph:"preview-morph","Macro XY":"preview-macroXy"}[type];
+              const id={"Filter / EQ":"preview-filter",Delay:"preview-delay",Reverb:"preview-reverb",Drive:"preview-distortion",Compressor:"preview-compressor",Resonator:"preview-resonator",Tape:"preview-tape",Synth:"preview-synth",Slicer:"preview-shuffler",Granulator:"preview-granulator","Note FX":"preview-noteFx",Vocoder:"preview-vocoder","Cross-synthesis":"preview-crossSynth","Physical modeling":"preview-physical",Bus:"preview-bus","Live Input":"preview-liveInput","Modulation FX":"preview-modulationFx",Shift:"preview-pitchShift","Transient shaper":"preview-transient","Gate / Duck":"preview-gate",Crossfader:"preview-crossfader","XY Control":"preview-morph"}[type];
               if(id)addExample(id);}}>
             <option value="" disabled hidden>Effect</option>
-            {["Filter","EQ","Delay","Reverb","Ducker","Drive","Compressor","Limiter","Resonator","Tape","Synth","Slicer","Granulator","Degrade","Note Echo","Note Player","Vocoder","Cross-synthesis","Physical modeling","Bus","Live Input","Frequency shifter","Crossfader","Morph","Macro XY"].map(type=><option key={type} value={type}>{type}</option>)}
+            {["Filter / EQ","Drive","Shift","Delay","Reverb","Tape","Slicer","Granulator","Modulation FX","Synth","Resonator","Vocoder","Cross-synthesis","Physical modeling","Note FX","Compressor","Transient shaper","Gate / Duck","Bus","Live Input","Crossfader","XY Control"].map(type=><option key={type} value={type}>{type}</option>)}
           </select>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-pattern")}>Chain</button>
           <button type="button" className="toolbar-button" onClick={()=>addExample("preview-sequencer")}>Sequencer</button>
-          <button type="button" className="toolbar-button" onClick={()=>addExample("preview-lfo")}>LFO</button>
-          <button type="button" className="toolbar-button" onClick={()=>addExample("preview-automation")}>Automation</button>
+          <button type="button" className="toolbar-button" onClick={()=>addExample("preview-lfo")}>Modulator</button>
         </div>
         <div className="toolbar-group toolbar-view" role="group" aria-label="View">
           <button type="button" className="toolbar-button" onClick={arrange}>Arrange</button>

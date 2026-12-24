@@ -60,14 +60,14 @@ export function WavefolderCard({ settings, onChange, onMode, ...ports }: EffectC
   settings: WavefolderSettings;
   onChange: (changes: Partial<WavefolderSettings>) => void;
   /** Switch Drive to Clip mode. */
-  onMode?: (mode: "clip" | "saturate" | "fold") => void;
+  onMode?: (mode: "clip" | "saturate" | "fold" | "crush" | "noise") => void;
 }) {
   return <EffectCard {...ports} kind="wavefolder" bypass={settings.bypass} gainDb={settings.outputGainDb}
     onGainChange={outputGainDb => onChange({ outputGainDb })}
     onBypass={() => onChange({ bypass: !settings.bypass })}>
     <div className="resonator-top nodrag nopan nowheel">
       {onMode && <ModeSegmented label="Drive mode" value="fold" onChange={onMode}
-        options={[{ value: "clip", label: "Clip" }, { value: "saturate", label: "Saturate" }, { value: "fold", label: "Fold" }]} />}
+        options={[{ value: "saturate", label: "Saturate" }, { value: "clip", label: "Clip" }, { value: "fold", label: "Fold" }, { value: "crush", label: "Crush" }, { value: "noise", label: "Noise" }]} />}
       <output aria-label="Drive state">
         {settings.bypass ? "bypassed" : `${Math.round(settings.drive)}% fold`}
       </output>
@@ -143,13 +143,15 @@ export function RepeaterCard({ settings, onChange, onMode, ...ports }: EffectCar
   </EffectCard>;
 }
 
-export function FreqShiftCard({ settings, onChange, ...ports }: EffectCardPorts & {
+export function FreqShiftCard({ settings, onChange, onMode, ...ports }: EffectCardPorts & {
   settings: FreqShiftSettings;
   onChange: (changes: Partial<FreqShiftSettings>) => void;
+  onMode?: (mode: "pitch" | "frequency") => void;
 }) {
   return <EffectCard {...ports} kind="freqShift" bypass={settings.bypass} gainDb={settings.outputGainDb}
     onGainChange={outputGainDb => onChange({ outputGainDb })}
     onBypass={() => onChange({ bypass: !settings.bypass })}>
+    {onMode && <div className="resonator-top nodrag nopan nowheel"><ModeSegmented label="Shift mode" value="frequency" onChange={onMode} options={[{ value: "pitch", label: "Pitch" }, { value: "frequency", label: "Frequency" }]} /></div>}
     <div className="delay-time nodrag nopan nowheel">
       <button type="button" className="toolbar-button click-toggle" aria-pressed={Boolean(settings.hold)}
         title="Hold the current note: freeze the input and keep shifting it, sustaining after the source stops. Shift still moves the held note."

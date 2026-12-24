@@ -57,12 +57,13 @@ test("Reverse is a non-destructive toggle: End plays first, source untouched", a
 test("frequency shifter moves a 440 tone to 560 Hz", async ({ page }) => {
   test.setTimeout(90_000);
   const card = await dropCard(page, [{ freq: 440, seconds: 2 }]);
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("FreqShift");
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("PitchShift");
+  await page.locator(".utilityFx-card").getByLabel("Shift mode").getByRole("button", { name: "Frequency" }).click();
   const shifter = page.locator(".freqShift-card");
   await expect(shifter).toBeVisible();
   await expect(shifter.getByLabel("Frequency shifter state")).toContainText("+120 Hz");
   await shifter.getByRole("slider", { name: "Mix", exact: true }).press("End");
-  await routeTo(card, "Frequency shifter 1");
+  await routeTo(card, "Shift 1");
   await card.getByLabel("Mode", { exact: true }).selectOption("loop");
   await card.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => rms(page), { timeout: 20_000 }).toBeGreaterThan(0.01);

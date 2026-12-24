@@ -63,11 +63,12 @@ test("envelope follower drives LFO rate and depth", async ({ page }) => {
   await dropAudio(page, { name: "key.wav", mimeType: "audio/wav", buffer: Buffer.from(modulator) });
   const key = page.getByRole("article", { name: "key.wav", exact: true });
   await key.getByRole("combobox", { name: "Mode", exact: true }).selectOption("loop");
-  await page.getByRole("button", { name: "Envelope follower", exact: true }).click();
+  await page.getByRole("button", { name: "Modulator", exact: true }).click();
+  await page.getByRole("article", { name: /^LFO \d+$/ }).last().getByRole("button", { name: "Envelope", exact: true }).click();
   const envelope = page.getByRole("article", { name: "Envelope follower 1", exact: true });
   await expect(envelope).toBeVisible();
   await envelope.getByRole("slider", { name: "Gain", exact: true }).press("End");
-  await page.getByRole("button", { name: "LFO", exact: true }).click();
+  await page.getByRole("button", { name: "Modulator", exact: true }).click();
   const lfo = page.getByRole("article", { name: "LFO 1", exact: true });
   await expect(lfo).toBeVisible();
   await lfo.getByRole("combobox", { name: "LFO rate mode" }).selectOption("hz");

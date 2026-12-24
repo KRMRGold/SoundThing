@@ -16,7 +16,7 @@ test("saturate and utility cards add, switch modes, persist", async ({ page }) =
   await mod.getByRole("button", { name: "Phaser", exact: true }).click();
   await expect(mod.getByRole("button", { name: "Phaser", exact: true })).toHaveAttribute("aria-pressed", "true");
   await add.selectOption("PitchShift");
-  await expect(page.getByRole("article", { name: "Pitch shifter 1", exact: true })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Shift 1", exact: true })).toBeVisible();
   await add.selectOption("Transient");
   await expect(page.getByRole("article", { name: "Transient shaper 1", exact: true })).toBeVisible();
   await add.selectOption("Gate");

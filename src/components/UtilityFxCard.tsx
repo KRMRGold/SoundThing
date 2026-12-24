@@ -3,8 +3,9 @@ import CardKnob from "./CardKnob";
 import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from "./EffectCard";
 import ModeSegmented from "./ModeSegmented";
 
-export default function UtilityFxCard({ settings, onChange, keyId, keys, onKey, ...ports }: EffectCardPorts & {
+export default function UtilityFxCard({ settings, onChange, onMode, keyId, keys, onKey, ...ports }: EffectCardPorts & {
   settings: UtilityFxSettings; onChange: (changes: Partial<UtilityFxSettings>) => void;
+  onMode?: (mode: "pitch" | "frequency" | "gate" | "duck" | "rhythm") => void;
   keyId?: string; keys?: { id: string; name: string }[]; onKey?: (id: string | undefined) => void;
 }) {
   const d = utilityDefault(settings.family);
@@ -22,6 +23,8 @@ export default function UtilityFxCard({ settings, onChange, keyId, keys, onKey, 
         onChange={mode => onChange({ mode })}
         options={modulationModes.map(mode => ({ value: mode, label: mode[0].toUpperCase() + mode.slice(1) }))} />
     </div>}
+    {settings.family === "pitch" && onMode && <div className="resonator-top nodrag nopan nowheel"><ModeSegmented label="Shift mode" value="pitch" onChange={onMode} options={[{ value: "pitch", label: "Pitch" }, { value: "frequency", label: "Frequency" }]} /></div>}
+    {settings.family === "gate" && onMode && <div className="resonator-top nodrag nopan nowheel"><ModeSegmented label="Gate mode" value="gate" onChange={onMode} options={[{ value: "gate", label: "Gate" }, { value: "duck", label: "Duck" }, { value: "rhythm", label: "Rhythm" }]} /></div>}
     {settings.family === "gate" && <label className="effect-select nodrag nopan nowheel">Sidechain
       <select aria-label="Gate sidechain" value={keyId ?? ""}
         onChange={e => onKey?.(e.currentTarget.value || undefined)}>

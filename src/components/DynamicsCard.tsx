@@ -11,11 +11,12 @@ import EffectCard, { EffectGainKnob, EffectKnobs, type EffectCardPorts } from ".
 import LimiterVisual from "./LimiterVisual";
 import ModeSegmented from "./ModeSegmented";
 
-export default function DynamicsCard({ settings, onChange, onDriveMode, ...ports }: EffectCardPorts & {
+export default function DynamicsCard({ settings, onChange, onDriveMode, onDynamicsMode, ...ports }: EffectCardPorts & {
   settings: DynamicsSettings;
   onChange: (settings: DynamicsSettings) => void;
   /** Switch Drive to Fold mode (distortion only). */
-  onDriveMode?: (mode: "clip" | "saturate" | "fold") => void;
+  onDriveMode?: (mode: "clip" | "saturate" | "fold" | "crush" | "noise") => void;
+  onDynamicsMode?: (mode: "standard" | "ott" | "limit") => void;
 }) {
   function knob(key: keyof typeof dynamicsControls, value: number, resetValue: number) {
     const { label, min, max, step, unit } = dynamicsControls[key];
@@ -27,15 +28,19 @@ export default function DynamicsCard({ settings, onChange, onDriveMode, ...ports
     onBypass={() => onChange({ ...settings, bypass: !settings.bypass })}>
     {settings.type === "distortion" && onDriveMode && <div className="resonator-top nodrag nopan nowheel">
       <ModeSegmented label="Drive mode" value={settings.mode ?? "clip"} onChange={onDriveMode}
-        options={[{ value: "clip", label: "Clip" }, { value: "saturate", label: "Saturate" }, { value: "fold", label: "Fold" }]} />
+        options={[{ value: "saturate", label: "Saturate" }, { value: "clip", label: "Clip" }, { value: "fold", label: "Fold" }, { value: "crush", label: "Crush" }, { value: "noise", label: "Noise" }]} />
       {settings.mode === "saturate" && <ModeSegmented label="Saturate flavor" value={settings.flavor ?? "tape"}
         onChange={flavor => onChange({ ...settings, flavor })}
         options={saturateFlavors.map(flavor => ({ value: flavor, label: flavor[0].toUpperCase() + flavor.slice(1) }))} />}
     </div>}
     {settings.type === "compressor" && <div className="resonator-top nodrag nopan nowheel">
       <ModeSegmented label="Compressor mode" value={settings.mode ?? "standard"}
-        onChange={mode => onChange({ ...settings, mode })}
-        options={[{ value: "standard", label: "Standard" }, { value: "ott", label: "OTT" }]} />
+        onChange={mode => mode === "limit" ? onDynamicsMode?.("limit") : onChange({ ...settings, mode })}
+        options={[{ value: "standard", label: "Standard" }, { value: "ott", label: "OTT" }, { value: "limit", label: "Limit" }]} />
+    </div>}
+    {settings.type === "limiter" && onDynamicsMode && <div className="resonator-top nodrag nopan nowheel">
+      <ModeSegmented label="Compressor mode" value="limit" onChange={onDynamicsMode}
+        options={[{ value: "standard", label: "Standard" }, { value: "ott", label: "OTT" }, { value: "limit", label: "Limit" }]} />
     </div>}
     {settings.type === "limiter" && <LimiterVisual cardId={ports.id} ceiling={settings.ceiling} bypass={settings.bypass} />}
     <EffectKnobs>

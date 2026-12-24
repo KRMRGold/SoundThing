@@ -68,7 +68,7 @@ test("an LFO wire modulates live Level and removing it restores the saved knob v
   const sound = await addLoop(page);
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeGreaterThan(0.01);
   const baseline = await measure(page, 220);
-  await page.getByRole("button", { name: "LFO", exact: true }).click();
+  await page.getByRole("button", { name: "Modulator", exact: true }).click();
   await page.getByRole("button", { name: "Fit View" }).click();
   const lfo = page.getByRole("article", { name: "LFO 1", exact: true });
   await lfo.getByRole("combobox", { name: "LFO rate mode" }).selectOption("hz");
@@ -94,8 +94,9 @@ test("automation follows the master BPM and restores editable patterns and param
   test.setTimeout(75_000);
   await page.goto("/");
   const sound = await addLoop(page);
-  await page.getByRole("button", { name: "Automation", exact: true }).click();
-  await page.getByRole("button", { name: "LFO", exact: true }).click();
+  await page.getByRole("button", { name: "Modulator", exact: true }).click();
+  await page.getByRole("article", { name: /^LFO \d+$/ }).last().getByRole("button", { name: "Automation", exact: true }).click();
+  await page.getByRole("button", { name: "Modulator", exact: true }).click();
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Filter");
   await page.getByRole("button", { name: "Fit View" }).click();
   const pattern = page.getByRole("article", { name: "Automation 1", exact: true });
@@ -171,7 +172,8 @@ test("a mapped effect follows its pattern and the original knob setting returns 
   await page.goto("/");
   const sound = await addLoop(page);
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Filter");
-  await page.getByRole("button", { name: "Automation", exact: true }).click();
+  await page.getByRole("button", { name: "Modulator", exact: true }).click();
+  await page.getByRole("article", { name: /^LFO \d+$/ }).last().getByRole("button", { name: "Automation", exact: true }).click();
   await page.getByRole("button", { name: "Fit View" }).click();
   const filter = page.getByRole("article", { name: "Filter 1", exact: true });
   const pattern = page.getByRole("article", { name: "Automation 1", exact: true });
@@ -189,7 +191,8 @@ test("a mapped effect follows its pattern and the original knob setting returns 
 test("automation graph edits a step, resizes its grid, and follows the audio clock", async ({ page }) => {
   await page.goto("/");
   await addLoop(page);
-  await page.getByRole("button", { name: "Automation", exact: true }).click();
+  await page.getByRole("button", { name: "Modulator", exact: true }).click();
+  await page.getByRole("article", { name: /^LFO \d+$/ }).last().getByRole("button", { name: "Automation", exact: true }).click();
   await page.getByRole("button", { name: "Fit View" }).click();
   const pattern = page.getByRole("article", { name: "Automation 1", exact: true });
   const graph = pattern.locator(".modulation-graph");
@@ -216,7 +219,8 @@ test("dragging Map to onto a knob selects that parameter and shows the live valu
   await page.goto("/");
   await addLoop(page);
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Filter");
-  await page.getByRole("button", { name: "Automation", exact: true }).click();
+  await page.getByRole("button", { name: "Modulator", exact: true }).click();
+  await page.getByRole("article", { name: /^LFO \d+$/ }).last().getByRole("button", { name: "Automation", exact: true }).click();
   await page.getByRole("button", { name: "Fit View" }).click();
   const pattern = page.getByRole("article", { name: "Automation 1", exact: true });
   const filter = page.getByRole("article", { name: "Filter 1", exact: true });
@@ -244,7 +248,8 @@ test("dragging Map to onto a knob selects that parameter and shows the live valu
 test("each modulation destination has independent strength and inversion", async ({ page }) => {
   await page.goto("/");
   await addLoop(page);
-  await page.getByRole("button", { name: "Automation", exact: true }).click();
+  await page.getByRole("button", { name: "Modulator", exact: true }).click();
+  await page.getByRole("article", { name: /^LFO \d+$/ }).last().getByRole("button", { name: "Automation", exact: true }).click();
   await page.getByRole("button", { name: "Fit View" }).click();
   const pattern = page.getByRole("article", { name: "Automation 1", exact: true });
   await pattern.getByRole("combobox", { name: "Modulation target" }).selectOption({ label: "mod-tone.wav · Level" });
@@ -265,7 +270,8 @@ test("each modulation destination has independent strength and inversion", async
 test("automation modulates Pan and Width while keeping their saved positions", async ({ page }) => {
   await page.goto("/");
   const sound = await addLoop(page);
-  await page.getByRole("button", { name: "Automation", exact: true }).click();
+  await page.getByRole("button", { name: "Modulator", exact: true }).click();
+  await page.getByRole("article", { name: /^LFO \d+$/ }).last().getByRole("button", { name: "Automation", exact: true }).click();
   await page.getByRole("button", { name: "Fit View" }).click();
   const pattern = page.getByRole("article", { name: "Automation 1", exact: true });
   for (let i = 1; i <= 8; i++) await pattern.getByRole("slider", { name: `Step ${i}`, exact: true }).fill("0");
@@ -294,7 +300,7 @@ test("automation modulates Pan and Width while keeping their saved positions", a
 test("random LFO shapes map to a live parameter", async ({ page }) => {
   await page.goto("/");
   const sound = await addLoop(page);
-  await page.getByRole("button", { name: "LFO", exact: true }).click();
+  await page.getByRole("button", { name: "Modulator", exact: true }).click();
   await page.getByRole("button", { name: "Fit View" }).click();
   const lfo = page.getByRole("article", { name: "LFO 1", exact: true });
   await lfo.getByRole("combobox", { name: "LFO rate mode" }).selectOption("hz");
@@ -314,7 +320,7 @@ test("one LFO maps to Start, effect Gain and its own Depth", async ({ page }) =>
   await page.goto("/");
   const sound = await addLoop(page);
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Filter");
-  await page.getByRole("button", { name: "LFO", exact: true }).click();
+  await page.getByRole("button", { name: "Modulator", exact: true }).click();
   await page.getByRole("button", { name: "Fit View" }).click();
   const lfo = page.getByRole("article", { name: "LFO 1", exact: true });
   await lfo.getByRole("combobox", { name: "LFO rate mode" }).selectOption("hz");
@@ -366,7 +372,7 @@ test("ADSR knobs drag and an LFO wired to Attack moves the live value without ov
   const base = await attack.inputValue();
 
   // Wire an LFO to Attack: live readout swings, saved base stays put.
-  await page.getByRole("button", { name: "LFO", exact: true }).click();
+  await page.getByRole("button", { name: "Modulator", exact: true }).click();
   await page.getByRole("button", { name: "Fit View" }).click();
   const lfo = page.getByRole("article", { name: "LFO 1", exact: true });
   await lfo.getByRole("combobox", { name: "LFO rate mode" }).selectOption("hz");

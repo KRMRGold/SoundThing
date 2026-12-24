@@ -1,8 +1,12 @@
 import { defaultBitcrush, defaultMultitap, defaultNoisify, type BitcrushSettings, type MultitapSettings, type NoisifySettings } from "./bespokeEffects";
-import { defaultGranularDelay, defaultSpectral, type GranularDelaySettings, type SpectralSettings } from "./experimentalEffects";
-import { defaultDistortion, type DistortionSettings } from "./dynamics";
+import { defaultFreqShift, defaultGranularDelay, defaultSpectral, type FreqShiftSettings, type GranularDelaySettings, type SpectralSettings } from "./experimentalEffects";
+import { defaultCompressor, defaultDistortion, defaultLimiter, type CompressorSettings, type DistortionSettings, type LimiterSettings } from "./dynamics";
+import { defaultEq, type EqSettings } from "./eq";
+import { defaultNoteEcho, type NoteEchoSettings } from "./noteEcho";
+import { defaultNoteFx, type NoteFxSettings } from "./noteFx";
+import { defaultGate, defaultPitchShift, type UtilityFxSettings } from "./utilityFx";
 import { defaultRepeater, defaultWavefolder, type RepeaterSettings, type WavefolderSettings } from "./experimentalEffects";
-import { delayDivisions, defaultDelay, type DelaySettings, type EffectSettings } from "./routing";
+import { delayDivisions, defaultDelay, defaultDucker, defaultFilter, type DelaySettings, type DuckerSettings, type EffectSettings, type FilterSettings } from "./routing";
 import { defaultShuffler, type ShufflerSettings } from "./shuffler";
 
 /**
@@ -97,3 +101,48 @@ export function degradeToCrush(settings: NoisifySettings): BitcrushSettings {
 }
 
 export type { EffectSettings };
+
+/** 0.292.0 easy merges: related cards become modes of one card.
+ * Engines/settings types stay; switching converts and carries shared
+ * fields (mix/gain/bypass and the closest musical equivalent). */
+export function notePlayerToEcho(s: NoteFxSettings): NoteEchoSettings {
+  return { ...defaultNoteEcho, beats: s.beats as NoteEchoSettings["beats"], bypass: s.bypass, outputGainDb: s.outputGainDb };
+}
+export function noteEchoToPlayer(s: NoteEchoSettings): NoteFxSettings {
+  return { ...defaultNoteFx, beats: (s.beats > 1 ? 1 : s.beats) as NoteFxSettings["beats"], bypass: s.bypass, outputGainDb: s.outputGainDb };
+}
+export function pitchToFreq(s: UtilityFxSettings): FreqShiftSettings {
+  const hz = Math.round(440 * (2 ** ((s.semitones + s.fine / 100) / 12) - 1));
+  return { ...defaultFreqShift, shiftHz: Math.max(-2000, Math.min(2000, hz)), mix: s.mix, bypass: s.bypass, outputGainDb: s.outputGainDb };
+}
+export function freqToPitch(s: FreqShiftSettings): UtilityFxSettings {
+  const semitones = Math.max(-12, Math.min(12, Math.round(12 * Math.log2(Math.max(20, 440 + s.shiftHz) / 440))));
+  return { ...defaultPitchShift, semitones, mix: s.mix, bypass: s.bypass, outputGainDb: s.outputGainDb };
+}
+export function driveToCrush(s: DistortionSettings): BitcrushSettings {
+  return { ...defaultBitcrush, mix: s.mix, bypass: s.bypass, outputGainDb: s.outputGainDb };
+}
+export function driveToNoise(s: DistortionSettings): NoisifySettings {
+  return { ...defaultNoisify, mix: s.mix, bypass: s.bypass, outputGainDb: s.outputGainDb };
+}
+export function degradeToDrive(s: BitcrushSettings | NoisifySettings): DistortionSettings {
+  return { ...defaultDistortion, mix: s.mix, bypass: s.bypass, outputGainDb: s.outputGainDb };
+}
+export function filterToEq(s: FilterSettings): EqSettings {
+  return { ...structuredClone(defaultEq), bypass: s.bypass, outputGainDb: s.outputGainDb };
+}
+export function eqToFilter(s: EqSettings): FilterSettings {
+  return { ...defaultFilter, bypass: s.bypass, outputGainDb: s.outputGainDb };
+}
+export function compressorToLimiter(s: CompressorSettings): LimiterSettings {
+  return { ...defaultLimiter, ceiling: Math.max(-12, Math.min(0, s.threshold)), release: s.release, bypass: s.bypass, outputGainDb: s.outputGainDb };
+}
+export function limiterToCompressor(s: LimiterSettings): CompressorSettings {
+  return { ...defaultCompressor, threshold: Math.max(-60, Math.min(0, s.ceiling)), release: s.release, bypass: s.bypass, outputGainDb: s.outputGainDb };
+}
+export function gateToDucker(s: UtilityFxSettings, mode: "sidechain" | "rhythm"): DuckerSettings {
+  return { ...defaultDucker, mode, amount: Math.min(100, s.range), releaseMs: Math.max(10, Math.min(2000, s.release)), bypass: s.bypass, outputGainDb: s.outputGainDb };
+}
+export function duckerToGate(s: DuckerSettings): UtilityFxSettings {
+  return { ...defaultGate, range: Math.min(80, s.amount), release: Math.max(5, Math.min(2000, s.releaseMs)), bypass: s.bypass, outputGainDb: s.outputGainDb };
+}
