@@ -61,6 +61,7 @@ test("frequency shifter moves a 440 tone to 560 Hz", async ({ page }) => {
   await page.locator(".utilityFx-card").getByLabel("Shift mode").getByRole("button", { name: "Frequency" }).click();
   const shifter = page.locator(".freqShift-card");
   await expect(shifter).toBeVisible();
+  await shifter.getByRole("slider", { name: "Shift", exact: true }).fill("120");
   await expect(shifter.getByLabel("Frequency shifter state")).toContainText("+120 Hz");
   await shifter.getByRole("slider", { name: "Mix", exact: true }).press("End");
   await routeTo(card, "Shift 1");

@@ -141,7 +141,7 @@ export function useMidiInput(onNote: (note: MidiNote) => void, releaseNotes: () 
       const connected = Array.from(access.inputs.values()).filter((port) => port.state === "connected");
       setInputs(connected);
       setSelected((id) => connected.some((port) => port.id === id) ? id : connected[0]?.id ?? "");
-      const connectedOutputs = Array.from(access.outputs.values()).filter((port) => port.state === "connected");
+      const connectedOutputs = Array.from(access.outputs?.values() ?? []).filter((port) => port.state === "connected");
       setOutputs(connectedOutputs);
     };
     refresh();

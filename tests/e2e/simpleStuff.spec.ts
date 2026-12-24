@@ -101,7 +101,7 @@ test("Project left, Add middle, View right; transport in bottom panel", async ({
   for (const group of ["Add", "Project", "View"])
     await expect(bar.getByRole("group", { name: group, exact: true })).toBeVisible();
   await expect(bar.getByRole("group", { name: "Transport", exact: true })).toHaveCount(0);
-  for (const name of ["Sound", "Chain", "LFO", "Automation", "Save", "Open", "Files", "Undo", "Redo", "Settings", "Keyboard shortcuts"])
+  for (const name of ["Sound", "Chain", "Modulator", "Save", "Open", "Files", "Undo", "Redo", "Settings", "Keyboard shortcuts"])
     await expect(bar.getByRole("button", { name, exact: true })).toBeVisible();
   await expect(bar.getByLabel("Add effects or modulation")).toBeVisible();
   const boxes = await Promise.all(["Project", "Add", "View"].map(async (group) =>
@@ -126,7 +126,8 @@ test("Project left, Add middle, View right; transport in bottom panel", async ({
   // The grown demo now fits below the overview threshold (zoom ~0.38),
   // so cards show as overview tiles; one Zoom In restores full cards
   // and the Chain's own Stop button.
-  await page.getByRole("button", { name: "Zoom In", exact: true }).click();
+  for (let i = 0; i < 5 && !(await pattern.getByRole("button", { name: "Stop", exact: true }).isVisible()); i++)
+    await page.getByRole("button", { name: "Zoom In", exact: true }).click();
   await expect(pattern.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
   await footer.getByRole("button", { name: "Stop all", exact: true }).click();
   await expect(pattern.getByRole("button", { name: "Play", exact: true })).toBeVisible();

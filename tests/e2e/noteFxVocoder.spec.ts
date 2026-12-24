@@ -35,7 +35,7 @@ test("arp steps through note wires and Note Player Play plays the wired card", a
   const source = page.getByRole("article", { name: "tone.wav", exact: true });
   const target = page.getByRole("article", { name: "tone2.wav", exact: true });
   await page.getByRole("button", { name: /fit view/i }).click();
-  await linkNotes(page, source, "Note Player 1");
+  await linkNotes(page, source, "Note FX 1");
   await linkNotes(page, fx, "tone2.wav");
   await expect(page.locator(".note-wire")).toHaveCount(2);
 
@@ -61,12 +61,12 @@ test("arp steps through note wires and Note Player Play plays the wired card", a
   await expect(page.getByRole("combobox", { name: "Add effects or modulation" })
     .locator("option", { hasText: "Chord" })).toHaveCount(0);
   await fx.getByLabel("Player root note").selectOption("57");
-  await fx.getByRole("button", { name: "Play Note Player 1", exact: true }).click();
+  await fx.getByRole("button", { name: "Play Note FX 1", exact: true }).click();
   await expect.poll(rms, { timeout: 10_000 }).toBeGreaterThan(0.01);
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().noteVoices),
     { timeout: 10_000 }).toBeGreaterThan(0);
   await fx.screenshot({ path: "../../your_files/soundthing-note-player.png" });
-  await fx.getByRole("button", { name: "Stop Note Player 1", exact: true }).click();
+  await fx.getByRole("button", { name: "Stop Note FX 1", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().noteVoices),
     { timeout: 10_000 }).toBe(0);
   // Playhead line is visible on the stopped target waveform.

@@ -37,19 +37,21 @@ export function mixerInputs(cards: readonly SoundThingNode[], routing: RoutingGr
 
   for (const { id, data } of cards) {
     if (data.crossfader) faders.set(id, data.crossfader);
-    if (links.length && data.morph) {
-      values.set(id, new Map<ParameterId, BaseValue>([
-        ["morphX", { base: data.morph.x, min: 0, max: 100 }],
-        ["morphY", { base: data.morph.y, min: 0, max: 100 }],
-      ]));
-    }
-    if (links.length && data.macroXy) {
-      values.set(id, new Map<ParameterId, BaseValue>([
-        ["macroX", { base: data.macroXy.x, min: 0, max: 100 }],
-        ["macroY", { base: data.macroXy.y, min: 0, max: 100 }],
-        ...(data.macroXy.knobs ?? []).map((knob, index) =>
-          [`macro${index + 1}` as ParameterId, { base: knob.value, min: 0, max: 100 }] as const),
-      ]));
+    // XY Control cards carry both Morph and Macro state; merge into
+    // one map so neither side's modulation targets are overwritten.
+    if (links.length && (data.morph || data.macroXy)) {
+      const params = new Map<ParameterId, BaseValue>();
+      if (data.morph) {
+        params.set("morphX", { base: data.morph.x, min: 0, max: 100 });
+        params.set("morphY", { base: data.morph.y, min: 0, max: 100 });
+      }
+      if (data.macroXy) {
+        params.set("macroX", { base: data.macroXy.x, min: 0, max: 100 });
+        params.set("macroY", { base: data.macroXy.y, min: 0, max: 100 });
+        (data.macroXy.knobs ?? []).forEach((knob, index) =>
+          params.set(`macro${index + 1}` as ParameterId, { base: knob.value, min: 0, max: 100 }));
+      }
+      values.set(id, params);
     }
     if (links.length && data.device) {
       values.set(id, new Map<ParameterId, BaseValue>(data.device.macros.map((macro, index) =>

@@ -63,8 +63,8 @@ test("morph X takes an LFO and auto-mutate toggles", async ({ page }) => {
   const clock = page.getByRole("article", { name: "clock.wav", exact: true });
   await clock.getByLabel("Mode", { exact: true }).selectOption("loop");
   await clock.getByRole("button", { name: "Play", exact: true }).click();
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Morph");
-  const morph = page.getByRole("article", { name: "Morph 1", exact: true });
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("XYControl");
+  const morph = page.getByRole("article", { name: "XY Control 1", exact: true });
   await expect(morph).toBeVisible();
   const morphX = morph.getByRole("slider", { name: "Morph X", exact: true });
   await morphX.click({ button: "right" });
@@ -72,7 +72,7 @@ test("morph X takes an LFO and auto-mutate toggles", async ({ page }) => {
   await expect(menu).toBeVisible();
   await menu.getByRole("button", { name: "Add LFO", exact: true }).click();
   const lfo = page.getByRole("article", { name: "LFO 1", exact: true });
-  await expect(lfo).toContainText("Morph 1 · Morph X");
+  await expect(lfo).toContainText("XY Control 1 · Morph X");
   await lfo.getByRole("button", { name: "Bypass", exact: true }).click();
   await lfo.getByRole("combobox", { name: "LFO rate mode" }).selectOption("hz");
   await lfo.getByRole("slider", { name: "Rate", exact: true }).fill("2");

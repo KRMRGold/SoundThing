@@ -13,8 +13,8 @@ test("XY morph blends captured states and seeded mutation returns to original", 
   await cutoff.press("Home");
   await expect(cutoff).toHaveAttribute("aria-valuetext", "20 Hz");
 
-  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Morph");
-  const morph = page.getByRole("article", { name: "Morph 1", exact: true });
+  await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("XYControl");
+  const morph = page.getByRole("article", { name: "XY Control 1", exact: true });
   await expect(morph).toBeVisible();
   await expect(morph.getByLabel("Morph XY pad")).toBeVisible();
 

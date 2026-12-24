@@ -1118,9 +1118,16 @@ test("every effect card has a Gain knob that changes value", async ({ page }) =>
   await page.goto("/");
   await importTone(page);
   const add = page.getByRole("combobox", { name: "Add effects or modulation" });
-  for (const kind of ["Filter", "EQ", "Delay", "Reverb", "Ducker", "Drive", "Compressor", "Limiter"]) {
+  const merged: [string, string, [string, string]?][] = [
+    ["Filter", "Filter 1"], ["Filter", "Filter 2", ["Filter mode", "EQ"]],
+    ["Delay", "Delay 1"], ["Reverb", "Reverb 1"],
+    ["Gate", "Gate 1", ["Gate mode", "Duck"]], ["Drive", "Drive 1"],
+    ["Compressor", "Compressor 1"], ["Compressor", "Compressor 2", ["Compressor mode", "Limit"]],
+  ];
+  for (const [kind, cardName, mode] of merged) {
     await add.selectOption(kind);
-    const card = page.getByRole("article", { name: `${kind} 1`, exact: true });
+    const card = page.getByRole("article", { name: cardName, exact: true });
+    if (mode) await card.getByLabel(mode[0]).getByRole("button", { name: mode[1] }).click();
     const gain = card.getByRole("slider", { name: "Gain", exact: true });
     await expect(gain).toBeVisible();
     // Gain shares the effect's knob grid; no separate gain row.

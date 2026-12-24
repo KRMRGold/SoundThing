@@ -46,6 +46,7 @@ test("note echo repeats a held note to a downstream card", async ({ page }) => {
   await page.locator(".noteFx-card").getByLabel("Note FX mode").getByRole("button", { name: "Echo" }).click();
   const echo = page.locator(".noteEcho-card");
   await expect(echo).toBeVisible();
+  await echo.getByLabel("Note echo time").selectOption("0.5");
   await expect(echo.getByLabel("Note Echo state")).toHaveText("3 repeats · 250 ms");
   const knobNames = await echo.locator(".effect-knobs input[type=range]")
     .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));

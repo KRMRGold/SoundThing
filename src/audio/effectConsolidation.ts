@@ -135,10 +135,10 @@ export function eqToFilter(s: EqSettings): FilterSettings {
   return { ...defaultFilter, bypass: s.bypass, outputGainDb: s.outputGainDb };
 }
 export function compressorToLimiter(s: CompressorSettings): LimiterSettings {
-  return { ...defaultLimiter, ceiling: Math.max(-12, Math.min(0, s.threshold)), release: s.release, bypass: s.bypass, outputGainDb: s.outputGainDb };
+  return { ...defaultLimiter, ceiling: s.threshold >= -12 ? s.threshold : defaultLimiter.ceiling, release: s.release, bypass: s.bypass, outputGainDb: s.outputGainDb };
 }
 export function limiterToCompressor(s: LimiterSettings): CompressorSettings {
-  return { ...defaultCompressor, threshold: Math.max(-60, Math.min(0, s.ceiling)), release: s.release, bypass: s.bypass, outputGainDb: s.outputGainDb };
+  return { ...defaultCompressor, threshold: s.ceiling <= -12 ? s.ceiling : defaultCompressor.threshold, release: s.release, bypass: s.bypass, outputGainDb: s.outputGainDb };
 }
 export function gateToDucker(s: UtilityFxSettings, mode: "sidechain" | "rhythm"): DuckerSettings {
   return { ...defaultDucker, mode, amount: Math.min(100, s.range), releaseMs: Math.max(10, Math.min(2000, s.release)), bypass: s.bypass, outputGainDb: s.outputGainDb };

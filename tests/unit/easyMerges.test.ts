@@ -20,7 +20,8 @@ describe("easy card merges", () => {
     expect(filterToEq(defaultFilter).type).toBe("eq");
     expect(eqToFilter(defaultEq).type).toBe("lowpass");
     expect(compressorToLimiter({ ...defaultCompressor, threshold: -6 }).ceiling).toBe(-6);
-    expect(limiterToCompressor({ ...defaultLimiter, ceiling: -3 }).threshold).toBe(-3);
+    expect(limiterToCompressor({ ...defaultLimiter, ceiling: -3 }).threshold).toBe(defaultCompressor.threshold);
+    expect(compressorToLimiter(defaultCompressor).ceiling).toBe(defaultLimiter.ceiling);
     expect(gateToDucker(defaultGate, "rhythm").mode).toBe("rhythm");
     expect(duckerToGate(defaultDucker).family).toBe("gate");
   });

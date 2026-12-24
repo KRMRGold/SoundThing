@@ -99,10 +99,15 @@ test("bypass/enable selected bypass-capable cards as one undo step", async ({ pa
   // Clicking a card in a multi-selection keeps the group (drag
   // behavior), so deselect on empty canvas first, then select only
   // the LFO; otherwise the menu label stays "Bypass selected (3)".
-  const pane = (await page.locator(".react-flow__pane").boundingBox())!;
-  await page.mouse.click(pane.x + pane.width - 30, pane.y + 30);
+  const empty = await page.evaluate(() => {
+    for (let y = 120; y < innerHeight - 80; y += 20)
+      for (let x = 20; x < innerWidth - 20; x += 20)
+        if (document.elementFromPoint(x, y)?.classList.contains("react-flow__pane")) return { x, y };
+    throw new Error("no empty canvas point");
+  });
+  await page.mouse.click(empty.x, empty.y);
   await expect(page.locator(".react-flow__node.selected")).toHaveCount(0);
-  await lfo.locator(".sound-thing-top").click({ position: { x: 80, y: 12 }, force: true });
+  await lfo.locator(".sound-thing-heading strong").click({ force: true });
   await expect(page.locator(".react-flow__node.selected")).toHaveCount(1);
   await openCardMenu(lfo);
   await menu.getByRole("button", { name: "Bypass selected", exact: true }).click();
