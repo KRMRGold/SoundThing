@@ -27,9 +27,9 @@ test("extra playhead loops its own region panned right, reverse toggles", async 
   await expect(head2.getByRole("slider", { name: "H2 end" })).toHaveValue("100");
   await expect(head2.getByRole("slider", { name: "H2 pan" })).toHaveValue("70");
   await expect(card.locator("[data-playhead-band='2']")).toBeVisible();
-  // Wider sample card (770px): every head knob/button fits inside the
+  // Wider sample card (780px): every head knob/button fits inside the
   // card on one row with no overlap.
-  await expect(card).toHaveCSS("width", "770px");
+  await expect(card).toHaveCSS("width", "780px");
   const headFit = await head2.evaluate((row) => {
     const cardBox = row.closest(".sound-thing")!.getBoundingClientRect();
     const boxes = [...row.children].map((el) => el.getBoundingClientRect());

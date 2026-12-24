@@ -302,7 +302,7 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
         // Morph XY: A = dark filter + gentle slicer, B = open filter
         // + wild slicer; drag the pad (or Auto-mutate) to blend.
         id: "demo-morph", sourceId: "", sourceName: "Morph 1", duration: 0, waveform: [],
-        position: { x: col(2), y: 1440 }, color: "gray", playbackRate: 1, volumeDb: -6, loop: false,
+        position: { x: col(2), y: 1470 }, color: "gray", playbackRate: 1, volumeDb: -6, loop: false,
         sampleStart: 0, sampleEnd: 0, loopStart: 0, loopEnd: 0, mode: "empty",
         morph: { ...defaultMorph, x: 25, y: 25, autoMutate: true, autoMutateBars: 8,
           states: [

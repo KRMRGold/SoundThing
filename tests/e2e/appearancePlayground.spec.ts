@@ -170,13 +170,13 @@ test("accepted card appearance is the live and playground default", async ({page
   await page.goto("/");
   await page.getByRole("button",{name:"Sound",exact:true}).click();
   const card=page.locator(".canvas-wrap .sound-thing").first();
-  await expect(card).toHaveCSS("width","672px"); // blank card: 1.2 x 560px design width
+  await expect(card).toHaveCSS("width","684px"); // blank card: 1.2 x 570px design width
   await expect(card).toHaveCSS("min-height","100px");
-  await expect(card).toHaveCSS("padding-top","13px");
+  await expect(card).toHaveCSS("padding-top","18px");
   await expect(card).toHaveCSS("border-top-left-radius","0px");
   await page.getByLabel("Add effects or modulation",{exact:true}).selectOption("Filter");
   const filter=page.getByRole("article",{name:"Filter 1",exact:true});
-  await expect(filter).toHaveCSS("width","560px");
+  await expect(filter).toHaveCSS("width","570px");
   await expect(filter.locator(".card-knob-body").first()).toHaveCSS("width","34px");
   await expect(filter.locator(".card-knob").first()).toHaveCSS("font-size","13px");
   // Smart grid: Filter has 3 knobs, so 3 balanced columns (not the max of 6).
@@ -187,11 +187,11 @@ test("accepted card appearance is the live and playground default", async ({page
   await page.goto("/?playground=1");
   await page.getByRole("button",{name:"Reset appearance",exact:true}).click();
   await page.getByRole("tab",{name:"UI",exact:true}).click();
-  for(const [name,value] of [["Card width","560"],["Minimum card height","100"],["Card padding","13"],["Corner radius","0"],["Knob diameter","34"],["Button height","28"],["Waveform height","120"],["Filter graph padding","0"],["Filter graph top spacing","0"],["Label size","13"],["Card spacing","20"],["Arrange columns","5"],["Max effect knobs per row","6"],["Drum pad height","75"],["Drum pad width","75"],["Drum pad gap","0"],["Shadow strength","35"],["Grid spacing","120"]]){
+  for(const [name,value] of [["Card width","570"],["Minimum card height","100"],["Card padding","18"],["Corner radius","0"],["Knob diameter","34"],["Button height","28"],["Waveform height","120"],["Filter graph padding","0"],["Filter graph top spacing","0"],["Label size","13"],["Card spacing","20"],["Arrange columns","5"],["Max effect knobs per row","6"],["Drum pad height","75"],["Drum pad width","75"],["Drum pad gap","0"],["Shadow strength","35"],["Grid spacing","120"]]){
     await expect(page.getByRole("slider",{name,exact:true})).toHaveValue(value);
   }
   const sample=page.getByRole("article",{name:"Sound",exact:true});
-  await expect(sample).toHaveCSS("width","770px"); // merged sound card: 560 + 1.75x120 grid pitch wide layout, like the workspace
+  await expect(sample).toHaveCSS("width","780px"); // merged sound card: 570 + 1.75x120 grid pitch wide layout, like the workspace
   await expect(sample.locator(".waveform-editor").first()).toHaveCSS("height","120px");
   const rack=page.locator(".playground-canvas .react-flow__node[data-id=preview-rack]");
   await expect(rack.locator(".drum-pads")).toHaveCSS("gap","0px");

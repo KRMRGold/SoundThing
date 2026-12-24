@@ -165,7 +165,7 @@ const noop = () => {};
 // and separateMeasuredCards (below) repairs any remaining overlap live.
 function estimatedSize(data:Partial<SoundThingData>, appearance:Appearance): {width:number;height:number} {
   const grow = Math.max(0,appearance.font-13)*10 + Math.max(0,appearance.knob-34)*2
-    + Math.max(0,appearance.control-28)*2 + Math.max(0,appearance.padding-13)*2;
+    + Math.max(0,appearance.control-28)*2 + Math.max(0,appearance.padding-18)*2;
   let width = appearance.width, height = 500;
   if (data.rack) {
     width = appearance.width + 270 + 4*(appearance.padWidth-86) + 3*appearance.padGap + 2*(appearance.padding-9);
