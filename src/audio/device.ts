@@ -147,20 +147,6 @@ export function deviceDescendants<T extends DeviceNodeLike>(nodes: readonly T[],
   return found;
 }
 
-/** Ancestor device ids for a card, nearest first. Cycle-safe. */
-export function deviceAncestors<T extends DeviceNodeLike>(nodes: readonly T[], id: string): string[] {
-  const byId = new Map(nodes.map((node) => [node.id, node]));
-  const chain: string[] = [];
-  const seen = new Set([id]);
-  let parent = byId.get(id)?.data.deviceParentId;
-  while (parent && !seen.has(parent)) {
-    seen.add(parent);
-    chain.push(parent);
-    parent = byId.get(parent)?.data.deviceParentId;
-  }
-  return chain;
-}
-
 /**
  * The card representing `id` at the viewed level (`openId` undefined =
  * outer canvas): itself when it lives at that level, otherwise the

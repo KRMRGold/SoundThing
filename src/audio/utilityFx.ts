@@ -20,6 +20,12 @@ export const defaultTransient: UtilityFxSettings = { ...base, family: "transient
 export const defaultGate: UtilityFxSettings = { ...base, family: "gate", mix: 100 };
 export const utilityDefault = (family: UtilityFamily) => family === "pitch" ? defaultPitchShift
   : family === "transient" ? defaultTransient : family === "gate" ? defaultGate : defaultModulationFx;
+/** Modulation/Sequencer parameter id -> settings field, shared by the
+ * live mixer binding and Sequencer lock application so they cannot drift. */
+export const utilityFxParameterFields = { utilityRate: "rate", utilityDepth: "depth", utilityFeedback: "feedback",
+  pitchSemitones: "semitones", pitchFine: "fine", transientAttack: "attack",
+  transientSustain: "sustain", gateThreshold: "threshold", gateRange: "range",
+  gateHold: "hold", gateRelease: "release" } as const;
 const bounded = (v: unknown, min: number, max: number) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
 export function isUtilityFxSettings(value: unknown): value is UtilityFxSettings {
   if (!value || typeof value !== "object") return false;

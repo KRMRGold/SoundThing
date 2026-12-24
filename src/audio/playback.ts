@@ -19,9 +19,6 @@ export function fadeGain(progress: number, curve: FadeCurve = "smooth") {
   return (1 - Math.cos(Math.PI * x)) / 2;
 }
 
-export function hasFadeCurves(value: { fadeInCurve?: unknown; fadeOutCurve?: unknown }) {
-  return value.fadeInCurve !== undefined || value.fadeOutCurve !== undefined;
-}
 
 export const minPlaybackRate = 0.05;
 export const maxPlaybackRate = 4;

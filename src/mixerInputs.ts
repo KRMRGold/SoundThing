@@ -1,5 +1,5 @@
 import type { SoundThingNode } from "./cardTypes";
-import type { RoutingGraph } from "./audio/routing";
+import { wireBypassKey, type RoutingGraph } from "./audio/routing";
 import type { LiveMix } from "./audio/cardMixer";
 import type { Crossfader } from "./audio/crossfader";
 import type { ModulationClock, ModulationSourceSettings, ParameterId } from "./audio/modulation";
@@ -13,7 +13,7 @@ export function mixerInputs(cards: readonly SoundThingNode[], routing: RoutingGr
   readPlayhead: (id: string) => number | null = () => null) {
   const bypassed = new Set(routing?.bypassedWires ?? []);
   const links = (routing?.modulations ?? []).filter((link) =>
-    !bypassed.has(`modulation:${link.sourceId}->${link.targetId}`));
+    !bypassed.has(wireBypassKey("modulation", link.sourceId, link.targetId)));
   const sources: { id: string; settings: ModulationSourceSettings }[] = [...(routing?.modulators ?? [])];
   const phases = new Map<string, () => number>();
   // Sound cards named as modulation sources emit their loop phase.

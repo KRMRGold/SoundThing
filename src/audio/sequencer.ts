@@ -74,7 +74,6 @@ export type SequencerEffectRow = {
  * 16ths by that percent of a step. Original offsets are never
  * rewritten — both are playback-only, so the feel is reversible. */
 export type TimingSettings = { tightness: number; swing: number };
-export const defaultTiming: TimingSettings = { tightness: 0, swing: 0 };
 export function normalizeTiming(value: unknown): TimingSettings | undefined {
   if (!isRecord(value)) return undefined;
   const tightness = typeof value.tightness === "number" && Number.isFinite(value.tightness)
@@ -216,8 +215,6 @@ export function grooveStepDelayMs(groove: GrooveSettings | undefined, step: numb
   return (groove.offsets[step % groove.offsets.length] ?? 0) * groove.amount
     * stepSeconds(bpm) * 1000;
 }
-
-export const defaultSequencerSettings: SequencerSettings = { rows: [], length: defaultStepLength };
 
 /** Sequencer rows take any cycle length 1-64 (odd lengths like 5/7
  * are the point of polymeter). Rack pads keep the stepLengths menu. */

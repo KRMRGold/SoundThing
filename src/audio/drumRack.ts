@@ -176,10 +176,6 @@ export function padVoiceSettings(pad: PadVoiceSettings | undefined): PadVoiceSet
   };
 }
 
-export function hasPadVoiceSettings(pad: PadVoiceSettings) {
-  return Object.keys(padVoiceSettings(pad)).length > 0;
-}
-
 function validPadBookmarks(value: unknown): value is PadBookmarks {
   return validBookmarks(value) && Object.keys(value).every(key => padBookmarkKeys.some(allowed => key === allowed));
 }

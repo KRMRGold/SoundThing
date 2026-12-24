@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SoundThingNode } from "./cardTypes";
-import type { StoredEffect, EffectSettings, RoutingGraph } from "./audio/routing";
+import { wireBypassKey, type StoredEffect, type EffectSettings, type RoutingGraph } from "./audio/routing";
 import { configureCardMixer } from "./audio/cardMixer";
 import { getDecodedAudio, getModulationClock, getSoundThingPlayhead } from "./audio/engine";
 import { mixerInputs } from "./mixerInputs";
@@ -32,7 +32,7 @@ export function useCanvasMixer(cardContents: SoundThingNode[], routing: RoutingG
   useLayoutEffect(() => {
     const { active, modulation, mix, faders, envelopes } = mixerInputs(cardContents, routing, masterBpm, getModulationClock, getSoundThingPlayhead);
     const bypassed = new Set(routing?.bypassedWires ?? []);
-    const liveRoutes = (routing?.routes ?? []).filter((route) => !bypassed.has(`audio:${route.soundId}->${route.filterId}`));
+    const liveRoutes = (routing?.routes ?? []).filter((route) => !bypassed.has(wireBypassKey("audio", route.soundId, route.filterId)));
     const liveSources = new Set(liveRoutes.map((route) => route.soundId));
     // A card whose every route is bypassed stays silent instead of
     // falling back to the default master send.
@@ -44,7 +44,7 @@ export function useCanvasMixer(cardContents: SoundThingNode[], routing: RoutingG
     ])].filter((id) => !liveSources.has(id) && !(routing?.masterSends ?? []).includes(id));
     configureCardMixer(active, mixerEffects, liveRoutes,
       masterBpm, getDecodedAudio,
-      routing?.controls?.filter((link) => !bypassed.has(`control:${link.sourceId}->${link.targetId}`)),
+      routing?.controls?.filter((link) => !bypassed.has(wireBypassKey("control", link.sourceId, link.targetId))),
       modulation, mix, routing?.masterSends, faders, envelopes, silentRouted);
   }, [cardContents, mixerEffects, routing, masterBpm, decodedVersion]);
 

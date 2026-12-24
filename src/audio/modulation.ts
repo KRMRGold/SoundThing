@@ -247,7 +247,6 @@ export const lfoDivisions = [
 export const maxLfoHz = 20;
 export const minLfoHz = 0.05;
 export const patternBars = [1, 2, 4] as const;
-export const patternSteps = 8;
 export const patternResolutions = [4, 8, 16, 32] as const;
 
 // Sample the existing cyclic curve on the new grid. Step patterns retain

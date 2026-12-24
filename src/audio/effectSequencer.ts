@@ -1,6 +1,7 @@
 import { defaultComb, defaultDraw, defaultFormant } from "./creativeFilterSettings";
 import { parameterRegistry, type ParameterId } from "./modulation";
 import type { EffectSettings } from "./routing";
+import { utilityFxParameterFields } from "./utilityFx";
 
 // Effects as Sequencer rows (idea 9): a row gates, toggles, or
 // parameter-locks an effect card per step. Overrides are transient
@@ -204,10 +205,7 @@ export function applyEffectParameter(settings: EffectSettings, parameter: Parame
       if (parameter === "liveMonitor") return { ...base, monitorDb: Math.round(value) };
       return base;
     case "utilityFx": {
-      const fields = { utilityRate: "rate", utilityDepth: "depth", utilityFeedback: "feedback",
-        pitchSemitones: "semitones", pitchFine: "fine", transientAttack: "attack",
-        transientSustain: "sustain", gateThreshold: "threshold", gateRange: "range",
-        gateHold: "hold", gateRelease: "release" } as const;
+      const fields = utilityFxParameterFields;
       const field = fields[parameter as keyof typeof fields];
       return field ? { ...base, [field]: value } : base;
     }

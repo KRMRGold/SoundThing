@@ -518,11 +518,6 @@ export function triggerDrumPad(target: DrumTarget, index: number, velocity: numb
   return mode === "trigger" ? undefined : voice.release;
 }
 
-export function releaseAllNoteVoices() {
-  for (const bank of noteBanks.keys()) bank.releaseAll();
-  for (const id of [...rackBanks.keys()]) stopDrumRack(id);
-}
-
 // Mute: silence everything now — sample players and synced loops stop
 // (not pause), pending/paused starts are dropped, note voices choke in
 // ~5 ms instead of ringing through their release, drum racks stop, and

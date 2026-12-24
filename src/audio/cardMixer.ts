@@ -14,7 +14,7 @@ import { createVocoder, type VocoderSettings } from "./vocoder";
 import { createCrossSynth, createPhysical, type CrossSynthSettings, type PhysicalSettings } from "./crossPhysical";
 import type { BusSettings } from "./bus";
 import { syncLiveInputChannel } from "./liveInput";
-import { createUtilityFx, type UtilityFxSettings } from "./utilityFx";
+import { createUtilityFx, utilityFxParameterFields, type UtilityFxSettings } from "./utilityFx";
 import { createFreqShift, createGranularDelay, createRepeater, createSpectral, createWavefolder, type FreqShiftSettings, type GranularDelaySettings, type RepeaterSettings, type SpectralSettings, type WavefolderSettings } from "./experimentalEffects";
 import { effectGainLinear } from "./effectGain";
 import { envelopeStep, lfoBaseRate, modulationTargetKey, type EnvelopeSettings, type ModulationClock, type ModulationRoute, type ModulationSourceSettings, type ParameterId } from "./modulation";
@@ -660,10 +660,7 @@ class EffectChannel implements MixerOutput {
         } };
     }
     if (settings.type === "utilityFx" && this.utilityFx) {
-      const fields = { utilityRate: "rate", utilityDepth: "depth", utilityFeedback: "feedback",
-        pitchSemitones: "semitones", pitchFine: "fine", transientAttack: "attack",
-        transientSustain: "sustain", gateThreshold: "threshold", gateRange: "range",
-        gateHold: "hold", gateRelease: "release" } as const;
+      const fields = utilityFxParameterFields;
       const field = fields[id as keyof typeof fields];
       if (field) return { base: settings[field], outputs: [], enabled: !settings.bypass,
         apply: (value) => { this.utilityLive = { ...this.utilityLive, [field]: value };

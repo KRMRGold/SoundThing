@@ -26,12 +26,6 @@ export function blockedChildren(cards: readonly ChainNode[], id: string) {
   return reachable(parents, [id]);
 }
 
-export function hasNestedChain(cards: readonly ChainNode[]) {
-  const controls = new Set(cards.filter(c => c.pattern || c.sequencer).map(c => c.id));
-  const edges = chainEdges(cards);
-  return cards.some(c => c.pattern && edges.get(c.id)?.some(id => controls.has(id)));
-}
-
 export function validateChainGraph(cards: readonly ChainNode[]) {
   const edges = chainEdges(cards);
   const parents = new Map<string, number>(cards.map(c => [c.id, 0]));
