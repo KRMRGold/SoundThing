@@ -144,3 +144,48 @@ test("playable: Physical keys ring, Cross keys wear a sampler shape", async ({ p
   await page.waitForTimeout(800);
   expect(await rms()).toBeLessThan(0.003);
 });
+
+test("ringing decays: physical body and cross carrier do not sustain forever", async ({ page }) => {
+  await page.goto("/");
+  const levels = await page.evaluate(async () => {
+    const { createCrossSynth, createPhysical, defaultCrossSynth, defaultPhysical } =
+      await import("/src/audio/crossPhysical.ts");
+    const sr = 48000;
+    const rms = (d: Float32Array, a: number, b: number) => {
+      let s = 0;
+      for (let i = Math.floor(a * sr); i < b * sr; i++) s += d[i] * d[i];
+      return Math.sqrt(s / ((b - a) * sr));
+    };
+    // Physical: one pluck, no input. The loop must lose energy:
+    // a resonant damp peak or >unity clip slope made it ring at
+    // constant level forever.
+    const physCtx = new OfflineAudioContext(1, sr * 3, sr);
+    const physical = createPhysical(physCtx, defaultPhysical);
+    physical.output.connect(physCtx.destination);
+    void physCtx.suspend(0.01).then(() => { physical.playNote(48, 0.9, true); void physCtx.resume(); });
+    const phys = (await physCtx.startRendering()).getChannelData(0);
+    // Cross: key released at 0.5s while the shape keeps playing;
+    // the carrier/band tail must be gone shortly after.
+    const crossCtx = new OfflineAudioContext(1, sr * 2, sr);
+    const cross = createCrossSynth(crossCtx, defaultCrossSynth);
+    cross.output.connect(crossCtx.destination);
+    const shapeOsc = crossCtx.createOscillator();
+    shapeOsc.frequency.value = 220;
+    const shapeGain = crossCtx.createGain();
+    shapeGain.gain.value = 0.5;
+    shapeOsc.connect(shapeGain).connect(cross.shapeInput);
+    shapeOsc.start(0); shapeOsc.stop(1.8);
+    void crossCtx.suspend(0.01).then(() => { cross.playNote(60, 0.9, true); void crossCtx.resume(); });
+    void crossCtx.suspend(0.5).then(() => { cross.playNote(60, 0, false); void crossCtx.resume(); });
+    const crossData = (await crossCtx.startRendering()).getChannelData(0);
+    return {
+      physEarly: rms(phys, 0.1, 0.35), physLate: rms(phys, 2, 2.25),
+      crossHeld: rms(crossData, 0.25, 0.5), crossTail: rms(crossData, 0.65, 0.9),
+    };
+  });
+  expect(levels.physEarly).toBeGreaterThan(0.01);
+  expect(levels.physLate).toBeLessThan(levels.physEarly / 5);
+  expect(levels.physLate).toBeLessThan(0.01);
+  expect(levels.crossHeld).toBeGreaterThan(0.01);
+  expect(levels.crossTail).toBeLessThan(0.001);
+});

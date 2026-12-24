@@ -73,19 +73,19 @@ export function createCrossSynth(context: BaseAudioContext, initial: CrossSynthS
       const analysis = context.createBiquadFilter();
       analysis.type = "bandpass";
       analysis.frequency.value = frequency;
-      analysis.Q.value = 2.2;
+      analysis.Q.value = 1.4; // wider bands ring less after notes/shape stop
       const rectifier = context.createWaveShaper();
       rectifier.curve = new Float32Array([-1, 0, 1].map((x) => Math.abs(x)));
       const follower = context.createBiquadFilter();
       follower.type = "lowpass";
       follower.frequency.value = releaseHz;
       const envelopeGain = context.createGain();
-      envelopeGain.gain.value = settings.amount / 100 * compensation * 3.4;
+      envelopeGain.gain.value = settings.amount / 100 * compensation * 1.9;
       // Tone path: the input's own band, gated by that envelope.
       const synthesis = context.createBiquadFilter();
       synthesis.type = "bandpass";
       synthesis.frequency.value = frequency;
-      synthesis.Q.value = 2.2;
+      synthesis.Q.value = 1.4;
       const bandGain = context.createGain();
       bandGain.gain.value = crossBandFloor(settings.amount, settings.bands);
       shapeInput.connect(analysis).connect(rectifier).connect(follower)
@@ -106,7 +106,7 @@ export function createCrossSynth(context: BaseAudioContext, initial: CrossSynthS
     const releaseHz = Math.max(2, Math.min(120, 1000 / Math.max(5, settings.release)));
     for (const { bandGain, envelopeGain, follower } of bandGains) {
       bandGain.gain.setTargetAtTime(crossBandFloor(settings.amount, settings.bands), time, 0.01);
-      envelopeGain.gain.setTargetAtTime(settings.amount / 100 * compensation * 3.4, time, 0.01);
+      envelopeGain.gain.setTargetAtTime(settings.amount / 100 * compensation * 1.9, time, 0.01);
       follower.frequency.setTargetAtTime(releaseHz, time, 0.01);
     }
   }
@@ -123,8 +123,8 @@ export function createCrossSynth(context: BaseAudioContext, initial: CrossSynthS
       carrierVoices.delete(note);
       const time = context.currentTime;
       existing.gain.gain.cancelScheduledValues(time);
-      existing.gain.gain.setTargetAtTime(0, time, 0.04);
-      existing.osc.stop(time + 0.3);
+      existing.gain.gain.setTargetAtTime(0, time, 0.012);
+      existing.osc.stop(time + 0.12);
       return;
     }
     if (existing || settings.bypass) return;
@@ -133,7 +133,7 @@ export function createCrossSynth(context: BaseAudioContext, initial: CrossSynthS
     osc.frequency.value = midiFrequency(note);
     const gain = context.createGain();
     gain.gain.value = 0;
-    gain.gain.setTargetAtTime(0.5 * Math.max(0.05, Math.min(1, velocity)), context.currentTime, 0.008);
+    gain.gain.setTargetAtTime(0.35 * Math.max(0.05, Math.min(1, velocity)), context.currentTime, 0.008);
     osc.connect(gain).connect(input);
     osc.start();
     carrierVoices.set(note, { osc, gain });
@@ -220,16 +220,23 @@ export function createPhysical(context: BaseAudioContext, initial: PhysicalSetti
       const damp = context.createBiquadFilter();
       damp.type = "lowpass";
       damp.frequency.value = Math.min(context.sampleRate / 2 - 100, cutoff * (1 + index * 0.4));
-      damp.Q.value = 0.4;
+      // WebAudio lowpass Q is resonance in dB: Q=0.4 peaks ~1.18x
+      // near cutoff, so harmonics there get loop gain above unity
+      // and ring forever. -3.0103 is Butterworth (flat, no peak).
+      damp.Q.value = -3.0103;
       const feedback = context.createGain();
       // Higher plate partials die faster, like real metal.
       feedback.gain.value = physicalFeedback(frequency, settings.decay / (1 + index * 0.9));
       const gain = context.createGain();
-      gain.gain.value = (settings.model === "plate" ? 0.55 : 0.9) / Math.sqrt(partials.length);
+      gain.gain.value = (settings.model === "plate" ? 0.75 : 1.2) / Math.sqrt(partials.length);
       // Soft clip in the loop keeps a hot exciter from running away.
+      // Unity slope at zero (divide by the drive, not tanh(drive)):
+      // normalizing to full scale at ±1 gives small signals ~1.74x
+      // gain per pass, loop gain exceeds unity, and the body rings
+      // forever at saturation instead of decaying.
       const clip = context.createWaveShaper();
       const curve = new Float32Array(257);
-      for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh((i / 128 - 1) * 1.6) / Math.tanh(1.6);
+      for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh((i / 128 - 1) * 1.6) / 1.6;
       clip.curve = curve;
       exciter.connect(delay);
       delay.connect(damp).connect(clip).connect(feedback).connect(delay);
@@ -302,7 +309,7 @@ export function createPhysical(context: BaseAudioContext, initial: PhysicalSetti
       breathVoices.set(note, { source, gain });
     } else {
       // Burst length near one period-ish: short pluck/strike.
-      gain.gain.setValueAtTime(0.9 * level, time);
+      gain.gain.setValueAtTime(1.4 * level, time);
       gain.gain.exponentialRampToValueAtTime(0.001, time + 0.06);
       source.start(time);
       source.stop(time + 0.1);
