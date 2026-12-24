@@ -89,7 +89,8 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
   };
 
   return (
-    <div className="piano-roll" aria-label={`Piano roll editor for ${label}`}>
+    <div className="piano-roll" aria-label={`Piano roll editor for ${label}`}
+      onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}>
       <div className="piano-roll-tools">
         <span>{padRoll ? `Pad ${fixedPad! + 1} roll · time ↓ · pitch → · C4 = pad`
           : `Roll · time ↓ · ${rackRoll ? "pads" : "pitch"} →`}</span>
@@ -164,13 +165,17 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
                     : covered ? ` · held from step ${covered.step + 1} · drag moves, bottom edge resizes`
                     : ` · click draws a ${lastLength.current}-step note, drag lengthens`}`}
                   onContextMenu={(event) => {
-                    event.preventDefault();
+                    event.preventDefault(); event.stopPropagation();
                     const hit = start ?? covered;
                     if (hit) { setNotes(latest.current.filter((note) => note !== hit)); setSelected(null); }
                   }}
                   onPointerDown={(event) => {
-                    if (event.button !== 0) return;
                     const hit = start ?? covered;
+                    if (event.button === 2) {
+                      if (hit) { setNotes(latest.current.filter((note) => note !== hit)); setSelected(null); }
+                      return;
+                    }
+                    if (event.button !== 0) return;
                     if (event.altKey && hit) {
                       setNotes(latest.current.filter((note) => note !== hit)); setSelected(null); return;
                     }
@@ -193,7 +198,10 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
                     replace({ step: snapped, midi }, { step: snapped, midi, length: noteLength });
                   }}
                   onPointerEnter={(event) => {
-                    if (event.buttons & 1) dragTo(step, midi);
+                    if (event.buttons & 2) {
+                      const hit = start ?? covered;
+                      if (hit) { setNotes(latest.current.filter((note) => note !== hit)); setSelected(null); }
+                    } else if (event.buttons & 1) dragTo(step, midi);
                   }}
                   onPointerUp={() => { drag.current = undefined; }}
                   onKeyDown={(event) => {

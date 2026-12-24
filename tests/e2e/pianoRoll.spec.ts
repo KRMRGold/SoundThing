@@ -49,6 +49,21 @@ test("top-down piano roll draws, lengthens, plays and persists", async ({ page }
   await expect(restored.getByRole("button",
     { name: "rolltone.wav roll step 3 E4", exact: true }))
     .toHaveAttribute("aria-pressed", "true");
+
+  // Right-click deletes the note and never opens the card menu;
+  // right-clicking empty cells or the roll tools opens nothing either.
+  const restoredRoll = restored.locator(".piano-roll");
+  await restoredRoll.getByRole("button",
+    { name: "rolltone.wav roll step 3 E4", exact: true }).click({ button: "right" });
+  await expect(restoredRoll.getByRole("button",
+    { name: "rolltone.wav roll step 3 E4", exact: true }))
+    .toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".card-context-menu")).toHaveCount(0);
+  await restoredRoll.getByRole("button",
+    { name: "rolltone.wav roll step 2 E4", exact: true }).click({ button: "right" });
+  await restoredRoll.locator(".piano-roll-tools").click({ button: "right", position: { x: 4, y: 4 } });
+  await expect(page.locator(".card-context-menu")).toHaveCount(0);
+  await page.screenshot({ path: "../../your_files/soundthing-piano-roll-right-click.png" });
 });
 
 test("drum rack row gets a pad piano roll, no Steps button, waveform picks say their type", async ({ page }) => {
