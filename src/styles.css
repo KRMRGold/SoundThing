@@ -2372,7 +2372,12 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 .own-sequence { border-top: 1px solid var(--pg-border, var(--design-border, #51453a)); margin-top: 8px; padding-top: 8px; }
 .own-sequence-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
 .own-sequence .step-grid { margin-top: 6px; }
-.own-sequence .piano-roll { margin-top: 6px; }
+.own-sequence .piano-roll { margin-top: 6px; transform-origin: bottom center; animation: roll-from-keys .18s ease-out; }
+@keyframes roll-from-keys { from { opacity: 0; transform: translateY(14px) scaleY(.92); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .own-sequence .piano-roll { animation: none; } }
+/* Piano keys are the bottom of a sample card; the Roll opens above them. */
+.instrument-controls > .instrument-keys { margin-top: 8px; }
+.instrument-controls > .instrument-keys > button { min-height: 42px; }
 .rack-roll-toggle[aria-pressed="true"] { background: var(--pg-accent, var(--design-accent, #c99a75)); color: var(--pg-on-accent, #171310); font-weight: 700; }
 
 /* DJ decks (Crossfader card + Perform Decks) */

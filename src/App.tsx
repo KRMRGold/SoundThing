@@ -520,6 +520,37 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           </div>;
   })() : null;
 
+  // Bottom-of-card stack: routing/clips, then the Sequence strip whose
+  // Roll opens directly above the piano keys (keys are the card bottom).
+  const cardBottom = <>
+      {!empty && (effects.length > 0 || hasNotePorts) && <div className="card-utilities">
+        {effects.length > 0 && <OutputPicker selfId={id} destinations={effects} outputIds={data.outputEffectIds}
+          masterOutput={data.masterOutput} onOutputs={(ids, master) => setOutputs(id, ids, master)} />}
+        {hasNotePorts && <NotePicker selfId={id} destinations={noteDestinations} targetIds={data.noteOutputIds}
+          onTargets={(ids) => setNoteOutputs(id, ids)} />}
+      </div>}
+      {!empty && !rack && data.parts && <div className="card-details">
+        {data.parts && <details className="combined-parts nodrag nopan nowheel">
+          <summary>{data.parts.length} {data.parts.length === 1 ? "clip" : "clips"}</summary>
+          <ol>{data.parts.map((part, index, parts) => <li key={index}>
+            <span title={part.name}>{part.name}</span>
+            <button type="button" className="card-action" aria-label={`Move clip ${index + 1} earlier`} disabled={index === 0} onClick={() => {
+              const next = parts.slice();
+              [next[index - 1], next[index]] = [next[index], next[index - 1]];
+              data.onPartsChange(id, next);
+            }}>↑</button>
+            <button type="button" className="card-action" aria-label={`Remove clip ${index + 1}`} disabled={parts.length === 1}
+              onClick={() => data.onPartsChange(id, parts.filter((_, i) => i !== index))}>×</button>
+          </li>)}</ol>
+        </details>}
+      </div>}
+      {!empty && !rack && <EmbeddedSequence cardId={id} name={data.sourceName}
+        settings={data.ownSequence} rootNote={instrument?.rootNote}
+        playing={data.sequencePlaying} currentStep={data.sequenceStep}
+        onChange={(settings) => data.onSequencerChange(id, settings)}
+        onPlay={() => data.onSequencerPlay(id)} onStop={() => data.onSequencerStop(id)} />}
+  </>;
+
 
   return (
     <article
@@ -848,34 +879,9 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         tempoRate: cardTempoRate(data, masterBpm) }}
         onError={data.onPianoError} onChange={(changes) => data.onInstrumentChange(id, changes)}
         onNoteWire={(note, on) => playNoteWire(id, note, on)}
-        onPlayed={(note) => captureEvent(id, { note })} />}
+        onPlayed={(note) => captureEvent(id, { note })}>{cardBottom}</InstrumentControls>}
       </div>}
-      {!empty && (effects.length > 0 || hasNotePorts) && <div className="card-utilities">
-        {effects.length > 0 && <OutputPicker selfId={id} destinations={effects} outputIds={data.outputEffectIds}
-          masterOutput={data.masterOutput} onOutputs={(ids, master) => setOutputs(id, ids, master)} />}
-        {hasNotePorts && <NotePicker selfId={id} destinations={noteDestinations} targetIds={data.noteOutputIds}
-          onTargets={(ids) => setNoteOutputs(id, ids)} />}
-      </div>}
-      {!empty && !rack && <EmbeddedSequence cardId={id} name={data.sourceName}
-        settings={data.ownSequence} rootNote={instrument?.rootNote}
-        playing={data.sequencePlaying} currentStep={data.sequenceStep}
-        onChange={(settings) => data.onSequencerChange(id, settings)}
-        onPlay={() => data.onSequencerPlay(id)} onStop={() => data.onSequencerStop(id)} />}
-      {!empty && !rack && data.parts && <div className="card-details">
-        {data.parts && <details className="combined-parts nodrag nopan nowheel">
-          <summary>{data.parts.length} {data.parts.length === 1 ? "clip" : "clips"}</summary>
-          <ol>{data.parts.map((part, index, parts) => <li key={index}>
-            <span title={part.name}>{part.name}</span>
-            <button type="button" className="card-action" aria-label={`Move clip ${index + 1} earlier`} disabled={index === 0} onClick={() => {
-              const next = parts.slice();
-              [next[index - 1], next[index]] = [next[index], next[index - 1]];
-              data.onPartsChange(id, next);
-            }}>↑</button>
-            <button type="button" className="card-action" aria-label={`Remove clip ${index + 1}`} disabled={parts.length === 1}
-              onClick={() => data.onPartsChange(id, parts.filter((_, i) => i !== index))}>×</button>
-          </li>)}</ol>
-        </details>}
-      </div>}
+      {(rack || !instrument) && cardBottom}
     </article>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { isAudioEngineRunning, resumeAudioEngine } from "../audio/engine";
 import { instrumentRanges, type InstrumentSettings } from "../audio/instrumentSettings";
 import { instrumentKeys, midiNoteName, useNoteInputFeedback } from "../audio/noteInputFeedback";
@@ -13,7 +13,11 @@ const voiceCounts = Array.from({ length: instrumentRanges.polyphony[1] }, (_, in
 const pianoTapTime = 0.12;
 type PianoPress = { note: number; release?: () => void };
 
-export default function InstrumentControls({ target, onError, onChange, onNoteWire, onPlayed, previewOnly = false }: {
+export default function InstrumentControls({ target, onError, onChange, onNoteWire, onPlayed, previewOnly = false, children }: {
+  // Rendered between the envelope and the piano keys, so a sample card
+  // can put its Sequence/Roll directly above the keys at its bottom:
+  // pressing Roll opens the roll upward out of the keys, FL-style.
+  children?: ReactNode;
   previewOnly?: boolean;
   target: InstrumentTarget;
   onError: (message: string) => void;
@@ -138,6 +142,17 @@ export default function InstrumentControls({ target, onError, onChange, onNoteWi
             : last ? `${last.key ?? "MIDI"} · ${notes[last.note]}` : ""}
         </output>
       </div>
+      <section className="instrument-envelope" aria-label="Envelope and velocity">
+        <EnvelopeControls settings={settings} onChange={onChange} extra={
+          <CardKnob label="Velocity" title="Velocity sensitivity: how much note velocity changes loudness"
+            min={0} max={1} step={0.01} fineStep={0.001} pageStep={0.1} exactValue
+            value={settings.velocitySensitivity} resetValue={1}
+            display={(value) => `${Math.round(value * 100)}%`}
+            valueText={`Velocity sensitivity ${Math.round(settings.velocitySensitivity * 100)} percent`}
+            onChange={(velocitySensitivity) => onChange({ velocitySensitivity })} />
+        } />
+      </section>
+      {children}
       <div className="instrument-keys" role="group" aria-label="Computer keyboard note map">
         {Array.from({ length: 25 }, (_, index) => {
           const note = 48 + index; // C3 to C5
@@ -169,16 +184,6 @@ export default function InstrumentControls({ target, onError, onChange, onNoteWi
             onClick={(event) => { if (event.detail === 0) play(note); }}><kbd aria-hidden={!key || undefined}>{key ?? "\u00a0"}</kbd><span>{note % 12 === 0 ? notes[note] : "\u00a0"}</span></button>;
         })}
       </div>
-      <section className="instrument-envelope" aria-label="Envelope and velocity">
-        <EnvelopeControls settings={settings} onChange={onChange} extra={
-          <CardKnob label="Velocity" title="Velocity sensitivity: how much note velocity changes loudness"
-            min={0} max={1} step={0.01} fineStep={0.001} pageStep={0.1} exactValue
-            value={settings.velocitySensitivity} resetValue={1}
-            display={(value) => `${Math.round(value * 100)}%`}
-            valueText={`Velocity sensitivity ${Math.round(settings.velocitySensitivity * 100)} percent`}
-            onChange={(velocitySensitivity) => onChange({ velocitySensitivity })} />
-        } />
-      </section>
     </div>
   );
 }

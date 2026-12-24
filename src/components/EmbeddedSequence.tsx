@@ -52,7 +52,7 @@ export default function EmbeddedSequence({ cardId, name, settings, rootNote, pla
           onChange={(clockRate) => apply({ ...current, clockRate })} />
         <button type="button" className="card-action" aria-label={`Piano roll for ${name} sequence`}
           aria-pressed={rollOpen}
-          title="Top-down piano roll: time falls down, pitch left to right; same pattern as the steps — editing either edits both"
+          title="Piano roll opens above the keys at the bottom of the card: time falls down, pitch left to right; same pattern as the steps — editing either edits both"
           onClick={() => {
             if (!rollOpen && !row.roll?.length && row.steps.some(Boolean)) {
               apply(updateSequencerRoll(current, 0, seedPianoRoll(row, rootNote)));

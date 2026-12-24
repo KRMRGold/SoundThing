@@ -18,6 +18,22 @@ test("sound card bottom sequencer + FL roll editing, wheel never zooms", async (
   await own.getByRole("button", { name: "Piano roll for ownseq.wav sequence" }).click();
   const roll = own.locator(".piano-roll");
   await expect(roll).toBeVisible();
+  // Piano keys are the bottom of the card; the Roll opens directly
+  // above them, FL-style.
+  const geometry = await card.evaluate((el) => {
+    const box = (sel: string) => el.querySelector(sel)!.getBoundingClientRect();
+    const cardBox = el.getBoundingClientRect();
+    const keys = box(".instrument-keys");
+    const rollBox = box(".own-sequence .piano-roll");
+    const envelope = box(".instrument-envelope");
+    return { cardBottom: cardBox.bottom, keysTop: keys.top, keysBottom: keys.bottom,
+      rollBottom: rollBox.bottom, envelopeBottom: envelope.bottom };
+  });
+  expect(geometry.rollBottom).toBeLessThanOrEqual(geometry.keysTop + 1);
+  expect(geometry.envelopeBottom).toBeLessThan(geometry.keysTop);
+  expect(geometry.cardBottom - geometry.keysBottom).toBeLessThan(24);
+  await page.getByRole("button", { name: "Fit View" }).click();
+  await page.screenshot({ path: "../../your_files/soundthing-keys-bottom-roll.png" });
   await roll.getByRole("button", { name: "Roll division 1/4" }).click();
   await expect(roll.getByRole("button", { name: "Roll division 1/4" }))
     .toHaveAttribute("aria-pressed", "true");
