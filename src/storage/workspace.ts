@@ -26,6 +26,7 @@ import { normalizeSectionAutomation, type SectionAutomation } from "../audio/sec
 import { normalizeSpectralEdits, type SpectralEdit } from "../audio/spectralEdit";
 import { normalizeLinkedTransform, type LinkedTransform } from "../audio/linkedTransform";
 import { normalizeLiveSettings, type LiveInputSettings } from "../audio/liveInput";
+import { normalizeTakes, type TakesState } from "../audio/takes";
 
 const DATABASE_NAME = "soundthing-workspace";
 const DATABASE_VERSION = 1;
@@ -80,6 +81,7 @@ export type StoredSoundThing = SampleFades & CardPresentation & CardMix & {
   linkedTransform?: LinkedTransform;
   creation?: CreationState;
   live?: LiveInputSettings;
+  takes?: TakesState;
   imageSound?: ImageSoundSettings;
 };
 
@@ -124,7 +126,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
   const sampleEnd = Math.min(Math.max(Number.isFinite(value.sampleEnd) ? value.sampleEnd : duration, sampleStart + minimumRegion), duration);
   const loopStart = Math.min(Math.max(Number.isFinite(value.loopStart) ? value.loopStart : sampleStart, sampleStart), sampleEnd - minimumRegion);
   const loopEnd = Math.min(Math.max(Number.isFinite(value.loopEnd) ? value.loopEnd : sampleEnd, loopStart + minimumRegion), sampleEnd);
-  const { crossfader, morph, macroXy, xyMode, stretch, playheads, sectionAutomation, playheadStart, reversePlayback, spectralEdits, rack, parts, overdubs, overdubSource, overdubMode, midiBindings, loopRecording, pattern, sequencer, ownSequence, linkedTransform, creation, live, imageSound, device, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
+  const { crossfader, morph, macroXy, xyMode, stretch, playheads, sectionAutomation, playheadStart, reversePlayback, spectralEdits, rack, parts, overdubs, overdubSource, overdubMode, midiBindings, loopRecording, pattern, sequencer, ownSequence, linkedTransform, creation, live, takes, imageSound, device, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
   const blank = value.mode === "empty";
   const patternCard = value.mode === "pattern";
   const sequencerCard = value.mode === "sequencer";
@@ -199,6 +201,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
         || normalized.length !== 16 ? { ownSequence: { ...normalized, rows } } : {};
     })()),
     ...(sound && normalizeLinkedTransform(linkedTransform) && { linkedTransform: normalizeLinkedTransform(linkedTransform) }),
+    ...(sound && normalizeTakes(takes) && { takes: normalizeTakes(takes) }),
     ...(blank && !validMorph(morph) && !validMacroXy(macroXy) && normalizeCreationState(creation) && { creation: normalizeCreationState(creation) }),
     ...((sound || (blank && !validCrossfader(crossfader) && !validMorph(morph) && !validMacroXy(macroXy)))
       && normalizeLiveSettings(live) && { live: normalizeLiveSettings(live) }),

@@ -303,6 +303,16 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .live-strip-slider input { width: 76px; }
 .live-strip-slider output { min-width: 38px; font-variant-numeric: tabular-nums; }
 .live-strip-state { display: block; margin-top: 6px; font-size: 10px; opacity: .85; }
+.take-lanes { margin-top: 8px; padding: 8px; border: 1px solid #51453a; border-radius: 6px; background: rgba(0,0,0,0.18); display: flex; flex-direction: column; gap: 5px; }
+.take-comp-row, .take-lane-row { display: flex; align-items: center; gap: 7px; }
+.take-lane-name { flex: 0 0 52px; font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; }
+.take-comp-strip { position: relative; flex: 1; height: 14px; border: 1px solid #51453a; border-radius: 4px; overflow: hidden; background: #1d1712; }
+.take-comp-segment { position: absolute; top: 0; bottom: 0; opacity: .85; }
+.take-comp-hint { font-size: 10px; opacity: .75; white-space: nowrap; }
+.take-lane-wave { position: relative; flex: 1; height: 34px; display: flex; align-items: center; gap: 1px; padding: 2px 3px; border: 1px solid #51453a; border-radius: 4px; background: #1d1712; cursor: crosshair; touch-action: none; overflow: hidden; }
+.take-lane-bar { flex: 1; min-width: 1px; background: #a98a6d; border-radius: 1px; pointer-events: none; }
+.take-lane-in-comp { position: absolute; top: 1px; bottom: 1px; border: 2px solid; border-radius: 3px; pointer-events: none; box-sizing: border-box; }
+.take-lane-drag { position: absolute; top: 0; bottom: 0; background: rgba(255,255,255,.28); pointer-events: none; }
 .creation-live { padding: 4px 2px; }
 .creation-live .live-strip { margin-top: 0; }
 .rack-randomize { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 42px; padding: 3px 5px 2px; line-height: 1.1; }

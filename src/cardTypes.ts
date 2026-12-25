@@ -21,6 +21,7 @@ import type { MorphAction } from "./audio/morph";
 import type { MacroXyAction } from "./audio/macroXy";
 import type { LinkedTransform, LinkedTransformAction } from "./audio/linkedTransform";
 import type { LiveInputSettings } from "./audio/liveInput";
+import type { TakesState } from "./audio/takes";
 
 export type SoundThingData = PlaybackSettings & CardMix & {
   narrowLayout?: boolean;
@@ -30,6 +31,8 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   creation?: CreationState;
   /** Live strip / Live tool settings (sample and blank cards). */
   live?: LiveInputSettings;
+  /** Take lanes + comp (sample card). */
+  takes?: TakesState;
   imageSound?: ImageSoundSettings;
   device?: DeviceSettings;
   deviceParentId?: string;
@@ -135,6 +138,8 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onMacroXy?: (id: string, action: MacroXyAction) => void;
   /** Live Input Record loop (1 bar) / Print to Sound (4 bars). */
   onLiveCapture?: (id: string, bars: number, intoSelf?: boolean) => void;
+  /** Comp edit: re-render the card sample from the take lanes. */
+  onTakesChange?: (id: string, takes: TakesState | undefined) => void;
   onLinkedTransform?: (id: string, action: LinkedTransformAction) => void;
 };
 

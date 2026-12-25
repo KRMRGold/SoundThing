@@ -63,7 +63,7 @@ test("blank Live tool records onto itself, then sample card has Live strip and L
   expect(await rms()).toBeLessThan(0.01);
   const card = page.getByRole("article", { name: "Blank sound print.wav", exact: true });
   await expect(card).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText(/Recorded onto this card/)).toBeVisible();
+  await expect(page.getByText(/Recorded Take 1/)).toBeVisible();
   await expect(blank).toHaveCount(0);
 
   // B: the strip is still on the card, stream still running, and
@@ -95,7 +95,7 @@ test("blank Live tool records onto itself, then sample card has Live strip and L
   await expect(tool.getByRole("button", { name: "Stop input", exact: true })).toBeVisible();
   await card.screenshot({ path: "../../your_files/soundthing-live-tool-sample.png" });
   await tool.getByRole("button", { name: "Record loop", exact: true }).click();
-  await expect(page.getByText(/new take is on this card/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/Recorded Take 2/)).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("article", { name: "Blank sound print print.wav", exact: true }))
     .toHaveCount(1);
   await expect(card.getByRole("button", { name: "Live tool", exact: true }))

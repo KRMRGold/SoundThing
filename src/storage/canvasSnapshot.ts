@@ -211,6 +211,8 @@ export function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.overdubMode && node.data.overdubMode !== "add" && { overdubMode: node.data.overdubMode }),
     ...(node.data.midiBindings && { midiBindings: node.data.midiBindings }),
     ...(node.data.loopRecording && { loopRecording: node.data.loopRecording }),
+    ...(node.data.takes && node.data.sourceId && !node.data.rack && !node.data.pattern
+      && !node.data.sequencer && !node.data.device && { takes: node.data.takes }),
     ...(node.data.live && !node.data.rack && !node.data.pattern && !node.data.sequencer && !node.data.device
       && { live: { ...node.data.live, monitor: false } }),
     ...(!node.data.sourceId && !node.data.pattern && !node.data.sequencer && !node.data.device && normalizeCreationState(node.data.creation)

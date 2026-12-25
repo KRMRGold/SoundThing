@@ -2,8 +2,9 @@ import type { DrumRackSettings } from "../audio/drumRack";
 import type { OverdubVersion } from "../audio/overdub";
 import type { RoutingGraph } from "../audio/routing";
 import type { CreationState } from "../audio/creationState";
+import type { TakesState } from "../audio/takes";
 
-type SourceReference = OverdubVersion & { rack?: DrumRackSettings; overdubs?: OverdubVersion[]; creation?: CreationState };
+type SourceReference = OverdubVersion & { rack?: DrumRackSettings; overdubs?: OverdubVersion[]; creation?: CreationState; takes?: TakesState };
 
 export function referencedSourceIds(soundThings: readonly SourceReference[], routing?: RoutingGraph) {
   const ids = new Set<string>();
@@ -16,6 +17,7 @@ export function referencedSourceIds(soundThings: readonly SourceReference[], rou
       if (version.layerSourceId) ids.add(version.layerSourceId);
       for (const part of version.parts ?? []) ids.add(part.sourceId);
     }
+    for (const lane of thing.takes?.lanes ?? []) if (lane?.sourceId) ids.add(lane.sourceId);
     for (const sample of Object.values(thing.rack?.samples ?? {})) {
       if (sample?.sourceId) ids.add(sample.sourceId);
     }
@@ -40,6 +42,8 @@ export function remapSources<T extends SourceReference>(thing: T, ids: ReadonlyM
     })) }),
     ...(thing.creation?.staged && { creation: { ...thing.creation, staged: { ...thing.creation.staged,
       sourceId: ids.get(thing.creation.staged.sourceId) ?? thing.creation.staged.sourceId } } }),
+    ...(thing.takes && { takes: { ...thing.takes, lanes: thing.takes.lanes.map((lane) =>
+      ({ ...lane, sourceId: ids.get(lane.sourceId) ?? lane.sourceId })) } }),
     ...(thing.rack?.samples && { rack: { ...thing.rack, samples: Object.fromEntries(
       Object.entries(thing.rack.samples).map(([index, sample]) => [index, { ...sample, sourceId: ids.get(sample.sourceId) ?? sample.sourceId }]),
     ) } }),
