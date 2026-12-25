@@ -482,16 +482,17 @@ export default function DrumRack({ id, rack, masterBpm, audio, waveform, duratio
         </div>
       </section>
       <div className="rack-levels">
-      {pad && <div className="rack-level-group">
-        <CardKnob label="Pad level" title="Volume of the selected pad" min={-60} max={6} step={1} resetValue={0} value={pad.volumeDb}
-          bookmark={padBookmark("level")} display={(value) => `${value} dB`} onChange={(volumeDb) => updatePad({ volumeDb })} />
+      <div className="rack-level-group">
+        <CardKnob label="Pad level" title="Volume of the selected pad" min={-60} max={6} step={1} resetValue={0} value={pad?.volumeDb ?? 0}
+          disabled={!pad} bookmark={pad ? padBookmark("level") : undefined}
+          display={(value) => `${value} dB`} onChange={(volumeDb) => updatePad({ volumeDb })} />
         <div className="pad-mute-solo" role="group" aria-label="Selected pad mute and solo">
-          <button type="button" className="card-action" aria-label="Pad mute" aria-pressed={Boolean(pad.muted)}
-            title="Mute this pad" onClick={() => updatePad({ muted: pad.muted ? undefined : true })}>M</button>
-          <button type="button" className="card-action" aria-label="Pad solo" aria-pressed={Boolean(pad.solo)}
-            title="Solo this pad across the rack" onClick={() => updatePad({ solo: pad.solo ? undefined : true })}>S</button>
+          <button type="button" className="card-action" aria-label="Pad mute" aria-pressed={Boolean(pad?.muted)} disabled={!pad}
+            title="Mute this pad" onClick={() => updatePad({ muted: pad?.muted ? undefined : true })}>M</button>
+          <button type="button" className="card-action" aria-label="Pad solo" aria-pressed={Boolean(pad?.solo)} disabled={!pad}
+            title="Solo this pad across the rack" onClick={() => updatePad({ solo: pad?.solo ? undefined : true })}>S</button>
         </div>
-      </div>}
+      </div>
       <CardKnob label="Pad pitch" resetValue={0} min={-maxTransposeSemitones} max={maxTransposeSemitones} step={1} value={pad?.tune ?? 0}
         disabled={!pad} bookmark={pad ? padBookmark("pitch") : undefined}
         display={(value) => `${value > 0 ? "+" : ""}${value} st`} onChange={(tune) => updatePad({ tune })} />

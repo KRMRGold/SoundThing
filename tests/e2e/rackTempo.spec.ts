@@ -26,10 +26,35 @@ test("rack overall BPM knob, Stretch and Match master apply to pads", async ({ p
   await expect(rack.getByLabel("Original BPM")).toHaveValue("174");
   await expect(rack.getByRole("button", { name: "Stretch", exact: true }))
     .toHaveAttribute("aria-pressed", "true");
+  // Buttons and knobs share one grid (Alex): the seven level-row dials
+  // sit on one line at even spacing, stacked M/S and Stretch/Match
+  // buttons share tops and heights, and the edit-action row is one
+  // even row of same-height buttons.
+  const dials = await Promise.all(["Pad level", "Pad pitch", "Pad gate", "Pan", "Width", "BPM", "Rack level"]
+    .map((name) => rack.getByRole("slider", { name, exact: true }).boundingBox()));
+  for (const box of dials) expect(box).not.toBeNull();
+  const tops = dials.map((box) => box!.y);
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2);
+  const centers = dials.map((box) => box!.x + box!.width / 2);
+  const gaps = centers.slice(1).map((center, i) => center - centers[i]);
+  // BPM's column is wider for Stretch/Match master; the rest are even.
+  for (const gap of [gaps[0], gaps[1], gaps[2], gaps[3]]) {
+    expect(Math.abs(gap - gaps[0])).toBeLessThan(2);
+  }
+  const stacked = await Promise.all(["Pad mute", "Stretch", "Mute"]
+    .map((name) => rack.getByRole("button", { name, exact: true }).boundingBox()));
+  for (const box of stacked) expect(box).not.toBeNull();
+  expect(Math.max(...stacked.map((box) => box!.y)) - Math.min(...stacked.map((box) => box!.y))).toBeLessThan(2);
+  expect(Math.max(...stacked.map((box) => box!.height)) - Math.min(...stacked.map((box) => box!.height))).toBeLessThan(2);
+  const editRow = await Promise.all(["Reverse pad", "Normalize pad", "Trim silence", "Silence pad", "Gap"]
+    .map((name) => rack.getByRole("button", { name, exact: true }).boundingBox()));
+  for (const box of editRow) expect(box).not.toBeNull();
+  expect(Math.max(...editRow.map((box) => box!.y)) - Math.min(...editRow.map((box) => box!.y))).toBeLessThan(2);
+  expect(Math.max(...editRow.map((box) => box!.width)) - Math.min(...editRow.map((box) => box!.width))).toBeLessThan(2);
   // Pads still play at the new overall tempo.
   await rack.getByRole("button", { name: /^Pad 1,/ }).click();
   await page.waitForTimeout(300);
-  await page.screenshot({ path: "../../your_files/soundthing-rack-bpm.png" });
+  await page.screenshot({ path: "../../your_files/soundthing-rack-aligned.png" });
   // Persists across reload (let autosave flush first).
   await page.waitForTimeout(1500);
   await page.reload();

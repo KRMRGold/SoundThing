@@ -1873,7 +1873,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 
 /* Drum rack A1 layout: pads left, ADSR + pad controls right, groove bottom. */
 .sound-thing.drum-rack { --card-width: calc(var(--design-width, 570px) + 270px + 4 * (var(--design-padWidth, 86px) - 86px) + 3 * var(--design-padGap, 0px) + 2 * (var(--design-padding, 9px) - 9px)); }
-.rack-body { display: grid; grid-template-columns: minmax(0, 1fr) 422px; gap: 12px; align-items: stretch; margin-top: 6px; min-height: 404px; }
+.rack-body { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: stretch; margin-top: 6px; min-height: 404px; }
 /* Pad rows are exactly the pad-height setting (not 1fr stretched to the
    side panel, which made the playground slider a no-op below ~75px). */
 .rack-body .drum-pads { margin-top: 0; grid-template-rows: repeat(8, var(--design-padHeight, 75px)); align-content: start; }
@@ -1884,6 +1884,66 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .rack-side .rack-details { display: block; }
 .rack-side .pad-controls { margin-top: 0; }
 .rack-side .rack-levels { margin-bottom: 8px; }
+/* Rack alignment (Alex): every button/knob row shares one grid, so
+   labels, dials, values and stacked buttons line up column to column.
+   The side panel takes the card's leftover width instead of leaving a
+   gap beside the pads. */
+.drum-rack .pad-navigation { display: grid; grid-template-columns: auto auto auto auto auto auto minmax(0, 1fr); align-items: stretch; gap: 6px; }
+.drum-rack .pad-navigation > label { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.drum-rack .pad-navigation select { height: var(--card-control-height); }
+.drum-rack .rack-randomize { flex-direction: row; gap: 5px; padding: 0 7px; }
+.drum-rack .rack-randomize span { font-size: 10px; }
+.drum-rack .pad-navigation .note-readout { justify-self: end; align-self: center; text-align: right; white-space: nowrap; }
+.rack-side .card-knob { min-width: 0; width: 100%; }
+.rack-side .card-knob-label { font-size: 11px; line-height: 1.2; white-space: nowrap; text-align: center; }
+.rack-side .card-knob output, .rack-side .bpm-value {
+  height: 22px; display: flex; align-items: center; justify-content: center;
+  font-size: 11px; line-height: 1; white-space: nowrap;
+}
+.rack-side .bpm-value input[type="number"] { height: 22px; padding: 0 4px; }
+.rack-slice-controls .drum-options { align-items: start; gap: 8px; }
+.rack-slice-controls .drum-options > label:first-child { flex: 1 1 auto; min-width: 0; }
+.rack-slice-controls .drum-options select { width: 100%; height: var(--card-control-height); }
+.rack-slice-controls .drum-options > .card-action { margin-top: 15px; height: var(--card-control-height); }
+.rack-slice-controls .sensitivity-knob { align-items: start; flex: 0 0 78px; }
+.rack-side .rack-levels {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(96px, 1.6fr) minmax(0, 1fr);
+  gap: 6px; align-items: start;
+}
+.rack-side .rack-mix { display: contents; }
+.rack-side .rack-level-end { margin-left: 0; }
+.rack-side .rack-level-group, .rack-side .rack-tempo { width: 100%; justify-items: stretch; }
+.rack-side .pad-mute-solo, .rack-side .rack-mute-solo, .rack-side .rack-tempo-actions { width: 100%; }
+.rack-side :is(.pad-mute-solo, .rack-mute-solo, .rack-tempo-actions) .card-action {
+  width: 100%; min-height: 22px; height: 22px; padding: 0 4px; white-space: nowrap;
+}
+.pad-controls .pad-fades {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; align-items: start;
+}
+.pad-controls .pad-start-end { display: contents; }
+.pad-controls .pad-gate { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; }
+.pad-controls .pad-gate select { width: 100%; height: var(--card-control-height); }
+.pad-controls > .drum-options {
+  display: grid; grid-template-columns: minmax(0, .7fr) minmax(0, 1.3fr) minmax(0, 1.2fr);
+  align-items: end; gap: 6px;
+}
+.pad-controls > .drum-options label { min-width: 0; }
+.pad-controls > .drum-options :is(select, .card-action) { width: 100%; height: var(--card-control-height); }
+.pad-controls .envelope-knobs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.pad-controls .envelope-knobs .card-knob { min-width: 0; }
+.rack-side .pad-record { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: stretch; gap: 6px; }
+.rack-side .pad-record .overdub-source select { flex: 1; min-width: 0; height: var(--card-control-height); }
+.rack-side .pad-record .loop-capture-row { grid-column: 1 / -1; }
+.rack-side .pad-edit-actions {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: stretch; gap: 6px;
+}
+.rack-side .pad-edit-actions .card-action { width: 100%; height: var(--card-control-height); padding: 0 4px; white-space: nowrap; }
+.rack-side .pad-edit-actions .edit-divider { display: none; }
+.rack-side .pad-edit-actions .make-gap { grid-column: 1 / -1; }
+.rack-sequence-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
+.rack-sequence-head label { margin-left: 0; }
+.rack-sequence-head :is(select, .card-action) { height: var(--card-control-height); }
+.rack-sequence :is(.euclid-controls, .dj-sync, .timing-strip, .clock-rate) { padding-inline: 1px; }
 .card-compact .rack-body { min-height: 0; }
 @media (max-width: 600px) {
   .sound-thing.drum-rack { --card-width: 300px; }
