@@ -122,3 +122,21 @@ test("inserting a slice after pad 2 makes it pad 3 and shifts later pads, sample
   expect(inserted.sequence?.steps[0]).toEqual([1, 3, 4]);
   expect(inserted.sequence?.euclid?.[3]).toEqual({ hits: 3, rotation: 0, probability: 100, seed: 1 });
 });
+
+test("overall rack BPM rates every pad and Stretch persists", async () => {
+  const { rackPlaybackBpm, rackTempoRate, rackPadSequence } = await import("../../src/audio/drumRack");
+  const base = sliceRack({ ...normalizeDrumRack(undefined, 0, 4), mode: "region", regions: 4, bpm: 120 }, 0, 4);
+  expect(rackPlaybackBpm(base)).toBe(120);
+  expect(rackTempoRate(base)).toBe(1);
+  const faster = normalizeDrumRack({ ...base, playbackBpm: 180, stretch: true }, 0, 4);
+  expect(faster.playbackBpm).toBe(180);
+  expect(faster.stretch).toBe(true);
+  expect(rackTempoRate(faster)).toBe(1.5);
+  expect(rackPadSequence(faster, 4, "src").map(({ seconds }) => seconds))
+    .toEqual([2 / 3, 2 / 3, 2 / 3, 2 / 3]);
+  // Playing at the actual BPM stores nothing; junk values drop.
+  expect(normalizeDrumRack({ ...base, playbackBpm: 120 }, 0, 4).playbackBpm).toBeUndefined();
+  expect(normalizeDrumRack({ ...base, playbackBpm: 9999 }, 0, 4).playbackBpm).toBeUndefined();
+  // Tempo edits are mix edits: they must not choke held pad voices.
+  expect(sameRackVoiceSettings(base, faster)).toBe(true);
+});

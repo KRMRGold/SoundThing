@@ -58,7 +58,7 @@ test("euclidean fill spreads hits, tweaks live, seeded probability repeats, patt
   await sequencer.getByRole("button", { name: "Stop", exact: true }).click();
 
   // Rack groove: same generator per pad.
-  await card.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await card.getByRole("button", { name: "Make drum rack", exact: true }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
   const rack = page.getByRole("article", { name: "Drum rack tone.wav" });
   await expect(rack).toBeVisible();

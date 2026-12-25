@@ -685,7 +685,7 @@ test("sound voices and rack hits can share a filter", async ({ page }) => {
   await page.goto("/");
   const sample = await importTone(page);
   await fit(page);
-  await sample.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await sample.getByRole("button", { name: "Make drum rack", exact: true }).click();
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Filter");
   await fit(page);
 
@@ -959,7 +959,7 @@ test("master meter reads the mix and latches an overload until reset", async ({ 
  test("drops populated pad audio onto the dedicated convolver target without opening a file picker", async ({ page }) => {
   await page.goto("/");
   const sound = await importTone(page, "pad-impulse.wav", makeToneWav({ segments: [{ freq: 440, seconds: 2 }] }));
-  await sound.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await sound.getByRole("button", { name: "Make drum rack", exact: true }).click();
   const rack = page.getByRole("article", { name: "Drum rack pad-impulse.wav" });
   await expect(rack.getByRole("combobox", { name: "Slice by" })).toBeVisible();
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");

@@ -5,7 +5,7 @@ import { NoteVoiceBank, type NoteVoiceOptions } from "./noteVoices";
 import { maxPlaybackRate, minPlaybackRate, normalizeSampleFades, planPlayback, playheadAt, validLoopCrossfade, type PlaybackSettings } from "./playback";
 import { SyncedLoop } from "./syncedLoop";
 import { alignBeatOffset, beatOffset, defaultBpm, normalizeTimeSignature, playbackBpmsMatch, resolveBeatOrigin, TempoClock, type Quantize, type SampleTempo, type TimeSignature } from "./tempo";
-import { padAudible, padTriggerMode, rackPadCount, rackSlice, type DrumRackSettings } from "./drumRack";
+import { padAudible, padTriggerMode, rackPadCount, rackSlice, rackTempoRate, type DrumRackSettings } from "./drumRack";
 import { createRecordingMonitor, type RecordingPreviewSource } from "./recordingMonitor";
 import { defaultPadEnvelope } from "./instrumentSettings";
 import { ClickMonitor } from "./metronome";
@@ -506,7 +506,7 @@ export function triggerDrumPad(target: DrumTarget, index: number, velocity: numb
   if (!bank) {
     bank = createNoteVoiceBank(padSourceId, {
       rootNote: 60, polyphony: 1, loop: mode === "loop", ...(pad.envelope ?? defaultPadEnvelope),
-      ...normalizeSampleFades(pad), tune: pad.tune, gateLength: pad.gateLength,
+      ...normalizeSampleFades(pad), tune: pad.tune, gateLength: pad.gateLength, tempoRate: rackTempoRate(rack),
       volumeDb: padAudible(rack, index, sampleEnd) ? volumeDb + pad.volumeDb : -160, sampleStart: pad.start,
       sampleEnd: Math.min(audio.duration, pad.end),
     }, id, () => notifyNoteActivity(id));
@@ -514,6 +514,7 @@ export function triggerDrumPad(target: DrumTarget, index: number, velocity: numb
   }
   bank.output.gain.setTargetAtTime(padAudible(rack, index, sampleEnd) ? 10 ** ((volumeDb + pad.volumeDb) / 20) : 0,
     bank.output.context.currentTime, 0.004);
+  bank.setTempoRate(rackTempoRate(rack));
   const voice = bank.noteOn(Math.max(0, Math.min(127, Math.round(pitch))), velocity);
   return mode === "trigger" ? undefined : voice.release;
 }
@@ -538,6 +539,7 @@ export function updateDrumRackMix({ id, rack, sampleEnd, volumeDb }: DrumTarget)
     const pad = rack.samples?.[index] ?? rackSlice(rack, index, sampleEnd);
     const gain = pad && padAudible(rack, index, sampleEnd) ? 10 ** ((volumeDb + pad.volumeDb) / 20) : 0;
     bank.output.gain.setTargetAtTime(gain, bank.output.context.currentTime, 0.004);
+    bank.setTempoRate(rackTempoRate(rack));
   }
 }
 

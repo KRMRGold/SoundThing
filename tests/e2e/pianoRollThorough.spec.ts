@@ -167,7 +167,7 @@ test("drum pad roll: FL editing, pitch, isolation, playback", async ({ page }) =
   await readyCanvas(page);
   await dropAudio(page, { name: "flpad.wav", mimeType: "audio/wav",
     buffer: Buffer.from(makeToneWav({ segments: [440, 880].map((freq) => ({ freq, seconds: 1 })) })) });
-  await page.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await page.getByRole("button", { name: "Make drum rack", exact: true }).click();
   const rack = page.locator(".drum-rack");
   await page.getByRole("button", { name: "Fit View" }).click();
   await rack.getByRole("button", { name: /^Pad 2,/ }).click();

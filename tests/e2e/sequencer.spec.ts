@@ -18,7 +18,7 @@ test("rack groove loops, pads play live over it, sequencer row triggers and mute
     name: "two-hits.wav", mimeType: "audio/wav",
     buffer: Buffer.from(makeToneWav({ segments: [440, 880].map((freq) => ({ freq, seconds: 2 })) })),
   });
-  await page.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await page.getByRole("button", { name: "Make drum rack", exact: true }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
   const rack = page.getByRole("article", { name: "Drum rack two-hits.wav" });
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
@@ -84,7 +84,7 @@ test("64 steps, drag-paint steps, pad start/end knobs, sensitivity row", async (
     name: "paint.wav", mimeType: "audio/wav",
     buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 2 }] })),
   });
-  await page.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await page.getByRole("button", { name: "Make drum rack", exact: true }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
   const rack = page.getByRole("article", { name: "Drum rack paint.wav" });
   await expect(rack.getByRole("slider", { name: "Sensitivity", exact: true })).toBeVisible();
@@ -209,7 +209,7 @@ test("groove steps follow the pad trigger mode: Gate ties, Trigger retriggers", 
     buffer: Buffer.from(makeToneWav({ segments: [
       { freq: 440, seconds: 0.25 }, { freq: 880, seconds: 1.75 }, { freq: 660, seconds: 2 }] })),
   });
-  await page.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await page.getByRole("button", { name: "Make drum rack", exact: true }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
   const rack = page.getByRole("article", { name: "Drum rack tie.wav" });
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");

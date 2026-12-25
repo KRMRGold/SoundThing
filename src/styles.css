@@ -1399,6 +1399,9 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .rack-details { gap: 4px 8px; margin: 0; min-width: 0; }
 .rack-levels { display: flex; gap: 8px; align-items: flex-start; }
 .rack-mix { margin-top: 0; }
+.rack-tempo { display: grid; justify-items: center; gap: 3px; }
+.rack-tempo-actions { display: flex; flex-direction: column; gap: 3px; }
+.rack-tempo-actions .card-action { min-height: 20px; padding: 0 6px; white-space: nowrap; }
 .rack-level-group { display: grid; justify-items: center; gap: 3px; }
 .pad-mute-solo, .rack-mute-solo { display: flex; flex-direction: column; gap: 3px; }
 .pad-mute-solo .card-action, .rack-mute-solo .card-action { min-height: 20px; min-width: 30px; padding: 0 6px; }

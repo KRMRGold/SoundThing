@@ -11,7 +11,7 @@ test("same card can be added multiple times to Sequencer rows and Pattern cells"
     name: "dup.wav", mimeType: "audio/wav",
     buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 2 }] })),
   });
-  await page.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await page.getByRole("button", { name: "Make drum rack", exact: true }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
 
   // Sequencer: same rack twice, independent steps and mute.

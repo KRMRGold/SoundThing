@@ -9,7 +9,7 @@ declare global {
 async function addRack(page: Page, wav = makeToneWav({ segments: [440, 880].map((freq) => ({ freq, seconds: 2 })) })) {
   await page.goto("/");
   await dropAudio(page, { name: "two-hits.wav", mimeType: "audio/wav", buffer: Buffer.from(wav) });
-  await page.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await page.getByRole("button", { name: "Make drum rack", exact: true }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
   const rack = page.getByRole("article", { name: "Drum rack two-hits.wav" });
   // Slice controls are always visible with no heading/box, and 32 pads show.
@@ -610,7 +610,7 @@ test("manual and beat slicing save rack settings and leave the rack playable aft
   await timing.fill("0.9");
   await timing.press("Enter");
   await rack.getByRole("slider", { name: "Pad level" }).press("Home");
-  const sample = page.locator(".sound-thing").filter({ has: page.getByRole("button", { name: "Create drum rack", exact: true }) });
+  const sample = page.locator(".sound-thing").filter({ has: page.getByRole("button", { name: "Make drum rack", exact: true }) });
   await sample.getByRole("button", { name: "Play", exact: true }).click();
   await rack.getByRole("button", { name: "Pad 2, MIDI 37, key X", exact: true }).click();
   await expect.poll(() => page.evaluate(() => {
@@ -797,8 +797,8 @@ test("top strip drags the nearest fade in a non-active slice, flags still drag p
   const strip = wave.locator('[data-fade-strip="2"]');
   const stripBox = (await strip.boundingBox())!;
   // 28px inactive strip in CSS, scaled by the fit-view zoom (rack grew with the
-  // ADSR/Sensitivity knobs, so fit zoom is < 1 and it measures ~19px).
-  expect(stripBox.height).toBeGreaterThanOrEqual(18);
+  // ADSR/Sensitivity/BPM knobs, so fit zoom is < 1 and it measures ~17.8px).
+  expect(stripBox.height).toBeGreaterThanOrEqual(17.5);
   await page.mouse.move(bounds.x + bounds.width * 0.8, stripBox.y + stripBox.height / 2);
   await page.mouse.down();
   await page.mouse.move(bounds.x + bounds.width * 0.65, stripBox.y + stripBox.height / 2, { steps: 6 });
@@ -858,7 +858,7 @@ test("record onto an empty pad and over a filled pad from other cards", async ({
   const hits = makeToneWav({ segments: [660, 990].map((freq) => ({ freq, seconds: 1 })) });
   await dropAudio(page, { name: "two-hits.wav", mimeType: "audio/wav", buffer: Buffer.from(hits) });
   const source = page.getByRole("article", { name: "two-hits.wav", exact: true });
-  await source.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await source.getByRole("button", { name: "Make drum rack", exact: true }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
   const rack = page.getByRole("article", { name: "Drum rack two-hits.wav" });
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");

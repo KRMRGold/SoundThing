@@ -272,6 +272,8 @@ function validateSoundThings(value: unknown): StoredSoundThing[] {
       const slices = rack.slices;
       if ((rack.triggerMode !== undefined &&
           (rack.triggerMode !== "trigger" && rack.triggerMode !== "gate" && rack.triggerMode !== "loop"))
+        || (rack.playbackBpm !== undefined && !isBpm(rack.playbackBpm))
+        || (rack.stretch !== undefined && typeof rack.stretch !== "boolean")
         || (rack.padCount !== undefined && (typeof rack.padCount !== "number" || !Number.isInteger(rack.padCount) || rack.padCount < 1 || rack.padCount > maxDrumPads))
         || (slices !== undefined && (!isRecord(slices) || Object.entries(slices).some(([slot, slice]) => {
           const slotIndex = Number(slot);

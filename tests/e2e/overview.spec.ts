@@ -8,7 +8,7 @@ test("first drop keeps the rack action reachable above the footer", async ({ pag
   await page.goto("/");
   await dropAudio(page, { name: "sample.wav", mimeType: "audio/wav",
     buffer: Buffer.from(makeToneWav({ segments: [{ freq: 220, seconds: 1 }] })) });
-  const action = page.getByRole("button", { name: "Create drum rack" });
+  const action = page.getByRole("button", { name: "Make drum rack" });
   // Ratio 1 is unattainable at fractional fit zoom: IntersectionObserver
   // reports 0.9999995 for a fully visible button (subpixel rounding).
   await expect(action).toBeInViewport({ ratio: 0.99 });
@@ -61,7 +61,7 @@ test("overview rack tile arms red and hysteresis holds tiles in the zoom band", 
   await page.goto("/");
   await dropAudio(page, { name: "sample.wav", mimeType: "audio/wav",
     buffer: Buffer.from(makeToneWav({ segments: [{ freq: 220, seconds: 1 }] })) });
-  await page.getByRole("button", { name: "Create drum rack" }).click();
+  await page.getByRole("button", { name: "Make drum rack" }).click();
   await expect(page.getByRole("article", { name: "Drum rack sample.wav" })).toBeVisible();
   const zoom = () => page.locator(".react-flow__viewport").evaluate(el => {
     const match = (el as HTMLElement).style.transform.match(/scale\(([\d.]+)\)/);

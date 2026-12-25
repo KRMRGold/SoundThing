@@ -59,7 +59,7 @@ test("Recent actions captures played notes and pads into an editable Sequencer",
   const keys = page.getByRole("article", { name: "keys.wav", exact: true });
   const hits = page.getByRole("article", { name: "hits.wav", exact: true });
   await expect(hits).toBeVisible();
-  await hits.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await hits.getByRole("button", { name: "Make drum rack", exact: true }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
   const rack = page.getByRole("article", { name: "Drum rack hits.wav" });
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");

@@ -54,7 +54,7 @@ test("Drum rack Randomize knobs and Randomize pads, each one undo step", async (
   await readyCanvas(page);
   await dropAudio(page, { name: "four-hits.wav", mimeType: "audio/wav",
     buffer: makeToneWav({ segments: [220, 330, 440, 550].map((freq) => ({ freq, seconds: 1 })) }) });
-  await page.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await page.getByRole("button", { name: "Make drum rack", exact: true }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
   const rack = page.getByRole("article", { name: "Drum rack four-hits.wav" });
   const knobsButton = rack.getByRole("button", { name: "Randomize knobs", exact: true });

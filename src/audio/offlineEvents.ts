@@ -7,7 +7,7 @@
 import type { SoundThingNode } from "../cardTypes";
 import { rackPadHasRoll, rackPadLength, rackRollNotePad, rackRollNotePitch, sequencerRowAudible, sequencerRowLength, sequencerRowStepSounds, stepSeconds, timingStepDelayMs } from "./sequencer";
 import { chainRange, patternBpm, patternEverySounds, seededChanceRoll } from "./patternCard";
-import { padTriggerMode, rackSlice, type PadTriggerMode } from "./drumRack";
+import { padTriggerMode, rackSlice, rackTempoRate, type PadTriggerMode } from "./drumRack";
 import { cardTempoRate } from "./loopTiming";
 import { lfoSeed, lfoWave, parameterRegistry, type ParameterId } from "./modulation";
 import type { OfflineAutomation, OfflineEvent } from "./offlineExport";
@@ -381,7 +381,7 @@ function pushRackPad(node: SoundThingNode, padIndex: number, time: number,
   events.push({
     cardId: node.id, sourceId: sourceId ?? node.id, buffer, start: slice.start, end: slice.end, time, duration,
     loop: duration !== undefined && padMode(node, padIndex) === "loop",
-    rate: 2 ** (((slice.tune ?? 0) + pitch - 60) / 12),
+    rate: 2 ** (((slice.tune ?? 0) + pitch - 60) / 12) * rackTempoRate(data.rack),
     levelDb: data.volumeDb + slice.volumeDb
       + 20 * Math.log10(Math.max(0.05, velocity)),
     pan: data.pan ?? 0,

@@ -1,6 +1,6 @@
 import { isBpm } from "./tempo";
 import { isAmpEnvelope, maxTransposeSemitones, normalizeGateLength, normalizeTuning, validGateLength, type AmpEnvelope } from "./instrumentSettings";
-import { normalizeSampleFades, validSampleFades, type SampleFades } from "./playback";
+import { maxPlaybackRate, minPlaybackRate, normalizeSampleFades, validSampleFades, type SampleFades } from "./playback";
 import { validBookmarks } from "./cardPresentation";
 import { normalizeRackSequence, shiftRackSequencePads, swapRackSequencePads, type RackSequence } from "./sequencer";
 
@@ -37,10 +37,23 @@ export type DrumRackSettings = {
   slices?: Record<number, DrumSlice>;
   padCount?: number;
   triggerMode?: PadTriggerMode;
+  /** Overall rack playback BPM: every pad plays at playbackBpm / bpm
+   * (bpm is the source loop's actual BPM). Omitted = plays at bpm. */
+  playbackBpm?: number;
+  /** Keep pad pitch while the overall BPM changes (Stretch). */
+  stretch?: boolean;
   samples?: Record<number, PadSample>;
   /** Rack-owned step groove (format 51): steps trigger pads, pads stay live. */
   sequence?: RackSequence;
 };
+
+/** Overall pad tempo: one BPM for the whole rack. */
+export function rackPlaybackBpm(rack: DrumRackSettings) {
+  return isBpm(rack.playbackBpm) ? rack.playbackBpm : rack.bpm;
+}
+export function rackTempoRate(rack: DrumRackSettings) {
+  return Math.max(minPlaybackRate, Math.min(maxPlaybackRate, rackPlaybackBpm(rack) / rack.bpm));
+}
 
 export function rackPadCount(rack: DrumRackSettings) {
   return fullBankCount(rack.padCount ?? padsPerPage);
@@ -110,7 +123,8 @@ export function padAudible(rack: DrumRackSettings, index: number, end: number) {
 // Mix-only edits should not destroy a held or playing pad voice.
 export function sameRackVoiceSettings(a: DrumRackSettings, b: DrumRackSettings) {
   // Sequence edits are performance edits: they must not choke voices.
-  const omitMix = (key: string, value: unknown) => key === "muted" || key === "solo" || key === "sequence" ? undefined : value;
+  const omitMix = (key: string, value: unknown) => key === "muted" || key === "solo" || key === "sequence"
+    || key === "playbackBpm" || key === "stretch" ? undefined : value;
   return a === b || JSON.stringify(a, omitMix) === JSON.stringify(b, omitMix);
 }
 
@@ -230,6 +244,8 @@ export function normalizeDrumRack(value: DrumRackSettings | undefined, start: nu
     mode: value?.mode === "beat" || value?.mode === "region" || value?.mode === "manual" ? value.mode : "transient",
     sensitivity: typeof value?.sensitivity === "number" && Number.isFinite(value.sensitivity) ? Math.max(0, Math.min(100, value.sensitivity)) : 60,
     bpm: isBpm(value?.bpm) ? value.bpm : 120,
+    ...(isBpm(value?.playbackBpm) && value.playbackBpm !== value.bpm && { playbackBpm: value.playbackBpm }),
+    ...(value?.stretch === true && { stretch: true }),
     beatDivision: [0.25, 0.5, 1, 2, 4].includes(value?.beatDivision ?? 0) ? value!.beatDivision : 1,
     regions: Number.isInteger(value?.regions) ? Math.max(1, Math.min(maxDrumPads, value!.regions)) : 4,
     pads: slices ? [] : sliced,
@@ -350,7 +366,7 @@ export function rackPadSequence(rack: DrumRackSettings, sampleEnd: number, sourc
       volumeDb: pad.volumeDb,
       tune,
       ...normalizeSampleFades(pad),
-      seconds: (pad.end - pad.start) / 2 ** (tune / 12),
+      seconds: (pad.end - pad.start) / (2 ** (tune / 12) * rackTempoRate(rack)),
     });
   }
   return entries;

@@ -72,7 +72,7 @@ test("drum rack row gets a pad piano roll, no Steps button, waveform picks say t
   await readyCanvas(page);
   await dropAudio(page, { name: "rackroll.wav", mimeType: "audio/wav",
     buffer: Buffer.from(makeToneWav({ segments: [440, 880].map((freq) => ({ freq, seconds: 1 })) })) });
-  await page.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await page.getByRole("button", { name: "Make drum rack", exact: true }).click();
   await page.getByRole("button", { name: "Sequencer", exact: true }).click();
   const sequencer = page.locator(".sequencer-card");
   // Waveform node picks say what they are.

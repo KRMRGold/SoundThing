@@ -260,7 +260,7 @@ test("sound entries play their region and rack entries play pads in order", asyn
   const sound = page.locator(".sample-card");
   await expect(sound).toHaveCount(1);
   await expect(page.locator(".instrument-card")).toHaveCount(1);
-  await sound.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await sound.getByRole("button", { name: "Make drum rack", exact: true }).click();
   await expect(page.locator(".drum-rack")).toHaveCount(1);
 
   await page.getByRole("button", { name: "Chain", exact: true }).click();

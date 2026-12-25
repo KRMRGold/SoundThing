@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { makePad, maxDrumBanks, maxDrumPads, midiNoteForPad, minimumSlice, moveRackPad, padForMidiNote, padKeys, padsPerPage,
-  padAudible, padTriggerMode, padUsesGate, rackPadCount, visibleDrumPads, rackPadSequence, rackSlices, sliceRack, withRackSlices, insertRackSlice, type DrumRackSettings, type DrumSlice, type PadBookmarks, type PadTriggerMode, type SliceMode } from "../audio/drumRack";
+  padAudible, padTriggerMode, padUsesGate, rackPadCount, rackTempoRate, visibleDrumPads, rackPadSequence, rackSlices, sliceRack, withRackSlices, insertRackSlice, type DrumRackSettings, type DrumSlice, type PadBookmarks, type PadTriggerMode, type SliceMode } from "../audio/drumRack";
 import { getDecodedAudio, readDrumPlayhead, readPlayingPads, subscribeToNoteActivity } from "../audio/engine";
 import { defaultPadEnvelope, maxTransposeSemitones } from "../audio/instrumentSettings";
 import { midiNoteName, useNoteInputFeedback } from "../audio/noteInputFeedback";
@@ -11,7 +11,7 @@ import FadeControls from "./FadeControls";
 import SamplerWaveform from "./SamplerWaveform";
 import SilenceControls from "./SilenceControls";
 import type { DrawEdit, SilenceEdit } from "../audio/sampleEditing";
-import { BpmInput } from "./TempoControls";
+import { BpmInput, PlaybackTempoControl } from "./TempoControls";
 import {
   emptyRackSequence, fillRackPadEuclidean, rackPadLength, rackPadRoll,
   rackPadRollDivision, rackPadsAtStep, resizeRackPadSequence, setRackStep,
@@ -28,9 +28,10 @@ const noPeaks: number[] = [];
 const padMoveType = "application/x-soundthing-pad-move";
 const triggerLabels = { trigger: "Trigger", gate: "Gate", loop: "Loop while held" };
 
-export default function DrumRack({ id, rack, audio, waveform, duration, start, end, page, onPage, onChange, onPlay, onDropSample, onAudioEdit, onSequenceCard, level, panWidth, muteSolo, sequencePlaying, sequenceStep, onSequencePlay, onSequenceStop, onDjNudge, onDjBend, onRandomizeKnobs, onRandomizePads }: {
+export default function DrumRack({ id, rack, masterBpm, audio, waveform, duration, start, end, page, onPage, onChange, onPlay, onDropSample, onAudioEdit, onSequenceCard, level, panWidth, muteSolo, sequencePlaying, sequenceStep, onSequencePlay, onSequenceStop, onDjNudge, onDjBend, onRandomizeKnobs, onRandomizePads }: {
   id: string;
   rack: DrumRackSettings;
+  masterBpm: number;
   audio?: AudioBuffer;
   waveform: number[];
   duration: number;
@@ -458,7 +459,8 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
             <option value="region">Equal regions</option><option value="manual">Manual</option>
           </select></label>
           {rack.mode === "beat" && <>
-            <label>BPM <BpmInput label="Slice BPM" value={rack.bpm} onChange={(bpm) => { if (bpm !== undefined) onChange({ ...rack, bpm }); }} /></label>
+            <label>BPM <BpmInput label="Slice BPM" value={rack.bpm} onChange={(bpm) => { if (bpm !== undefined) onChange({ ...rack, bpm,
+              playbackBpm: rack.playbackBpm === undefined ? undefined : rack.playbackBpm * bpm / rack.bpm }); }} /></label>
             <label>Beats per slice <select value={rack.beatDivision} onChange={(event) => onChange({ ...rack, beatDivision: Number(event.target.value) })}>
               {[0.25, 0.5, 1, 2, 4].map((beats) => <option key={beats} value={beats}>{beats}</option>)}
             </select></label>
@@ -498,6 +500,21 @@ export default function DrumRack({ id, rack, audio, waveform, duration, start, e
         display={(value) => `${Math.round(value)}%`} valueText={`${pad?.gateLength ?? 100}% gate length`}
         onChange={(gateLength) => updatePad({ gateLength })} />
       <div className="card-mix rack-mix">{panWidth}</div>
+      <div className="rack-tempo nodrag nopan nowheel" role="group" aria-label="Overall pad tempo">
+        <PlaybackTempoControl originalBpm={rack.bpm} rate={rackTempoRate(rack)}
+          onRateChange={(rate) => onChange({ ...rack,
+            playbackBpm: Math.abs(rate - 1) < 0.0005 ? undefined : Number((rack.bpm * rate).toFixed(2)) })}
+          onOriginalBpmChange={(bpm) => onChange({ ...rack, bpm,
+            playbackBpm: rack.playbackBpm === undefined ? undefined : rack.playbackBpm * bpm / rack.bpm })} />
+        <span className="rack-tempo-actions">
+          <button className="card-action" type="button" title="Keep pad pitch when changing the overall BPM"
+            aria-pressed={Boolean(rack.stretch)}
+            onClick={() => onChange({ ...rack, stretch: rack.stretch ? undefined : true })}>Stretch</button>
+          <button className="card-action" type="button" title="Play every pad at the master BPM"
+            onClick={() => onChange({ ...rack,
+              playbackBpm: Math.abs(masterBpm - rack.bpm) < 0.001 ? undefined : masterBpm })}>Match master</button>
+        </span>
+      </div>
       <div className="rack-level-group rack-level-end">
         {level}
         <div className="rack-mute-solo" role="group" aria-label="Rack mute and solo">{muteSolo}</div>

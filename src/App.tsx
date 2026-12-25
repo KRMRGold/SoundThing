@@ -115,7 +115,7 @@ import { defaultReverb, type ReverbImpulse } from "./audio/reverb";
 import { appendCard, canvasDotOffset, canvasDotSize, canvasGridPitch, constrainCardMoves, defaultCardWidth, rackCardWidth, wideCardWidth, separateMeasuredCards, snapCardsToGrid, snapCardsToPoles, snapToGrid, snapToPoles, canvasPolePitch } from "./cardLayout";
 import { EditHistory, type HistoryDirection } from "./editHistory";
 import { defaultInstrument, normalizeInstrumentSettings, type InstrumentSettings } from "./audio/instrumentSettings";
-import { normalizeDrumRack, padsPerPage, padStepAction, padTriggerMode, padVoiceSettings, rackPadCount, rackPadSequence, rackSlice, sameRackVoiceSettings, sliceRack, type DrumRackSettings, type PadTriggerMode } from "./audio/drumRack";
+import { normalizeDrumRack, padsPerPage, padStepAction, padTriggerMode, padVoiceSettings, rackPadCount, rackPadSequence, rackSlice, rackTempoRate, sameRackVoiceSettings, sliceRack, type DrumRackSettings, type PadTriggerMode } from "./audio/drumRack";
 import { createSilence, encodeWave, generateWave, joinWithSilence, maxParts, rebaseAudioParts, renderAudioRange, renderParts,
   renderNormalizedAudio, renderSequence, renderDrawnAudio, renderSilencedAudio, rangeAfterGap, splitSequenceForSilence, trimSilenceRange,
   type AudioEdit, type AudioRegion, type WaveShape } from "./audio/sampleEditing";
@@ -418,9 +418,9 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const sampleRate = getDecodedAudio(data.sourceId)?.sampleRate ?? 48000;
   const frame = Math.min(1 / sampleRate, data.duration);
   const frameTime = (time: number) => Math.round(time * sampleRate) / sampleRate;
-  const hasAudioOutput = !empty && effects.length > 0;
-  const hasControlOutput = !empty && (effects.some(({ settings }) => settings.type === "ducker" || settings.type === "vocoder" || settings.type === "crossSynth" || (settings.type === "utilityFx" && settings.family === "gate")) || hasEnvelope);
-  const hasModulationInput = !empty && hasModulators;
+  const hasAudioOutput = (!empty || rack) && effects.length > 0;
+  const hasControlOutput = (!empty || rack) && (effects.some(({ settings }) => settings.type === "ducker" || settings.type === "vocoder" || settings.type === "crossSynth" || (settings.type === "utilityFx" && settings.family === "gate")) || hasEnvelope);
+  const hasModulationInput = (!empty || rack) && hasModulators;
   const hasModulationOutput = !empty && !rack;
   const playable = Boolean(instrument || rack);
   const hasNotePorts = playable && noteDestinations.some((destination) => destination.id !== id);
@@ -523,7 +523,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   // Bottom-of-card stack: routing/clips, then the Sequence strip whose
   // Roll opens directly above the piano keys (keys are the card bottom).
   const cardBottom = <>
-      {!empty && (effects.length > 0 || hasNotePorts) && <div className="card-utilities">
+      {(!empty || rack) && (effects.length > 0 || hasNotePorts) && <div className="card-utilities">
         {effects.length > 0 && <OutputPicker selfId={id} destinations={effects} outputIds={data.outputEffectIds}
           masterOutput={data.masterOutput} onOutputs={(ids, master) => setOutputs(id, ids, master)} />}
         {hasNotePorts && <NotePicker selfId={id} destinations={noteDestinations} targetIds={data.noteOutputIds}
@@ -590,13 +590,13 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         aria-label={`Note input for ${data.sourceName}`} title="Play this card from a linked instrument" />}
       {hasNotePorts && <Handle type="source" position={Position.Right} id="note-out" className="note-port"
         aria-label={`Note output for ${data.sourceName}`} title="Drag notes to another instrument or drum rack to layer them" />}
-      {!empty && <Handle type="target" position={Position.Left} id="event-in" className="event-port"
+      {(!empty || rack) && <Handle type="target" position={Position.Left} id="event-in" className="event-port"
         aria-label={`Event input for ${data.sourceName}`} title="A loop event can play, stop, toggle or randomize this card" />}
       {!empty && !rack && <Handle type="source" position={Position.Right} id="event-out" className="event-port"
         aria-label={`Event output for ${data.sourceName}`} title="When this loop wraps or crosses halfway, trigger another card" />}
       <div className="sound-thing-top">
         <CardHeading name={data.sourceName}
-          mode={!empty ? (
+          mode={!empty || rack ? (
             <>
               <span className={`instrument-receiver${receiverId === id ? " active" : ""}`} title={rack ? "Receives MIDI notes from 36 and keys in the selected pad bank" : "Receives MIDI and computer keys E F T G Y H U J K"}>{midiInput ? "MIDI" : "Keys"}</span>
               <button className="header-glyph header-mode arm-button nodrag nopan nowheel" aria-pressed={armedId === id} title="Arm MIDI / keys for this card" onClick={() => data.onArm(id)}>Arm</button>
@@ -616,7 +616,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
       {!empty && !rack && <div className="card-source-actions source-head nodrag nopan nowheel">
           <button type="button" draggable className="card-action drag-region" title="Drag the selected audio to a card, pad, or the canvas"
             onDragStart={(event) => dragCardAudio(event.dataTransfer, id)}>Drag audio</button>
-          <button type="button" className="card-action" onClick={() => data.onCreateRack(id)}>Create drum rack</button>
+          <button type="button" className="card-action" onClick={() => data.onCreateRack(id)}>Make drum rack</button>
           <button type="button" className="card-action" title="Analyze this selection (root, cycle harmonics, envelope) and spawn an editable synth card; this card stays untouched"
             onClick={() => data.onMakeSynth?.(id)}>Make synth</button>
           {data.loop && <LoopMidiControl id={id} bindings={data.midiBindings} />}
@@ -640,7 +640,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             title="Forget the source; this becomes a plain sound card"
             onClick={() => data.onLinkedTransform?.(id, "unlink")}>Unlink</button>
       </div>}
-      {empty ? <EmptySound previewOnly={data.previewOnly} id={id} settings={data.loopRecording} bindings={data.midiBindings}
+      {empty && !rack ? <EmptySound previewOnly={data.previewOnly} id={id} settings={data.loopRecording} bindings={data.midiBindings}
         knobs={{ pitch: data.samplePitch ?? 0, level: data.volumeDb, pan: data.pan ?? 0, width: data.width ?? defaultStereoWidth }}
         onKnobs={(changes) => {
           if (changes.level !== undefined) data.onSettingsChange(id, { volumeDb: changes.level });
@@ -655,7 +655,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         onSettingsChange={(settings) => data.onLoopRecordingChange(id, settings)}
         onStageFile={(file) => data.onStageFile(id, file)} onMakeStaged={() => data.onMakeStaged(id)}
         onGenerate={(shape, drawing, seconds, frequency) => data.onGenerate(id, shape, drawing, seconds, frequency)} /> : rack ? (
-        <DrumRack key={data.sourceId} id={id} rack={rack} audio={getDecodedAudio(data.sourceId)} waveform={data.waveform}
+        <DrumRack key={data.sourceId} id={id} rack={rack} masterBpm={masterBpm} audio={getDecodedAudio(data.sourceId)} waveform={data.waveform}
           duration={data.duration} start={data.sampleStart} end={data.sampleEnd}
           page={data.padPage ?? 0} onPage={(page) => data.onPadPage(id, page)} onDropSample={(index, transfer) => data.onAudioDrop(transfer, id, index)}
           onChange={(next, bookmarksOnly) => data.onRackChange(id, next, bookmarksOnly)} onPlay={(index) => data.onPadPlay(id, index)}
@@ -1870,10 +1870,10 @@ function Canvas() {
     if (!target) return undefined;
     if (isPlayableEffect(target.effect?.type))
       return fireEffectNote(id, target.effect.type, note, velocity);
-    if (!target.sourceId) return undefined;
     if (target.rack)
       return triggerDrumPad({ id, sourceId: target.sourceId, sampleEnd: target.sampleEnd,
         volumeDb: target.volumeDb, rack: target.rack }, Math.max(0, note - 36), velocity);
+    if (!target.sourceId) return undefined;
     if (!target.instrument) return undefined;
     const voiceTarget = { id, sourceId: target.sourceId, instrument: target.instrument,
       volumeDb: target.volumeDb, sampleStart: target.sampleStart, sampleEnd: target.sampleEnd,
@@ -2349,15 +2349,16 @@ function Canvas() {
         for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, echo, nextFx, depth + 1);
         return;
       }
-      if (data.sourceId && (data.instrument || data.rack))
+      if (data.rack || (data.sourceId && data.instrument))
         found.push({ id, echo, fx: fx.length ? fx : undefined });
       for (const targetId of (data.noteOutputIds ?? []).filter((targetId) => !data.bypassedWires?.includes(`note:${targetId}`))) walk(targetId, echo, fx, depth + 1);
     };
     walk(receiver.id, undefined, [], 0);
     return found.flatMap(({ id, echo, fx }): PlayTarget[] => {
       const data = byId.get(id)?.data;
-      if (!data?.sourceId) return [];
+      if (!data) return [];
       if (data.rack) return [{ id, sourceId: data.sourceId, sampleEnd: data.sampleEnd, volumeDb: data.volumeDb, rack: data.rack, echo, fx }];
+      if (!data.sourceId) return [];
       if (data.instrument) return [{ id, sourceId: data.sourceId, sampleStart: data.sampleStart, sampleEnd: data.sampleEnd,
         volumeDb: data.volumeDb, instrument: data.instrument, fadeIn: data.fadeIn, fadeOut: data.fadeOut,
         fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, sectionAutomation: data.sectionAutomation, reversePlayback: data.reversePlayback, spectralEdits: data.spectralEdits, playheads: data.playheads, tempoRate: cardTempoRate(data, masterBpm), echo, fx }];
@@ -2414,14 +2415,14 @@ function Canvas() {
   }, [setOutputs]);
   const noteDestinations = useMemo(() => cardContents.flatMap(({ id, data }) =>
     (data.deviceParentId ?? undefined) === openDeviceId
-      && (((data.instrument || data.rack) && data.sourceId) || isNoteProcessor(data.effect?.type) || isPlayableEffect(data.effect?.type)
+      && ((data.rack || (data.instrument && data.sourceId)) || isNoteProcessor(data.effect?.type) || isPlayableEffect(data.effect?.type)
         || (data.device && data.device.noteInputs.length > 0))
       ? [{ id, name: data.sourceName }] : []), [cardContents, openDeviceId]);
   const validNoteLink = useCallback((sourceId: string, targetId: string) => {
     if (sourceId === targetId) return false;
     const cards = nodesRef.current;
     const playable = (id: string) => cards.some((node) => node.id === id
-      && (((node.data.instrument || node.data.rack) && node.data.sourceId) || isNoteProcessor(node.data.effect?.type) || isPlayableEffect(node.data.effect?.type)));
+      && ((node.data.rack || (node.data.instrument && node.data.sourceId)) || isNoteProcessor(node.data.effect?.type) || isPlayableEffect(node.data.effect?.type)));
     if (!playable(sourceId) || !playable(targetId)) return false;
     return !(cards.find((node) => node.id === sourceId)?.data.noteOutputIds ?? []).includes(targetId);
   }, []);
@@ -2431,7 +2432,7 @@ function Canvas() {
     const source = cards.find((node) => node.id === sourceId);
     if (!source) return;
     const playable = (id: string) => cards.some((node) => node.id === id
-      && (((node.data.instrument || node.data.rack) && node.data.sourceId) || isNoteProcessor(node.data.effect?.type) || isPlayableEffect(node.data.effect?.type)));
+      && ((node.data.rack || (node.data.instrument && node.data.sourceId)) || isNoteProcessor(node.data.effect?.type) || isPlayableEffect(node.data.effect?.type)));
     const expandTarget = (id: string): string[] => {
       const node = cards.find((entry) => entry.id === id);
       return node?.data.device ? node.data.device.noteInputs : [id];
@@ -4223,7 +4224,18 @@ function Canvas() {
     const bpm = deck.sync ? masterBpmRef.current : deck.bpm ?? masterBpmRef.current;
     for (const memberId of fader[side]) {
       const member = nodesRef.current.find((node) => node.id === memberId)?.data;
-      if (!member?.sourceId || member.rack || !member.loop) continue;
+      if (!member?.sourceId) continue;
+      if (member.rack) {
+        // Overall rack BPM: deck tempo drives every pad, Key lock = Stretch.
+        const rack = { ...member.rack,
+          playbackBpm: Math.abs(bpm - member.rack.bpm) < 0.001 ? undefined : bpm,
+          stretch: Boolean(deck.keyLock) || undefined };
+        updateDrumRackMix({ ...member, id: memberId, rack });
+        editNodes((current) => current.map((node) => node.id === memberId
+          ? { ...node, data: { ...node.data, rack } } : node));
+        continue;
+      }
+      if (!member.loop) continue;
       const original = member.tempo?.originalBpm
         ?? deriveLoopTempo(member.sampleEnd - member.sampleStart, masterBpmRef.current)?.originalBpm
         ?? masterBpmRef.current;
@@ -4234,7 +4246,7 @@ function Canvas() {
         Math.min(maxPlaybackRate, bpm / original)) });
       changeCard(memberId, { stretch: Boolean(deck.keyLock) || undefined });
     }
-  }, [changeCard, updateSettings, updateTempo]);
+  }, [changeCard, editNodes, updateSettings, updateTempo]);
   const deckNudge = useCallback((faderId: string, side: "a" | "b", factor: number) => {
     const fader = nodesRef.current.find((node) => node.id === faderId)?.data.crossfader;
     if (!fader) return;
@@ -4943,7 +4955,8 @@ function Canvas() {
         // Stretch pitch correction is a live worklet; fast render would
         // repitch instead, so fall back rather than render wrong pitch.
         const stretchedActive = nodes.some(({ id, data }) => activeIds.has(id)
-          && data.stretch && Math.abs(cardTempoRate(data, bpm) - 1) > 0.001);
+          && (data.rack ? data.rack.stretch && Math.abs(rackTempoRate(data.rack) - 1) > 0.001
+            : data.stretch && Math.abs(cardTempoRate(data, bpm) - 1) > 0.001));
         if (stretchedActive) blockers.push("Stretch pitch correction");
         const reachable = new Set<string>();
         const queue = descriptors.filter((card) => activeIds.has(card.id))
@@ -5877,7 +5890,15 @@ function Canvas() {
     if (!audio) { setMessage("The source audio could not be loaded."); return; }
     const range = normalizePlaybackSettings({ sampleStart, sampleEnd }, audio.duration);
     const initial = normalizeDrumRack(undefined, range.sampleStart, range.sampleEnd);
-    initial.bpm = tempo?.originalBpm ?? masterBpmRef.current;
+    // Inherit the sample card's BPM: actual tempo (stated, else derived
+    // from the loop length, else master) and the tempo it was playing
+    // at (BPM knob / SYNC), plus Stretch — pads sound as the card did.
+    initial.bpm = tempo?.originalBpm
+      ?? (original.data.loop ? deriveLoopTempo(range.sampleEnd - range.sampleStart, masterBpmRef.current)?.originalBpm : undefined)
+      ?? masterBpmRef.current;
+    const inheritedPlayback = initial.bpm * cardTempoRate(original.data, masterBpmRef.current);
+    if (Math.abs(inheritedPlayback - initial.bpm) > 0.001) initial.playbackBpm = Number(inheritedPlayback.toFixed(2));
+    if (original.data.stretch) initial.stretch = true;
     const rack = sliceRack(initial, range.sampleStart, range.sampleEnd, audio);
     const copy: SoundThingNode = {
       id: crypto.randomUUID(), type: "soundThing", selected: true,
@@ -7572,6 +7593,20 @@ function Canvas() {
     revealCard(node.id);
   }, [makeNode, placeCard, editNodes, revealCard]);
 
+  const addEmptyRack = useCallback(() => {
+    if (operationInProgress.current) return;
+    const names = new Set(nodesRef.current.filter((node) => node.data.rack).map((node) => node.data.sourceName));
+    let index = 1;
+    while (names.has(`Empty rack ${index}`)) index += 1;
+    const node = makeNode({ id: crypto.randomUUID(), sourceId: "", sourceName: `Empty rack ${index}`, duration: 0,
+      waveform: [], ...normalizePlaybackSettings({}, 0), mode: "drumRack",
+      rack: { mode: "manual", sensitivity: 60, bpm: masterBpmRef.current, beatDivision: 1, regions: 4, pads: [], slices: {} },
+      position: placeCard() });
+    editNodes((current) => appendCard(current.map((card) => card.selected ? { ...card, selected: false } : card), { ...node, selected: true }));
+    revealCard(node.id);
+    setMessage("Empty drum rack — drop audio onto pads or record a pad.");
+  }, [makeNode, placeCard, editNodes, revealCard]);
+
   const captureEventsToSequencer = useCallback((bars: number) => {
     if (operationInProgress.current) return;
     const captured = actionsToSequencer(recentActions(), masterBeatPhase().beat, bars, meterBeatsPerBar(timeSignatureRef.current));
@@ -8855,6 +8890,7 @@ function Canvas() {
           </div>
           <div className="toolbar-group toolbar-add" role="group" aria-label="Add">
             <button type="button" className="toolbar-button" disabled={busy !== null} onClick={newCard}>Sound</button>
+            <button type="button" className="toolbar-button" title="Empty drum rack — drop audio onto pads or record a pad" disabled={busy !== null} onClick={addEmptyRack}>Drum rack</button>
             <select className="toolbar-button" aria-label="Add effects or modulation" value="" disabled={busy !== null}
               onChange={(event) => {
                 const type = event.currentTarget.value;

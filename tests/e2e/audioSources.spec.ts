@@ -74,7 +74,7 @@ test("drags a faded waveform region directly to a blank card and a drum pad", as
   const end = await original.getByRole("slider", { name: "End", exact: true }).inputValue();
   const fadeIn = await original.getByRole("slider", { name: "Fade In", exact: true }).inputValue();
   const grip = original.locator(".waveform-region-grip");
-  await original.getByRole("button", { name: "Create drum rack", exact: true }).press("Enter");
+  await original.getByRole("button", { name: "Make drum rack", exact: true }).press("Enter");
   await page.getByRole("button", { name: "Sound", exact: true }).click();
   await fit(page);
 
@@ -125,7 +125,7 @@ test("drag slice boundaries and play dropped audio in the last pad bank after po
   test.setTimeout(60_000); // long multi-step flow; 30s default flakes under parallel load
   await page.goto("/");
   const original = await importTone(page, "rack-source.wav", [440, 880]);
-  await original.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await original.getByRole("button", { name: "Make drum rack", exact: true }).click();
   await fit(page);
   const rack = page.getByRole("article", { name: "Drum rack rack-source.wav" });
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
@@ -350,7 +350,7 @@ test("inserts silence inside a sample and applies gaps to instruments and pads",
   await expect(instrument.getByRole("slider", { name: "End", exact: true })).toHaveValue("4.55");
 
   await fit(page);
-  await original.getByRole("button", { name: "Create drum rack", exact: true }).click();
+  await original.getByRole("button", { name: "Make drum rack", exact: true }).click();
   await fit(page);
   const rack = page.getByRole("article", { name: "Drum rack tone.wav" });
   await expect(rack.getByRole("button", { name: "Silence pad", exact: true })).toBeVisible();

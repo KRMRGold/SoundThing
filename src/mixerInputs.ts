@@ -1,5 +1,6 @@
 import type { SoundThingNode } from "./cardTypes";
 import { wireBypassKey, type RoutingGraph } from "./audio/routing";
+import { rackPlaybackBpm, rackTempoRate } from "./audio/drumRack";
 import type { LiveMix } from "./audio/cardMixer";
 import type { Crossfader } from "./audio/crossfader";
 import type { ModulationClock, ModulationSourceSettings, ParameterId } from "./audio/modulation";
@@ -82,10 +83,11 @@ export function mixerInputs(cards: readonly SoundThingNode[], routing: RoutingGr
     }
     if (!data.sourceId) continue;
     active.add(id);
-    const rate = data.loop && data.tempo?.sync === "repitch"
+    const rate = data.rack ? rackTempoRate(data.rack)
+      : data.loop && data.tempo?.sync === "repitch"
       ? masterBpm / data.tempo.originalBpm : data.playbackRate;
     mix.set(id, {
-      stretchSemitones: data.stretch && !data.rack ? -12 * Math.log2(rate) : 0,
+      stretchSemitones: (data.rack ? data.rack.stretch : data.stretch) ? -12 * Math.log2(rate) : 0,
       pan: data.pan, width: data.width, muted: data.muted, solo: data.solo,
       samplePitch: data.rack ? undefined : data.samplePitch,
     });
@@ -95,7 +97,7 @@ export function mixerInputs(cards: readonly SoundThingNode[], routing: RoutingGr
       ["sampleStart", { base: data.sampleStart, min: 0, max: data.duration }],
       ["sampleEnd", { base: data.sampleEnd, min: 0, max: data.duration }],
       ["playheadStart", { base: data.playheadStart ?? data.sampleStart, min: data.sampleStart, max: data.sampleEnd }],
-      ["cardBpm", { base: (data.tempo?.originalBpm ?? masterBpm) * rate }],
+      ["cardBpm", { base: data.rack ? rackPlaybackBpm(data.rack) : (data.tempo?.originalBpm ?? masterBpm) * rate }],
       ["beatOffset", { base: data.tempo?.offsetBeats ?? 0 }],
       ["samplePitch", { base: data.samplePitch ?? 0 }],
     ]);
