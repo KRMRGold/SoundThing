@@ -61,15 +61,16 @@ test("Drum rack Randomize knobs and Randomize pads, each one undo step", async (
   const padsButton = rack.getByRole("button", { name: "Randomize pads", exact: true });
   await expect(knobsButton).toBeVisible();
   await expect(padsButton).toBeVisible();
-  // Dice on top, word below it, compact stacked buttons.
+  // Dice and word inline on one row (rack alignment), compact buttons.
   for (const [button, word] of [[knobsButton, "Knobs"], [padsButton, "Pads"]] as const) {
     await expect(button.locator("svg")).toBeVisible();
     await expect(button.locator("span")).toHaveText(word);
     const diceBox = (await button.locator("svg").boundingBox())!;
     const wordBox = (await button.locator("span").boundingBox())!;
     const buttonBox = (await button.boundingBox())!;
-    expect(wordBox.y).toBeGreaterThan(diceBox.y + diceBox.height - 1);
-    expect(buttonBox.width).toBeLessThan(60);
+    expect(wordBox.x).toBeGreaterThan(diceBox.x + diceBox.width - 1);
+    expect(Math.abs((wordBox.y + wordBox.height / 2) - (diceBox.y + diceBox.height / 2))).toBeLessThan(2);
+    expect(buttonBox.width).toBeLessThan(80);
   }
   // Racks get the two labeled buttons instead of the header dice.
   await expect(rack.getByRole("button", { name: "Randomize", exact: true })).toHaveCount(0);
