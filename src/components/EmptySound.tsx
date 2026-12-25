@@ -142,7 +142,7 @@ export default function EmptySound({ onStageFile, onMakeStaged, onGenerate, prev
       event.target.value = "";
     }} />
     {showRecorder ? <LoopCaptureControl {...recording} /> : tool === "live" ? <div className="creation-live">
-      <LiveStrip id={recording.id} settings={live ?? defaultLiveInput} previewOnly={previewOnly}
+      <LiveStrip id={recording.id} settings={live ?? defaultLiveInput} previewOnly={previewOnly} tool
         onChange={onLiveChange} onCapture={onLiveCapture} />
     </div> : <svg role="img" aria-label="Draw waveform" className="wave-drawing creation-canvas drawable"
       viewBox="0 0 511 100" preserveAspectRatio="none"

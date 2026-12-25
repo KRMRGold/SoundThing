@@ -28,7 +28,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   // Un-made New Sound state (drawing/tool/settings/staged file), saved
   // with the workspace and project until Make sample card converts it.
   creation?: CreationState;
-  /** Live strip (sample card) / Live tool (blank card) settings. */
+  /** Live strip / Live tool settings (sample and blank cards). */
   live?: LiveInputSettings;
   imageSound?: ImageSoundSettings;
   device?: DeviceSettings;

@@ -5,7 +5,8 @@ import {
   isLiveInputRunning, readLiveInputLevel, startLiveInput, stopLiveInput, updateLiveInput,
 } from "../audio/liveInputEngine";
 
-// Live strip on a sound card (B) and Live tool on a blank card (C):
+// Live strip and Live tool on a sound card, Live tool on a blank
+// card:
 // the same live source as the Live Input card, feeding this card's
 // own channel so it mixes with the sample and goes through the
 // card's wires/effects. Start opens the stream (meter only);
@@ -17,12 +18,14 @@ import {
 // no strip for this card remounts right away (toggle close / delete).
 const mountedStrips = new Set<string>();
 
-export default function LiveStrip({ id, settings, onChange, onCapture, previewOnly = false }: {
+export default function LiveStrip({ id, settings, onChange, onCapture, previewOnly = false, tool = false }: {
   id: string;
   settings: LiveInputSettings;
   onChange: (changes: Partial<LiveInputSettings>) => void;
   onCapture?: (bars: number) => void;
   previewOnly?: boolean;
+  /** Live tool view: capture lands on this same card. */
+  tool?: boolean;
 }) {
   const [running, setRunning] = useState(() => isLiveInputRunning(id));
   const [busy, setBusy] = useState(false);
@@ -104,7 +107,9 @@ export default function LiveStrip({ id, settings, onChange, onCapture, previewOn
 
   return <div className="live-strip nodrag nopan nowheel" role="group" aria-label="Live input">
     <div className="live-strip-row">
-      <span className="live-strip-label" title="Play a live source through this card, mixed with its sample and wires">Live</span>
+      <span className="live-strip-label" title={tool
+        ? "Live tool: Record loop / Print to Sound land the take on this card"
+        : "Play a live source through this card, mixed with its sample and wires"}>{tool ? "Live tool" : "Live"}</span>
       <button type="button" className="card-action" aria-pressed={running} disabled={busy || previewOnly}
         title={running ? "Close this input" : "Open this input (meter only until Monitor)"}
         onClick={() => {
@@ -151,12 +156,16 @@ export default function LiveStrip({ id, settings, onChange, onCapture, previewOn
         </select>
       </label>}
       <button type="button" className="card-action" disabled={!running || previewOnly}
-        title="Capture one bar of the processed output (live + sample, downstream effects included) — works with Monitor off (silent capture)"
+        title={tool
+          ? "Capture one bar of the processed output (live + sample, downstream effects included) onto this card — works with Monitor off (silent capture)"
+          : "Capture one bar of the processed output (live + sample, downstream effects included) into a print beside this card — works with Monitor off (silent capture)"}
         onClick={() => onCapture?.(1)}>
         Record loop
       </button>
       <button type="button" className="card-action" disabled={!running || previewOnly}
-        title="Capture four bars of the processed output, downstream effects included — works with Monitor off (silent capture)"
+        title={tool
+          ? "Capture four bars of the processed output, downstream effects included, onto this card — works with Monitor off (silent capture)"
+          : "Capture four bars of the processed output, downstream effects included, into a print beside this card — works with Monitor off (silent capture)"}
         onClick={() => onCapture?.(4)}>
         Print to Sound
       </button>

@@ -396,13 +396,21 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const readPlayhead = useCallback(() => getSoundThingPlayhead(id), [id]);
   const readPlayheads = useCallback(() => getSoundThingPlayheads(id), [id]);
   const [foldHeads, setFoldHeads] = useState(false);
-  const [liveOpen, setLiveOpen] = useState(() => Boolean(data.live));
+  // Live strip (compact, under the waveform) and Live tool (takes
+  // the waveform area, capture lands on this card) share one live
+  // source/settings; only one view is open at a time.
+  const [liveView, setLiveView] = useState<"strip" | "tool" | null>(
+    () => data.live ? "strip" : null);
+  const toggleLiveView = (view: "strip" | "tool") => {
+    if (!data.live) data.onCardChange(id, { live: defaultLiveInput });
+    setLiveView((open) => open === view ? null : view);
+  };
   // Blank Live take lands on the card: it becomes a sample card with
   // the strip still open for playing over the take.
   const wasEmpty = useRef(!data.sourceId);
   useEffect(() => {
     const emptyNow = !data.sourceId;
-    if (wasEmpty.current && !emptyNow && data.live) setLiveOpen(true);
+    if (wasEmpty.current && !emptyNow && data.live) setLiveView("strip");
     wasEmpty.current = emptyNow;
   }, [data.sourceId, data.live]);
   // Playhead knob: where the sample starts, inside the Start..End
@@ -627,12 +635,12 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           <button type="button" draggable className="card-action drag-region" title="Drag the selected audio to a card, pad, or the canvas"
             onDragStart={(event) => dragCardAudio(event.dataTransfer, id)}>Drag audio</button>
           <button type="button" className="card-action" onClick={() => data.onCreateRack(id)}>Make drum rack</button>
-          <button type="button" className="card-action" aria-pressed={liveOpen}
-            title="Live strip: play a mic/line/tab source through this card, mixed with the sample and its wires"
-            onClick={() => {
-              if (!data.live) data.onCardChange(id, { live: defaultLiveInput });
-              setLiveOpen((open) => !open);
-            }}>Live</button>
+          <button type="button" className="card-action" aria-pressed={liveView === "strip"}
+            title="Live strip: compact live controls under the waveform — play a mic/line/tab source through this card, mixed with the sample and its wires; Record loop prints beside the card"
+            onClick={() => toggleLiveView("strip")}>Live strip</button>
+          <button type="button" className="card-action" aria-pressed={liveView === "tool"}
+            title="Live tool: live controls take the waveform area, like the blank card — Record loop / Print to Sound land the take on this card"
+            onClick={() => toggleLiveView("tool")}>Live tool</button>
           <button type="button" className="card-action" title="Analyze this selection (root, cycle harmonics, envelope) and spawn an editable synth card; this card stays untouched"
             onClick={() => data.onMakeSynth?.(id)}>Make synth</button>
           {data.loop && <LoopMidiControl id={id} bindings={data.midiBindings} />}
@@ -689,6 +697,11 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           onRandomizePads={data.onRandomize ? () => data.onRandomize!(id, "pads") : undefined} />
       ) : (
         <>
+        {liveView === "tool" && data.live ? <div className="creation-live">
+          <LiveStrip id={id} settings={data.live} previewOnly={data.previewOnly} tool
+            onChange={(changes) => data.onCardChange(id, { live: { ...data.live!, ...changes } })}
+            onCapture={(bars) => data.onLiveCapture?.(id, bars, true)} />
+        </div> : <>
         <SamplerWaveform
           key={id}
           audio={getDecodedAudio(data.sourceId)}
@@ -737,7 +750,8 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           <span>LENGTH {formatSampleTime(data.sampleEnd - data.sampleStart)}</span>
         </div>
 
-        {liveOpen && data.live && <LiveStrip id={id} settings={data.live} previewOnly={data.previewOnly}
+        </>}
+        {liveView === "strip" && data.live && <LiveStrip id={id} settings={data.live} previewOnly={data.previewOnly}
           onChange={(changes) => data.onCardChange(id, { live: { ...data.live!, ...changes } })}
           onCapture={(bars) => data.onLiveCapture?.(id, bars)} />}
         <div className="transport-strip nodrag nopan nowheel sampler-transport" role="group" aria-label="Transport">
@@ -6793,7 +6807,7 @@ function Canvas() {
       if (!data.device.audioOutputs.length) { setMessage("This device has no audio outputs."); return; }
       cycle = 16 * 60 / bpm;
     } else if (data.live && isLiveInputRunning(id)) {
-      // Live strip / blank Live tool: capture bars of the processed
+      // Live strip / Live tool: capture bars of the processed
       // output (live mixed with any sample on the card, downstream
       // effects included) at master tempo.
       cycle = bars * meterBeatsPerBar(timeSignatureRef.current) * 60 / bpm;
@@ -6884,7 +6898,9 @@ function Canvas() {
         revealCard(target.id);
         setMessage(target.data.linkedTransform
           ? `Re-rendered ${target.data.sourceName} from ${data.sourceName} — same card, fresh audio.`
-          : `Recorded onto this card — it is a sample card now, and the Live strip stays for playing over it.`);
+          : data.sourceId
+            ? `Recorded onto this card — the new take is on this card, and the Live tool stays open for the next one.`
+            : `Recorded onto this card — it is a sample card now, and the Live strip stays for playing over it.`);
         return;
       }
       const card = makeNode({

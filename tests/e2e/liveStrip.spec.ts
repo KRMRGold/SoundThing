@@ -3,8 +3,10 @@ import { readyCanvas } from "../fixtures/canvasActions";
 
 // B: Live strip on a sound card. C: Live tool on a blank card whose
 // Record loop take lands on the same card, turning it into a sample
-// card with the strip still there for playing over the take.
-test("blank Live tool records onto itself, then Live strip plays over the sample", async ({ page }) => {
+// card with the strip still there for playing over the take. The
+// sample card also gets the Live tool: waveform area, take lands on
+// the same card (future takes/comping home).
+test("blank Live tool records onto itself, then sample card has Live strip and Live tool", async ({ page }) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => {
     const context = new AudioContext();
@@ -79,6 +81,29 @@ test("blank Live tool records onto itself, then Live strip plays over the sample
   await liveStrip.getByRole("button", { name: "Record loop", exact: true }).click();
   const printed = page.getByRole("article", { name: "Blank sound print print.wav", exact: true });
   await expect(printed).toBeVisible({ timeout: 20_000 });
+
+  // Sample-card Live tool: takes the waveform area (waveform tools
+  // gone), stream keeps running, Record loop lands the new take on
+  // this same card instead of spawning another print.
+  await card.getByRole("button", { name: "Live tool", exact: true }).click();
+  await expect(card.getByRole("button", { name: "Live tool", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect(card.getByRole("button", { name: "Live strip", exact: true }))
+    .toHaveAttribute("aria-pressed", "false");
+  await expect(card.getByRole("group", { name: "Waveform view" })).toHaveCount(0);
+  const tool = card.getByRole("group", { name: "Live input", exact: true });
+  await expect(tool.getByRole("button", { name: "Stop input", exact: true })).toBeVisible();
+  await card.screenshot({ path: "../../your_files/soundthing-live-tool-sample.png" });
+  await tool.getByRole("button", { name: "Record loop", exact: true }).click();
+  await expect(page.getByText(/new take is on this card/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("article", { name: "Blank sound print print.wav", exact: true }))
+    .toHaveCount(1);
+  await expect(card.getByRole("button", { name: "Live tool", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  // Back to the strip: waveform returns, strip under it.
+  await card.getByRole("button", { name: "Live strip", exact: true }).click();
+  await expect(card.getByRole("group", { name: "Waveform view" })).toBeVisible();
+  await expect(card.getByRole("group", { name: "Live input", exact: true })).toBeVisible();
 
   // Live settings persist across reload; Monitor comes back off.
   await page.waitForTimeout(1200);
