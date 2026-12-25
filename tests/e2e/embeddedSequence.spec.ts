@@ -18,6 +18,8 @@ test("sound card bottom sequencer + FL roll editing, wheel never zooms", async (
   await own.getByRole("button", { name: "Piano roll for ownseq.wav sequence" }).click();
   const roll = own.locator(".piano-roll");
   await expect(roll).toBeVisible();
+  // Let the 0.18s roll-from-keys slide finish before measuring geometry.
+  await page.waitForTimeout(300);
   // Piano keys are the bottom of the card; the Roll opens directly
   // above them, FL-style.
   const geometry = await card.evaluate((el) => {
@@ -175,6 +177,8 @@ test("steps and piano roll match up FL-style, both directions", async ({ page })
   const roll = own.locator(".piano-roll");
   await expect(roll.getByRole("button", { name: "syncseq.wav roll step 1 C4", exact: true }))
     .toHaveAttribute("aria-pressed", "true");
+  // Let the roll-from-keys slide finish so drag coordinates are final.
+  await page.waitForTimeout(300);
 
   await page.getByRole("button", { name: "Fit View" }).click();
   // Draw a long E4 at step 3: step 3 lights, held steps 4-6 draw

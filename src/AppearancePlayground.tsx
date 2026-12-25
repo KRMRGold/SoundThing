@@ -156,7 +156,7 @@ const examples: { id:string; name:string; data?:Partial<SoundThingData> }[] = [
 ];
 const noop = () => {};
 // Card sizes in the playground follow the appearance sliders, and not every
-// card is the base width: merged sound cards render 1.5 grid pitches wider,
+// card is the base width: merged sound cards render 1.75 grid pitches wider,
 // blank cards 1.2x, and the rack grows with pad width. Layout math that
 // assumes one uniform width parks neighbours inside the wide cards (the
 // rack especially, whenever it is not in the last column), so estimate each

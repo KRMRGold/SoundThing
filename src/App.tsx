@@ -5973,7 +5973,12 @@ function Canvas() {
         return b.x <= 0 || t.x >= window.innerWidth || b.y <= 0 || t.y >= window.innerHeight;
       });
       if (smallCanvas && (!visible || anyCulled)) {
-        void fitView({ padding: 0.06, maxZoom: 1, duration: 0 });
+        // Floor the fit above the overview band (full cards > 0.42):
+        // with 780px sample cards a fit-all of three cards lands under
+        // 0.40 and the just-added card arrives as an uneditable tile
+        // (CI #532-#534 captured-pattern Sequencer). Slightly cropping
+        // the far card beats tiling the new one.
+        void fitView({ padding: 0.06, maxZoom: 1, minZoom: 0.43, duration: 0 });
         return;
       }
       if (visible) return;

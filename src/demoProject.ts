@@ -262,7 +262,7 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
       },
       {
         id: "demo-sequencer", sourceId: "", sourceName: "Sequencer 1", duration: 0, waveform: [],
-        position: { x: col(0), y: rowY[1] }, color: "purple", playbackRate: 1, volumeDb: -6, loop: false,
+        position: { x: col(0), y: 1080 }, color: "purple", playbackRate: 1, volumeDb: -6, loop: false,
         sampleStart: 0, sampleEnd: 0, loopStart: 0, loopEnd: 0, mode: "sequencer",
         sequencer: { length: 16, timing: { tightness: 80, swing: 20 }, rows: [
           // Piano-roll melody on a 12-step cycle (polymeter against
@@ -336,7 +336,8 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
       { name: "Full", cards: ["demo-pattern", "demo-sequencer"], color: "pink" },
     ],
     routing: {
-      filters: [{ id: "demo-filter", name: "Filter 1", position: { x: col(1), y: rowY[1] }, color: "blue",
+      // Filter below the hats card, which is ~1025 tall (keys+padding).
+      filters: [{ id: "demo-filter", name: "Filter 1", position: { x: col(1), y: 1080 }, color: "blue",
         settings: { ...defaultFilter, cutoff: 900 } }],
       delays: [{ id: "demo-delay", name: "Delay 1", position: { x: col(1), y: rowY[0] }, color: "pink",
         deviceParentId: "demo-device",
@@ -359,7 +360,7 @@ export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<Works
       // dry master send; Flanger/Phaser/Tremolo/Autopan are one
       // segmented click away. Below the Sequencer, in the open
       // corner of the demo footprint.
-      utilityFxs: [{ id: "demo-chorus", name: "Chorus 1", position: { x: col(0), y: 1920 }, color: "pink",
+      utilityFxs: [{ id: "demo-chorus", name: "Chorus 1", position: { x: col(0), y: 1980 }, color: "pink",
         settings: { ...defaultModulationFx, mode: "chorus", rate: 0.6, depth: 55, feedback: 20, mix: 45 } }],
       routes: [
         { soundId: "demo-bass", filterId: "demo-filter" },

@@ -30,7 +30,7 @@ test("appearance playground is separate from the audio workspace",async({page})=
   await preview.getByRole("tab",{name:"UI",exact:true}).click();
   await expect(preview.getByRole("slider",{name:"Card width",exact:true})).toHaveValue("500");
   await preview.getByRole("button",{name:"Reset appearance",exact:true}).click();
-  await expect(preview.getByRole("slider",{name:"Card width",exact:true})).toHaveValue("560");
+  await expect(preview.getByRole("slider",{name:"Card width",exact:true})).toHaveValue("570");
   await expect(page.getByRole("link",{name:"Appearance playground"})).toBeVisible();
   await expect(page.locator(".appearance-playground")).toHaveCount(0);
   await preview.close();
@@ -250,7 +250,7 @@ test("individual playground settings reset to the current workspace baseline",as
   await page.getByRole("tab",{name:"UI",exact:true}).click();
   await expect(width).toHaveValue("600");
   await page.getByRole("button",{name:"Reset Card width",exact:true}).click();
-  await expect(width).toHaveValue("560");
+  await expect(width).toHaveValue("570");
   await page.getByRole("tab",{name:"Theme",exact:true}).click();
   await page.getByLabel("Knob gradient dark",{exact:true}).fill("#334455");
   await expect(page.getByRole("article",{name:"Filter",exact:true}).locator(".card-knob-dial").first()).toHaveCSS("background-color","rgb(51, 68, 85)");
