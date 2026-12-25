@@ -94,6 +94,24 @@ test("live captures become take lanes and drag-comping splices them", async ({ p
   await expect(card.getByRole("button", { name: "Play", exact: true })).toBeVisible();
   await card.screenshot({ path: "../../your_files/soundthing-takes-sound-card.png" });
 
+  // Lane audition hears a take solo without changing the comp.
+  const compBefore = await lanes.getByRole("img", { name: /Comp:/ }).getAttribute("aria-label");
+  await lanes.getByRole("button", { name: "Audition Take 1", exact: true }).click();
+  await expect(page.getByText(/Auditioning Take 1/)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms()))
+    .toBeGreaterThan(0.02);
+  await lanes.getByRole("button", { name: "Audition Take 1", exact: true }).click();
+  await expect(lanes.getByRole("img", { name: /Comp:/ })).toHaveAttribute("aria-label", compBefore!);
+
+  // Keyboard comping: focus Take 2's lane, Shift+arrows select a
+  // span, Enter comps it in.
+  const lane2 = lanes.getByRole("slider", { name: /Take 2 lane/ });
+  await lane2.focus();
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/Comp updated|Comp is/)).toBeVisible({ timeout: 20_000 });
+
   // The comp plays.
   await card.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms()))
@@ -109,5 +127,5 @@ test("live captures become take lanes and drag-comping splices them", async ({ p
   await restored.getByRole("button", { name: "Takes 2", exact: true }).click();
   const restoredLanes = restored.getByRole("group", { name: "Takes and comp", exact: true });
   await expect(restoredLanes.getByText("Take 1", { exact: true })).toBeVisible();
-  await expect(restoredLanes.getByRole("img", { name: /Comp: Take 2 0–\d+%, Take 1 \d+–\d+%, Take 2/ })).toBeVisible();
+  await expect(restoredLanes.getByRole("img", { name: /Comp:.*Take 1/ })).toBeVisible();
 });

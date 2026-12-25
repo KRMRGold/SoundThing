@@ -98,7 +98,19 @@ export function compUseWhole(state: TakesState, takeId: string): TakesState {
   return { ...state, comp: [{ takeId, start: 0, end: 1 }] };
 }
 
-/** Append a captured take; the newest take becomes the comp. */
+/** Next free "Take N" name (never repeats, even at the lane cap). */
+export function nextTakeName(state: TakesState | undefined): string {
+  const used = new Set((state?.lanes ?? []).map((lane) => lane.name));
+  let n = (state?.lanes ?? []).reduce((max, lane) => {
+    const match = /^Take (\d+)$/.exec(lane.name);
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, 0) + 1;
+  while (used.has(`Take ${n}`)) n += 1;
+  return `Take ${n}`;
+}
+
+/** Append a captured take; the newest take becomes the comp. At the
+ * 16-lane cap the oldest lane drops (callers warn the user). */
 export function appendTake(state: TakesState | undefined, lane: TakeLane): TakesState {
   const lanes = [...(state?.lanes ?? []), lane].slice(-maxTakes);
   return { lanes, comp: [{ takeId: lane.id, start: 0, end: 1 }] };
@@ -137,9 +149,12 @@ export function renderComp(state: TakesState, buffers: ReadonlyMap<string, Audio
   const out: Float32Array[] = Array.from({ length: channels }, () => new Float32Array(frames));
   const sampleAt = (buffer: AudioBuffer, channel: number, frame: number) => {
     const source = buffer.getChannelData(Math.min(channel, buffer.numberOfChannels - 1));
-    // Take time maps by fraction, so a shorter take still lines up
-    // musically with the comp grid instead of ending early.
-    const position = frame * (buffer.length / frames);
+    // Absolute time, like DAW lanes: a 1-bar take comped into a
+    // 4-bar comp plays at its own speed and pads with silence past
+    // its end (never time-stretched to the comp length). Mapping
+    // through seconds also handles takes at other sample rates.
+    const position = (frame / rate) * buffer.sampleRate;
+    if (position >= source.length) return 0;
     const left = Math.min(source.length - 1, Math.floor(position));
     const right = Math.min(source.length - 1, left + 1);
     const blend = position - Math.floor(position);

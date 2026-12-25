@@ -140,6 +140,8 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onLiveCapture?: (id: string, bars: number, intoSelf?: boolean) => void;
   /** Comp edit: re-render the card sample from the take lanes. */
   onTakesChange?: (id: string, takes: TakesState | undefined) => void;
+  /** Hear one take lane solo; comp untouched. Press again to stop. */
+  onTakeAudition?: (id: string, takeId: string) => void;
   onLinkedTransform?: (id: string, action: LinkedTransformAction) => void;
 };
 

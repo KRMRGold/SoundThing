@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  appendTake, compPromote, compUseWhole, compWholeTake, normalizeTakes,
+  appendTake, compPromote, compUseWhole, compWholeTake, maxTakes, nextTakeName, normalizeTakes,
   removeTake, renderComp, type TakeLane, type TakesState,
 } from "../../src/audio/takes";
 
@@ -69,5 +69,37 @@ describe("takes and comp", () => {
     expect(sample(100)).toBeLessThan(-0.2);
     expect(sample(1900)).toBeGreaterThan(0.2);
     expect(renderComp(split, new Map())).toBeNull();
+  });
+
+  it("shorter takes pad with silence at absolute time, never stretch", async () => {
+    // Take 1 is 1s, take 2 is 2s; comp = take 1 whole, so the
+    // second half of the 2s comp must be silence, not take 1 slowed.
+    const short = appendTake(appendTake(undefined, lane("2", 2)), lane("1", 1));
+    const fake = (value: number, seconds: number, rate = 1000) => ({
+      sampleRate: rate, length: seconds * rate, duration: seconds, numberOfChannels: 1,
+      getChannelData: () => new Float32Array(seconds * rate).fill(value),
+    }) as unknown as AudioBuffer;
+    const blob = renderComp(short, new Map([["1", fake(0.25, 1)], ["2", fake(-0.25, 2)]]));
+    const bytes = new DataView(await blob!.arrayBuffer());
+    const sample = (frame: number) => bytes.getFloat32(44 + frame * 4, true);
+    expect(sample(500)).toBeGreaterThan(0.2);
+    expect(sample(1500)).toBe(0);
+    // A take recorded at another sample rate maps by seconds.
+    const mixed = compPromote(short, "2", 0, 0.5);
+    const blob2 = renderComp(mixed, new Map([["1", fake(0.25, 1)], ["2", fake(-0.25, 2, 2000)]]));
+    const bytes2 = new DataView(await blob2!.arrayBuffer());
+    expect(bytes2.getFloat32(44 + 500 * 4, true)).toBeLessThan(-0.2);
+  });
+
+  it("take names never repeat and the cap drops the oldest lane", () => {
+    let many: TakesState | undefined;
+    for (let i = 0; i < maxTakes; i += 1) {
+      many = appendTake(many, { ...lane(`t${i}`), name: nextTakeName(many) });
+    }
+    expect(nextTakeName(many)).toBe(`Take ${maxTakes + 1}`);
+    const capped = appendTake(many, { ...lane("new"), name: nextTakeName(many) });
+    expect(capped.lanes).toHaveLength(maxTakes);
+    expect(capped.lanes[0].name).toBe("Take 2");
+    expect(new Set(capped.lanes.map((entry) => entry.name)).size).toBe(maxTakes);
   });
 });

@@ -1519,6 +1519,7 @@ export function auditionRegion(id: string, buffer: AudioBuffer, start: number, e
   if (output) gain.connect(output); else gain.connect(Tone.getDestination() as unknown as AudioNode);
   source.onended = () => { source.disconnect(); gain.disconnect(); };
   source.start(context.currentTime, start, Math.max(0.01, end - start));
+  return () => { try { source.stop(); } catch { /* already ended */ } };
 }
 
 export function synthNote(id: string, note: number, velocity: number, on: boolean) {

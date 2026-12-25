@@ -183,7 +183,7 @@ import { defaultBus } from "./audio/bus";
 import LiveInputCard from "./components/LiveInputCard";
 import LiveStrip from "./components/LiveStrip";
 import TakeLanes from "./components/TakeLanes";
-import { appendTake, compWholeTake, renderComp, type TakeLane, type TakesState } from "./audio/takes";
+import { appendTake, compWholeTake, maxTakes, nextTakeName, renderComp, type TakeLane, type TakesState } from "./audio/takes";
 import UtilityFxCard from "./components/UtilityFxCard";
 import { defaultLiveInput } from "./audio/liveInput";
 import { defaultGate, defaultModulationFx, defaultPitchShift, defaultTransient } from "./audio/utilityFx";
@@ -772,7 +772,8 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           onChange={(changes) => data.onCardChange(id, { live: { ...data.live!, ...changes } })}
           onCapture={(bars) => data.onLiveCapture?.(id, bars)} />}
         {takesOpen && data.takes && <TakeLanes state={data.takes} previewOnly={data.previewOnly}
-          onChange={(next) => data.onTakesChange?.(id, next)} />}
+          onChange={(next) => data.onTakesChange?.(id, next)}
+          onAudition={(takeId) => data.onTakeAudition?.(id, takeId)} />}
         <div className="transport-strip nodrag nopan nowheel sampler-transport" role="group" aria-label="Transport">
           <button className={data.playing ? "transport-button active" : "transport-button"} onClick={() => data.playing ? data.onPause(id) : data.onPlay(id, data.sourceId, data, data.tempo)}>
             {data.playing ? "Pause" : data.paused ? "Resume" : "Play"}
@@ -2308,6 +2309,10 @@ function Canvas() {
   const printRef = useRef<((id: string, bars?: number, targetId?: string) => Promise<void>) | null>(null);
   const linkedRef = useRef<((id: string, action: LinkedTransformAction) => void) | null>(null);
   const takesRef = useRef<((id: string, takes: TakesState | undefined) => Promise<void>) | null>(null);
+  const auditionTakeRef = useRef<((id: string, takeId: string) => Promise<void>) | null>(null);
+  const takeAuditionStop = useRef<(() => void) | null>(null);
+  const takeAuditionKey = useRef<string>("");
+  const takesEditToken = useRef(0);
   const workspaceAccess = useRef<ReturnType<typeof openWorkspaceAccess> | null>(null);
   const lastSavedWorkspace = useRef<string | null>(snapshotKey({ soundThings: [] }));
   const workspaceReady = useRef(false);
@@ -6602,6 +6607,7 @@ function Canvas() {
         onMacroXy: handleMacroXy,
         onLiveCapture: (id: string, bars: number, intoSelf?: boolean) => void printRef.current?.(id, bars, intoSelf ? id : undefined),
         onTakesChange: (id: string, takes: TakesState | undefined) => void takesRef.current?.(id, takes),
+        onTakeAudition: (id: string, takeId: string) => void auditionTakeRef.current?.(id, takeId),
         onLinkedTransform: (id: string, action: LinkedTransformAction) => linkedRef.current?.(id, action),
       },
     };
@@ -6909,8 +6915,10 @@ function Canvas() {
         // re-render into a different card keeps its old behaviour.)
         const intoSelf = target.id === id && !target.data.linkedTransform;
         const stacksTakes = intoSelf && (!target.data.sourceId || Boolean(target.data.takes));
+        const droppedOldest = stacksTakes && (target.data.takes?.lanes.length ?? 0) >= maxTakes
+          ? target.data.takes!.lanes[0].name : undefined;
         const lane: TakeLane = { id: crypto.randomUUID(),
-          name: `Take ${(target.data.takes?.lanes.length ?? 0) + 1}`,
+          name: nextTakeName(target.data.takes),
           sourceId: audio.sourceId, duration: audio.duration, waveform: audio.waveform };
         const takes = stacksTakes ? appendTake(target.data.takes, lane) : target.data.takes;
         // Re-render in place: keep the card's name, mix, wires and
@@ -6935,7 +6943,7 @@ function Canvas() {
         setMessage(target.data.linkedTransform
           ? `Re-rendered ${target.data.sourceName} from ${data.sourceName} — same card, fresh audio.`
           : stacksTakes && target.data.sourceId
-            ? `Recorded ${lane.name} — it is the comp now; open Takes to comp parts of older takes in. The Live tool stays open.`
+            ? `Recorded ${lane.name} — it is the comp now; open Takes to comp parts of older takes in. The Live tool stays open.${droppedOldest ? ` Lane cap reached: ${droppedOldest} was dropped.` : ""}`
             : stacksTakes
               ? `Recorded ${lane.name} — this is a sound card now; record again with the Live tool and each capture stacks as a take lane for comping.`
               : `Recorded onto this sample card — the capture replaced the sample. Takes and comp live on the blank sound card.`);
@@ -6977,6 +6985,17 @@ function Canvas() {
   const changeTakes = useCallback(async (id: string, takes: TakesState | undefined) => {
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!node) return;
+    const token = ++takesEditToken.current;
+    // Deleting a lane that is not in the comp (or Use on the take
+    // already whole) changes nothing audible: keep playing, no
+    // re-render, just store the lanes.
+    if (takes && node.data.takes
+      && JSON.stringify(takes.comp) === JSON.stringify(node.data.takes.comp)) {
+      editNodes((current) => current.map((entry) => entry.id === id
+        ? { ...entry, data: { ...entry.data, takes } } : entry));
+      setMessage(`Comp unchanged — ${takes.lanes.length} ${takes.lanes.length === 1 ? "take" : "takes"} on this sound card.`);
+      return;
+    }
     if (!takes) {
       editNodes((current) => current.map((entry) => entry.id === id
         ? { ...entry, data: { ...entry.data, takes: undefined } } : entry));
@@ -6992,11 +7011,12 @@ function Canvas() {
         const buffer = await ensureAudioSource(lane.sourceId).catch(() => undefined);
         if (buffer) buffers.set(lane.id, buffer);
       }
+      if (token !== takesEditToken.current) return; // a newer comp edit won
       const blob = renderComp(takes, buffers);
       if (!blob) { setMessage("Could not render that comp — a take's audio is missing."); return; }
       const base = node.data.sourceName.replace(/\.[^.]+$/, "");
       audio = await manageAudio(blob, `${base} comp.wav`) ?? undefined;
-      if (!audio) return;
+      if (!audio || token !== takesEditToken.current) return;
     }
     const old = node.data.duration || audio.duration;
     const scale = audio.duration / old;
@@ -7014,6 +7034,28 @@ function Canvas() {
       : `Comp updated — ${takes.comp.length} parts from ${takes.lanes.length} takes.`);
   }, [editNodes, stop]);
   takesRef.current = changeTakes;
+
+  // Lane audition: hear one take solo through the card's output
+  // (wires/effects included) without touching the comp. Same lane
+  // again stops it; another lane switches.
+  const auditionTake = useCallback(async (id: string, takeId: string) => {
+    const key = `${id}:${takeId}`;
+    if (takeAuditionKey.current === key) {
+      takeAuditionStop.current?.(); takeAuditionStop.current = null; takeAuditionKey.current = "";
+      return;
+    }
+    const lane = nodesRef.current.find((entry) => entry.id === id)?.data.takes?.lanes
+      .find((entry) => entry.id === takeId);
+    if (!lane) return;
+    await resumeAudioEngine().catch(() => {});
+    const buffer = await ensureAudioSource(lane.sourceId).catch(() => undefined);
+    if (!buffer) { setMessage(`${lane.name} audio is still loading — try audition again in a moment.`); return; }
+    takeAuditionStop.current?.();
+    takeAuditionStop.current = auditionRegion(id, buffer, 0, buffer.duration, 1) ?? null;
+    takeAuditionKey.current = key;
+    setMessage(`Auditioning ${lane.name} — comp unchanged. Press ▶ again to stop.`);
+  }, []);
+  auditionTakeRef.current = auditionTake;
 
   // Linked transform actions on a printed card: Rendered <-> Live
   // switch (mute the other side, carry playback over), Re-render the
