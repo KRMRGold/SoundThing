@@ -1,7 +1,8 @@
 import { encodeWave } from "./sampleEditing";
 
-// Takes & comp lanes on a sound card: every Live-tool capture lands
-// as a new take lane instead of replacing the sample. The comp is a
+// Takes & comp lanes on the blank sound card (Alex: the testing
+// ground — sample cards do not get takes): every Live-tool capture
+// from that card lands as a new take lane instead of replacing it. The comp is a
 // list of spans (fractions of the comp length) saying which take
 // plays where; the card's own sample is the rendered comp, so
 // playback, keys, Sequence, wires and export hear the comp with no

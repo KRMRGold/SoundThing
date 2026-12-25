@@ -27,7 +27,7 @@ const toolLabels: Record<CreationTool, string> = {
 
 export type CreationKnobs = { pitch: number; level: number; pan: number; width: number };
 
-export default function EmptySound({ onStageFile, onMakeStaged, onGenerate, previewOnly = false, knobs, onKnobs, creation, onCreation, live, onLiveChange, onLiveCapture, ...recording }: LoopCaptureControlProps & {
+export default function EmptySound({ onStageFile, onMakeStaged, onGenerate, previewOnly = false, knobs, onKnobs, creation, onCreation, live, onLiveChange, onLiveCapture, takesOpen = false, onToggleTakes, ...recording }: LoopCaptureControlProps & {
   previewOnly?: boolean;
   knobs: CreationKnobs;
   onKnobs: (changes: Partial<CreationKnobs>) => void;
@@ -36,6 +36,8 @@ export default function EmptySound({ onStageFile, onMakeStaged, onGenerate, prev
   live?: LiveInputSettings;
   onLiveChange: (changes: Partial<LiveInputSettings>) => void;
   onLiveCapture?: (bars: number) => void;
+  takesOpen?: boolean;
+  onToggleTakes?: () => void;
   onStageFile: (file: File) => void;
   onMakeStaged: () => void;
   onGenerate: (shape: WaveShape, drawing: Float32Array, seconds: number, frequency: number) => void;
@@ -164,13 +166,19 @@ export default function EmptySound({ onStageFile, onMakeStaged, onGenerate, prev
           {toolIcons[name]}<span>{toolLabels[name]}</span>
         </button>
       ))}
+      <button type="button" className="card-action" aria-pressed={takesOpen}
+        title="Take lanes and comp live on this sound card (the testing ground), not on sample cards: capture with the Live tool and each take stacks as a lane"
+        onClick={onToggleTakes}>Takes</button>
       <div className="creation-make">
         <button type="button" className="card-action creation-make-button" disabled={!canMake}
-          title={tool === "record" ? "Press Record above — the take lands on this card" : tool === "live" ? "Use Record loop above — the take lands on this card and it becomes a sample card" : undefined} onClick={make}>
+          title={tool === "record" ? "Press Record above — the take lands on this card" : tool === "live" ? "Use Record loop above — the take lands on this sound card as a take lane" : undefined} onClick={make}>
           Make sample card →
         </button>
       </div>
     </div>
+    {takesOpen && <div className="take-lanes take-lanes-empty" role="group" aria-label="Takes and comp">
+      <p>No takes yet — pick the <strong>Live</strong> tool, Start input, then <strong>Record loop</strong>. Each capture stacks here as a take lane; drag across a lane to comp that part into what this sound card plays.</p>
+    </div>}
     <div className="creation-panel">
       {tool === "draw" && <div className="source-options">
         <label>Seconds <input type="number" min={0.02} max={30} step={0.01} value={seconds} onChange={(event) => setSeconds(event.target.value)} /></label>

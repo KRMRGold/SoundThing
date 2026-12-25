@@ -414,8 +414,12 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   useEffect(() => {
     const emptyNow = !data.sourceId;
     if (wasEmpty.current && !emptyNow && data.live) setLiveView("strip");
+    // Takes/comp live on the blank sound card (testing ground): the
+    // first Live capture turns it into a sound card with take lanes,
+    // shown straight away. Sample cards never get Takes.
+    if (wasEmpty.current && !emptyNow && data.takes) setTakesOpen(true);
     wasEmpty.current = emptyNow;
-  }, [data.sourceId, data.live]);
+  }, [data.sourceId, data.live, data.takes]);
   // Playhead knob: where the sample starts, inside the Start..End
   // selection. Start/End only bound the selection/loop; turning
   // Playhead jumps running playback there and Stop returns to it,
@@ -576,7 +580,8 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   return (
     <article
       data-narrow={data.narrowLayout || undefined}
-      className={`sound-thing${rack ? " drum-rack" : empty ? " blank-card" : " sample-card instrument-card"}${compact ? " card-compact" : ""}`}
+      className={`sound-thing${rack ? " drum-rack" : empty ? " blank-card sound-card" : data.takes ? " sound-card instrument-card" : " sample-card instrument-card"}${compact ? " card-compact" : ""}`}
+      data-card-kind={rack ? "drum-rack" : empty || data.takes ? "sound" : "sample"}
       data-capture-phase={capture?.cardId === id ? capture.phase : undefined}
       aria-label={rack ? `Drum rack ${data.sourceName}` : data.sourceName}
       onDragOver={(event) => {
@@ -644,16 +649,10 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           <button type="button" className="card-action" aria-pressed={liveView === "tool"}
             title="Live tool: live controls take the waveform area, like the blank card — Record loop / Print to Sound land the take on this card"
             onClick={() => toggleLiveView("tool")}>Live tool</button>
+          {data.takes && <><span className="card-kind-badge" title="Sound card: the blank-card testing ground. Takes and comp live here, not on sample cards.">Sound card</span>
           <button type="button" className="card-action" aria-pressed={takesOpen}
-            title="Take lanes and comp: every Live-tool capture is a take; drag across a lane to comp that part into what the card plays"
-            onClick={() => {
-              if (!data.takes) {
-                const lane: TakeLane = { id: crypto.randomUUID(), name: "Take 1",
-                  sourceId: data.sourceId, duration: data.duration, waveform: data.waveform };
-                data.onTakesChange?.(id, { lanes: [lane], comp: [{ takeId: lane.id, start: 0, end: 1 }] });
-              }
-              setTakesOpen((open) => !open);
-            }}>Takes{data.takes ? ` ${data.takes.lanes.length}` : ""}</button>
+            title="Take lanes and comp (sound card only): every Live-tool capture is a take; drag across a lane to comp that part into what the card plays"
+            onClick={() => setTakesOpen((open) => !open)}>Takes {data.takes.lanes.length}</button></>}
           <button type="button" className="card-action" title="Analyze this selection (root, cycle harmonics, envelope) and spawn an editable synth card; this card stays untouched"
             onClick={() => data.onMakeSynth?.(id)}>Make synth</button>
           {data.loop && <LoopMidiControl id={id} bindings={data.midiBindings} />}
@@ -691,6 +690,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         live={data.live}
         onLiveChange={(changes) => data.onCardChange(id, { live: { ...(data.live ?? defaultLiveInput), ...changes } })}
         onLiveCapture={(bars) => data.onLiveCapture?.(id, bars, true)}
+        takesOpen={takesOpen} onToggleTakes={() => setTakesOpen((open) => !open)}
         onCreation={(changes) => {
           if (changes.tool === "live" && !data.live) data.onCardChange(id, { live: defaultLiveInput });
           data.onCreationChange(id, changes);
@@ -6897,20 +6897,18 @@ function Canvas() {
       if (!audio) return;
       const target = targetId ? nodesRef.current.find((entry) => entry.id === targetId) : undefined;
       if (target) {
-        // Live-tool capture onto a sound/blank card is a new take
-        // lane, not a replacement: the previous sample becomes
-        // Take 1 the first time, the newest take is the comp, and
-        // older takes stay for comping. (Linked-print re-render
-        // into a different card keeps its old behaviour.)
+        // Takes/comp live on the blank sound card (Alex's testing
+        // ground), not on sample cards: a Live-tool capture from a
+        // blank card (or a sound card that already has lanes) stacks
+        // as a new take lane, newest take = comp. On a sample card
+        // the same capture simply replaces the sample. (Linked-print
+        // re-render into a different card keeps its old behaviour.)
         const intoSelf = target.id === id && !target.data.linkedTransform;
+        const stacksTakes = intoSelf && (!target.data.sourceId || Boolean(target.data.takes));
         const lane: TakeLane = { id: crypto.randomUUID(),
-          name: `Take ${(target.data.takes?.lanes.length ?? (target.data.sourceId ? 1 : 0)) + 1}`,
+          name: `Take ${(target.data.takes?.lanes.length ?? 0) + 1}`,
           sourceId: audio.sourceId, duration: audio.duration, waveform: audio.waveform };
-        const takes = intoSelf ? appendTake(target.data.takes ?? (target.data.sourceId ? {
-          lanes: [{ id: crypto.randomUUID(), name: "Take 1", sourceId: target.data.sourceId,
-            duration: target.data.duration, waveform: target.data.waveform }],
-          comp: [],
-        } : undefined), lane) : target.data.takes;
+        const takes = stacksTakes ? appendTake(target.data.takes, lane) : target.data.takes;
         // Re-render in place: keep the card's name, mix, wires and
         // link; swap the audio and loop region for the fresh render.
         stop(target.id);
@@ -6932,9 +6930,11 @@ function Canvas() {
         revealCard(target.id);
         setMessage(target.data.linkedTransform
           ? `Re-rendered ${target.data.sourceName} from ${data.sourceName} — same card, fresh audio.`
-          : data.sourceId
+          : stacksTakes && target.data.sourceId
             ? `Recorded ${lane.name} — it is the comp now; open Takes to comp parts of older takes in. The Live tool stays open.`
-            : `Recorded ${lane.name} — it is a sample card now; record again with the Live tool and each capture stacks as a take lane for comping.`);
+            : stacksTakes
+              ? `Recorded ${lane.name} — this is a sound card now; record again with the Live tool and each capture stacks as a take lane for comping.`
+              : `Recorded onto this sample card — the capture replaced the sample. Takes and comp live on the blank sound card.`);
         return;
       }
       const card = makeNode({

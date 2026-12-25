@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { readyCanvas } from "../fixtures/canvasActions";
 
-// Takes & comp lanes: Live-tool captures land as take lanes instead
-// of replacing the sample; dragging across a lane comps that span
-// into what the card plays; lanes persist across reload.
+// Takes & comp lanes live on the blank sound card (Alex's testing
+// ground), not on sample cards: Live-tool captures from it stack as
+// take lanes, dragging across a lane comps that span into what the
+// card plays, and lanes persist across reload.
 test("live captures become take lanes and drag-comping splices them", async ({ page }) => {
   test.setTimeout(120_000);
   await page.addInitScript(() => {
@@ -30,8 +31,16 @@ test("live captures become take lanes and drag-comping splices them", async ({ p
   await page.goto("/");
   await readyCanvas(page);
 
+  // Sample cards (the demo) have no Takes button.
+  await expect(page.locator('[data-card-kind="sample"] button', { hasText: /^Takes/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Sound", exact: true }).click();
   const blank = page.getByRole("article", { name: "Blank sound", exact: true });
+  await expect(blank).toHaveAttribute("data-card-kind", "sound");
+  // The blank sound card carries Takes before the first capture.
+  await blank.getByRole("button", { name: "Takes", exact: true }).click();
+  await expect(blank.getByRole("group", { name: "Takes and comp", exact: true }))
+    .toContainText("No takes yet");
+  await blank.getByRole("button", { name: "Takes", exact: true }).click();
   await blank.getByRole("button", { name: "Live", exact: true }).click();
   const strip = blank.getByRole("group", { name: "Live input", exact: true });
   await strip.getByRole("button", { name: "Start input", exact: true }).click();
@@ -40,6 +49,10 @@ test("live captures become take lanes and drag-comping splices them", async ({ p
   const card = page.getByRole("article", { name: "Blank sound print.wav", exact: true });
   await expect(card).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(/Recorded Take 1/)).toBeVisible();
+  await expect(card).toHaveAttribute("data-card-kind", "sound");
+  await expect(card.getByText("Sound card", { exact: true })).toBeVisible();
+  // Lanes auto-open on the sound card after the first capture.
+  await expect(card.getByRole("group", { name: "Takes and comp", exact: true })).toBeVisible();
 
   // Second capture through the Live tool becomes Take 2, not a
   // replacement — Take 1 stays as a lane.
@@ -50,7 +63,7 @@ test("live captures become take lanes and drag-comping splices them", async ({ p
   await expect(page.getByText(/Recorded Take 2/)).toBeVisible({ timeout: 20_000 });
   await card.getByRole("button", { name: "Live tool", exact: true }).click();
 
-  await card.getByRole("button", { name: "Takes 2", exact: true }).click();
+  await expect(card.getByRole("button", { name: "Takes 2", exact: true })).toHaveAttribute("aria-pressed", "true");
   const lanes = card.getByRole("group", { name: "Takes and comp", exact: true });
   await expect(lanes).toBeVisible();
   await expect(lanes.getByText("Take 1", { exact: true })).toBeVisible();
@@ -67,7 +80,7 @@ test("live captures become take lanes and drag-comping splices them", async ({ p
   await page.mouse.up();
   await expect(page.getByText(/Comp updated/)).toBeVisible({ timeout: 20_000 });
   await expect(lanes.getByRole("img", { name: /Comp: Take 2 0–\d+%, Take 1 \d+–\d+%, Take 2/ })).toBeVisible();
-  await card.screenshot({ path: "../../your_files/soundthing-takes-comp.png" });
+  await card.screenshot({ path: "../../your_files/soundthing-takes-sound-card.png" });
 
   // The comp plays.
   await card.getByRole("button", { name: "Play", exact: true }).click();

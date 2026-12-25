@@ -3,7 +3,7 @@ import {
   compPromote, compUseWhole, removeTake, type TakesState,
 } from "../audio/takes";
 
-// Take lanes + comp strip on a sound card. The comp strip on top
+// Take lanes + comp strip on the blank-origin sound card. The comp strip on top
 // shows which take plays where (coloured by lane); dragging across
 // a lane promotes that span of that take into the comp. Use makes
 // the whole comp that take; × removes the lane.
