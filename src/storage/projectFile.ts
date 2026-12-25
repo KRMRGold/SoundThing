@@ -22,6 +22,7 @@ import {
   type StoredSoundThing,
 } from "./workspace";
 import { isCreationState } from "../audio/creationState";
+import { isLiveInputSettings } from "../audio/liveInput";
 import { defaultMasterEq, isEqSettings, masterEqIsDefault, type EqSettings } from "../audio/eq";
 import { isRackSequence, isSequencerSettings } from "../audio/sequencer";
 import { normalizeImageSound } from "../audio/imageSound";
@@ -231,6 +232,9 @@ function validateSoundThings(value: unknown): StoredSoundThing[] {
     if (item.creation !== undefined && (mode !== "empty" || !isCreationState(item.creation))) {
       throw new Error(`Sound thing ${index + 1} has invalid un-made creation state.`);
     }
+    if (item.live !== undefined && (!(sound || mode === "empty") || !isLiveInputSettings(item.live))) {
+      throw new Error(`Sound thing ${index + 1} has invalid live input settings.`);
+    }
     if (item.imageSound !== undefined && (!(sound || mode === "drumRack") || !normalizeImageSound(item.imageSound))) {
       throw new Error(`Sound thing ${index + 1} has invalid image sound settings.`);
     }
@@ -313,7 +317,7 @@ function validateRoutingForCards(value: unknown, cards: StoredSoundThing[]) {
     else if (card.device) extraTargets.set(card.id, "device");
     else if (card.pattern) extraTargets.set(card.id, "chain");
   }
-  const soundIds = new Set(cards.filter((card) => card.sourceId).map((card) => card.id));
+  const soundIds = new Set(cards.filter((card) => card.sourceId || card.live).map((card) => card.id));
   return validateRouting(value, soundIds, new Set(cards.map((card) => card.id)), soundIds, extraTargets);
 }
 

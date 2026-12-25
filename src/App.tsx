@@ -181,6 +181,7 @@ import { defaultFreqShift } from "./audio/experimentalEffects";
 import { defaultCrossSynth, defaultPhysical } from "./audio/crossPhysical";
 import { defaultBus } from "./audio/bus";
 import LiveInputCard from "./components/LiveInputCard";
+import LiveStrip from "./components/LiveStrip";
 import UtilityFxCard from "./components/UtilityFxCard";
 import { defaultLiveInput } from "./audio/liveInput";
 import { defaultGate, defaultModulationFx, defaultPitchShift, defaultTransient } from "./audio/utilityFx";
@@ -395,6 +396,15 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const readPlayhead = useCallback(() => getSoundThingPlayhead(id), [id]);
   const readPlayheads = useCallback(() => getSoundThingPlayheads(id), [id]);
   const [foldHeads, setFoldHeads] = useState(false);
+  const [liveOpen, setLiveOpen] = useState(() => Boolean(data.live));
+  // Blank Live take lands on the card: it becomes a sample card with
+  // the strip still open for playing over the take.
+  const wasEmpty = useRef(!data.sourceId);
+  useEffect(() => {
+    const emptyNow = !data.sourceId;
+    if (wasEmpty.current && !emptyNow && data.live) setLiveOpen(true);
+    wasEmpty.current = emptyNow;
+  }, [data.sourceId, data.live]);
   // Playhead knob: where the sample starts, inside the Start..End
   // selection. Start/End only bound the selection/loop; turning
   // Playhead jumps running playback there and Stop returns to it,
@@ -418,7 +428,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   const sampleRate = getDecodedAudio(data.sourceId)?.sampleRate ?? 48000;
   const frame = Math.min(1 / sampleRate, data.duration);
   const frameTime = (time: number) => Math.round(time * sampleRate) / sampleRate;
-  const hasAudioOutput = (!empty || rack) && effects.length > 0;
+  const hasAudioOutput = (!empty || rack || Boolean(data.live)) && effects.length > 0;
   const hasControlOutput = (!empty || rack) && (effects.some(({ settings }) => settings.type === "ducker" || settings.type === "vocoder" || settings.type === "crossSynth" || (settings.type === "utilityFx" && settings.family === "gate")) || hasEnvelope);
   const hasModulationInput = (!empty || rack) && hasModulators;
   const hasModulationOutput = !empty && !rack;
@@ -523,7 +533,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   // Bottom-of-card stack: routing/clips, then the Sequence strip whose
   // Roll opens directly above the piano keys (keys are the card bottom).
   const cardBottom = <>
-      {(!empty || rack) && (effects.length > 0 || hasNotePorts) && <div className="card-utilities">
+      {(!empty || rack || data.live) && (effects.length > 0 || hasNotePorts) && <div className="card-utilities">
         {effects.length > 0 && <OutputPicker selfId={id} destinations={effects} outputIds={data.outputEffectIds}
           masterOutput={data.masterOutput} onOutputs={(ids, master) => setOutputs(id, ids, master)} />}
         {hasNotePorts && <NotePicker selfId={id} destinations={noteDestinations} targetIds={data.noteOutputIds}
@@ -617,6 +627,12 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           <button type="button" draggable className="card-action drag-region" title="Drag the selected audio to a card, pad, or the canvas"
             onDragStart={(event) => dragCardAudio(event.dataTransfer, id)}>Drag audio</button>
           <button type="button" className="card-action" onClick={() => data.onCreateRack(id)}>Make drum rack</button>
+          <button type="button" className="card-action" aria-pressed={liveOpen}
+            title="Live strip: play a mic/line/tab source through this card, mixed with the sample and its wires"
+            onClick={() => {
+              if (!data.live) data.onCardChange(id, { live: defaultLiveInput });
+              setLiveOpen((open) => !open);
+            }}>Live</button>
           <button type="button" className="card-action" title="Analyze this selection (root, cycle harmonics, envelope) and spawn an editable synth card; this card stays untouched"
             onClick={() => data.onMakeSynth?.(id)}>Make synth</button>
           {data.loop && <LoopMidiControl id={id} bindings={data.midiBindings} />}
@@ -651,7 +667,13 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           if (Object.keys(mix).length) data.onCardChange(id, mix);
         }}
         creation={data.creation}
-        onCreation={(changes) => data.onCreationChange(id, changes)}
+        live={data.live}
+        onLiveChange={(changes) => data.onCardChange(id, { live: { ...(data.live ?? defaultLiveInput), ...changes } })}
+        onLiveCapture={(bars) => data.onLiveCapture?.(id, bars, true)}
+        onCreation={(changes) => {
+          if (changes.tool === "live" && !data.live) data.onCardChange(id, { live: defaultLiveInput });
+          data.onCreationChange(id, changes);
+        }}
         onSettingsChange={(settings) => data.onLoopRecordingChange(id, settings)}
         onStageFile={(file) => data.onStageFile(id, file)} onMakeStaged={() => data.onMakeStaged(id)}
         onGenerate={(shape, drawing, seconds, frequency) => data.onGenerate(id, shape, drawing, seconds, frequency)} /> : rack ? (
@@ -715,6 +737,9 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           <span>LENGTH {formatSampleTime(data.sampleEnd - data.sampleStart)}</span>
         </div>
 
+        {liveOpen && data.live && <LiveStrip id={id} settings={data.live} previewOnly={data.previewOnly}
+          onChange={(changes) => data.onCardChange(id, { live: { ...data.live!, ...changes } })}
+          onCapture={(bars) => data.onLiveCapture?.(id, bars)} />}
         <div className="transport-strip nodrag nopan nowheel sampler-transport" role="group" aria-label="Transport">
           <button className={data.playing ? "transport-button active" : "transport-button"} onClick={() => data.playing ? data.onPause(id) : data.onPlay(id, data.sourceId, data, data.tempo)}>
             {data.playing ? "Pause" : data.paused ? "Resume" : "Play"}
@@ -2080,7 +2105,7 @@ function Canvas() {
     setNodes(next);
   }, [recordEdit, setNodes]);
   const operationInProgress = useRef(true);
-  const changeCard = useCallback((id: string, changes: Partial<CardMix & { color?: CardColor; sourceName: string; bookmarks?: KnobBookmarks }>) => {
+  const changeCard = useCallback((id: string, changes: Partial<CardMix & { color?: CardColor; sourceName: string; bookmarks?: KnobBookmarks; live?: import("./audio/liveInput").LiveInputSettings }>) => {
     if (operationInProgress.current) return;
     editNodes(current => current.map(node => node.id === id ? { ...node, data: { ...node.data, ...changes } } : node));
   }, [editNodes]);
@@ -2247,7 +2272,7 @@ function Canvas() {
     editNodes((current) => withMacro(
       applyAssignments(current, next, next.x, next.y, new Set([id])), next), action.group);
   }, [editNodes]);
-  const printRef = useRef<((id: string, bars?: number) => Promise<void>) | null>(null);
+  const printRef = useRef<((id: string, bars?: number, targetId?: string) => Promise<void>) | null>(null);
   const linkedRef = useRef<((id: string, action: LinkedTransformAction) => void) | null>(null);
   const workspaceAccess = useRef<ReturnType<typeof openWorkspaceAccess> | null>(null);
   const lastSavedWorkspace = useRef<string | null>(snapshotKey({ soundThings: [] }));
@@ -4742,11 +4767,17 @@ function Canvas() {
     stopAllAudioEngine();
     stopMetronome();
     setMetronome(false);
-    setNodes((current) => current.map((node) => node.data.playing || node.data.paused || node.data.patternCells !== undefined
-      ? { ...node, data: { ...node.data, playing: false, paused: false, patternCells: undefined, patternCue: undefined,
-          sequencePlaying: undefined, sequenceStep: undefined } }
-      : node.data.effect?.type === "liveInput" && node.data.effect.monitor
-        ? { ...node, data: { ...node.data, effect: { ...node.data.effect, monitor: false } } } : node));
+    setNodes((current) => current.map((node) => {
+      const cleared = node.data.playing || node.data.paused || node.data.patternCells !== undefined
+        ? { ...node, data: { ...node.data, playing: false, paused: false, patternCells: undefined, patternCue: undefined,
+            sequencePlaying: undefined, sequenceStep: undefined } }
+        : node;
+      if (cleared.data.effect?.type === "liveInput" && cleared.data.effect.monitor)
+        return { ...cleared, data: { ...cleared.data, effect: { ...cleared.data.effect, monitor: false } } };
+      if (cleared.data.live?.monitor)
+        return { ...cleared, data: { ...cleared.data, live: { ...cleared.data.live, monitor: false } } };
+      return cleared;
+    }));
     setMessage("Muted — all sound stopped.");
   }, [cancelLoopCapture, cancelScene, releaseAll, setNodes, stopNotePlayer, stopPattern, stopRackSequence, stopSequencer, stopTempoAudition]);
   const [masterMuted, setMasterMuted] = useState(() => emergencyMuteState().muted);
@@ -4915,6 +4946,7 @@ function Canvas() {
         const plan = planOfflineEvents(nodes, seconds + tail, bpm, getDecodedAudio, anyPlaying);
         const blockers: string[] = [...plan.blockers];
         if (nodes.some(({ data }) => data.morph?.autoMutate)) blockers.push("Morph auto-mutate");
+        if (nodes.some(({ id, data }) => data.live?.monitor && isLiveInputRunning(id))) blockers.push("Live input");
         const faders = nodes.flatMap(({ data }) => data.crossfader ? [data.crossfader] : []);
         const deckGains = blendGains(faders, new Set(nodes.filter(({ data }) =>
           !data.effect && !data.modulator).map(({ id }) => id)));
@@ -6409,6 +6441,7 @@ function Canvas() {
         ownSequence: normalized.ownSequence,
         linkedTransform: normalized.linkedTransform,
         creation: normalized.creation,
+        live: normalized.live,
         imageSound: normalized.imageSound,
         device: normalized.device,
         deviceParentId: normalized.deviceParentId,
@@ -6531,7 +6564,7 @@ function Canvas() {
         onRandomize: randomizeCard,
         onMorph: handleMorph,
         onMacroXy: handleMacroXy,
-        onLiveCapture: (id: string, bars: number) => void printRef.current?.(id, bars),
+        onLiveCapture: (id: string, bars: number, intoSelf?: boolean) => void printRef.current?.(id, bars, intoSelf ? id : undefined),
         onLinkedTransform: (id: string, action: LinkedTransformAction) => linkedRef.current?.(id, action),
       },
     };
@@ -6759,6 +6792,11 @@ function Canvas() {
     } else if (data.device) {
       if (!data.device.audioOutputs.length) { setMessage("This device has no audio outputs."); return; }
       cycle = 16 * 60 / bpm;
+    } else if (data.live && isLiveInputRunning(id)) {
+      // Live strip / blank Live tool: capture bars of the processed
+      // output (live mixed with any sample on the card, downstream
+      // effects included) at master tempo.
+      cycle = bars * meterBeatsPerBar(timeSignatureRef.current) * 60 / bpm;
     } else if (data.effect) {
       // An effect prints whatever feeds it (Live Input Record loop
       // asks for one bar, Print for four) at master tempo.
@@ -6792,8 +6830,9 @@ function Canvas() {
     // Monitor level and hold the chain's Master sends silent for the
     // capture, so downstream effects print but nothing is heard (and
     // speakers cannot feed back). Monitor already on = audible as before.
-    const liveCapture = data.effect?.type === "liveInput";
-    const silentCapture = data.effect?.type === "liveInput" && !data.effect.monitor;
+    const liveCapture = data.effect?.type === "liveInput" || Boolean(data.live && isLiveInputRunning(id));
+    const silentCapture = (data.effect?.type === "liveInput" && !data.effect.monitor)
+      || Boolean(data.live && isLiveInputRunning(id) && !data.live.monitor);
     let restoreMaster: (() => void) | undefined;
     printing.current = true;
     setBusy(targetId ? `Re-rendering from ${data.sourceName}…` : `Printing ${data.sourceName}…`);
@@ -6810,7 +6849,7 @@ function Canvas() {
       if (!wasPlaying && start) await start();
       if (silentCapture) restoreMaster = muteMasterSends(terminals);
       if (liveCapture) beginLiveCapture(id);
-      const warmup = loop && !data.effect && !data.device ? cycle : 0;
+      const warmup = loop && !data.effect && !data.device && !liveCapture ? cycle : 0;
       const { blob, peak } = await capturePrintedOutput(terminals, warmup, cycle + tail);
       if (peak < 0.0005) {
         setMessage(data.device ? "Play the device or feed it audio, then print again."
@@ -6831,6 +6870,9 @@ function Canvas() {
         editNodes((current) => current.map((entry) => entry.id === target.id ? { ...entry,
           selected: true,
           data: { ...entry.data, sourceId: audio.sourceId, duration: audio.duration,
+            sourceName: entry.data.sourceId ? entry.data.sourceName : audio.sourceName,
+            creation: entry.data.sourceId ? entry.data.creation : undefined,
+            instrument: entry.data.instrument ?? normalizeInstrumentSettings(),
             waveform: audio.waveform, playing: false, paused: false, muted: undefined,
             ...normalizePlaybackSettings({ ...entry.data, loop, sampleStart: 0,
               sampleEnd: audio.duration, loopStart: 0,
@@ -6840,7 +6882,9 @@ function Canvas() {
               && { ...entry.data.linkedTransform, sourceName: data.sourceName, bars, live: undefined } },
         } : entry.selected ? { ...entry, selected: false } : entry));
         revealCard(target.id);
-        setMessage(`Re-rendered ${target.data.sourceName} from ${data.sourceName} — same card, fresh audio.`);
+        setMessage(target.data.linkedTransform
+          ? `Re-rendered ${target.data.sourceName} from ${data.sourceName} — same card, fresh audio.`
+          : `Recorded onto this card — it is a sample card now, and the Live strip stays for playing over it.`);
         return;
       }
       const card = makeNode({

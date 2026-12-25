@@ -47,6 +47,13 @@ export function isLiveInputSettings(value: unknown): value is LiveInputSettings 
     && validEffectGainDb(s.outputGainDb) && typeof s.bypass === "boolean";
 }
 
+/** Sound/blank-card Live strip settings: same shape, monitor always
+ * off when stored/loaded (feedback guard), legacy guitar -> mic. */
+export function normalizeLiveSettings(value: unknown): LiveInputSettings | undefined {
+  if (!isLiveInputSettings(value)) return undefined;
+  return { ...value, source: value.source === "tab" ? "tab" : "mic", monitor: false };
+}
+
 // Mixer-side sync registry: the EffectChannel knows its input node
 // but not the card id, and Sequencer locks / modulation overrides
 // reach it as settings. The engine registers its apply callback

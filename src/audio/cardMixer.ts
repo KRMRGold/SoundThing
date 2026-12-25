@@ -1179,6 +1179,10 @@ class CardMixer {
     return this.effects.get(id)?.input;
   }
 
+  soundInput(id: string) {
+    return this.soundIds.has(id) ? this.channel(id).input : undefined;
+  }
+
   limiterReduction(id: string) {
     return this.effects.get(id)?.limiterReduction ?? 0;
   }
@@ -1458,6 +1462,13 @@ export function getCardInput(id: string | undefined, playback = false) {
 export function getEffectInput(id: string) {
   const context = Tone.getContext().rawContext as BaseAudioContext;
   return mixers.get(context)?.effectInput(id);
+}
+
+/** A sound/blank card's channel input: the Live strip feeds here so
+ * live audio mixes with the sample through level/pan/width/wires. */
+export function getSoundInput(id: string) {
+  const context = Tone.getContext().rawContext as BaseAudioContext;
+  return mixers.get(context)?.soundInput(id);
 }
 
 export function getCardOutput(id: string) {

@@ -1,0 +1,187 @@
+import { useEffect, useRef, useState } from "react";
+import ModeSegmented from "./ModeSegmented";
+import type { LiveInputChannel, LiveInputSettings, LiveInputSource } from "../audio/liveInput";
+import {
+  isLiveInputRunning, readLiveInputLevel, startLiveInput, stopLiveInput, updateLiveInput,
+} from "../audio/liveInputEngine";
+
+// Live strip on a sound card (B) and Live tool on a blank card (C):
+// the same live source as the Live Input card, feeding this card's
+// own channel so it mixes with the sample and goes through the
+// card's wires/effects. Start opens the stream (meter only);
+// Monitor lets it through — off by default, Mute turns it off.
+// Record loop / Print capture the processed output, silent capture
+// with Monitor off included. Device choice is browser-local.
+// A blank card recording a Live take becomes a sample card: the strip
+// unmounts and remounts on the same card id. Only stop the stream if
+// no strip for this card remounts right away (toggle close / delete).
+const mountedStrips = new Set<string>();
+
+export default function LiveStrip({ id, settings, onChange, onCapture, previewOnly = false }: {
+  id: string;
+  settings: LiveInputSettings;
+  onChange: (changes: Partial<LiveInputSettings>) => void;
+  onCapture?: (bars: number) => void;
+  previewOnly?: boolean;
+}) {
+  const [running, setRunning] = useState(() => isLiveInputRunning(id));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [level, setLevel] = useState(0);
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const storageKey = `soundthing-live-input-device:${id}`;
+  const [deviceId, setDeviceId] = useState(() => {
+    try { return localStorage.getItem(storageKey) ?? ""; } catch { return ""; }
+  });
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  const refreshDevices = () => {
+    navigator.mediaDevices?.enumerateDevices()
+      .then((all) => setDevices(all.filter((device) => device.kind === "audioinput")))
+      .catch(() => {});
+  };
+  useEffect(() => {
+    refreshDevices();
+    navigator.mediaDevices?.addEventListener?.("devicechange", refreshDevices);
+    return () => navigator.mediaDevices?.removeEventListener?.("devicechange", refreshDevices);
+  }, []);
+
+  useEffect(() => { updateLiveInput(id, settings); }, [id, settings]);
+
+  useEffect(() => {
+    if (!running) { setLevel(0); return; }
+    const timer = window.setInterval(() => {
+      if (!isLiveInputRunning(id)) { setRunning(false); setLevel(0); return; }
+      setLevel(readLiveInputLevel(id));
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [id, running]);
+
+  useEffect(() => {
+    mountedStrips.add(id);
+    return () => {
+      mountedStrips.delete(id);
+      window.setTimeout(() => { if (!mountedStrips.has(id)) stopLiveInput(id); }, 300);
+    };
+  }, [id]);
+
+  const start = async (next: LiveInputSettings, device: string) => {
+    setBusy(true);
+    setError("");
+    try {
+      await startLiveInput(id, next, device);
+      setRunning(true);
+      refreshDevices();
+    } catch (caught) {
+      setRunning(false);
+      setError(caught instanceof Error ? caught.message : "Could not open that input.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changeSource = (source: LiveInputSource) => {
+    const next = { ...settings, source };
+    onChange({ source });
+    if (running) void start(next, deviceId);
+  };
+  const changeChannel = (channel: LiveInputChannel) => {
+    const next = { ...settings, channel };
+    onChange({ channel });
+    if (running) void start(next, deviceId);
+  };
+  const changeDevice = (nextDevice: string) => {
+    setDeviceId(nextDevice);
+    try { localStorage.setItem(storageKey, nextDevice); } catch { /* private mode */ }
+    if (running) void start(settingsRef.current, nextDevice);
+  };
+
+  const state = error ? error
+    : !running ? "stopped — Start opens the input, Monitor lets it through"
+    : settings.monitor ? "live through this card's wires — headphones recommended"
+    : "input open, meter only — Record/Print capture silently, Monitor lets it through";
+
+  return <div className="live-strip nodrag nopan nowheel" role="group" aria-label="Live input">
+    <div className="live-strip-row">
+      <span className="live-strip-label" title="Play a live source through this card, mixed with its sample and wires">Live</span>
+      <button type="button" className="card-action" aria-pressed={running} disabled={busy || previewOnly}
+        title={running ? "Close this input" : "Open this input (meter only until Monitor)"}
+        onClick={() => {
+          if (running) { stopLiveInput(id); setRunning(false); }
+          else void start(settings, deviceId);
+        }}>
+        {busy ? "Opening…" : running ? "Stop input" : "Start input"}
+      </button>
+      <button type="button" className="card-action" aria-pressed={settings.monitor} disabled={previewOnly}
+        title="Let the live signal through this card's wires. Feedback risk on speakers — headphones recommended. Mute turns this off."
+        onClick={() => onChange({ monitor: !settings.monitor })}>
+        Monitor
+      </button>
+      <ModeSegmented label="Live input source" value={settings.source} onChange={changeSource}
+        options={[
+          { value: "mic", label: "Mic / Line", title: "Any microphone, instrument, or interface input — raw signal, no browser processing" },
+          { value: "tab", label: "Tab audio", title: "Share a tab's audio (what's playing)" },
+        ]} />
+      {settings.source !== "tab" && <label className="effect-option">Device
+        <select aria-label="Live input device" value={deviceId}
+          onChange={(event) => changeDevice(event.currentTarget.value)}>
+          <option value="">System default</option>
+          {devices.filter((device) => device.deviceId && device.deviceId !== "default")
+            .map((device, index) => <option key={device.deviceId} value={device.deviceId}>
+              {device.label || `Input ${index + 1}`}
+            </option>)}
+        </select>
+      </label>}
+      {settings.source !== "tab" && <label className="effect-option">Channel
+        <select aria-label="Live input channel" value={settings.channel}
+          onChange={(event) => changeChannel(event.currentTarget.value as LiveInputChannel)}>
+          <option value="stereo">Stereo 1–2</option>
+          <option value="left">Input 1</option>
+          <option value="right">Input 2</option>
+          <option value="input3">Input 3</option>
+          <option value="input4">Input 4</option>
+          <option value="input5">Input 5</option>
+          <option value="input6">Input 6</option>
+          <option value="input7">Input 7</option>
+          <option value="input8">Input 8</option>
+          <option value="pair34">Stereo 3–4</option>
+          <option value="pair56">Stereo 5–6</option>
+          <option value="pair78">Stereo 7–8</option>
+        </select>
+      </label>}
+      <button type="button" className="card-action" disabled={!running || previewOnly}
+        title="Capture one bar of the processed output (live + sample, downstream effects included) — works with Monitor off (silent capture)"
+        onClick={() => onCapture?.(1)}>
+        Record loop
+      </button>
+      <button type="button" className="card-action" disabled={!running || previewOnly}
+        title="Capture four bars of the processed output, downstream effects included — works with Monitor off (silent capture)"
+        onClick={() => onCapture?.(4)}>
+        Print to Sound
+      </button>
+    </div>
+    <div className="live-strip-row live-strip-levels">
+      <div className="live-input-meter" role="meter" aria-label="Live input level"
+        aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level * 100)}>
+        <span style={{ width: `${Math.round(level * 100)}%` }} />
+      </div>
+      <label className="live-strip-slider" title="Input trim before the gate and wires">Trim
+        <input type="range" aria-label="Live trim" min={-24} max={24} step={1} value={settings.gainDb}
+          onChange={(event) => onChange({ gainDb: event.currentTarget.valueAsNumber })} />
+        <output>{settings.gainDb > 0 ? "+" : ""}{settings.gainDb} dB</output>
+      </label>
+      <label className="live-strip-slider" title="Noise gate threshold — below this the input closes">Gate
+        <input type="range" aria-label="Live gate" min={-60} max={-6} step={1} value={settings.gateDb}
+          onChange={(event) => onChange({ gateDb: event.currentTarget.valueAsNumber })} />
+        <output>{settings.gateDb <= -60 ? "Off" : `${settings.gateDb} dB`}</output>
+      </label>
+      <label className="live-strip-slider" title="Level through the wires while Monitor is on, and the silent Record/Print capture level while it is off">Level
+        <input type="range" aria-label="Live monitor level" min={-24} max={0} step={1} value={settings.monitorDb}
+          onChange={(event) => onChange({ monitorDb: event.currentTarget.valueAsNumber })} />
+        <output>{settings.monitorDb} dB</output>
+      </label>
+    </div>
+    <output className="live-strip-state" aria-label="Live input state">{state}</output>
+  </div>;
+}

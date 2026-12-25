@@ -6,7 +6,7 @@
 // capture stays silent). Mute kills monitors and capture feeds.
 // Streams stop when the card goes away.
 import * as Tone from "tone";
-import { getEffectInput } from "./cardMixer";
+import { getEffectInput, getSoundInput } from "./cardMixer";
 import { liveGateOpen, liveInputChannelRoute, registerLiveInputChannel, unregisterLiveInputChannel, type LiveInputSettings } from "./liveInput";
 
 type LiveEntry = {
@@ -124,10 +124,10 @@ export async function startLiveInput(id: string, settings: LiveInputSettings, de
   const gateGain = context.createGain();
   const monitorGain = context.createGain();
   monitorGain.gain.value = 0;
-  const destination = getEffectInput(id);
+  const destination = getEffectInput(id) ?? getSoundInput(id);
   if (!destination) {
     acquired.release();
-    throw new Error("The Live Input card is not ready yet — try Start again.");
+    throw new Error("The card is not ready yet — try Start again.");
   }
 
   // Route this card's device channels: mono input duplicated, or a

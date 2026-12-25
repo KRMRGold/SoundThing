@@ -81,7 +81,9 @@ export function mixerInputs(cards: readonly SoundThingNode[], routing: RoutingGr
         ["noteFxVelocity", { base: data.effect.velocityCurve ?? 0 }],
       ]));
     }
-    if (!data.sourceId) continue;
+    // Blank card with the Live tool is a live source: it needs a
+    // mixer channel even before it has a sample.
+    if (!data.sourceId && !(data.live && !data.rack && !data.pattern && !data.sequencer && !data.device && !data.effect && !data.modulator)) continue;
     active.add(id);
     const rate = data.rack ? rackTempoRate(data.rack)
       : data.loop && data.tempo?.sync === "repitch"
@@ -91,7 +93,7 @@ export function mixerInputs(cards: readonly SoundThingNode[], routing: RoutingGr
       pan: data.pan, width: data.width, muted: data.muted, solo: data.solo,
       samplePitch: data.rack ? undefined : data.samplePitch,
     });
-    if (!links.length) continue;
+    if (!links.length || !data.sourceId) continue;
     levels.set(id, data.volumeDb);
     const params = new Map<ParameterId, BaseValue>([
       ["sampleStart", { base: data.sampleStart, min: 0, max: data.duration }],

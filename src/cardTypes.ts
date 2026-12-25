@@ -20,6 +20,7 @@ import type { MidiCcBinding } from "./audio/performanceControls";
 import type { MorphAction } from "./audio/morph";
 import type { MacroXyAction } from "./audio/macroXy";
 import type { LinkedTransform, LinkedTransformAction } from "./audio/linkedTransform";
+import type { LiveInputSettings } from "./audio/liveInput";
 
 export type SoundThingData = PlaybackSettings & CardMix & {
   narrowLayout?: boolean;
@@ -27,12 +28,14 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   // Un-made New Sound state (drawing/tool/settings/staged file), saved
   // with the workspace and project until Make sample card converts it.
   creation?: CreationState;
+  /** Live strip (sample card) / Live tool (blank card) settings. */
+  live?: LiveInputSettings;
   imageSound?: ImageSoundSettings;
   device?: DeviceSettings;
   deviceParentId?: string;
   color?: CardColor;
   bookmarks?: KnobBookmarks;
-  onCardChange: (id: string, changes: Partial<CardMix & { color?: CardColor; sourceName: string; bookmarks?: KnobBookmarks }>) => void;
+  onCardChange: (id: string, changes: Partial<CardMix & { color?: CardColor; sourceName: string; bookmarks?: KnobBookmarks; live?: LiveInputSettings }>) => void;
   sourceId: string;
   sourceName: string;
   duration: number;
@@ -131,7 +134,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onMorph?: (id: string, action: MorphAction) => void;
   onMacroXy?: (id: string, action: MacroXyAction) => void;
   /** Live Input Record loop (1 bar) / Print to Sound (4 bars). */
-  onLiveCapture?: (id: string, bars: number) => void;
+  onLiveCapture?: (id: string, bars: number, intoSelf?: boolean) => void;
   onLinkedTransform?: (id: string, action: LinkedTransformAction) => void;
 };
 

@@ -131,11 +131,11 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     }
   }
   if (!effectIds.size && !modulators.length && !noteLinks.length && !midiCcBindings.length && !modulationLinks.length && !eventLinks.length) return undefined;
-  const routes = nodes.flatMap(({ id, data }) => (data.sourceId || (data.effect && data.effect.type !== "noteEcho" && data.effect.type !== "noteFx"))
+  const routes = nodes.flatMap(({ id, data }) => (data.sourceId || data.live || (data.effect && data.effect.type !== "noteEcho" && data.effect.type !== "noteFx"))
     ? [...new Set(data.outputEffectIds ?? [])].filter((filterId) => audioEffectIds.has(filterId))
       .map((filterId) => ({ soundId: id, filterId }))
     : []);
-  const masterSends = nodes.flatMap(({ id, data }) => (data.sourceId || (data.effect && data.effect.type !== "noteEcho" && data.effect.type !== "noteFx")) && data.masterOutput
+  const masterSends = nodes.flatMap(({ id, data }) => (data.sourceId || data.live || (data.effect && data.effect.type !== "noteEcho" && data.effect.type !== "noteFx")) && data.masterOutput
     && (data.outputEffectIds?.some((filterId) => audioEffectIds.has(filterId))) ? [id] : []);
   const sourceIds = new Set(nodes.flatMap(({ id, data }) => data.sourceId || data.effect ? [id] : []));
   const controls = controlLinks.filter(({ sourceId }) => sourceIds.has(sourceId));
@@ -211,6 +211,8 @@ export function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.overdubMode && node.data.overdubMode !== "add" && { overdubMode: node.data.overdubMode }),
     ...(node.data.midiBindings && { midiBindings: node.data.midiBindings }),
     ...(node.data.loopRecording && { loopRecording: node.data.loopRecording }),
+    ...(node.data.live && !node.data.rack && !node.data.pattern && !node.data.sequencer && !node.data.device
+      && { live: { ...node.data.live, monitor: false } }),
     ...(!node.data.sourceId && !node.data.pattern && !node.data.sequencer && !node.data.device && normalizeCreationState(node.data.creation)
       && { creation: normalizeCreationState(node.data.creation) }),
     ...(node.data.imageSound && node.data.sourceId && !node.data.pattern && !node.data.sequencer && { imageSound: node.data.imageSound }),

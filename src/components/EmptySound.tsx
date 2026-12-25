@@ -5,6 +5,8 @@ import { parameterRegistry } from "../audio/modulation";
 
 import CardKnob from "./CardKnob";
 import LoopCaptureControl, { type LoopCaptureControlProps } from "./LoopCaptureControl";
+import LiveStrip from "./LiveStrip";
+import { defaultLiveInput, type LiveInputSettings } from "../audio/liveInput";
 import { loopCaptureContext } from "./loopCaptureContext";
 
 import { defaultCreationState, drawingPoints as points, noiseShapes, toneShapes,
@@ -14,22 +16,26 @@ import { defaultCreationState, drawingPoints as points, noiseShapes, toneShapes,
 const toolIcons: Record<CreationTool, ReactNode> = {
   draw: <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 15 L12 3 L15 6 L6 15 L3 15" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>,
   record: <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="5" fill="currentColor" /></svg>,
+  live: <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 9 L5 9 L7 4 L10 14 L12 9 L16 9" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>,
   tone: <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 9 C5 2 8 16 11 9 C13 4 15 12 16 9" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>,
   noise: <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 6 L5 3 L8 8 L11 4 L14 9 L16 6 M2 13 L5 10 L8 15 L11 11 L14 16" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>,
   file: <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 13 L9 3 M5 7 L9 3 L13 7 M3 15 L15 15" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>,
 };
 const toolLabels: Record<CreationTool, string> = {
-  draw: "Draw", record: "Record", tone: "Tone", noise: "Noise", file: "File",
+  draw: "Draw", record: "Record", live: "Live", tone: "Tone", noise: "Noise", file: "File",
 };
 
 export type CreationKnobs = { pitch: number; level: number; pan: number; width: number };
 
-export default function EmptySound({ onStageFile, onMakeStaged, onGenerate, previewOnly = false, knobs, onKnobs, creation, onCreation, ...recording }: LoopCaptureControlProps & {
+export default function EmptySound({ onStageFile, onMakeStaged, onGenerate, previewOnly = false, knobs, onKnobs, creation, onCreation, live, onLiveChange, onLiveCapture, ...recording }: LoopCaptureControlProps & {
   previewOnly?: boolean;
   knobs: CreationKnobs;
   onKnobs: (changes: Partial<CreationKnobs>) => void;
   creation?: CreationState;
   onCreation: (changes: Partial<CreationState>) => void;
+  live?: LiveInputSettings;
+  onLiveChange: (changes: Partial<LiveInputSettings>) => void;
+  onLiveCapture?: (bars: number) => void;
   onStageFile: (file: File) => void;
   onMakeStaged: () => void;
   onGenerate: (shape: WaveShape, drawing: Float32Array, seconds: number, frequency: number) => void;
@@ -135,7 +141,10 @@ export default function EmptySound({ onStageFile, onMakeStaged, onGenerate, prev
       if (chosen) onStageFile(chosen);
       event.target.value = "";
     }} />
-    {showRecorder ? <LoopCaptureControl {...recording} /> : <svg role="img" aria-label="Draw waveform" className="wave-drawing creation-canvas drawable"
+    {showRecorder ? <LoopCaptureControl {...recording} /> : tool === "live" ? <div className="creation-live">
+      <LiveStrip id={recording.id} settings={live ?? defaultLiveInput} previewOnly={previewOnly}
+        onChange={onLiveChange} onCapture={onLiveCapture} />
+    </div> : <svg role="img" aria-label="Draw waveform" className="wave-drawing creation-canvas drawable"
       viewBox="0 0 511 100" preserveAspectRatio="none"
       onPointerDown={(event) => {
         // Dragging the waveform always draws — no need to press Draw first.
@@ -157,7 +166,7 @@ export default function EmptySound({ onStageFile, onMakeStaged, onGenerate, prev
       ))}
       <div className="creation-make">
         <button type="button" className="card-action creation-make-button" disabled={!canMake}
-          title={tool === "record" ? "Press Record above — the take lands on this card" : undefined} onClick={make}>
+          title={tool === "record" ? "Press Record above — the take lands on this card" : tool === "live" ? "Use Record loop above — the take lands on this card and it becomes a sample card" : undefined} onClick={make}>
           Make sample card →
         </button>
       </div>

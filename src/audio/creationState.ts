@@ -2,7 +2,7 @@
 // waveform, and a staged audio file (stored as a managed audio source).
 // Persisted on blank cards so a reload or project round-trip keeps work
 // that has not been turned into a sample card yet.
-export const creationTools = ["draw", "record", "tone", "noise", "file"] as const;
+export const creationTools = ["draw", "record", "live", "tone", "noise", "file"] as const;
 export type CreationTool = typeof creationTools[number];
 export const toneShapes = ["Sine", "Triangle", "Square", "Sawtooth"] as const;
 export const noiseShapes = ["White noise", "Pink noise", "Brown noise"] as const;

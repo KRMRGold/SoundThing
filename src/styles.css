@@ -293,6 +293,18 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .live-input-meter { height: 8px; margin-top: 9px; border: 1px solid #51453a; border-radius: 4px; background: #1d1712; overflow: hidden; }
 .live-input-meter span { display: block; height: 100%; background: var(--accent); transition: width .1s linear; }
 .live-input-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.live-strip { margin-top: 8px; padding: 8px; border: 1px solid #51453a; border-radius: 6px; background: rgba(0,0,0,0.18); }
+.live-strip-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: end; }
+.live-strip-row .effect-option { margin-top: 0; }
+.live-strip-label { align-self: center; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #d6bda6; }
+.live-strip-levels { margin-top: 8px; align-items: center; }
+.live-strip-levels .live-input-meter { flex: 1 1 100%; margin-top: 0; }
+.live-strip-slider { display: inline-flex; align-items: center; gap: 5px; color: #bcb0a4; font-size: 10px; }
+.live-strip-slider input { width: 76px; }
+.live-strip-slider output { min-width: 38px; font-variant-numeric: tabular-nums; }
+.live-strip-state { display: block; margin-top: 6px; font-size: 10px; opacity: .85; }
+.creation-live { padding: 4px 2px; }
+.creation-live .live-strip { margin-top: 0; }
 .rack-randomize { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 42px; padding: 3px 5px 2px; line-height: 1.1; }
 .rack-randomize span { font-size: 9px; }
 .instrument-receiver { color: var(--pg-muted, var(--design-muted, #a99a8c)); font-size: 10px; flex: 0 0 auto; }

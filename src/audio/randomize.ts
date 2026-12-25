@@ -280,7 +280,7 @@ export function randomizeCreation(state: CreationState, rng: Rng = Math.random):
     return round(level * Math.sin(Math.PI * index / drawingPoints), 4);
   });
   return { ...state,
-    tool: state.staged ? state.tool : pick(rng, creationTools.filter((tool) => tool !== "file" && tool !== "record")),
+    tool: state.staged ? state.tool : pick(rng, creationTools.filter((tool) => tool !== "file" && tool !== "record" && tool !== "live")),
     toneShape: pick(rng, toneShapes), noiseShape: pick(rng, noiseShapes),
     seconds: pick(rng, [0.5, 1, 1, 2, 4]),
     frequency: round(110 * 2 ** (note / 12), 2), drawing };
