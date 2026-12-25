@@ -580,10 +580,10 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
   return (
     <article
       data-narrow={data.narrowLayout || undefined}
-      className={`sound-thing${rack ? " drum-rack" : empty ? " blank-card sound-card" : data.takes ? " sound-card instrument-card" : " sample-card instrument-card"}${compact ? " card-compact" : ""}`}
+      className={`sound-thing${rack ? " drum-rack" : empty ? " blank-card sound-card" : data.takes ? ` sound-card has-takes instrument-card${takesOpen ? " takes-open" : ""}` : " sample-card instrument-card"}${compact ? " card-compact" : ""}`}
       data-card-kind={rack ? "drum-rack" : empty || data.takes ? "sound" : "sample"}
       data-capture-phase={capture?.cardId === id ? capture.phase : undefined}
-      aria-label={rack ? `Drum rack ${data.sourceName}` : data.sourceName}
+      aria-label={rack ? `Drum rack ${data.sourceName}` : data.takes ? `Sound card ${data.sourceName}` : data.sourceName}
       onDragOver={(event) => {
         if (!takesDrop || !carriesAudio(event.dataTransfer)) return;
         event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = "copy";
@@ -635,27 +635,31 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             <button type="button" className="header-glyph delete-card nodrag nopan nowheel" title="Delete card" aria-label="Delete card"
               onClick={() => void deleteElements({ nodes: [{ id }] })}>×</button>
           </>}>
-          {!empty && <small>{formatSampleTime(data.sampleEnd - data.sampleStart)} selected · {formatTime(data.duration)} source</small>}
+          {!empty && (data.takes
+            ? <small>Sound card · comp of {data.takes.lanes.length} {data.takes.lanes.length === 1 ? "take" : "takes"} · {formatTime(data.duration)}</small>
+            : <small>{formatSampleTime(data.sampleEnd - data.sampleStart)} selected · {formatTime(data.duration)} source</small>)}
         </CardHeading>
       </div>
 
       {!empty && !rack && <div className="card-source-actions source-head nodrag nopan nowheel">
-          <button type="button" draggable className="card-action drag-region" title="Drag the selected audio to a card, pad, or the canvas"
-            onDragStart={(event) => dragCardAudio(event.dataTransfer, id)}>Drag audio</button>
-          <button type="button" className="card-action" onClick={() => data.onCreateRack(id)}>Make drum rack</button>
+          {data.takes && <><span className="card-kind-badge" title="Sound card: the blank-card testing ground. Takes and comp live here, not on sample cards.">Sound card</span>
+          <button type="button" className="card-action takes-toggle" aria-pressed={takesOpen}
+            title="Take lanes and comp (sound card only): every Live-tool capture is a take; drag across a lane to comp that part into what the card plays"
+            onClick={() => setTakesOpen((open) => !open)}>Takes {data.takes.lanes.length}</button></>}
+          <button type="button" className="card-action" aria-pressed={liveView === "tool"}
+            title={data.takes ? "Live tool: record the next take onto this sound card" : "Live tool: live controls take the waveform area, like the blank card — Record loop / Print to Sound land the capture on this card"}
+            onClick={() => toggleLiveView("tool")}>Live tool</button>
           <button type="button" className="card-action" aria-pressed={liveView === "strip"}
             title="Live strip: compact live controls under the waveform — play a mic/line/tab source through this card, mixed with the sample and its wires; Record loop prints beside the card"
             onClick={() => toggleLiveView("strip")}>Live strip</button>
-          <button type="button" className="card-action" aria-pressed={liveView === "tool"}
-            title="Live tool: live controls take the waveform area, like the blank card — Record loop / Print to Sound land the take on this card"
-            onClick={() => toggleLiveView("tool")}>Live tool</button>
-          {data.takes && <><span className="card-kind-badge" title="Sound card: the blank-card testing ground. Takes and comp live here, not on sample cards.">Sound card</span>
-          <button type="button" className="card-action" aria-pressed={takesOpen}
-            title="Take lanes and comp (sound card only): every Live-tool capture is a take; drag across a lane to comp that part into what the card plays"
-            onClick={() => setTakesOpen((open) => !open)}>Takes {data.takes.lanes.length}</button></>}
+          {!(data.takes && takesOpen) && <>
+          <button type="button" draggable className="card-action drag-region" title="Drag the selected audio to a card, pad, or the canvas"
+            onDragStart={(event) => dragCardAudio(event.dataTransfer, id)}>Drag audio</button>
+          <button type="button" className="card-action" onClick={() => data.onCreateRack(id)}>Make drum rack</button>
           <button type="button" className="card-action" title="Analyze this selection (root, cycle harmonics, envelope) and spawn an editable synth card; this card stays untouched"
             onClick={() => data.onMakeSynth?.(id)}>Make synth</button>
           {data.loop && <LoopMidiControl id={id} bindings={data.midiBindings} />}
+          </>}
       </div>}
       {!empty && !rack && data.linkedTransform && <div className="linked-transform nodrag nopan nowheel" role="group" aria-label="Linked transform">
           <span className="linked-transform-label" title="This card was printed from a live card and remembers it. Rendered plays this loop; Live switches back to the editable source. Change the original, then Re-render.">

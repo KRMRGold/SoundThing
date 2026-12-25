@@ -303,7 +303,22 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .live-strip-slider input { width: 76px; }
 .live-strip-slider output { min-width: 38px; font-variant-numeric: tabular-nums; }
 .live-strip-state { display: block; margin-top: 6px; font-size: 10px; opacity: .85; }
-.card-kind-badge { align-self: center; padding: 2px 7px; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.card-kind-badge { align-self: center; padding: 3px 9px; border: 1px solid var(--accent); border-radius: 999px; background: var(--design-accent, var(--accent)); color: var(--design-canvas, #211710); font-size: 11px; font-weight: 800; letter-spacing: .02em; white-space: nowrap; }
+/* Sound card with takes (Alex, option C): it must not read as a sample
+   card. Same wide footprint, but with Takes open the comp waveform is a
+   small strip, the lanes are the main event, and the sample-card
+   editing controls tuck away (close Takes to get them back). */
+.canvas-wrap .sound-thing.has-takes:not([data-narrow]) { --card-width: calc(var(--design-width, 570px) + var(--design-gridPitch, 120px) * 1.75); padding: calc(var(--design-padding, 18px) + 4px); }
+.sound-thing.has-takes .source-head { flex-wrap: nowrap; }
+.sound-thing.takes-open .waveform-editor:not(.waveform-expanded) { height: 54px; }
+.sound-thing.takes-open :is(.waveform-tools, .waveform-ruler, .source-edits, .sample-trim, .playheads, .bpm-tools, .instrument-options, .instrument-envelope, .own-sequence) { display: none; }
+.sound-thing.takes-open :is(.sampler-readout, .overdub-hint, .overdub-history) { display: none; }
+.sound-thing.takes-open .take-lanes { padding: 10px; gap: 7px; }
+.sound-thing.takes-open .take-comp-strip { height: 18px; }
+.sound-thing.takes-open .take-lane-wave { height: 48px; }
+.sound-thing.takes-open .card-performance { justify-content: space-between; gap: 4px; }
+.sound-thing.takes-open .instrument-controls:has(.own-sequence) > .instrument-keys { grid-template-columns: repeat(25, minmax(0, 1fr)); overflow: visible; }
+.sound-thing.takes-open .instrument-controls:has(.own-sequence) > .instrument-keys::before { display: none; }
 .take-lanes-empty p { margin: 2px 4px; line-height: 1.45; }
 .take-lanes { margin-top: 8px; padding: 8px; border: 1px solid #51453a; border-radius: 6px; background: rgba(0,0,0,0.18); display: flex; flex-direction: column; gap: 5px; }
 .take-comp-row, .take-lane-row { display: flex; align-items: center; gap: 7px; }

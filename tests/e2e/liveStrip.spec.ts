@@ -57,11 +57,11 @@ test("blank Live tool records onto itself, then sample card has Live strip and L
   await expect.poll(rms).toBeLessThan(0.01);
 
   // Record loop with Monitor off: silent capture, take lands on this
-  // same card and it becomes a sample card.
+  // same card and it becomes a sound card with take lanes.
   await strip.getByRole("button", { name: "Record loop", exact: true }).click();
   await page.waitForTimeout(700);
   expect(await rms()).toBeLessThan(0.01);
-  const card = page.getByRole("article", { name: "Blank sound print.wav", exact: true });
+  const card = page.getByRole("article", { name: "Sound card Blank sound print.wav", exact: true });
   await expect(card).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(/Recorded Take 1/)).toBeVisible();
   await expect(blank).toHaveCount(0);
@@ -100,8 +100,13 @@ test("blank Live tool records onto itself, then sample card has Live strip and L
     .toHaveCount(1);
   await expect(card.getByRole("button", { name: "Live tool", exact: true }))
     .toHaveAttribute("aria-pressed", "true");
-  // Back to the strip: waveform returns, strip under it.
+  // Back to the strip: comp waveform strip returns (waveform tools
+  // stay tucked while Takes is open), strip under it. Closing Takes
+  // brings the sample-card controls back.
   await card.getByRole("button", { name: "Live strip", exact: true }).click();
+  await expect(card.locator(".waveform-editor")).toBeVisible();
+  await expect(card.getByRole("group", { name: "Waveform view" })).toBeHidden();
+  await card.getByRole("button", { name: "Takes 2", exact: true }).click();
   await expect(card.getByRole("group", { name: "Waveform view" })).toBeVisible();
   await expect(card.getByRole("group", { name: "Live input", exact: true })).toBeVisible();
 
@@ -109,7 +114,7 @@ test("blank Live tool records onto itself, then sample card has Live strip and L
   await page.waitForTimeout(1200);
   await page.reload();
   await readyCanvas(page);
-  const restored = page.getByRole("article", { name: "Blank sound print.wav", exact: true });
+  const restored = page.getByRole("article", { name: "Sound card Blank sound print.wav", exact: true });
   await expect(restored).toBeVisible();
   const restoredStrip = restored.getByRole("group", { name: "Live input", exact: true });
   await expect(restoredStrip).toBeVisible();

@@ -46,7 +46,7 @@ test("live captures become take lanes and drag-comping splices them", async ({ p
   await strip.getByRole("button", { name: "Start input", exact: true }).click();
   await expect(strip.getByRole("button", { name: "Stop input", exact: true })).toBeVisible();
   await strip.getByRole("button", { name: "Record loop", exact: true }).click();
-  const card = page.getByRole("article", { name: "Blank sound print.wav", exact: true });
+  const card = page.getByRole("article", { name: "Sound card Blank sound print.wav", exact: true });
   await expect(card).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(/Recorded Take 1/)).toBeVisible();
   await expect(card).toHaveAttribute("data-card-kind", "sound");
@@ -80,6 +80,18 @@ test("live captures become take lanes and drag-comping splices them", async ({ p
   await page.mouse.up();
   await expect(page.getByText(/Comp updated/)).toBeVisible({ timeout: 20_000 });
   await expect(lanes.getByRole("img", { name: /Comp: Take 2 0–\d+%, Take 1 \d+–\d+%, Take 2/ })).toBeVisible();
+  // Option C layout: small comp waveform strip, tall lanes, sample-card
+  // editing controls tucked away while Takes is open.
+  await expect(card).toHaveClass(/has-takes/);
+  await expect(card).toHaveClass(/takes-open/);
+  await expect(card).not.toHaveClass(/sample-card/);
+  const waveBox = await card.locator(".waveform-editor").boundingBox();
+  if (!waveBox) throw new Error("comp waveform has no box");
+  expect(waveBox.height).toBeLessThanOrEqual(70);
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  await expect(card.getByRole("button", { name: "Trim silence", exact: true })).toBeHidden();
+  await expect(card.getByRole("button", { name: "Make drum rack", exact: true })).toBeHidden();
+  await expect(card.getByRole("button", { name: "Play", exact: true })).toBeVisible();
   await card.screenshot({ path: "../../your_files/soundthing-takes-sound-card.png" });
 
   // The comp plays.
@@ -92,7 +104,7 @@ test("live captures become take lanes and drag-comping splices them", async ({ p
   await page.waitForTimeout(1200);
   await page.reload();
   await readyCanvas(page);
-  const restored = page.getByRole("article", { name: "Blank sound print.wav", exact: true });
+  const restored = page.getByRole("article", { name: "Sound card Blank sound print.wav", exact: true });
   await expect(restored).toBeVisible();
   await restored.getByRole("button", { name: "Takes 2", exact: true }).click();
   const restoredLanes = restored.getByRole("group", { name: "Takes and comp", exact: true });
