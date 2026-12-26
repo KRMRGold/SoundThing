@@ -263,6 +263,7 @@ import { canOpenProjectFile, chooseProjectToOpen, chooseProjectToSave,
   projectBaseName, requestProjectReadAccess, requestProjectWriteAccess, suggestedProjectName } from "./storage/projectLocation";
 import { clearRecentProjects, loadRecentProjects, recordRecentProject, type RecentProject } from "./storage/recentProjects";
 import { cardPresetExtension, downloadFile, exportName, isAudioFile, isCardPreset, writeFile, type FileExport } from "./storage/fileAccess";
+import { largeImportWarning } from "./storage/importWarning";
 import { openWorkspaceAccess } from "./storage/workspaceAccess";
 import { referencedSourceIds, remapRoutingSources, remapSources } from "./storage/sourceReferences";
 
@@ -872,7 +873,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
             })} />
           <CardKnob id={`playhead-${id}`} label="Playhead" modulationParameter="playheadStart" resetValue={data.sampleStart}
             min={data.sampleStart} max={Math.max(data.sampleStart, data.sampleEnd - frame)} step={0.01}
-            fineStep={frame} fineStepPerPixel exactValue commitOnRelease
+            fineStep={frame} fineStepPerPixel exactValue
             title="Where the sample starts, inside the Start–End selection. Dragging jumps playback there; Stop returns here and the next Play starts here. Double-click returns to the selection Start."
             value={effectivePlayhead}
             display={formatSampleTime}
@@ -966,7 +967,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         {data.loop && <CardKnob label="Loop crossfade" min={-1} max={maxLoopCrossfadeMs} step={1} resetValue={-1}
           value={data.loopCrossfadeMs ?? -1} display={value => value < 0 ? "Auto" : `${value} ms`}
           title="Blend the end and beginning at each wrap. Auto uses the original de-click. 0 ms turns it off."
-          commitOnRelease onChange={value => data.onSettingsChange(id, { loopCrossfadeMs: value < 0 ? undefined : value })} />}
+          onChange={value => data.onSettingsChange(id, { loopCrossfadeMs: value < 0 ? undefined : value })} />}
       </div>}
       {bpmTools}
       {!rack && instrument && <InstrumentControls previewOnly={data.previewOnly} target={{ id, sourceId: data.sourceId, instrument, volumeDb: data.volumeDb,
@@ -7708,6 +7709,7 @@ function Canvas() {
         setMessage("No supported file found. Try WAV, MP3, OGG, FLAC, M4A, AIFF, MIDI (.mid), or a picture (PNG, JPG, WebP, GIF).");
         return;
       }
+      const importWarning = largeImportWarning(audioFiles);
       // Import a few files at a time (decode/hash overlap), keeping order.
       const slots = new Array<SoundThingNode[] | undefined>(audioFiles.length);
       const tempos = new Array<DetectedTempo | undefined>(audioFiles.length);
@@ -7835,6 +7837,7 @@ function Canvas() {
         const tempoIndex = tempos.findIndex(Boolean);
         if (tempoIndex >= 0) setMessage(tempoMessage(tempos[tempoIndex]!, audioFiles[tempoIndex].name));
       }
+      if (importWarning) setMessage(importWarning);
     } catch {
       setMessage("Couldn't read that audio file. Refresh the folder and try again.");
     } finally {
@@ -9961,6 +9964,7 @@ function Canvas() {
             <option value="off">Off</option>
           </select></label>
           <p role="status">Visual refresh: {tierLabels[perfTier]}{perfTier > 0 ? " (throttled under load; audio unaffected)" : ""}</p>
+          <p>Browser support: Chrome, Brave and Edge are the target; Firefox is best-effort; Safari is untested.</p>
           <h3>Storage</h3>
           <StorageStatus storage={storageProtection} />
           {storageSummary ? <dl className="storage-summary">

@@ -2,6 +2,8 @@
 
 Detailed how-to for every feature. For the short version, see the [README](../README.md).
 
+Browser support: Chrome, Brave and Edge are the target; Firefox is best-effort; Safari is untested. Importing a file of 50 MB or more (or a batch totalling 150 MB or more) shows a large-import warning — decoding and browser storage may take a while — and the import continues. Every knob applies live while you drag it, and playback continues while you drag Start/End.
+
 ## Play from the canvas
 
 Drop a single sample onto a blank canvas and the whole card comes into view. Later drops keep your current view unless the new card lands off screen.

@@ -76,7 +76,7 @@ export default function ReverbCard({ settings, onChange, onLoad, onImpulseDrop, 
       <span>Drop audio here</span>
     </div>
     <EffectKnobs>
-      <CardKnob label="Decay" resetValue={defaultReverb.decay} min={minReverbDecay} max={100} step={1} value={decay} commitOnRelease
+      <CardKnob label="Decay" resetValue={defaultReverb.decay} min={minReverbDecay} max={100} step={1} value={decay}
         display={(value) => `${impulseLength(impulse, value).toFixed(2)} s`}
         valueText={`${impulseLength(impulse, decay).toFixed(2)} seconds, up to ${maxImpulseSeconds} seconds per impulse`}
         onChange={(value) => onChange({ decay: value })} />

@@ -1,4 +1,4 @@
-import { useContext, useCallback, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useContext, useCallback, useRef, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useNodeId } from "@xyflow/react";
 import { CardIdentity } from "./CardHeading";
 
@@ -25,7 +25,7 @@ export type KnobMenuDetail = {
   clearBookmarks: () => void; reset: () => void;
 };
 
-export default function CardKnob({ id, label, ariaLabel, min, max, step, value, display, valueText, renderValue, dragRange, exactValue, commitOnRelease,
+export default function CardKnob({ id, label, ariaLabel, min, max, step, value, display, valueText, renderValue, dragRange, exactValue,
   fineStep, fineStepPerPixel, pageStep, resetValue, modulationParameter, modulationScale = 1, bookmark, disabled, title = "Drag up or down (Alt-drag for fine). Arrow keys adjust; double-click or press 0 to reset.", onChange }: {
   id?: string;
   label: string;
@@ -39,7 +39,6 @@ export default function CardKnob({ id, label, ariaLabel, min, max, step, value, 
   renderValue?: (value: number) => ReactNode;
   dragRange?: number;
   exactValue?: boolean;
-  commitOnRelease?: boolean;
   fineStep?: number;
   fineStepPerPixel?: boolean;
   pageStep?: number;
@@ -54,9 +53,8 @@ export default function CardKnob({ id, label, ariaLabel, min, max, step, value, 
   onChange: (value: number) => void;
 }) {
   const reset = () => onChange(Math.max(min, Math.min(max, resetValue)));
-  const drag = useRef<{ clientY: number; startY: number; value: number; travel: number; draft?: number; altClick?: boolean; emitted?: number } | null>(null);
-  const [draft, setDraft] = useState<number>();
-  const displayedValue = draft ?? value;
+  const drag = useRef<{ clientY: number; startY: number; value: number; travel: number; altClick?: boolean; emitted?: number } | null>(null);
+  const displayedValue = value;
   const readout = typeof display === "function" ? display(displayedValue) : display;
   const position = max > min ? Math.max(0, Math.min(1, (displayedValue - min) / (max - min))) : 0;
   // B4 knobs: flat face, accent arc. Symmetric center-zero knobs (Pan,
@@ -157,11 +155,8 @@ export default function CardKnob({ id, label, ariaLabel, min, max, step, value, 
     active.value = fineStep === undefined ? next : Math.max(min, Math.min(max, next));
     const snapped = min + Math.round((next - min) / increment) * increment;
     const clamped = exactValue && next >= max ? max : Math.max(min, Math.min(max, Number(snapped.toFixed(6))));
-    if (commitOnRelease) {
-      active.draft = clamped;
-      setDraft(clamped);
-    } else if (clamped !== active.emitted) {
-      // Live knobs (BPM/Beat Offset) apply while dragging; skip
+    if (clamped !== active.emitted) {
+      // Knobs apply live while dragging; skip
       // repeats of the same snapped value so a slow drag does not
       // re-apply (and re-render) on every pointer move.
       active.emitted = clamped;
@@ -171,14 +166,11 @@ export default function CardKnob({ id, label, ariaLabel, min, max, step, value, 
 
   function finish(event: PointerEvent<HTMLInputElement>) {
     if (drag.current?.altClick && Math.abs(event.clientY - drag.current.startY) < 3) saveBookmark();
-    const next = drag.current?.draft;
-    if (next !== undefined) onChange(next);
     clearDrag();
   }
 
   function clearDrag() {
     drag.current = null;
-    setDraft(undefined);
   }
 
   function handleExactValueKey(event: KeyboardEvent<HTMLInputElement>) {
