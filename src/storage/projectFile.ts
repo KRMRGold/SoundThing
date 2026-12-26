@@ -33,6 +33,9 @@ import { validMacroXy } from "../audio/macroXy";
 import { validSectionAutomation } from "../audio/sectionAutomation";
 import { validSpectralEdits } from "../audio/spectralEdit";
 import { validLinkedTransform } from "../audio/linkedTransform";
+import { validMultisampleZones } from "../audio/multisample";
+import { validLoopDrift } from "../audio/drift";
+import { normalizePerformWidgets, validPerformWidgets, type PerformWidget } from "../performWidgets";
 
 const PROJECT_FORMAT = "soundthing-project";
 
@@ -70,6 +73,7 @@ type ProjectManifest = {
   routing?: RoutingGraph;
   colorGroups?: ColorGroups;
   scenes?: Scene[];
+  performWidgets?: PerformWidget[];
   // Advisory appearance snapshot; a malformed theme is dropped on load.
   theme?: PortableTheme;
 };
@@ -84,6 +88,7 @@ export type ImportedProject = {
   routing?: RoutingGraph;
   colorGroups?: ColorGroups;
   scenes?: Scene[];
+  performWidgets?: PerformWidget[];
   theme?: PortableTheme;
 };
 
@@ -232,6 +237,12 @@ function validateSoundThings(value: unknown): StoredSoundThing[] {
     if (item.creation !== undefined && (mode !== "empty" || !isCreationState(item.creation))) {
       throw new Error(`Sound thing ${index + 1} has invalid un-made creation state.`);
     }
+    if (item.multisample !== undefined && (!sound || !validMultisampleZones(item.multisample))) {
+      throw new Error(`Sound thing ${index + 1} has invalid multisample zones.`);
+    }
+    if (item.drift !== undefined && (!sound || !validLoopDrift(item.drift))) {
+      throw new Error(`Sound thing ${index + 1} has invalid loop drift settings.`);
+    }
     if (item.live !== undefined && (!(sound || mode === "empty") || !isLiveInputSettings(item.live))) {
       throw new Error(`Sound thing ${index + 1} has invalid live input settings.`);
     }
@@ -379,6 +390,7 @@ export async function createProjectFile(
   scenes?: Scene[],
   theme?: PortableTheme,
   timeSignature?: TimeSignature,
+  performWidgets?: PerformWidget[],
 ): Promise<Blob> {
   const embeddedTheme = theme ? parsePortableTheme(theme) : undefined;
   const normalized = soundThings.map(normalizeStoredSoundThing);
@@ -436,6 +448,7 @@ export async function createProjectFile(
     ...(graph && { routing: graph }),
     ...(groups && { colorGroups: groups }),
     ...(savedScenes.length && { scenes: savedScenes }),
+    ...(normalizePerformWidgets(performWidgets) && { performWidgets: normalizePerformWidgets(performWidgets) }),
     ...(hasMasterEq && { masterEq }),
     ...(embeddedTheme && { theme: embeddedTheme }),
   };
@@ -564,6 +577,8 @@ export async function readProjectFile(file: File): Promise<ImportedProject> {
     ...(parsed.masterLimiter !== undefined && { masterLimiter: parsed.masterLimiter as MasterLimiterSettings }),
     ...(routing && { routing }),
     ...(parsed.scenes !== undefined && { scenes: readScenes(parsed.scenes, soundThings) }),
+    ...(validPerformWidgets(parsed.performWidgets) && normalizePerformWidgets(parsed.performWidgets)
+      && { performWidgets: normalizePerformWidgets(parsed.performWidgets) }),
     ...(parsed.colorGroups !== undefined && { colorGroups: normalizeColorGroups(parsed.colorGroups) }),
     ...(parsed.masterEq !== undefined && { masterEq: parsed.masterEq as EqSettings }),
     ...(embeddedTheme && { theme: embeddedTheme }),

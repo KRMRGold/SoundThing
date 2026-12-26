@@ -61,6 +61,7 @@ import {
   masterTimeAtBeat,
   msUntilQuantizedLaunch,
   setLoopBend,
+  setLoopDrift,
   hasAudioInUse,
   normalizePlaybackSettings,
   stopAllAudioEngine,
@@ -183,6 +184,10 @@ import { defaultBus } from "./audio/bus";
 import LiveInputCard from "./components/LiveInputCard";
 import LiveStrip from "./components/LiveStrip";
 import TakeLanes from "./components/TakeLanes";
+import MultisampleControls from "./components/MultisampleControls";
+import { assignMultisampleRanges, maxMultisampleZones, noteName as multisampleNoteName, rootNoteFromName, type MultisampleZone } from "./audio/multisample";
+import { defaultLoopDrift, type LoopDrift } from "./audio/drift";
+import type { PerformWidget } from "./performWidgets";
 import { appendTake, compWholeTake, maxTakes, nextTakeName, renderComp, type TakeLane, type TakesState } from "./audio/takes";
 import UtilityFxCard from "./components/UtilityFxCard";
 import { defaultLiveInput } from "./audio/liveInput";
@@ -542,6 +547,31 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
                     ? data.sampleStart + found.beatOrigin : undefined });
                 data.onPianoError(`Detected ${found.bpm} BPM — SYNC will use it.`);
               })()}>Detect</button>
+            {data.loop && <button type="button" className="card-action" aria-pressed={Boolean(data.drift?.enabled)}
+              title="Drift: this loop's rate slowly wanders around its set rate, unsynchronized from the master and other loops (Cosmos-style loop memories). Each card drifts its own way."
+              onClick={() => data.onDriftChange?.(id, data.drift?.enabled
+                ? { ...data.drift, enabled: false }
+                : { ...(data.drift ?? { ...defaultLoopDrift,
+                    seed: [...id].reduce((sum, char) => sum + char.charCodeAt(0), 0) }), enabled: true })}>Drift</button>}
+            {data.loop && data.drift?.enabled && <>
+              <label className="drift-field">Amount
+                <input type="range" aria-label="Drift amount" min={0.05} max={3} step={0.05}
+                  value={data.drift.amountPercent}
+                  onChange={(event) => data.onDriftChange?.(id,
+                    { ...data.drift!, amountPercent: Number(event.target.value) })} />
+                <output>{data.drift.amountPercent.toFixed(2)}%</output>
+              </label>
+              <label className="drift-field">Period
+                <input type="range" aria-label="Drift period" min={4} max={120} step={1}
+                  value={data.drift.periodSeconds}
+                  onChange={(event) => data.onDriftChange?.(id,
+                    { ...data.drift!, periodSeconds: Number(event.target.value) })} />
+                <output>{Math.round(data.drift.periodSeconds)}s</output>
+              </label>
+              <button type="button" className="card-action" title="New drift seed: wander a different way"
+                onClick={() => data.onDriftChange?.(id,
+                  { ...data.drift!, seed: Math.floor(Math.random() * 999999) })}>New seed</button>
+            </>}
           </div>;
   })() : null;
 
@@ -569,6 +599,12 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
           </li>)}</ol>
         </details>}
       </div>}
+      {!empty && !rack && !data.takes && <MultisampleControls zones={data.multisample}
+        rootNote={instrument?.rootNote ?? 60}
+        onChange={(zones) => data.onMultisampleChange?.(id, zones)}
+        onAdd={(files) => data.onMultisampleAdd?.(id, files)}
+        onUseCurrent={() => data.onMultisampleAdd?.(id, [])}
+        onAudition={(zone) => data.onMultisampleAudition?.(id, zone)} />}
       {!empty && !rack && <EmbeddedSequence cardId={id} name={data.sourceName}
         settings={data.ownSequence} rootNote={instrument?.rootNote}
         playing={data.sequencePlaying} currentStep={data.sequenceStep}
@@ -934,7 +970,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
       </div>}
       {bpmTools}
       {!rack && instrument && <InstrumentControls previewOnly={data.previewOnly} target={{ id, sourceId: data.sourceId, instrument, volumeDb: data.volumeDb,
-        sampleStart: data.sampleStart, sampleEnd: data.sampleEnd, fadeIn: data.fadeIn, fadeOut: data.fadeOut, fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, sectionAutomation: data.sectionAutomation, reversePlayback: data.reversePlayback, spectralEdits: data.spectralEdits, playheads: data.playheads,
+        sampleStart: data.sampleStart, sampleEnd: data.sampleEnd, fadeIn: data.fadeIn, fadeOut: data.fadeOut, fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, sectionAutomation: data.sectionAutomation, reversePlayback: data.reversePlayback, spectralEdits: data.spectralEdits, playheads: data.playheads, multisample: data.multisample,
         tempoRate: cardTempoRate(data, masterBpm) }}
         onError={data.onPianoError} onChange={(changes) => data.onInstrumentChange(id, changes)}
         onNoteWire={(note, on) => playNoteWire(id, note, on)}
@@ -1567,10 +1603,26 @@ function Canvas() {
   useEffect(() => subscribeToDecodedAudio(() => setDecodedVersion((version) => version + 1)), []);
   // Selecting a card prefetches its lazy decode (keyboard play/edit next).
   const selectedSourceKey = nodes.filter((node) => node.selected && node.data.sourceId)
-    .map((node) => node.data.sourceId).join(",");
+    .flatMap((node) => [node.data.sourceId,
+      ...(node.data.multisample ?? []).map((zone) => zone.sourceId)]).join(",");
   useEffect(() => {
     for (const sourceId of selectedSourceKey.split(",")) prefetchAudioSource(sourceId);
   }, [selectedSourceKey]);
+  // Drifting loops: card settings drive the engine wander registry.
+  const driftKey = nodes.filter((node) => node.data.drift?.enabled)
+    .map((node) => `${node.id}:${JSON.stringify(node.data.drift)}`).join("|");
+  useEffect(() => {
+    const seen = new Set<string>();
+    for (const entry of driftKey ? driftKey.split("|") : []) {
+      const split = entry.indexOf(":");
+      const id = entry.slice(0, split);
+      seen.add(id);
+      setLoopDrift(id, JSON.parse(entry.slice(split + 1)) as LoopDrift);
+    }
+    for (const node of nodesRef.current) {
+      if (!seen.has(node.id)) setLoopDrift(node.id, undefined);
+    }
+  }, [driftKey]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const perfTier = usePerformanceTier();
   const adaptiveMode = useAdaptiveMode();
@@ -1691,6 +1743,9 @@ function Canvas() {
   const [scenes, setScenes] = useState<Scene[]>([]);
   const scenesRef = useRef(scenes);
   scenesRef.current = scenes;
+  const [performWidgets, setPerformWidgets] = useState<PerformWidget[]>([]);
+  const performWidgetsRef = useRef(performWidgets);
+  performWidgetsRef.current = performWidgets;
   const [learningScene, setLearningScene] = useState<Scene | null>(null);
   const [queuedScene, setQueuedScene] = useState<Scene | null>(null);
   const sceneTimer = useRef<number | undefined>(undefined);
@@ -1936,7 +1991,7 @@ function Canvas() {
     if (!target.instrument) return undefined;
     const voiceTarget = { id, sourceId: target.sourceId, instrument: target.instrument,
       volumeDb: target.volumeDb, sampleStart: target.sampleStart, sampleEnd: target.sampleEnd,
-      fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve, sectionAutomation: target.sectionAutomation, reversePlayback: target.reversePlayback, spectralEdits: target.spectralEdits, playheads: target.playheads,
+      fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve, sectionAutomation: target.sectionAutomation, reversePlayback: target.reversePlayback, spectralEdits: target.spectralEdits, playheads: target.playheads, multisample: target.multisample,
       tempoRate: cardTempoRate(target, masterBpmRef.current) };
     const bank = openInstrumentBank(voiceTarget);
     applyModulatedVoice(bank, voiceTarget);
@@ -2310,6 +2365,9 @@ function Canvas() {
   const linkedRef = useRef<((id: string, action: LinkedTransformAction) => void) | null>(null);
   const takesRef = useRef<((id: string, takes: TakesState | undefined) => Promise<void>) | null>(null);
   const auditionTakeRef = useRef<((id: string, takeId: string) => Promise<void>) | null>(null);
+  const multisampleRef = useRef<{ change: (id: string, zones: MultisampleZone[] | undefined) => void;
+    add: (id: string, files: File[]) => Promise<void>;
+    audition: (id: string, zone: MultisampleZone) => Promise<void> } | null>(null);
   const takeAuditionStop = useRef<(() => void) | null>(null);
   const takeAuditionKey = useRef<string>("");
   const takesEditToken = useRef(0);
@@ -2426,7 +2484,7 @@ function Canvas() {
       if (!data.sourceId) return [];
       if (data.instrument) return [{ id, sourceId: data.sourceId, sampleStart: data.sampleStart, sampleEnd: data.sampleEnd,
         volumeDb: data.volumeDb, instrument: data.instrument, fadeIn: data.fadeIn, fadeOut: data.fadeOut,
-        fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, sectionAutomation: data.sectionAutomation, reversePlayback: data.reversePlayback, spectralEdits: data.spectralEdits, playheads: data.playheads, tempoRate: cardTempoRate(data, masterBpm), echo, fx }];
+        fadeInCurve: data.fadeInCurve, fadeOutCurve: data.fadeOutCurve, sectionAutomation: data.sectionAutomation, reversePlayback: data.reversePlayback, spectralEdits: data.spectralEdits, playheads: data.playheads, multisample: data.multisample, tempoRate: cardTempoRate(data, masterBpm), echo, fx }];
       return [];
     });
   }, [receiver, cardContents, masterBpm]);
@@ -3360,7 +3418,7 @@ function Canvas() {
             if (!target.instrument) return undefined;
             const voiceTarget = { id, sourceId: target.sourceId, instrument: target.instrument,
               volumeDb: target.volumeDb, sampleStart: target.sampleStart, sampleEnd: target.sampleEnd,
-              fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve, sectionAutomation: target.sectionAutomation, reversePlayback: target.reversePlayback, spectralEdits: target.spectralEdits, playheads: target.playheads,
+              fadeIn: target.fadeIn, fadeOut: target.fadeOut, fadeInCurve: target.fadeInCurve, fadeOutCurve: target.fadeOutCurve, sectionAutomation: target.sectionAutomation, reversePlayback: target.reversePlayback, spectralEdits: target.spectralEdits, playheads: target.playheads, multisample: target.multisample,
               tempoRate: cardTempoRate(target, masterBpmRef.current) };
             const bank = openInstrumentBank(voiceTarget);
             applyModulatedVoice(bank, voiceTarget);
@@ -5030,6 +5088,11 @@ function Canvas() {
           && (data.rack ? data.rack.stretch && Math.abs(rackTempoRate(data.rack) - 1) > 0.001
             : data.stretch && Math.abs(cardTempoRate(data, bpm) - 1) > 0.001));
         if (stretchedActive) blockers.push("Stretch pitch correction");
+        if (nodes.some(({ id, data }) => activeIds.has(id) && data.multisample?.length
+          && plan.eventCardIds.has(id))) blockers.push("Multisample zones");
+        if (nodes.some(({ id, data }) => activeIds.has(id) && data.drift?.enabled && data.loop)) {
+          blockers.push("Drifting loops");
+        }
         const reachable = new Set<string>();
         const queue = descriptors.filter((card) => activeIds.has(card.id))
           .flatMap((card) => card.outputs);
@@ -5726,7 +5789,7 @@ function Canvas() {
 
   const readWorkspace = useCallback((): WorkspaceSnapshot => {
     const snapshot = {
-      soundThings: storedSoundThings(nodesRef.current), masterBpm: masterBpmRef.current, timeSignature: timeSignatureRef.current, masterLimiter: masterLimiterRef.current, masterEq: masterEqRef.current, routing: canvasRouting(nodesRef.current), scenes: readScenes(scenesRef.current, nodesRef.current), colorGroups: colorGroupsRef.current, projectTheme: projectThemeRef.current,
+      soundThings: storedSoundThings(nodesRef.current), masterBpm: masterBpmRef.current, timeSignature: timeSignatureRef.current, masterLimiter: masterLimiterRef.current, masterEq: masterEqRef.current, routing: canvasRouting(nodesRef.current), scenes: readScenes(scenesRef.current, nodesRef.current), performWidgets: performWidgetsRef.current.length ? performWidgetsRef.current : undefined, colorGroups: colorGroupsRef.current, projectTheme: projectThemeRef.current,
     };
     return { ...snapshot, ...currentProject.current, hasUnsavedChanges: snapshotKey(snapshot) !== lastSavedWorkspace.current };
   }, []);
@@ -5770,7 +5833,7 @@ function Canvas() {
     window.clearTimeout(autosaveTimer.current);
     autosaveTimer.current = window.setTimeout(flushAutosave, delay);
     return () => window.clearTimeout(autosaveTimer.current);
-  }, [nodes, masterBpm, timeSignature, masterLimiter, masterEq, busy, colorGroups, scenes, flushAutosave]);
+  }, [nodes, masterBpm, timeSignature, masterLimiter, masterEq, busy, colorGroups, scenes, performWidgets, flushAutosave]);
   useEffect(() => {
     const flush = () => { window.clearTimeout(autosaveTimer.current); flushAutosave(); };
     const onVisibility = () => { if (document.visibilityState === "hidden") flush(); };
@@ -6493,6 +6556,8 @@ function Canvas() {
         creation: normalized.creation,
         live: normalized.live,
         takes: normalized.takes,
+        multisample: normalized.multisample,
+        drift: normalized.drift,
         imageSound: normalized.imageSound,
         device: normalized.device,
         deviceParentId: normalized.deviceParentId,
@@ -6618,6 +6683,11 @@ function Canvas() {
         onLiveCapture: (id: string, bars: number, intoSelf?: boolean) => void printRef.current?.(id, bars, intoSelf ? id : undefined),
         onTakesChange: (id: string, takes: TakesState | undefined) => void takesRef.current?.(id, takes),
         onTakeAudition: (id: string, takeId: string) => void auditionTakeRef.current?.(id, takeId),
+        onMultisampleChange: (id: string, zones: MultisampleZone[] | undefined) => multisampleRef.current?.change(id, zones),
+        onMultisampleAdd: (id: string, files: File[]) => void multisampleRef.current?.add(id, files),
+        onMultisampleAudition: (id: string, zone: MultisampleZone) => void multisampleRef.current?.audition(id, zone),
+        onDriftChange: (id: string, drift: LoopDrift | undefined) => editNodes((current) => current.map((node) =>
+          node.id === id ? { ...node, data: { ...node.data, drift } } : node)),
         onLinkedTransform: (id: string, action: LinkedTransformAction) => linkedRef.current?.(id, action),
       },
     };
@@ -7045,6 +7115,65 @@ function Canvas() {
   }, [editNodes, stop]);
   takesRef.current = changeTakes;
 
+  // Multisample zones live on the sample card, above Sequence/Roll/keys.
+  const changeMultisample = useCallback((id: string, zones: MultisampleZone[] | undefined) => {
+    editNodes((current) => current.map((node) => node.id === id
+      ? { ...node, data: { ...node.data, multisample: zones?.length ? zones : undefined } } : node));
+  }, [editNodes]);
+  const addMultisample = useCallback(async (id: string, files: File[]) => {
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    if (!node || node.data.takes || node.data.rack) return;
+    const existing = node.data.multisample ?? [];
+    const room = maxMultisampleZones - existing.length;
+    if (room <= 0) { setMessage(`Multisample is full (${maxMultisampleZones} zones).`); return; }
+    const added: MultisampleZone[] = [];
+    if (!files.length) {
+      // Use current: the card's own selection becomes a zone at its root.
+      const rootNote = node.data.instrument?.rootNote ?? 60;
+      added.push({ id: crypto.randomUUID(), name: node.data.sourceName,
+        sourceId: node.data.sourceId, sourceName: node.data.sourceName, rootNote,
+        lowNote: Math.max(0, rootNote - 6), highNote: Math.min(127, rootNote + 6),
+        lowVelocity: 1, highVelocity: 127, duration: node.data.duration,
+        start: node.data.sampleStart, end: node.data.sampleEnd, volumeDb: 0 });
+    }
+    for (const file of files.slice(0, room)) {
+      const audio = await manageAudio(file, file.name).catch(() => null);
+      if (!audio) { setMessage(`Could not add ${file.name} as a zone.`); continue; }
+      const rootNote = rootNoteFromName(file.name) ?? node.data.instrument?.rootNote ?? 60;
+      added.push({ id: crypto.randomUUID(), name: file.name.replace(/\.[^.]+$/, ""),
+        sourceId: audio.sourceId, sourceName: audio.sourceName, rootNote,
+        lowNote: Math.max(0, rootNote - 6), highNote: Math.min(127, rootNote + 6),
+        lowVelocity: 1, highVelocity: 127, duration: audio.duration,
+        start: 0, end: audio.duration, volumeDb: 0 });
+    }
+    if (!added.length) return;
+    // First zones get split ranges; adding to an existing set keeps the
+    // ranges Alex already set and only ranges the newcomers among
+    // themselves when the card had none.
+    const zones = existing.length ? [...existing, ...added]
+      : assignMultisampleRanges(added);
+    changeMultisample(id, zones);
+    setMessage(added.length === 1
+      ? `Zone added at ${multisampleNoteName(added[0].rootNote)} — keys ${multisampleNoteName(zones[zones.length - 1].lowNote)}–${multisampleNoteName(zones[zones.length - 1].highNote)} play it, other keys play the base sample.`
+      : `${added.length} zones added — ranges split between their roots.`);
+  }, [changeMultisample]);
+  const auditionMultisample = useCallback(async (id: string, zone: MultisampleZone) => {
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    if (!node?.data.instrument) return;
+    await Promise.all([resumeAudioEngine().catch(() => {}),
+      ensureAudioSource(zone.sourceId).catch(() => undefined),
+      ensureAudioSource(node.data.sourceId).catch(() => undefined)]);
+    try {
+      const bank = openInstrumentBank({ id, sourceId: node.data.sourceId,
+        instrument: node.data.instrument, volumeDb: node.data.volumeDb,
+        sampleStart: node.data.sampleStart, sampleEnd: node.data.sampleEnd,
+        multisample: [zone] });
+      const voice = bank.noteOn(zone.rootNote, 0.9, 0.9);
+      window.setTimeout(() => { try { voice.release(); bank.dispose(); } catch { /* gone */ } }, 1200);
+    } catch { setMessage("That zone could not play — its audio may still be loading."); }
+  }, []);
+  multisampleRef.current = { change: changeMultisample, add: addMultisample, audition: auditionMultisample };
+
   // Lane audition: hear one take solo through the card's output
   // (wires/effects included) without touching the comp. Same lane
   // again stops it; another lane switches.
@@ -7354,6 +7483,8 @@ function Canvas() {
     setLearningScene(null);
     scenesRef.current = readScenes(snapshot.scenes, nextNodes);
     setScenes(scenesRef.current);
+    performWidgetsRef.current = snapshot.performWidgets ?? [];
+    setPerformWidgets(performWidgetsRef.current);
     // Respect older, tightly spaced projects instead of pushing their neighbours.
     for (const node of nextNodes) {
       if (!node.data.sourceId || node.data.rack) continue;
@@ -7381,10 +7512,10 @@ function Canvas() {
     for (const [sourceId, source] of lazy ?? []) registerLazyAudioSource(sourceId, source);
     currentProject.current = { projectHandle: snapshot.projectHandle, downloadName: snapshot.downloadName };
     lastSavedWorkspace.current = snapshot.hasUnsavedChanges ? null
-      : snapshotKey({ masterBpm: bpm, timeSignature: meter, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter, masterEq: snapshot.masterEq ?? defaultMasterEq, soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes), scenes: scenesRef.current, colorGroups: colorGroupsRef.current });
+      : snapshotKey({ masterBpm: bpm, timeSignature: meter, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter, masterEq: snapshot.masterEq ?? defaultMasterEq, soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes), scenes: scenesRef.current, performWidgets: performWidgetsRef.current.length ? performWidgetsRef.current : undefined, colorGroups: colorGroupsRef.current });
 
     lastAutosavedKey.current = snapshotKey({ masterBpm: bpm, timeSignature: meter, masterLimiter: snapshot.masterLimiter ?? defaultMasterLimiter, masterEq: snapshot.masterEq ?? defaultMasterEq,
-      soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes), scenes: scenesRef.current, colorGroups: colorGroupsRef.current });
+      soundThings: storedSoundThings(nextNodes), routing: canvasRouting(nextNodes), scenes: scenesRef.current, performWidgets: performWidgetsRef.current.length ? performWidgetsRef.current : undefined, colorGroups: colorGroupsRef.current });
     restoredUnmeasured.current = new Set(nextNodes.map(node => node.id));
     setNodes(nextNodes);
     setWorkspaceNeedsFit(nextNodes.length > 0);
@@ -8165,7 +8296,7 @@ function Canvas() {
       const embeddedTheme = includeThemeInProject()
         ? projectThemeRef.current ?? portableTheme(activeThemeName(readThemes()), readThemes().colors)
         : undefined;
-      const project = await createProjectFile(soundThings, sources, masterBpm ?? defaultBpm, routing, limiterSettings, snapshot.colorGroups, eqSettings ?? defaultMasterEq, snapshot.scenes, embeddedTheme, snapshot.timeSignature);
+      const project = await createProjectFile(soundThings, sources, masterBpm ?? defaultBpm, routing, limiterSettings, snapshot.colorGroups, eqSettings ?? defaultMasterEq, snapshot.scenes, embeddedTheme, snapshot.timeSignature, snapshot.performWidgets);
       const location = handle ? { projectHandle: handle } : { downloadName: filename };
       if (handle) {
         await writeFile(handle, project);
@@ -8173,7 +8304,7 @@ function Canvas() {
         lastSavedWorkspace.current = snapshotKey(snapshot);
       }
       try {
-        await saveWorkspace({ soundThings, masterBpm, timeSignature: snapshot.timeSignature, masterLimiter: limiterSettings, masterEq: eqSettings, routing, scenes: snapshot.scenes, colorGroups: snapshot.colorGroups, projectTheme: embeddedTheme, ...location, hasUnsavedChanges: false });
+        await saveWorkspace({ soundThings, masterBpm, timeSignature: snapshot.timeSignature, masterLimiter: limiterSettings, masterEq: eqSettings, routing, scenes: snapshot.scenes, performWidgets: snapshot.performWidgets, colorGroups: snapshot.colorGroups, projectTheme: embeddedTheme, ...location, hasUnsavedChanges: false });
         lastAutosavedKey.current = snapshotKey(snapshot);
       } catch (error) {
         if (!handle) throw error;
@@ -8284,7 +8415,7 @@ function Canvas() {
       const importedThings = project.soundThings.map((thing) => remapSources(thing, sourceIdMap));
       const routing = remapRoutingSources(project.routing, sourceIdMap);
       const result = await replaceWorkspace({ soundThings: importedThings, hasUnsavedChanges: false,
-        masterBpm: project.masterBpm, timeSignature: project.timeSignature, masterLimiter: project.masterLimiter, masterEq: project.masterEq, routing, scenes: project.scenes, colorGroups: project.colorGroups, projectTheme: project.theme, projectHandle, downloadName: projectHandle ? undefined : file.name }, previous, importedSources);
+        masterBpm: project.masterBpm, timeSignature: project.timeSignature, masterLimiter: project.masterLimiter, masterEq: project.masterEq, routing, scenes: project.scenes, performWidgets: project.performWidgets, colorGroups: project.colorGroups, projectTheme: project.theme, projectHandle, downloadName: projectHandle ? undefined : file.name }, previous, importedSources);
       applyWorkspace(result.current, new Map(), await lazyWorkspaceAudio(result.current));
       rememberProject(file.name, projectHandle);
       // Offer the embedded theme only when it would actually change the
@@ -9435,6 +9566,7 @@ function Canvas() {
                 hoverDecode.current = window.setTimeout(() => {
                   prefetchAudioSource(node.data.sourceId);
                   for (const sample of Object.values(node.data.rack?.samples ?? {})) prefetchAudioSource(sample.sourceId);
+                  for (const zone of node.data.multisample ?? []) prefetchAudioSource(zone.sourceId);
                 }, 80);
               }}
               onEdgeMouseEnter={(event, edge) => setWireHover({ id: edge.id, x: event.clientX, y: event.clientY })}
@@ -9998,6 +10130,70 @@ function Canvas() {
           undo={() => applyHistory("undo")}
           canUndo={historyControls === "undo" || historyControls === "both"}
           muted={masterMuted} toggleMute={toggleMasterMute} bpm={masterBpm} onBpm={bpm => applyMasterBpm(bpm)}
+          widgets={performWidgets} onWidgetsChange={setPerformWidgets}
+          performCards={nodes.filter(node => !node.data.effect && !node.data.modulator && !node.data.device
+            && (node.data.sourceId || node.data.pattern || node.data.sequencer)).map(node => ({
+            id: node.id, name: node.data.sourceName,
+            playing: Boolean(node.data.playing || node.data.sequencePlaying) }))}
+          onWidgetPad={action => {
+            if (action === "play") transportPlay();
+            else if (action === "stop") transportStop();
+            else if (action === "mute") toggleMasterMute();
+            else if (action === "nextScene") {
+              if (!scenes.length) return;
+              const index = activeScene ? scenes.indexOf(activeScene) : -1;
+              void launchScene(scenes[(index + 1) % scenes.length]);
+            } else if (action === "recordLoop") {
+              if (capturing) { stopLoopCapture(); return; }
+              const loop = nodesRef.current.find(node => node.data.playing && node.data.loop && node.data.sourceId && !node.data.rack);
+              if (loop) void overdub(loop.id);
+              else setMessage("Play a loop first — Record loop overdubs onto it.");
+            } else if (action.startsWith("card:")) {
+              const id = action.slice(5);
+              const node = nodesRef.current.find(entry => entry.id === id);
+              if (!node) return;
+              const playing = node.data.playing || node.data.sequencePlaying;
+              if (node.data.pattern) playing ? stopPattern(id) : void playPattern(id);
+              else if (node.data.sequencer) playing ? stopSequencer(id) : void playSequencer(id);
+              else if (node.data.rack?.sequence) playing ? stopRackSequence(id) : void playRackSequence(id);
+              else if (node.data.sourceId) playing ? stop(id) : void play(id, node.data.sourceId, node.data, node.data.tempo);
+            } else if (action.startsWith("scene:")) {
+              const scene = scenes.find(entry => entry.name === action.slice(6));
+              if (scene) void launchScene(scene);
+            }
+          }}
+          onWidgetValue={(parameter, value) => {
+            if (parameter === "tempo") { applyMasterBpm(40 + value * 200); return; }
+            if (parameter === "crossfade") {
+              if (xf) editNodes(current => current.map(node => node.id === xf.id && node.data.crossfader
+                ? { ...node, data: { ...node.data, crossfader: { ...node.data.crossfader, position: value * 100 } } } : node));
+              return;
+            }
+            const [kind, id] = [parameter.slice(0, parameter.indexOf(":")), parameter.slice(parameter.indexOf(":") + 1)];
+            editNodes(current => current.map(node => node.id === id
+              ? { ...node, data: { ...node.data, ...(kind === "level"
+                  ? { volumeDb: Math.round(-30 + value * 36) }
+                  : { pan: value * 2 - 1 }) } } : node));
+          }}
+          widgetValue={parameter => {
+            if (parameter === "tempo") return (masterBpm - 40) / 200;
+            if (parameter === "crossfade") return xf?.data.crossfader ? xf.data.crossfader.position / 100 : null;
+            const [kind, id] = [parameter.slice(0, parameter.indexOf(":")), parameter.slice(parameter.indexOf(":") + 1)];
+            const node = nodes.find(entry => entry.id === id);
+            if (!node) return null;
+            return kind === "level" ? (node.data.volumeDb + 30) / 36 : ((node.data.pan ?? 0) + 1) / 2;
+          }}
+          widgetActive={action => {
+            if (action === "play") return nodes.some(node => node.data.playing || node.data.sequencePlaying);
+            if (action === "mute") return masterMuted;
+            if (action === "recordLoop") return capturing;
+            if (action.startsWith("card:")) {
+              const node = nodes.find(entry => entry.id === action.slice(5));
+              return Boolean(node?.data.playing || node?.data.sequencePlaying);
+            }
+            if (action.startsWith("scene:")) return activeScene?.name === action.slice(6);
+            return false;
+          }}
           close={() => setPerformanceMode(false)} /></Suspense>;
       })()}
       </div>

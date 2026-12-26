@@ -9,7 +9,7 @@ export class SyncedLoop {
   readonly startedAt: number;
   readonly startBeat: number;
   readonly fadeIn: number;
-  private readonly phaseBeats: number;
+  private phaseBeats: number;
   private readonly gridOffset: number;
   readonly audio: AudioBuffer;
   readonly repaired?: LoopBuffer;
@@ -18,6 +18,7 @@ export class SyncedLoop {
   private readonly source: AudioBufferSourceNode;
   private readonly clock: TempoClock;
   private bendFactor = 1;
+  private bendSince = 0;
   private readonly context: BaseAudioContext;
 
   constructor(context: BaseAudioContext, audio: AudioBuffer, region: Region, tempo: SampleTempo, clock: TempoClock,
@@ -65,12 +66,23 @@ export class SyncedLoop {
   get playbackRate() { return this.clock.bpmAt(this.context.currentTime) / this.tempo.originalBpm * this.bendFactor; }
   /** DJ tempo bend: hold to speed/slow temporarily, release returns to beatmatch. */
   setBend(factor: number, time: number) {
+    this.integrateBend(time);
     this.bendFactor = factor;
     this.source.playbackRate.cancelScheduledValues(time);
     this.source.playbackRate.setTargetAtTime(this.playbackRate, time, 0.03);
   }
 
+  // Bend/drift moves the sounding position away from the beat grid;
+  // fold elapsed bend into phase so position/pause/align stay honest.
+  private integrateBend(time: number) {
+    if (this.bendSince && time > this.bendSince && this.bendFactor !== 1) {
+      this.phaseBeats += (this.bendFactor - 1) * this.clock.bpmAt(time) / 60 * (time - this.bendSince);
+    }
+    if (time >= this.bendSince) this.bendSince = time;
+  }
+
   getPosition(time = this.context.currentTime) {
+    if (time <= this.context.currentTime + 0.001) this.integrateBend(Math.max(time, this.startedAt));
     const forward = this.region.sampleStart + beatOffset(this.clock.beatAt(Math.max(time, this.startedAt)) + this.phaseBeats - this.gridOffset,
       this.tempo.originalBpm, this.region.sampleEnd - this.region.sampleStart);
     return this.region.reversePlayback

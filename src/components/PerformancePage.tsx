@@ -6,8 +6,10 @@ import { MorphPad } from "./MorphCard";
 import { CrossfadeSlider, DeckPanel } from "./CrossfaderCard";
 import { deckOf, type Crossfader, type DeckSettings } from "../audio/crossfader";
 import RangeSlider from "./RangeSlider";
+import { maxPerformWidgets, type PerformWidget } from "../performWidgets";
 
-export type PerformanceTab = "scenes" | "decks" | "footswitch";
+export type PerformanceTab = "scenes" | "decks" | "footswitch" | "custom";
+export type PerformCard = { id: string; name: string; playing: boolean };
 export type DeckCard = { id: string; name: string; playing: boolean; waveform?: number[] };
 
 /** Performance page: one overlay, three views over the same live
@@ -17,7 +19,7 @@ export type DeckCard = { id: string; name: string; playing: boolean; waveform?: 
 export function PerformancePage({ scenes, activeScene, launchScene, morph, onMorph,
   crossfader, onCrossfade, onDeckChange, onDeckTempo, onDeckNudge, deckA, deckB, toggleCard, anyPlaying, transportPlay,
   transportStop, nextScene, recordLoop, recording, undo, canUndo, muted, toggleMute, bpm,
-  onBpm, close }: {
+  onBpm, close, widgets, onWidgetsChange, performCards, onWidgetPad, onWidgetValue, widgetValue, widgetActive }: {
   scenes: Scene[]; activeScene?: Scene; launchScene: (scene: Scene) => void;
   morph?: { id: string; name: string; value: MorphSettings };
   onMorph: (id: string, action: MorphAction) => void;
@@ -32,11 +34,17 @@ export function PerformancePage({ scenes, activeScene, launchScene, morph, onMor
   nextScene: () => void; recordLoop: () => void; recording: boolean;
   undo: () => void; canUndo: boolean; muted: boolean; toggleMute: () => void;
   bpm: number; onBpm: (bpm: number) => void; close: () => void;
+  widgets: PerformWidget[]; onWidgetsChange: (widgets: PerformWidget[]) => void;
+  performCards: PerformCard[];
+  onWidgetPad: (action: string) => void;
+  onWidgetValue: (parameter: string, value: number) => void;
+  widgetValue: (parameter: string) => number | null;
+  widgetActive: (action: string) => boolean;
 }) {
   const [tab, setTab] = useState<PerformanceTab>(() => {
     try {
       const saved = localStorage.getItem("soundthing-performance-tab");
-      return saved === "decks" || saved === "footswitch" ? saved : "scenes";
+      return saved === "decks" || saved === "footswitch" || saved === "custom" ? saved : "scenes";
     } catch { return "scenes"; }
   });
   useEffect(() => {
@@ -82,7 +90,7 @@ export function PerformancePage({ scenes, activeScene, launchScene, morph, onMor
   return <div className="performance-page" role="dialog" aria-label="Performance page">
     <header className="perf-head">
       <div className="perf-tabs" role="tablist" aria-label="Performance views">
-        {([["scenes", "Scenes"], ["decks", "Decks"], ["footswitch", "Footswitch"]] as const).map(([id, label]) =>
+        {([["scenes", "Scenes"], ["decks", "Decks"], ["footswitch", "Footswitch"], ["custom", "Custom"]] as const).map(([id, label]) =>
           <button key={id} type="button" role="tab" aria-selected={tab === id}
             className="perf-tab" onClick={() => setTab(id)}>{label}</button>)}
       </div>
@@ -143,5 +151,146 @@ export function PerformancePage({ scenes, activeScene, launchScene, morph, onMor
       <button type="button" className="perf-undo" disabled={!canUndo} onClick={undo}>Undo</button>
       <p className="perf-empty">Tap, or press 1–4. Esc closes.</p>
     </div>}
+
+    {tab === "custom" && <CustomPerform widgets={widgets} onWidgetsChange={onWidgetsChange}
+      cards={performCards} scenes={scenes} onPad={onWidgetPad} onValue={onWidgetValue}
+      value={widgetValue} active={widgetActive} />}
+  </div>;
+}
+
+function CustomPerform({ widgets, onWidgetsChange, cards, scenes, onPad, onValue, value, active }: {
+  widgets: PerformWidget[];
+  onWidgetsChange: (widgets: PerformWidget[]) => void;
+  cards: PerformCard[];
+  scenes: Scene[];
+  onPad: (action: string) => void;
+  onValue: (parameter: string, value: number) => void;
+  value: (parameter: string) => number | null;
+  active: (action: string) => boolean;
+}) {
+  const [editing, setEditing] = useState(widgets.length === 0);
+  const padOptions: [string, string][] = [
+    ["play", "Play"], ["stop", "Stop"], ["mute", "Mute / unmute"],
+    ["nextScene", "Next scene"], ["recordLoop", "Record loop"],
+    ...cards.map((card): [string, string] => [`card:${card.id}`, `Toggle ${card.name}`]),
+    ...scenes.map((scene): [string, string] => [`scene:${scene.name}`, `Scene ${scene.name}`]),
+  ];
+  const parameterOptions: [string, string][] = [
+    ["tempo", "Tempo"], ["crossfade", "Crossfader"],
+    ...cards.flatMap((card): [string, string][] => [
+      [`level:${card.id}`, `${card.name} level`], [`pan:${card.id}`, `${card.name} pan`]]),
+  ];
+  const add = (kind: PerformWidget["kind"]) => {
+    if (widgets.length >= maxPerformWidgets) return;
+    const widget: PerformWidget = kind === "pad"
+      ? { id: crypto.randomUUID(), kind, label: "Play", action: "play" }
+      : kind === "slider"
+        ? { id: crypto.randomUUID(), kind, label: "Tempo", parameter: "tempo" }
+        : { id: crypto.randomUUID(), kind, label: "XY", xParameter: "crossfade", yParameter: "tempo" };
+    onWidgetsChange([...widgets, widget]);
+    setEditing(true);
+  };
+  const patch = (id: string, changes: Partial<PerformWidget>) =>
+    onWidgetsChange(widgets.map((widget) => widget.id === id ? { ...widget, ...changes } : widget));
+  const move = (index: number, delta: number) => {
+    const next = [...widgets];
+    const target = index + delta;
+    if (target < 0 || target >= next.length) return;
+    [next[index], next[target]] = [next[target], next[index]];
+    onWidgetsChange(next);
+  };
+  const select = (widget: PerformWidget, label: string, field: "action" | "parameter" | "xParameter" | "yParameter",
+    options: [string, string][]) => (
+    <label>{label}
+      <select aria-label={`${label} for ${widget.label}`} value={widget[field] ?? options[0][0]}
+        onChange={(event) => patch(widget.id, { [field]: event.target.value })}>
+        {options.map(([optionValue, optionLabel]) =>
+          <option key={optionValue} value={optionValue}>{optionLabel}</option>)}
+        {widget[field] && !options.some(([optionValue]) => optionValue === widget[field]) &&
+          <option value={widget[field]}>Unavailable target</option>}
+      </select>
+    </label>
+  );
+  return <div className="perf-custom">
+    <div className="perf-custom-head">
+      <strong>Your performance page</strong>
+      <span>{widgets.length} control{widgets.length === 1 ? "" : "s"} · saved with the project</span>
+      <button type="button" className="perf-tab" aria-pressed={editing}
+        onClick={() => setEditing((open) => !open)}>{editing ? "Done" : "Edit"}</button>
+      {editing && <>
+        <button type="button" className="perf-tab" onClick={() => add("pad")}>Add pad</button>
+        <button type="button" className="perf-tab" onClick={() => add("slider")}>Add slider</button>
+        <button type="button" className="perf-tab" onClick={() => add("xy")}>Add XY</button>
+      </>}
+    </div>
+    {widgets.length === 0 && <p className="perf-empty">
+      Build your own page: add pads for cards and scenes, sliders for tempo, levels and the crossfader, and XY pads that move two things at once.</p>}
+    <div className="perf-custom-grid">
+      {widgets.map((widget, index) => <div className="perf-widget" key={widget.id}>
+        {widget.kind === "pad" && <button type="button" className="perf-pad perf-widget-pad"
+          aria-pressed={widget.action ? active(widget.action) : false}
+          disabled={!widget.action || (widget.action.startsWith("card:")
+            && !cards.some((card) => `card:${card.id}` === widget.action))}
+          onClick={() => widget.action && onPad(widget.action)}>{widget.label}</button>}
+        {widget.kind === "slider" && <label className="perf-widget-slider">{widget.label}
+          <input type="range" aria-label={widget.label} min={0} max={1} step={0.001}
+            disabled={!widget.parameter || value(widget.parameter) === null}
+            value={widget.parameter ? value(widget.parameter) ?? 0 : 0}
+            onChange={(event) => widget.parameter && onValue(widget.parameter, event.target.valueAsNumber)} />
+        </label>}
+        {widget.kind === "xy" && <div className="perf-widget-xy">
+          <span>{widget.label}</span>
+          <div className="perf-xy-pad" role="group" aria-label={`${widget.label} XY pad`}
+            onPointerDown={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              const moveTo = (clientX: number, clientY: number) => {
+                if (widget.xParameter) onValue(widget.xParameter,
+                  Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)));
+                if (widget.yParameter) onValue(widget.yParameter,
+                  Math.max(0, Math.min(1, 1 - (clientY - rect.top) / rect.height)));
+              };
+              moveTo(event.clientX, event.clientY);
+              const drag = (next: PointerEvent) => moveTo(next.clientX, next.clientY);
+              const up = () => {
+                window.removeEventListener("pointermove", drag);
+                window.removeEventListener("pointerup", up);
+              };
+              window.addEventListener("pointermove", drag);
+              window.addEventListener("pointerup", up);
+            }}>
+            <span className="perf-xy-dot" style={{
+              left: `${(widget.xParameter ? value(widget.xParameter) ?? 0.5 : 0.5) * 100}%`,
+              bottom: `${(widget.yParameter ? value(widget.yParameter) ?? 0.5 : 0.5) * 100}%`,
+            }} />
+          </div>
+          <input type="range" aria-label={`${widget.label} X`} min={0} max={1} step={0.001}
+            value={widget.xParameter ? value(widget.xParameter) ?? 0 : 0}
+            onChange={(event) => widget.xParameter && onValue(widget.xParameter, event.target.valueAsNumber)} />
+          <input type="range" aria-label={`${widget.label} Y`} min={0} max={1} step={0.001}
+            value={widget.yParameter ? value(widget.yParameter) ?? 0 : 0}
+            onChange={(event) => widget.yParameter && onValue(widget.yParameter, event.target.valueAsNumber)} />
+        </div>}
+        {editing && <div className="perf-widget-edit">
+          <label>Label
+            <input aria-label={`Label for ${widget.label}`} value={widget.label}
+              onChange={(event) => patch(widget.id, { label: event.target.value })} />
+          </label>
+          {widget.kind === "pad" && select(widget, "Pad does", "action", padOptions)}
+          {widget.kind === "slider" && select(widget, "Slider moves", "parameter", parameterOptions)}
+          {widget.kind === "xy" && <>
+            {select(widget, "X moves", "xParameter", parameterOptions)}
+            {select(widget, "Y moves", "yParameter", parameterOptions)}
+          </>}
+          <span className="perf-widget-move">
+            <button type="button" aria-label={`Move ${widget.label} earlier`} disabled={index === 0}
+              onClick={() => move(index, -1)}>←</button>
+            <button type="button" aria-label={`Move ${widget.label} later`} disabled={index === widgets.length - 1}
+              onClick={() => move(index, 1)}>→</button>
+            <button type="button" aria-label={`Remove ${widget.label}`}
+              onClick={() => onWidgetsChange(widgets.filter((entry) => entry.id !== widget.id))}>×</button>
+          </span>
+        </div>}
+      </div>)}
+    </div>
   </div>;
 }

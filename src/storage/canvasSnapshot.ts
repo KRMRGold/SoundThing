@@ -153,8 +153,8 @@ export function canvasRouting(nodes: SoundThingNode[]): RoutingGraph | undefined
     ...(bypassedWires.length && { bypassedWires }) };
 }
 
-export function snapshotKey({ soundThings, masterBpm: bpm, timeSignature, masterLimiter, masterEq, routing, colorGroups, scenes }: Omit<WorkspaceSnapshot, "hasUnsavedChanges">) {
-  return JSON.stringify([bpm ?? defaultBpm, timeSignature ?? null, masterLimiter ?? defaultMasterLimiter, masterEq ?? defaultMasterEq, soundThings, routing ?? null, colorGroups ?? null, scenes?.length ? scenes : null]);
+export function snapshotKey({ soundThings, masterBpm: bpm, timeSignature, masterLimiter, masterEq, routing, colorGroups, scenes, performWidgets }: Omit<WorkspaceSnapshot, "hasUnsavedChanges">) {
+  return JSON.stringify([bpm ?? defaultBpm, timeSignature ?? null, masterLimiter ?? defaultMasterLimiter, masterEq ?? defaultMasterEq, soundThings, routing ?? null, colorGroups ?? null, scenes?.length ? scenes : null, performWidgets?.length ? performWidgets : null]);
 }
 
 export function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
@@ -213,6 +213,10 @@ export function storedSoundThings(nodes: SoundThingNode[]): StoredSoundThing[] {
     ...(node.data.loopRecording && { loopRecording: node.data.loopRecording }),
     ...(node.data.takes && node.data.sourceId && !node.data.rack && !node.data.pattern
       && !node.data.sequencer && !node.data.device && { takes: node.data.takes }),
+    ...(node.data.multisample?.length && node.data.sourceId && !node.data.rack && !node.data.pattern
+      && !node.data.sequencer && !node.data.device && { multisample: node.data.multisample }),
+    ...(node.data.drift && node.data.sourceId && !node.data.rack && !node.data.pattern
+      && !node.data.sequencer && !node.data.device && { drift: node.data.drift }),
     ...(node.data.live && !node.data.rack && !node.data.pattern && !node.data.sequencer && !node.data.device
       && { live: { ...node.data.live, monitor: false } }),
     ...(!node.data.sourceId && !node.data.pattern && !node.data.sequencer && !node.data.device && normalizeCreationState(node.data.creation)

@@ -14,6 +14,7 @@ import { normalizePlayheads, playheadPositionAt, samePlayheads, type ExtraPlayhe
 import { createSamplePitch } from "./samplePitch";
 import { normalizeSectionAutomation, sameSectionAutomation } from "./sectionAutomation";
 import { normalizeSpectralEdits, sameSpectralEdits } from "./spectralEdit";
+import { driftFactor, type LoopDrift } from "./drift";
 
 export type { PlaybackSettings } from "./playback";
 export type { NoteVoiceOptions } from "./noteVoices";
@@ -27,6 +28,9 @@ type ActivePlayer = {
   startedAt: number;
   startOffset: number;
   settings: PlaybackSettings;
+  driftFactor: number;
+  anchorTime: number;
+  anchorOffset: number;
   loopBuffer?: LoopBuffer;
   onStop?: () => void;
 };
@@ -72,11 +76,84 @@ export function msUntilQuantizedLaunch(quantize: Quantize): number {
   return Math.max(0, (launch.time - context.currentTime) * 1000);
 }
 /** Hold-to-bend a synced loop (DJ nudge/bend); factor 1 releases to beatmatch. */
+const djBendFactors = new Map<string, number>();
 export function setLoopBend(id: string, factor: number) {
+  djBendFactors.set(id, Math.max(0.9, Math.min(1.1, factor)));
+  applySyncedBend(id);
+}
+function applySyncedBend(id: string) {
   const voice = syncedLoops.get(id)?.voice;
   if (!voice) return;
   const context = Tone.getContext().rawContext as AudioContext;
-  voice.setBend(Math.max(0.9, Math.min(1.1, factor)), context.currentTime);
+  voice.setBend((djBendFactors.get(id) ?? 1) * (driftFactors.get(id) ?? 1), context.currentTime);
+}
+
+// Drifting loops (Cosmos-style): each loop's rate slowly wanders around
+// its set rate with its own seed/period, unsynchronized from the master
+// and from other loops. Settings persist on the card; phase starts when
+// the loop starts sounding under drift.
+const driftSettings = new Map<string, LoopDrift>();
+const driftFactors = new Map<string, number>();
+const driftStartedAt = new Map<string, number>();
+let driftTimer: number | undefined;
+export function setLoopDrift(id: string, drift: LoopDrift | undefined) {
+  if (drift?.enabled) {
+    const previous = driftSettings.get(id);
+    driftSettings.set(id, drift);
+    if (!previous || previous.seed !== drift.seed) {
+      driftStartedAt.set(id, Tone.getContext().rawContext.currentTime);
+    }
+  } else {
+    driftSettings.delete(id);
+    driftStartedAt.delete(id);
+    const previous = driftFactors.get(id);
+    if (driftFactors.delete(id) && previous) applyDriftFactor(id, 1, previous);
+  }
+  if (driftSettings.size && driftTimer === undefined) {
+    driftTimer = window.setInterval(tickDrift, 100);
+  } else if (!driftSettings.size && driftTimer !== undefined) {
+    window.clearInterval(driftTimer);
+    driftTimer = undefined;
+  }
+}
+export function readLoopDriftFactor(id: string) {
+  return driftFactors.get(id) ?? 1;
+}
+function tickDrift() {
+  const now = Tone.getContext().rawContext.currentTime;
+  for (const [id, drift] of driftSettings) {
+    if (!players.has(id) && !syncedLoops.has(id)) {
+      driftStartedAt.set(id, now);
+      continue;
+    }
+    const factor = driftFactor(drift, now - (driftStartedAt.get(id) ?? now));
+    const previous = driftFactors.get(id) ?? 1;
+    if (Math.abs(factor - previous) < 0.00001) continue;
+    driftFactors.set(id, factor);
+    applyDriftFactor(id, factor, previous);
+  }
+}
+function applyDriftFactor(id: string, factor: number, previous = 1) {
+  const active = players.get(id);
+  if (active) {
+    const now = active.player.context.immediate();
+    active.anchorOffset = currentPosition(active, now);
+    active.anchorTime = now;
+    active.driftFactor = factor;
+    try { active.player.playbackRate = active.settings.playbackRate * factor; } catch { /* stopping */ }
+    for (const head of active.heads) {
+      if (head.speedTimer !== undefined) continue;
+      try { head.player.playbackRate *= factor / previous; } catch { /* stopping */ }
+    }
+  }
+  const synced = syncedLoops.get(id);
+  if (synced) {
+    applySyncedBend(id);
+    for (const head of synced.heads) {
+      if (head.speedTimer !== undefined) continue;
+      try { head.player.playbackRate *= factor / previous; } catch { /* stopping */ }
+    }
+  }
 }
 /** Live SYNC toggle: hand a playing loop between free and synced
  * playback in place — never stop it. Sync on keeps the current
@@ -557,7 +634,10 @@ export async function registerAudioSource(sourceId: string, blob: Blob): Promise
 }
 
 function currentPosition(active: ActivePlayer, time = active.player.context.immediate()): number {
-  return playheadAt(active.settings, active.startOffset, time - active.startedAt);
+  // Anchor integration: drift changes the rate as it goes, so position
+  // is folded into the anchor at every rate change.
+  return playheadAt({ ...active.settings, playbackRate: active.settings.playbackRate * active.driftFactor },
+    active.anchorOffset, Math.max(0, time - active.anchorTime));
 }
 
 export function getSoundThingPlayhead(soundThingId: string): number | null {
@@ -799,7 +879,8 @@ function createActivePlayer(
   const sourceOffset = loopBuffer?.sourceOffset ?? 0;
   const player = new Tone.Player({ url: loopBuffer?.audio ?? buffer, fadeIn: handoff?.fadeIn ?? 0 });
   Tone.connect(player, getCardInput(soundThingId, true));
-  player.playbackRate = settings.playbackRate;
+  const initialDrift = settings.loop ? (driftFactors.get(soundThingId) ?? 1) : 1;
+  player.playbackRate = settings.playbackRate * initialDrift;
   player.volume.value = settings.volumeDb;
   player.loop = settings.loop;
   // Region times sit on the decoded buffer's frame grid only after
@@ -811,11 +892,14 @@ function createActivePlayer(
   player.setLoopPoints(clampOffset(settings.sampleStart), clampOffset(settings.sampleEnd));
 
   const active: ActivePlayer = {
-    heads: startHeadVoices(soundThingId, buffer.get()!, settings, settings.playbackRate, handoff?.time ?? Tone.now(), handoff?.fadeIn ?? 0),
+    heads: startHeadVoices(soundThingId, buffer.get()!, settings, settings.playbackRate * initialDrift, handoff?.time ?? Tone.now(), handoff?.fadeIn ?? 0),
     player,
     buffer,
     startedAt: handoff?.time ?? Tone.now(),
     startOffset: plan.offset,
+    driftFactor: initialDrift,
+    anchorTime: handoff?.time ?? Tone.now(),
+    anchorOffset: plan.offset,
     settings,
     loopBuffer,
     onStop,
@@ -1188,6 +1272,7 @@ export function inspectAudioEngine() {
     })),
     paused: [...pausedOffsets].map(([id, position]) => ({ id, position })),
     synced: [...syncedLoops].map(([id, { voice }]) => ({ id, rate: voice.playbackRate, startedAt: voice.startedAt })),
+    drift: Object.fromEntries(driftFactors),
     noteVoices: [...noteBanks.keys()].reduce((count, bank) => count + bank.activeVoiceCount, 0),
   };
 }

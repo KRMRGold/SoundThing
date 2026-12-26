@@ -12,8 +12,20 @@ import { modulationTargetKey } from "./modulation";
 import { readModulationFeedback } from "./modulationEngine";
 import type { NoteEchoSpec } from "./noteEcho";
 import { playTransformedNote, type NoteFxSpec } from "./noteFx";
+import { matchingMultisampleZones, type MultisampleZone } from "./multisample";
 
-type Bank = ReturnType<typeof createInstrumentVoiceBank>;
+type RawBank = ReturnType<typeof createInstrumentVoiceBank>;
+export type Bank = {
+  noteOn: (note: number, velocity: number, selectionVelocity?: number) => { release: (at?: number) => void; startedAt: number };
+  releaseAll: () => void;
+  dispose: () => void;
+  readonly isDisposed: boolean;
+  readonly activeVoiceCount: number;
+  setPitchBend: (semitones: number) => void;
+  setTuning: (semitones: number) => void;
+  setTempoRate: (rate: number) => void;
+  updateVoice: RawBank["updateVoice"];
+};
 type Press = { note: number; gated: boolean; released: boolean; releases: (() => void)[] };
 
 function heldNotes(held: Map<string, Press[]>) {
@@ -35,6 +47,8 @@ export type InstrumentTarget = SampleFades & EchoTarget & {
   spectralEdits?: SpectralEdit[];
   // Extra heads sound with every note (piano/keys/MIDI/note wires).
   playheads?: ExtraPlayhead[];
+  // Multisample zones on the sample card; base sample is the fallback.
+  multisample?: MultisampleZone[];
 };
 
 // Undefined slots (WASD, reserved for panning) map to "" — never a code.
@@ -52,6 +66,7 @@ export function canRetuneInstrument(previous: InstrumentTarget | DrumTarget | nu
     && previous.reversePlayback === next.reversePlayback
     && sameSpectralEdits(previous.spectralEdits, next.spectralEdits)
     && samePlayheads(previous.playheads, next.playheads)
+    && JSON.stringify(previous.multisample ?? null) === JSON.stringify(next.multisample ?? null)
     && instrumentVoiceFields.every((key) => previous.instrument[key] === next.instrument[key]));
 }
 
@@ -92,10 +107,49 @@ export function applyModulatedVoice(bank: Bank, target: InstrumentTarget) {
   });
 }
 
-export function openInstrumentBank({ id, sourceId, instrument, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb, tempoRate, sectionAutomation, reversePlayback, spectralEdits, playheads }: InstrumentTarget) {
-  return createInstrumentVoiceBank(id, sourceId, {
+export function openInstrumentBank(target: InstrumentTarget): Bank {
+  const { id, sourceId, instrument, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb, tempoRate, sectionAutomation, reversePlayback, spectralEdits, playheads } = target;
+  const base = createInstrumentVoiceBank(id, sourceId, {
     ...instrument, loop: instrument.hold === "loop", fadeIn, fadeOut, fadeInCurve, fadeOutCurve, sampleStart, sampleEnd, volumeDb, tempoRate, sectionAutomation, reversePlayback, spectralEdits, playheads,
   });
+  const zones = (target.multisample ?? []).flatMap((zone) => {
+    if (!getDecodedAudio(zone.sourceId)) return [];
+    try {
+      return [{ zone, bank: createInstrumentVoiceBank(id, zone.sourceId, {
+        ...instrument, rootNote: zone.rootNote, loop: instrument.hold === "loop",
+        sampleStart: zone.start, sampleEnd: zone.end,
+        volumeDb: volumeDb + zone.volumeDb, tempoRate,
+      }) }];
+    } catch { return []; }
+  });
+  if (!zones.length) return base;
+  let disposed = false;
+  const all = [base, ...zones.map((entry) => entry.bank)];
+  return {
+    noteOn(note, velocity, selectionVelocity = velocity) {
+      const matching = matchingMultisampleZones(zones.map((entry) => entry.zone), note, selectionVelocity);
+      const chosen = zones.filter((entry) => matching.includes(entry.zone));
+      if (!chosen.length) return base.noteOn(note, velocity);
+      const voices = chosen.map((entry) => entry.bank.noteOn(note, velocity));
+      return {
+        startedAt: voices[0].startedAt,
+        release: (at?: number) => { for (const voice of voices) voice.release(at); },
+      };
+    },
+    releaseAll: () => { for (const bank of all) bank.releaseAll(); },
+    dispose: () => { if (disposed) return; disposed = true; for (const bank of all) bank.dispose(); },
+    get isDisposed() { return disposed || base.isDisposed; },
+    get activeVoiceCount() { return all.reduce((count, bank) => count + bank.activeVoiceCount, 0); },
+    setPitchBend: (semitones) => { for (const bank of all) bank.setPitchBend(semitones); },
+    setTuning: (semitones) => { for (const bank of all) bank.setTuning(semitones); },
+    setTempoRate: (rate) => { for (const bank of all) bank.setTempoRate(rate); },
+    updateVoice: (changes) => {
+      base.updateVoice(changes);
+      // Zone regions are their own; envelope/gate follow the card.
+      const { sampleStart: _start, sampleEnd: _end, ...envelope } = changes;
+      for (const { bank } of zones) bank.updateVoice(envelope);
+    },
+  };
 }
 
 type PlayTarget = (InstrumentTarget | DrumTarget) & EchoTarget;
@@ -234,7 +288,7 @@ export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message:
                 bank.setTempoRate(active.tempoRate ?? 1);
                 applyModulatedVoice(bank, active);
                 const voice = bank.noteOn(fxNote,
-                  1 - active.instrument.velocitySensitivity * (1 - fxVelocity));
+                  1 - active.instrument.velocitySensitivity * (1 - fxVelocity), fxVelocity);
                 return voice.release;
               } catch (error) {
                 onError(error instanceof Error ? error.message : "The instrument could not play.");
@@ -253,10 +307,12 @@ export function useInstrumentPlayer(busy: RefObject<boolean>, onError: (message:
     }
     // First note on a lazily-restored instrument/rack decodes its source
     // before the bank is created, instead of throwing "not loaded".
-    const lazy = playable.some((entry) => !getDecodedAudio(entry.sourceId));
+    const sourceIds = playable.flatMap((entry) => [entry.sourceId,
+      ...("instrument" in entry ? (entry.multisample ?? []).map((zone) => zone.sourceId) : [])]);
+    const lazy = sourceIds.some((sourceId) => !getDecodedAudio(sourceId));
     if (!running || lazy) {
       void Promise.all([resumeAudioEngine(),
-        ...playable.map((entry) => ensureAudioSource(entry.sourceId).catch(() => undefined))]).then(start, () => {
+        ...sourceIds.map((sourceId) => ensureAudioSource(sourceId).catch(() => undefined))]).then(start, () => {
         if (previousGeneration === generation.current) onError("The browser could not start audio.");
       });
     } else {

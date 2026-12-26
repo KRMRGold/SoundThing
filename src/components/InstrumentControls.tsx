@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { isAudioEngineRunning, resumeAudioEngine } from "../audio/engine";
+import { ensureAudioSource, getDecodedAudio, isAudioEngineRunning, resumeAudioEngine } from "../audio/engine";
 import { instrumentRanges, type InstrumentSettings } from "../audio/instrumentSettings";
 import { instrumentKeys, midiNoteName, useNoteInputFeedback } from "../audio/noteInputFeedback";
 import { applyModulatedVoice, canRetuneInstrument, openInstrumentBank, type InstrumentTarget } from "../audio/useInstrumentPlayer";
@@ -117,8 +117,11 @@ export default function InstrumentControls({ target, onError, onChange, onNoteWi
         onError(error instanceof Error ? error.message : "The instrument could not play.");
       }
     }
-    if (isAudioEngineRunning()) start();
-    else void resumeAudioEngine().then(start, () => {
+    const sourceIds = [current.current.sourceId,
+      ...(current.current.multisample ?? []).map((zone) => zone.sourceId)];
+    if (isAudioEngineRunning() && sourceIds.every((sourceId) => getDecodedAudio(sourceId))) start();
+    else void Promise.all([resumeAudioEngine(),
+      ...sourceIds.map((sourceId) => ensureAudioSource(sourceId).catch(() => undefined))]).then(start, () => {
       if (revision.current !== startedUnder) return;
       if (key !== undefined) stop(key);
       onError("The browser could not start audio.");
@@ -177,6 +180,7 @@ export default function InstrumentControls({ target, onError, onChange, onNoteWi
           const key = instrumentKeys[index - 12];
           return <button type="button" key={index} aria-label={`Play ${notes[note]}`} title={`${key ? `${key} plays ` : ""}${notes[note]}${settings.rootNote === note ? " · Root note" : ""} · Alt-click or right-click to set root`}
             data-note={note} data-sharp={notes[note].includes("♯") || undefined} data-root={settings.rootNote === note || undefined}
+            data-zone={target.multisample?.some((zone) => note >= zone.lowNote && note <= zone.highNote) || undefined}
             data-held={held.includes(note) || pianoHeld.includes(note) || undefined}
             onContextMenu={(event) => { event.preventDefault(); onChange({ rootNote: note }); }}
             onPointerDown={(event) => {

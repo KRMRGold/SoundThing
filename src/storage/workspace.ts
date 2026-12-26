@@ -27,6 +27,9 @@ import { normalizeSpectralEdits, type SpectralEdit } from "../audio/spectralEdit
 import { normalizeLinkedTransform, type LinkedTransform } from "../audio/linkedTransform";
 import { normalizeLiveSettings, type LiveInputSettings } from "../audio/liveInput";
 import { normalizeTakes, type TakesState } from "../audio/takes";
+import { normalizeMultisampleZones, type MultisampleZone } from "../audio/multisample";
+import { normalizeLoopDrift, type LoopDrift } from "../audio/drift";
+import { normalizePerformWidgets, type PerformWidget } from "../performWidgets";
 
 const DATABASE_NAME = "soundthing-workspace";
 const DATABASE_VERSION = 1;
@@ -82,6 +85,8 @@ export type StoredSoundThing = SampleFades & CardPresentation & CardMix & {
   creation?: CreationState;
   live?: LiveInputSettings;
   takes?: TakesState;
+  multisample?: MultisampleZone[];
+  drift?: LoopDrift;
   imageSound?: ImageSoundSettings;
 };
 
@@ -97,6 +102,7 @@ export type WorkspaceSnapshot = {
   downloadName?: string;
   colorGroups?: ColorGroups;
   scenes?: Scene[];
+  performWidgets?: PerformWidget[];
   // Embedded theme snapshot carried by the open project, preserved across
   // reload and re-save even if the local theme is renamed or deleted.
   projectTheme?: PortableTheme;
@@ -126,7 +132,7 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
   const sampleEnd = Math.min(Math.max(Number.isFinite(value.sampleEnd) ? value.sampleEnd : duration, sampleStart + minimumRegion), duration);
   const loopStart = Math.min(Math.max(Number.isFinite(value.loopStart) ? value.loopStart : sampleStart, sampleStart), sampleEnd - minimumRegion);
   const loopEnd = Math.min(Math.max(Number.isFinite(value.loopEnd) ? value.loopEnd : sampleEnd, loopStart + minimumRegion), sampleEnd);
-  const { crossfader, morph, macroXy, xyMode, stretch, playheads, sectionAutomation, playheadStart, reversePlayback, spectralEdits, rack, parts, overdubs, overdubSource, overdubMode, midiBindings, loopRecording, pattern, sequencer, ownSequence, linkedTransform, creation, live, takes, imageSound, device, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
+  const { crossfader, morph, macroXy, xyMode, stretch, playheads, sectionAutomation, playheadStart, reversePlayback, spectralEdits, rack, parts, overdubs, overdubSource, overdubMode, midiBindings, loopRecording, pattern, sequencer, ownSequence, linkedTransform, creation, live, takes, multisample, drift, imageSound, device, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, ...fields } = value;
   const blank = value.mode === "empty";
   const patternCard = value.mode === "pattern";
   const sequencerCard = value.mode === "sequencer";
@@ -202,6 +208,8 @@ export function normalizeStoredSoundThing(value: StoredSoundThing): StoredSoundT
     })()),
     ...(sound && normalizeLinkedTransform(linkedTransform) && { linkedTransform: normalizeLinkedTransform(linkedTransform) }),
     ...(sound && normalizeTakes(takes) && { takes: normalizeTakes(takes) }),
+    ...(sound && normalizeMultisampleZones(multisample) && { multisample: normalizeMultisampleZones(multisample) }),
+    ...(sound && normalizeLoopDrift(drift) && { drift: normalizeLoopDrift(drift) }),
     ...(blank && !validMorph(morph) && !validMacroXy(macroXy) && normalizeCreationState(creation) && { creation: normalizeCreationState(creation) }),
     ...((sound || (blank && !validCrossfader(crossfader) && !validMorph(morph) && !validMacroXy(macroXy)))
       && normalizeLiveSettings(live) && { live: normalizeLiveSettings(live) }),
@@ -423,6 +431,7 @@ function normalizeWorkspaceRecord(record: WorkspaceRecord): WorkspaceSnapshot {
     downloadName: typeof record.downloadName === "string" ? record.downloadName : undefined,
     colorGroups: normalizeColorGroups(record.colorGroups),
     scenes: readScenes(record.scenes, record.soundThings ?? []),
+    ...(normalizePerformWidgets(record.performWidgets) && { performWidgets: normalizePerformWidgets(record.performWidgets) }),
     masterBpm: isBpm(record.masterBpm) ? record.masterBpm : undefined,
     ...(isTimeSignature(record.timeSignature) && { timeSignature: record.timeSignature }),
     ...(isMasterLimiterSettings(record.masterLimiter) && { masterLimiter: record.masterLimiter }),

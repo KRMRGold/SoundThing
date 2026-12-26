@@ -22,6 +22,8 @@ import type { MacroXyAction } from "./audio/macroXy";
 import type { LinkedTransform, LinkedTransformAction } from "./audio/linkedTransform";
 import type { LiveInputSettings } from "./audio/liveInput";
 import type { TakesState } from "./audio/takes";
+import type { MultisampleZone } from "./audio/multisample";
+import type { LoopDrift } from "./audio/drift";
 
 export type SoundThingData = PlaybackSettings & CardMix & {
   narrowLayout?: boolean;
@@ -33,6 +35,10 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   live?: LiveInputSettings;
   /** Take lanes + comp (sample card). */
   takes?: TakesState;
+  /** Sample-card multisample zones; base sample is the fallback. */
+  multisample?: MultisampleZone[];
+  /** Cosmos-style unsynchronized rate wander for this loop. */
+  drift?: LoopDrift;
   imageSound?: ImageSoundSettings;
   device?: DeviceSettings;
   deviceParentId?: string;
@@ -140,6 +146,10 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onLiveCapture?: (id: string, bars: number, intoSelf?: boolean) => void;
   /** Comp edit: re-render the card sample from the take lanes. */
   onTakesChange?: (id: string, takes: TakesState | undefined) => void;
+  onMultisampleChange?: (id: string, zones: MultisampleZone[] | undefined) => void;
+  onMultisampleAdd?: (id: string, files: File[]) => void;
+  onMultisampleAudition?: (id: string, zone: MultisampleZone) => void;
+  onDriftChange?: (id: string, drift: LoopDrift | undefined) => void;
   /** Hear one take lane solo; comp untouched. Press again to stop. */
   onTakeAudition?: (id: string, takeId: string) => void;
   onLinkedTransform?: (id: string, action: LinkedTransformAction) => void;

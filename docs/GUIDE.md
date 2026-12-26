@@ -389,11 +389,18 @@ Click **Perf** in the footer. It shows measured FPS, average/p95/worst frame tim
 
 ## Performance page
 
-**Perform** in the bottom transport (after Moments) opens a performance page over the canvas; editing controls hide behind it and every control calls the same handlers as the canvas, so nothing can drift out of sync. Three tabs, and it remembers which one you left open:
+**Perform** in the bottom transport (after Moments) opens a performance page over the canvas; editing controls hide behind it and every control calls the same handlers as the canvas, so nothing can drift out of sync. Four tabs, and it remembers which one you left open:
 
 - **Scenes** — big colored scene pads (the active one outlined; click to launch), the Morph XY pad with **Mutate** when a Morph card exists, a tempo slider, Play/Stop and Mute/Muted.
 - **Decks** — Deck A / Deck B lists of playable cards with waveforms and round play toggles, plus the same DJ deck controls (BPM/Sync/Nudge/Key lock/Gain/EQ kills/Filter/Cue) as the Crossfader card. When a Crossfader card exists its A/B groups decide the sides and a crossfader slider sits between the decks; ungrouped cards alternate A/B so it works immediately.
 - **Footswitch** — four huge pads: **Play/Stop**, **Next scene**, **Record loop** (overdubs the playing loop; it says so if none is playing) and **Mute**. Keys **1–4** trigger them hands-free, **Undo** sits underneath, and **Esc** closes the page.
+- **Custom** — build your own performance page. **Edit** adds pads (toggle a card, launch a scene, Play/Stop, Mute, Next scene, Record loop), sliders (tempo, crossfader, a card's level or pan) and XY pads (drag moves two targets at once; X/Y sliders underneath for keyboard use). Rename, retarget, reorder with ←/→, remove with ×. Pads light up when their card/scene is active, sliders show live values, and the page saves with the project, autosave and snapshots. A pad/slider whose card was deleted shows unavailable until you retarget or remove it in Edit.
+
+## Multisample and drifting loops
+
+**Multisample** lives on the **sample card** (the loaded sound/instrument — not the blank sound card, not the drum rack), in its own section above the Sequence strip, Roll and piano keys. **Add sample** takes several files at once: a note in the file name (`Piano_C3.wav`, `bass-F#2.wav`) becomes that zone's root and the key ranges split at the midpoints between roots; **Use current** makes the card's current selection a zone at the card root. Each zone row edits Root/Low/High keys, velocity low/high and level, ▶ auditions the zone at its root, × removes it (up to 32 zones). Piano keys a zone covers carry an accent bar. Playing a key inside a zone sounds that zone's sample pitched from its own root, through the card's envelope, wires and effects; overlapping zones layer; a key outside every zone (or outside the velocity range) plays the card's own sample as before. Zones work from piano keys, computer keys, MIDI, note wires, Sequencer/Sequence and Chain notes, and their audio travels in project files.
+
+**Drift** sits with the BPM tools on a looping sample card. Turn it on and the loop's rate slowly wanders either side of its set rate — **Amount** is how far (0.05–3%), **Period** roughly how long one wander takes, **New seed** wanders a different way. Every card drifts with its own seed, so loops drift against the master and each other like unsynchronized loop memories; SYNC settings and the BPM readout are unchanged, and turning Drift off returns exactly to the set rate. Fast render falls back to realtime capture while multisample zones or drifting loops are sounding, rather than rendering the wrong audio.
 
 
 ## Draw (freeform) filter
