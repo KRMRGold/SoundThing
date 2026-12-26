@@ -130,10 +130,12 @@ test("sample card roll: FL editing end to end", async ({ page }) => {
   await page.keyboard.press("Control+z");
   await pressed(cell(5, "C4"));
 
-  // Octave shift reaches notes outside C3-C5 and back.
+  // Oct + page-jumps straight C3–C5 → C5–C7 and back.
   await roll.getByRole("button", { name: "Roll octave up" }).click();
+  await expect(roll.getByLabel("Roll range")).toHaveText("C5–C7");
   await expect(cell(11, "A5")).toBeVisible();
   await roll.getByRole("button", { name: "Roll octave down" }).click();
+  await expect(roll.getByLabel("Roll range")).toHaveText("C3–C5");
   await pressed(cell(11, "A4"));
 
   // Playback: notes sound, playhead cell lights, steps sync.

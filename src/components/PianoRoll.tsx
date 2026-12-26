@@ -3,6 +3,7 @@ import {
   rollDivisions, snapRollStep, type PianoRollNote, type RollDivision,
 } from "../audio/sequencer";
 import { midiNoteName } from "../audio/noteInputFeedback";
+import { keysBaseMax, keysBaseMin, octavePageStep } from "./keysOctave";
 
 /**
  * Shared top-down piano roll (time falls down, pitch/pads left→right)
@@ -26,8 +27,8 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
   /** Sits directly above the card's piano keys: start on the keys'
    * leftmost C so every roll column lines up with the key below
    * it. With baseNote/onBaseNoteChange the page is shared with
-   * those keys — Oct −/+ moves roll and keys together by an
-   * octave (C3–C5 → C4–C6 → C5–C7). */
+   * those keys — Oct −/+ jumps roll and keys together by a whole
+   * page (C3–C5 → C5–C7). */
   alignKeys?: boolean;
   /** Controlled leftmost column (the keys' page); uncontrolled rolls
    * keep their own. */
@@ -45,7 +46,10 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
     const seed = notes.length ? Math.min(...notes.map((note) => note.midi)) : rackRoll && !padRoll ? 36 : 60;
     return rackRoll && !padRoll
       ? 36 + Math.floor(Math.max(0, seed - 36) / 12) * 12
-      : Math.max(12, Math.min(96, Math.floor(seed / 12) * 12 - 12));
+      // Start on a whole Oct page (C-1/C1/C3/C5/C7…) holding the
+      // seed, so Oct −/+ page jumps land exactly and reverse.
+      : Math.max(keysBaseMin, Math.min(keysBaseMax,
+        Math.floor(seed / octavePageStep) * octavePageStep));
   });
   const base = baseNote ?? ownBase;
   const setBase = (update: (value: number) => number) => {
@@ -161,15 +165,19 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
           ))}
         </span>
         <button type="button" className="card-action" aria-label={rackRoll && !padRoll ? "Roll pads down" : "Roll octave down"}
-          title={alignKeys ? "Previous octave — roll columns and the keys below move together"
-            : rackRoll && !padRoll ? "Show earlier pads" : "Show the previous octave"}
-          onClick={() => setBase((value) => Math.max(rackRoll && !padRoll ? 36 : 12, value - 12))}>{rackRoll && !padRoll ? "Pads −" : "Oct −"}</button>
+          title={alignKeys ? "Previous page — roll columns and the keys below jump together (C3–C5 → C1–C3)"
+            : rackRoll && !padRoll ? "Show earlier pads" : "Show the previous page of notes (C3–C5 → C1–C3)"}
+          onClick={() => setBase((value) => rackRoll && !padRoll
+            ? Math.max(36, value - 12)
+            : Math.max(keysBaseMin, value - octavePageStep))}>{rackRoll && !padRoll ? "Pads −" : "Oct −"}</button>
         <span aria-label="Roll range">{rackRoll && !padRoll
           ? `Pad ${base - 35}–${base - 11}` : `${midiNoteName(base)}–${midiNoteName(base + 24)}`}</span>
         <button type="button" className="card-action" aria-label={rackRoll && !padRoll ? "Roll pads up" : "Roll octave up"}
-          title={alignKeys ? "Next octave — roll columns and the keys below move together (C3–C5 → C4–C6 → C5–C7)"
-            : rackRoll && !padRoll ? "Show later pads" : "Show the next octave"}
-          onClick={() => setBase((value) => Math.min(rackRoll && !padRoll ? 103 : 96, value + 12))}>{rackRoll && !padRoll ? "Pads +" : "Oct +"}</button>
+          title={alignKeys ? "Next page — roll columns and the keys below jump together (C3–C5 → C5–C7)"
+            : rackRoll && !padRoll ? "Show later pads" : "Show the next page of notes (C3–C5 → C5–C7)"}
+          onClick={() => setBase((value) => rackRoll && !padRoll
+            ? Math.min(103, value + 12)
+            : Math.min(keysBaseMax, value + octavePageStep))}>{rackRoll && !padRoll ? "Pads +" : "Oct +"}</button>
         <label>Len
           <input type="number" min={1} max={length} step={div} disabled={!selectedNote}
             aria-label="Selected roll note length"
