@@ -2318,6 +2318,7 @@ function Canvas() {
   const workspaceReady = useRef(false);
   const lastAutosavedKey = useRef<string | null>(null);
   const autosaveTimer = useRef<number | undefined>(undefined);
+  const autosavePendingSince = useRef<number | null>(null);
   const autosaveChain = useRef<Promise<void>>(Promise.resolve());
   const autosaveWarned = useRef(false);
   const currentProject = useRef<Pick<WorkspaceSnapshot, "projectHandle" | "downloadName">>({});
@@ -5737,6 +5738,7 @@ function Canvas() {
   // keeps hasUnsavedChanges until then.
   const flushAutosave = useCallback(() => {
     if (!workspaceReady.current || operationInProgress.current) return;
+    autosavePendingSince.current = null;
     const snapshot = readWorkspace();
     const key = snapshotKey(snapshot);
     if (key === lastAutosavedKey.current) return;
@@ -5757,8 +5759,16 @@ function Canvas() {
   }, [readWorkspace]);
   useEffect(() => {
     if (!workspaceReady.current) return;
+    // Debounce 600ms after the last change, but cap the wait at 1.5s
+    // from the first pending change: a burst of edits spaced under
+    // 600ms apart (deck toggles, knob drags) must not starve autosave
+    // indefinitely, or a reload right after loses the whole burst —
+    // the pagehide flush races navigation and can be aborted.
+    const now = performance.now();
+    autosavePendingSince.current ??= now;
+    const delay = Math.max(0, Math.min(600, autosavePendingSince.current + 1500 - now));
     window.clearTimeout(autosaveTimer.current);
-    autosaveTimer.current = window.setTimeout(flushAutosave, 600);
+    autosaveTimer.current = window.setTimeout(flushAutosave, delay);
     return () => window.clearTimeout(autosaveTimer.current);
   }, [nodes, masterBpm, timeSignature, masterLimiter, masterEq, busy, colorGroups, scenes, flushAutosave]);
   useEffect(() => {
