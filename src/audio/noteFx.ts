@@ -6,7 +6,9 @@
 // plays that card — no input note needed.
 import { validEffectGainDb } from "./effectGain";
 
-export const noteFxModes = ["arp", "strum"] as const;
+export const noteFxModes = ["arp", "strum", "respond"] as const;
+export const respondAnswers = ["same", "invert", "reverse"] as const;
+export type RespondAnswer = typeof respondAnswers[number];
 export type NoteFxMode = typeof noteFxModes[number];
 export const arpPatterns = ["up", "down", "updown", "random"] as const;
 export type ArpPattern = typeof arpPatterns[number];
@@ -43,6 +45,10 @@ export type NoteFxSettings = {
   /** Velocity curve -100 (hard: quiet notes stay quiet) .. 100 (soft:
    * quiet notes boosted). */
   velocityCurve?: number;
+  /** Respond mode: how the answer transforms the phrase you played. */
+  answer?: RespondAnswer;
+  /** Respond mode: silence (in beats) that ends a phrase. */
+  gapBeats?: number;
   outputGainDb?: number;
   bypass: boolean;
 };
@@ -70,6 +76,8 @@ export function isNoteFxSettings(value: unknown): value is NoteFxSettings {
     && (s.hold === undefined || typeof s.hold === "boolean")
     && (s.strumMs === undefined || bounded(s.strumMs, 0, 250))
     && (s.velocityCurve === undefined || bounded(s.velocityCurve, -100, 100))
+    && (s.answer === undefined || respondAnswers.includes(s.answer as RespondAnswer))
+    && (s.gapBeats === undefined || bounded(s.gapBeats, 0.25, 8))
     && validEffectGainDb(s.outputGainDb) && typeof s.bypass === "boolean";
 }
 
@@ -99,6 +107,8 @@ export type NoteFxSpec = {
   strumMs?: number;
   velocityCurve?: number;
   mode: NoteFxMode;
+  answer?: RespondAnswer;
+  gapMs?: number;
   intervalMs: number;
   pattern: ArpPattern;
   chord: ChordType;
@@ -112,6 +122,7 @@ export function noteFxSpec(settings: NoteFxSettings, bpm: number, id?: string): 
     id, hold: settings.hold || undefined,
     strumMs: settings.strumMs, velocityCurve: settings.velocityCurve,
     mode: settings.mode,
+    answer: settings.answer, gapMs: (settings.gapBeats ?? 1) * 60_000 / Math.max(20, bpm),
     intervalMs: settings.beats * 60_000 / Math.max(20, bpm),
     pattern: settings.pattern, chord: settings.chord,
     octaves: Math.round(settings.octaves),
@@ -133,8 +144,44 @@ export function shapeVelocity(velocity: number, curve?: number): number {
 // the same card replaces the latch, stopHeldNoteFx ends it.
 const heldArps = new Map<string, () => void>();
 export function stopHeldNoteFx(id?: string) {
-  if (id === undefined) { for (const stop of [...heldArps.values()]) stop(); heldArps.clear(); return; }
+  if (id === undefined) {
+    for (const stop of [...heldArps.values()]) stop(); heldArps.clear();
+    for (const phrase of [...phrases.values()]) phrase.cancel();
+    phrases.clear();
+    return;
+  }
   heldArps.get(id)?.(); heldArps.delete(id);
+  phrases.get(id)?.cancel(); phrases.delete(id);
+}
+
+// Call-and-response (Respond mode): notes pass through as the call
+// and are remembered as a phrase; after `gapMs` of silence the card
+// answers on the same wires — same phrase, inverted around its first
+// note, or in reverse order. State is per card id.
+type PhraseNote = { note: number; velocity: number; at: number; duration: number };
+type Phrase = {
+  notes: PhraseNote[]; startedAt: number;
+  timer?: ReturnType<typeof setTimeout>;
+  answerTimers: ReturnType<typeof setTimeout>[];
+  answerReleases: (() => void)[];
+  cancel: () => void;
+};
+const phrases = new Map<string, Phrase>();
+
+/** Pure transform, exported for tests: phrase -> answer notes. */
+export function respondAnswer(notes: readonly PhraseNote[], answer: RespondAnswer): PhraseNote[] {
+  if (!notes.length) return [];
+  if (answer === "invert") {
+    const pivot = notes[0].note;
+    return notes.map((entry) => ({ ...entry, note: Math.max(0, Math.min(127, 2 * pivot - entry.note)) }));
+  }
+  if (answer === "reverse") {
+    const span = Math.max(...notes.map((entry) => entry.at + entry.duration));
+    return [...notes].reverse().map((entry) => ({
+      ...entry, at: Math.max(0, span - entry.at - entry.duration),
+    })).sort((a, b) => a.at - b.at);
+  }
+  return notes.map((entry) => ({ ...entry }));
 }
 
 /**
@@ -153,6 +200,48 @@ export function playTransformedNote(
   }
   const [spec, ...rest] = specs;
   const shaped = shapeVelocity(velocity, spec.velocityCurve);
+  if (spec.mode === "respond") {
+    const key = spec.id ?? "respond";
+    let phrase = phrases.get(key);
+    if (!phrase || performance.now() - phrase.startedAt > 30_000) {
+      phrase?.cancel();
+      const fresh: Phrase = { notes: [], startedAt: performance.now(),
+        answerTimers: [], answerReleases: [], cancel: () => {} };
+      fresh.cancel = () => {
+        if (fresh.timer !== undefined) clearTimeout(fresh.timer);
+        fresh.answerTimers.forEach(clearTimeout);
+        fresh.answerReleases.splice(0).forEach((release) => release());
+      };
+      phrase = fresh;
+      phrases.set(key, phrase);
+    }
+    const at = performance.now() - phrase.startedAt;
+    const entry: PhraseNote = { note, velocity: shaped, at, duration: sustain ? 250 : 250 };
+    if (phrase.notes.length < 64) phrase.notes.push(entry);
+    // The call itself sounds immediately through the rest of the chain.
+    const releaseCall = playTransformedNote(rest, note, shaped, fire, sustain);
+    if (phrase.timer !== undefined) clearTimeout(phrase.timer);
+    const gapMs = Math.max(80, spec.gapMs ?? 500);
+    phrase.timer = setTimeout(() => {
+      const answer = respondAnswer(phrase!.notes, spec.answer ?? "same");
+      phrase!.notes = [];
+      phrase!.startedAt = performance.now();
+      for (const answerNote of answer) {
+        const startTimer = setTimeout(() => {
+          const release = playTransformedNote(rest, answerNote.note, answerNote.velocity, fire, true);
+          phrase!.answerReleases.push(release);
+          const stopTimer = setTimeout(release, Math.max(80, answerNote.duration));
+          phrase!.answerTimers.push(stopTimer);
+        }, answerNote.at);
+        phrase!.answerTimers.push(startTimer);
+      }
+    }, gapMs);
+    const pressedAt = performance.now();
+    return () => {
+      entry.duration = Math.max(60, performance.now() - pressedAt);
+      releaseCall();
+    };
+  }
   if (spec.mode === "strum") {
     // Strum: chord tones land one after another like strings, each a
     // little quieter, and ring together until release.

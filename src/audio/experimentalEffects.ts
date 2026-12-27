@@ -1,5 +1,5 @@
-import * as Tone from "tone";
 import { validEffectGainDb } from "./effectGain";
+import { createWorkletNode } from "./workletNode";
 
 // Three sound-design experiments: Spectral delay (a filterbank whose
 // bands are delayed progressively, so a sound smears apart by
@@ -231,7 +231,7 @@ export function createRepeater(context: BaseAudioContext, initial: RepeaterSetti
       if (!ready) { ready = context.audioWorklet.addModule(repeaterWorkletUrl.href); repeaterModules.set(context, ready); }
       await ready;
       if (disposed) return;
-      processor = Tone.getContext().createAudioWorkletNode("soundthing-repeater", {
+      processor = createWorkletNode(context, "soundthing-repeater", {
         numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
       });
       processor.onprocessorerror = () => { disconnectProcessor(); onParametersChanged?.(); };
@@ -241,8 +241,9 @@ export function createRepeater(context: BaseAudioContext, initial: RepeaterSetti
       onParametersChanged?.();
     } catch { disconnectProcessor(); }
   }
-  void start();
+  const ready = start();
   return {
+    ready,
     input, output, update,
     flush: () => processor?.port.postMessage("flush"),
     dispose: () => { disposed = true; disconnectProcessor(); input.disconnect(); output.disconnect(); },
@@ -309,7 +310,7 @@ export function createFreqShift(context: BaseAudioContext, initial: FreqShiftSet
       if (!ready) { ready = context.audioWorklet.addModule(freqShiftWorkletUrl.href); freqShiftModules.set(context, ready); }
       await ready;
       if (disposed) return;
-      processor = Tone.getContext().createAudioWorkletNode("soundthing-freq-shift", {
+      processor = createWorkletNode(context, "soundthing-freq-shift", {
         numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
       });
       processor.onprocessorerror = () => { disconnectProcessor(); onParametersChanged?.(); };
@@ -319,8 +320,9 @@ export function createFreqShift(context: BaseAudioContext, initial: FreqShiftSet
       onParametersChanged?.();
     } catch { disconnectProcessor(); }
   }
-  void start();
+  const ready = start();
   return {
+    ready,
     input, output, update,
     flush: () => processor?.port.postMessage("flush"),
     dispose: () => { disposed = true; disconnectProcessor(); input.disconnect(); output.disconnect(); },
@@ -393,7 +395,7 @@ export function createGranularDelay(context: BaseAudioContext, initial: Granular
       if (!ready) { ready = context.audioWorklet.addModule(granularDelayWorkletUrl.href); granularDelayModules.set(context, ready); }
       await ready;
       if (disposed) return;
-      processor = Tone.getContext().createAudioWorkletNode("soundthing-granular-delay", {
+      processor = createWorkletNode(context, "soundthing-granular-delay", {
         numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
       });
       processor.onprocessorerror = () => { disconnectProcessor(); onParametersChanged?.(); };
@@ -403,8 +405,9 @@ export function createGranularDelay(context: BaseAudioContext, initial: Granular
       onParametersChanged?.();
     } catch { disconnectProcessor(); }
   }
-  void start();
+  const ready = start();
   return {
+    ready,
     input, output, update,
     flush: () => processor?.port.postMessage("flush"),
     dispose: () => { disposed = true; disconnectProcessor(); input.disconnect(); output.disconnect(); },

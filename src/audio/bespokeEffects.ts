@@ -1,5 +1,5 @@
-import * as Tone from "tone";
 import { validEffectGainDb } from "./effectGain";
+import { createWorkletNode } from "./workletNode";
 
 // Three Bespoke-inspired effects: MultitapDelay (independently placed
 // delay heads), Bitcrush (sample-rate + bit-depth reduction), and
@@ -151,7 +151,7 @@ export function createBitcrush(context: BaseAudioContext, initial: BitcrushSetti
       if (!ready) { ready = context.audioWorklet.addModule(crushWorkletUrl.href); crushModules.set(context, ready); }
       await ready;
       if (disposed) return;
-      processor = Tone.getContext().createAudioWorkletNode("soundthing-bitcrush", {
+      processor = createWorkletNode(context, "soundthing-bitcrush", {
         numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
       });
       processor.onprocessorerror = () => { disconnectProcessor(); onParametersChanged?.(); };
@@ -161,8 +161,9 @@ export function createBitcrush(context: BaseAudioContext, initial: BitcrushSetti
       onParametersChanged?.();
     } catch { disconnectProcessor(); }
   }
-  void start();
+  const ready = start();
   return {
+    ready,
     input, output, update,
     dispose: () => { disposed = true; disconnectProcessor(); input.disconnect(); output.disconnect(); },
   };

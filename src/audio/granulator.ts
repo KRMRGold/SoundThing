@@ -1,5 +1,5 @@
-import * as Tone from "tone";
 import { validEffectGainDb } from "./effectGain";
+import { createWorkletNode } from "./workletNode";
 
 export type GranulatorSettings = {
   type: "granulator";
@@ -95,7 +95,7 @@ export function createGranulator(context: BaseAudioContext, initial: GranulatorS
       if (!ready) { ready = context.audioWorklet.addModule(workletUrl.href); workletModules.set(context, ready); }
       await ready;
       if (disposed) return;
-      processor = Tone.getContext().createAudioWorkletNode("soundthing-granulator", {
+      processor = createWorkletNode(context, "soundthing-granulator", {
         numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
       });
       processor.onprocessorerror = () => { disconnectProcessor(); onParametersChanged?.(); };
@@ -105,8 +105,9 @@ export function createGranulator(context: BaseAudioContext, initial: GranulatorS
       onParametersChanged?.();
     } catch { disconnectProcessor(); }
   }
-  void start();
+  const ready = start();
   return {
+    ready,
     input, output, update,
     parameter: (name: string) => processor?.parameters.get(name),
     flush: () => processor?.port.postMessage("flush"),

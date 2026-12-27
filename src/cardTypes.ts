@@ -143,7 +143,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onMorph?: (id: string, action: MorphAction) => void;
   onMacroXy?: (id: string, action: MacroXyAction) => void;
   /** Live Input Record loop (1 bar) / Print to Sound (4 bars). */
-  onLiveCapture?: (id: string, bars: number, intoSelf?: boolean) => void;
+  onLiveCapture?: (id: string, bars: number, intoSelf?: boolean) => Promise<void> | void;
   /** Comp edit: re-render the card sample from the take lanes. */
   onTakesChange?: (id: string, takes: TakesState | undefined) => void;
   onMultisampleChange?: (id: string, zones: MultisampleZone[] | undefined) => void;

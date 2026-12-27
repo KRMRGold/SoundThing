@@ -10,6 +10,8 @@ import { chainRange, patternBpm, patternEverySounds, seededChanceRoll } from "./
 import { padTriggerMode, rackSlice, rackTempoRate, type PadTriggerMode } from "./drumRack";
 import { cardTempoRate } from "./loopTiming";
 import { lfoSeed, lfoWave, parameterRegistry, type ParameterId } from "./modulation";
+import { matchingMultisampleZones } from "./multisample";
+import { arpSequence, defaultPlayerNote } from "./noteFx";
 import type { OfflineAutomation, OfflineEvent } from "./offlineExport";
 
 export type OfflinePlan = {
@@ -35,6 +37,38 @@ function soundEvent(node: SoundThingNode, bufferFor: BufferFor, bpm: number,
     levelDb: data.volumeDb, pan: data.pan ?? 0,
     reverse: data.reversePlayback, ...extra,
   };
+}
+
+/** One played note as offline events: matching multisample zones
+ * layer (each pitched from its own root), otherwise the base sample
+ * pitched from the card root — the same rule as live keys/MIDI. */
+function noteEvents(node: SoundThingNode, bufferFor: BufferFor, bpm: number,
+  time: number, note: number, velocity: number,
+  extra: Partial<OfflineEvent> = {}): OfflineEvent[] {
+  const { data } = node;
+  const root = data.instrument?.rootNote ?? 60;
+  const zones = matchingMultisampleZones(data.multisample, note, velocity);
+  if (zones.length) {
+    return zones.flatMap((zone) => {
+      const buffer = bufferFor(zone.sourceId);
+      if (!buffer) return [];
+      return [{
+        cardId: node.id, buffer, start: zone.start, end: zone.end, time,
+        rate: cardTempoRate(data, bpm)
+          * 2 ** (((data.samplePitch ?? 0) + note - zone.rootNote) / 12),
+        levelDb: data.volumeDb + zone.volumeDb
+          + 20 * Math.log10(Math.max(0.05, velocity)),
+        pan: data.pan ?? 0, reverse: data.reversePlayback, ...extra,
+      }];
+    });
+  }
+  const event = soundEvent(node, bufferFor, bpm, time, {
+    ...extra,
+    rate: cardTempoRate(data, bpm)
+      * 2 ** (((data.samplePitch ?? 0) + note - root) / 12),
+    levelDb: data.volumeDb + 20 * Math.log10(Math.max(0.05, velocity)),
+  });
+  return event ? [event] : [];
 }
 
 /** Runs of consecutive on-steps over the export timeline (the pattern
@@ -70,7 +104,8 @@ function padMode(node: SoundThingNode, padIndex: number): PadTriggerMode {
 }
 
 export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: number,
-  bpm: number, bufferFor: BufferFor, anyPlaying: boolean): OfflinePlan {
+  bpm: number, bufferFor: BufferFor, anyPlaying: boolean,
+  notePlayerIds: ReadonlySet<string> = new Set()): OfflinePlan {
   const events: OfflineEvent[] = [];
   const blockers: string[] = [];
   const byId = new Map(nodes.map((node) => [node.id, node]));
@@ -131,13 +166,9 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
                   note.length * step, bufferFor, events, blockers, node.id, pitch);
                 continue;
               }
-              const event = soundEvent(target, bufferFor, bpm, time, {
+              events.push(...noteEvents(target, bufferFor, bpm, time, note.midi, velocity, {
                 sourceId: node.id, duration: note.length * step,
-                rate: cardTempoRate(target.data, bpm)
-                  * 2 ** (((target.data.samplePitch ?? 0) + note.midi - root) / 12),
-                levelDb: target.data.volumeDb + 20 * Math.log10(Math.max(0.05, velocity)),
-              });
-              if (event) events.push(event);
+              }));
             }
             continue;
           }
@@ -184,14 +215,8 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
             } else if (target.data.rack) {
               pushRackPad(target, row.pad!, time, velocity, duration, bufferFor, events, blockers, node.id);
             } else {
-              const semis = row.note !== undefined ? row.note - root : 0;
-              const event = soundEvent(target, bufferFor, bpm, time, {
-                sourceId: node.id, duration,
-                rate: cardTempoRate(target.data, bpm)
-                  * 2 ** (((target.data.samplePitch ?? 0) + semis) / 12),
-                levelDb: target.data.volumeDb + 20 * Math.log10(Math.max(0.05, velocity)),
-              });
-              if (event) events.push(event);
+              events.push(...noteEvents(target, bufferFor, bpm, time,
+                row.note ?? root, velocity, { sourceId: node.id, duration }));
             }
           });
         }
@@ -361,6 +386,51 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
           });
         }
       });
+    }
+  }
+
+  // --- Note Player cards currently playing (Arp/Strum) ---
+  for (const node of nodes) {
+    const settings = node.data.effect?.type === "noteFx" ? node.data.effect : undefined;
+    if (!settings || settings.bypass || !notePlayerIds.has(node.id)) continue;
+    if (settings.mode === "respond") {
+      blockers.push("call-and-response (plays what you play live)");
+      continue;
+    }
+    const rootNote = settings.note ?? defaultPlayerNote;
+    const targets = (node.data.noteOutputIds ?? [])
+      .filter((id) => !node.data.bypassedWires?.includes(`note:${id}`))
+      .map((id) => byId.get(id)).filter((entry) => entry !== undefined);
+    const fireNote = (target: SoundThingNode, note: number, time: number, duration: number) => {
+      if (target.data.effect?.type === "synth") {
+        events.push({ cardId: target.id, sourceId: node.id, start: 0, end: 0, time,
+          duration, rate: 1, levelDb: 0, pan: 0, synthNote: note, velocity: 0.9 });
+      } else if (target.data.rack) {
+        pushRackPad(target, Math.max(0, note - 36), time, 0.9, duration,
+          bufferFor, events, blockers, node.id);
+      } else if (target.data.sourceId && target.data.instrument) {
+        events.push(...noteEvents(target, bufferFor, bpm, time, note, 0.9,
+          { sourceId: node.id, duration }));
+      }
+    };
+    if (settings.mode === "strum") {
+      const tones = arpSequence(rootNote, settings.chord, settings.octaves, "up");
+      tones.forEach((tone, index) => {
+        for (const target of targets) {
+          fireNote(target, tone, index * (settings.strumMs ?? 45) / 1000, seconds);
+        }
+      });
+    } else {
+      const sequence = arpSequence(rootNote, settings.chord, settings.octaves,
+        settings.pattern === "random" ? "up" : settings.pattern);
+      if (settings.pattern === "random") blockers.push("random arp pattern");
+      const interval = settings.beats * 60 / Math.max(20, bpm);
+      for (let at = 0, index = 0; at < seconds; at += interval, index++) {
+        for (const target of targets) {
+          fireNote(target, sequence[index % sequence.length], at,
+            interval * settings.gate / 100);
+        }
+      }
     }
   }
 

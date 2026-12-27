@@ -40,6 +40,7 @@ export default function NoteFxCard({ id, name, settings, bpm, armed, playing, on
   useLayoutEffect(() => { updateNodeInternals(id); }, [id, updateNodeInternals]);
   const rootNote = settings.note ?? defaultPlayerNote;
   const state = settings.bypass ? "bypassed"
+    : settings.mode === "respond" ? `call & response · answers ${settings.answer ?? "same"} after ${settings.gapBeats ?? 1} beat${(settings.gapBeats ?? 1) === 1 ? "" : "s"} of silence`
     : settings.mode === "strum" ? `${chordLabels[settings.chord]} strum · ${settings.strumMs ?? 45} ms apart`
     : `${chordLabels[settings.chord]} arp · ${Math.round(settings.beats * 60_000 / Math.max(20, bpm))} ms`;
   return <article className={`sound-thing effect-card noteFx-card${compact ? " card-compact" : ""}`} aria-label={name}>
@@ -81,14 +82,34 @@ export default function NoteFxCard({ id, name, settings, bpm, armed, playing, on
     </div>
     <div className="delay-time nodrag nopan nowheel">
       <span className="segmented mode-segmented" role="group" aria-label="Note Player mode">
-        <button type="button" aria-pressed={settings.mode !== "strum"}
-          className={settings.mode !== "strum" ? "toolbar-button is-active" : "toolbar-button"}
+        <button type="button" aria-pressed={settings.mode === "arp"}
+          className={settings.mode === "arp" ? "toolbar-button is-active" : "toolbar-button"}
           onClick={() => onChange({ mode: "arp" })}>Arp</button>
         <button type="button" aria-pressed={settings.mode === "strum"}
           className={settings.mode === "strum" ? "toolbar-button is-active" : "toolbar-button"}
           title="Strum: chord tones land one after another like strings"
           onClick={() => onChange({ mode: "strum" })}>Strum</button>
+        <button type="button" aria-pressed={settings.mode === "respond"}
+          className={settings.mode === "respond" ? "toolbar-button is-active" : "toolbar-button"}
+          title="Call & response: play a phrase into this card, stop, and it answers on the same wires"
+          onClick={() => onChange({ mode: "respond" })}>Respond</button>
       </span>
+      {settings.mode === "respond" && <>
+        <ModeSegmented label="Answer" value={settings.answer ?? "same"}
+          onChange={(answer) => onChange({ answer })}
+          options={[
+            { value: "same", label: "Same", title: "Answer with the phrase as played" },
+            { value: "invert", label: "Invert", title: "Answer mirrored around the phrase's first note" },
+            { value: "reverse", label: "Reverse", title: "Answer with the phrase in reverse order" },
+          ]} />
+        <label className="effect-option">Gap
+          <select aria-label="Response gap in beats" value={settings.gapBeats ?? 1}
+            onChange={(event) => onChange({ gapBeats: Number(event.currentTarget.value) })}>
+            {[0.5, 1, 2, 4].map((beats) =>
+              <option value={beats} key={beats}>{beats} beat{beats === 1 ? "" : "s"}</option>)}
+          </select>
+        </label>
+      </>}
       <label className="effect-option">Rate
         <select aria-label="Arp rate" value={settings.beats} onChange={(event) => {
           const division = noteFxDivisions.find(({ beats }) => beats === Number(event.currentTarget.value));

@@ -18,11 +18,25 @@ import {
 // no strip for this card remounts right away (toggle close / delete).
 const mountedStrips = new Set<string>();
 
+// Loop-takes state lives outside the component: the first capture
+// turns the blank card into a sound card and remounts the strip, and
+// the recording loop must survive that.
+type LoopTakesState = { enabled: boolean; recording: boolean; recorded: number; stop: boolean };
+const loopTakesByCard = new Map<string, LoopTakesState>();
+function loopTakesState(id: string): LoopTakesState {
+  let state = loopTakesByCard.get(id);
+  if (!state) {
+    state = { enabled: false, recording: false, recorded: 0, stop: false };
+    loopTakesByCard.set(id, state);
+  }
+  return state;
+}
+
 export default function LiveStrip({ id, settings, onChange, onCapture, previewOnly = false, tool = false }: {
   id: string;
   settings: LiveInputSettings;
   onChange: (changes: Partial<LiveInputSettings>) => void;
-  onCapture?: (bars: number) => void;
+  onCapture?: (bars: number) => Promise<void> | void;
   previewOnly?: boolean;
   /** Live tool view: capture lands on this same card. */
   tool?: boolean;
@@ -32,6 +46,17 @@ export default function LiveStrip({ id, settings, onChange, onCapture, previewOn
   const [error, setError] = useState("");
   const [level, setLevel] = useState(0);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  // Loop takes (Live tool): keep capturing one-bar passes, each
+  // stacking as a take lane, until Stop or the 16-lane cap.
+  const [, setLoopTick] = useState(0);
+  const loopState = loopTakesState(id);
+  const loopTakes = loopState.enabled;
+  const takesRecorded = loopState.recorded;
+  const loopRecording = loopState.recording;
+  const setLoopTakes = (update: (on: boolean) => boolean) => {
+    loopState.enabled = update(loopState.enabled);
+    setLoopTick((tick) => tick + 1);
+  };
   const storageKey = `soundthing-live-input-device:${id}`;
   const [deviceId, setDeviceId] = useState(() => {
     try { return localStorage.getItem(storageKey) ?? ""; } catch { return ""; }
@@ -57,6 +82,7 @@ export default function LiveStrip({ id, settings, onChange, onCapture, previewOn
     const timer = window.setInterval(() => {
       if (!isLiveInputRunning(id)) { setRunning(false); setLevel(0); return; }
       setLevel(readLiveInputLevel(id));
+      if (loopTakesState(id).recording) setLoopTick((tick) => tick + 1);
     }, 100);
     return () => window.clearInterval(timer);
   }, [id, running]);
@@ -100,7 +126,26 @@ export default function LiveStrip({ id, settings, onChange, onCapture, previewOn
     if (running) void start(settingsRef.current, nextDevice);
   };
 
+  const recordLoopTakes = async () => {
+    const state = loopTakesState(id);
+    if (state.recording) { state.stop = true; return; }
+    state.stop = false;
+    state.recording = true;
+    state.recorded = 0;
+    setLoopTick((tick) => tick + 1);
+    try {
+      while (!state.stop && state.recorded < 16) {
+        await onCapture?.(1);
+        state.recorded += 1;
+      }
+    } finally {
+      state.recording = false;
+      setLoopTick((tick) => tick + 1);
+    }
+  };
+
   const state = error ? error
+    : loopRecording ? `loop-recording takes — ${takesRecorded} stacked so far, Stop takes ends after this pass`
     : !running ? "stopped — Start opens the input, Monitor lets it through"
     : settings.monitor ? "live through this card's wires — headphones recommended"
     : "input open, meter only — Record/Print capture silently, Monitor lets it through";
@@ -155,12 +200,21 @@ export default function LiveStrip({ id, settings, onChange, onCapture, previewOn
           <option value="pair78">Stereo 7–8</option>
         </select>
       </label>}
-      <button type="button" className="card-action" disabled={!running || previewOnly}
-        title={tool
+      {tool && <button type="button" className="card-action" aria-pressed={loopTakes}
+        disabled={previewOnly || loopRecording}
+        title="Loop takes: Record loop keeps capturing one-bar passes, each stacking as a take lane for comping, until you stop it (16 max)"
+        onClick={() => setLoopTakes((on) => !on)}>
+        Loop takes
+      </button>}
+      <button type="button" className="card-action" aria-pressed={loopRecording}
+        disabled={!running || previewOnly}
+        title={loopTakes && tool
+          ? "Loop-record takes: each one-bar pass stacks as a take lane; press again to stop after the current pass"
+          : tool
           ? "Capture one bar of the processed output (live + sample, downstream effects included) onto this card — works with Monitor off (silent capture)"
           : "Capture one bar of the processed output (live + sample, downstream effects included) into a print beside this card — works with Monitor off (silent capture)"}
-        onClick={() => onCapture?.(1)}>
-        Record loop
+        onClick={() => { if (loopRecording || (loopTakes && tool)) void recordLoopTakes(); else void onCapture?.(1); }}>
+        {loopRecording ? `■ Stop takes (${takesRecorded})` : "Record loop"}
       </button>
       <button type="button" className="card-action" disabled={!running || previewOnly}
         title={tool

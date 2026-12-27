@@ -5,6 +5,7 @@ import { dropAudio, readyCanvas } from "../fixtures/canvasActions";
 test.setTimeout(60_000);
 
 test("Randomize dice on every demo card rolls values in one undo step, no layout shift", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1200 });
   await page.goto("/?demo=1");
   await readyCanvas(page);
   // Demo: bass/hats/arp/pluck samples, Chain 1 + nested Chain 2,
@@ -23,9 +24,29 @@ test("Randomize dice on every demo card rolls values in one undo step, no layout
   }
   // Zoomed to one card, virtualization culls the rest in Firefox;
   // zoom back out until every full card (and its dice) renders.
-  for (let i = 0; i < 8 && (await dice.count()) < 13; i++) {
-    await page.getByRole("button", { name: "Zoom Out" }).click();
-    await page.waitForTimeout(300);
+  // Only one zoom step has all 13 dice countable: reading too early
+  // on a slow runner clicks past it into overview-tile mode (0 dice),
+  // so wait for the count to settle after each step and zoom back
+  // in if overview tiles appear.
+  const settledDiceCount = async () => {
+    let last = -1;
+    let stable = 0;
+    for (let i = 0; i < 20 && stable < 3; i++) {
+      const count = await dice.count();
+      stable = count === last ? stable + 1 : 0;
+      last = count;
+      if (count === 13) break;
+      await page.waitForTimeout(250);
+    }
+    return last;
+  };
+  for (let i = 0; i < 8; i++) {
+    if ((await settledDiceCount()) === 13) break;
+    if ((await dice.count()) === 0) {
+      await page.getByRole("button", { name: "Zoom In" }).click();
+    } else {
+      await page.getByRole("button", { name: "Zoom Out" }).click();
+    }
   }
   await expect(dice).toHaveCount(13, { timeout: 15_000 });
 

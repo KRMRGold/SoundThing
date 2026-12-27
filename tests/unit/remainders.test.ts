@@ -70,8 +70,11 @@ describe("offline export eligibility", () => {
     loop: true, playing: true, outputs: [] };
   it("accepts supported effects and names unsupported ones", () => {
     expect(offlineUnsupported([{ ...base, effect: defaultBus }])).toBeUndefined();
+    // Tape renders offline since 0.305.0 (live graph reused).
     expect(offlineUnsupported([{ ...base, effect: { type: "tape", speed: 100, glide: 0.5, wow: 0, warmth: 0, mix: 50, bypass: false } }]))
-      .toContain("tape");
+      .toBeUndefined();
+    expect(offlineUnsupported([{ ...base, effect: { type: "liveInput", source: "mic", channel: "stereo", monitor: true, gainDb: 0, gateDb: -60, monitorDb: -6, bypass: false } }]))
+      .toContain("liveInput");
     expect(offlineUnsupported([{ ...base, effect: { type: "tape", speed: 100, glide: 0.5, wow: 0, warmth: 0, mix: 50, bypass: true } }]))
       .toBeUndefined();
   });

@@ -15,6 +15,15 @@ import { createCompressor } from "./dynamics";
 import { createUtilityFx } from "./utilityFx";
 import { createResonator } from "./resonator";
 import { createSynth } from "./synth";
+import { createGranulator } from "./granulator";
+import { createTape } from "./tape";
+import { createShuffler } from "./shuffler";
+import { createBitcrush, createMultitap, createNoisify } from "./bespokeEffects";
+import { createVocoder } from "./vocoder";
+import { createCrossSynth, createPhysical } from "./crossPhysical";
+import { createFreqShift, createGranularDelay, createRepeater, createSpectral, createWavefolder } from "./experimentalEffects";
+import { createDucker } from "./ducker";
+import { driftFactor, type LoopDrift } from "./drift";
 import { deckFilter, type DeckSettings } from "./crossfader";
 
 export type OfflineCard = {
@@ -40,6 +49,8 @@ export type OfflineCard = {
   /** DJ deck EQ/filter for this card. */
   deck?: DeckSettings;
   controlSourceId?: string;
+  /** Drifting loop: rate wanders deterministically (driftFactor). */
+  drift?: LoopDrift;
 };
 
 /** One scheduled trigger (Sequencer/Chain/rack) rendered offline. */
@@ -72,7 +83,9 @@ export type OfflineAutomation = {
 
 const supportedEffects = new Set(["delay", "reverb", "eq", "distortion", "compressor", "limiter", "bus",
   "lowpass", "highpass", "bandpass", "notch", "allpass", "lowshelf", "highshelf", "peaking", "draw",
-  "utilityFx", "resonator", "synth"]);
+  "utilityFx", "resonator", "synth", "ducker", "tape", "shuffler", "granulator", "multitap",
+  "bitcrush", "noisify", "vocoder", "spectral", "wavefolder", "repeater", "freqShift",
+  "granularDelay", "crossSynth", "physical"]);
 
 /** Why fast render cannot represent this set of cards, or undefined. */
 export function offlineUnsupported(cards: readonly OfflineCard[]): string | undefined {
@@ -144,7 +157,7 @@ function widthChain(context: OfflineAudioContext, widthPercent: number) {
 }
 
 /** Build one effect's offline chain: input -> output. */
-function effectChain(context: OfflineAudioContext, settings: EffectSettings, bpm: number) {
+function effectChain(context: OfflineAudioContext, settings: EffectSettings, bpm: number, hasKey = false) {
   const input = context.createGain();
   const output = context.createGain();
   const params: Record<string, AudioParam> = {};
@@ -269,6 +282,51 @@ function effectChain(context: OfflineAudioContext, settings: EffectSettings, bpm
       wetDry(synth.output, settings.mix);
       break;
     }
+    case "ducker": {
+      const ducker = createDucker(context, settings, undefined, bpm);
+      ready = ducker.ready;
+      key = ducker.key;
+      input.connect(ducker.gain).connect(output);
+      break;
+    }
+    case "tape": case "shuffler": case "granulator": case "multitap": case "bitcrush":
+    case "noisify": case "vocoder": case "spectral": case "wavefolder": case "repeater":
+    case "freqShift": case "granularDelay": case "crossSynth": case "physical": {
+      // Same live graph as the card, rendered offline. Worklet
+      // processors are awaited via `ready` before rendering starts;
+      // a wired key/carrier/shape source lands on `key`.
+      const fx = settings.type === "tape" ? createTape(context, settings)
+        : settings.type === "shuffler" ? createShuffler(context, settings, undefined, bpm)
+        : settings.type === "granulator" ? createGranulator(context,
+            settings.freeze ? { ...settings, freeze: false } : settings)
+        : settings.type === "multitap" ? createMultitap(context, settings, bpm)
+        : settings.type === "bitcrush" ? createBitcrush(context, settings)
+        : settings.type === "noisify" ? createNoisify(context, settings)
+        : settings.type === "vocoder" ? createVocoder(context, settings)
+        : settings.type === "spectral" ? createSpectral(context, settings)
+        : settings.type === "wavefolder" ? createWavefolder(context, settings)
+        : settings.type === "repeater" ? createRepeater(context, settings, bpm)
+        : settings.type === "freqShift" ? createFreqShift(context, settings)
+        : settings.type === "granularDelay" ? createGranularDelay(context, settings)
+        : settings.type === "crossSynth" ? createCrossSynth(context, settings)
+        : createPhysical(context, settings);
+      if ("ready" in fx) ready = fx.ready;
+      if (settings.type === "granulator" && settings.freeze && "parameter" in fx) {
+        // A frozen live buffer cannot travel into the render; let the
+        // render's own input fill the buffer, then freeze that moment.
+        const warmup = Math.min(2, settings.position / 1000 + 0.25);
+        ready = ready.then(() => {
+          const freeze = fx.parameter("freeze");
+          freeze?.setValueAtTime(0, 0);
+          freeze?.setValueAtTime(1, warmup);
+        });
+      }
+      if ("carrierInput" in fx) { key = fx.carrierInput; if (hasKey) fx.setExternalCarrier(true); }
+      if ("shapeInput" in fx) key = fx.shapeInput;
+      input.connect(fx.input);
+      wetDry(fx.output, settings.mix);
+      break;
+    }
     default: {
       // Standard filter types.
       const filter = context.createBiquadFilter();
@@ -323,7 +381,7 @@ export async function renderOffline(cards: readonly OfflineCard[], seconds: numb
     inputs.set(card.id, input);
     outputs.set(card.id, output);
     if (card.effect && (card.effect.bypass || supportedEffects.has(card.effect.type))) {
-      const chain = effectChain(context, card.effect, bpm);
+      const chain = effectChain(context, card.effect, bpm, Boolean(card.controlSourceId));
       input.connect(chain.input);
       chain.output.connect(output);
       cardParams.set(card.id, chain.params);
@@ -392,6 +450,12 @@ export async function renderOffline(cards: readonly OfflineCard[], seconds: numb
     source.buffer = buffer;
     source.loop = card.loop;
     source.playbackRate.value = Math.max(0.05, Math.min(4, card.rate));
+    if (card.drift?.enabled && card.loop) {
+      const steps = Math.max(2, Math.ceil(seconds / 0.1) + 1);
+      const curve = Float32Array.from({ length: steps }, (_, i) =>
+        Math.max(0.05, Math.min(4, card.rate * driftFactor(card.drift!, i * 0.1))));
+      source.playbackRate.setValueCurveAtTime(curve, 0, seconds);
+    }
     const automated = new Set(automation.filter((curve) => curve.cardId === card.id)
       .map((curve) => curve.parameter));
     const level = context.createGain();

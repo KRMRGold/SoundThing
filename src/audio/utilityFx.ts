@@ -1,4 +1,5 @@
 import { validEffectGainDb } from "./effectGain";
+import { createWorkletNode } from "./workletNode";
 import { createSamplePitch } from "./samplePitch";
 
 export const utilityFamilies = ["modulation", "pitch", "transient", "gate"] as const;
@@ -71,7 +72,7 @@ export function createUtilityFx(context: BaseAudioContext, initial: UtilityFxSet
       let ready = modules.get(context);
       if (!ready) { ready = context.audioWorklet.addModule(workletUrl.href); modules.set(context, ready); }
       await ready; if (disposed) return;
-      processor = new AudioWorkletNode(context, "soundthing-utility-fx", {
+      processor = createWorkletNode(context, "soundthing-utility-fx", {
         numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [2],
       });
       input.connect(processor, 0, 0); key.connect(processor, 0, 1); processor.connect(output);

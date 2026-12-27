@@ -1,4 +1,5 @@
 import * as Tone from "tone";
+import { createWorkletNode } from "./workletNode";
 import { duckerShapes, type DuckerSettings } from "./routing";
 import { defaultBpm } from "./tempo";
 
@@ -75,7 +76,7 @@ export function createDucker(context: BaseAudioContext, initial: DuckerSettings,
       }
       await ready;
       if (disposed) return;
-      processor = Tone.getContext().createAudioWorkletNode("soundthing-sidechain-envelope", { outputChannelCount: [1] });
+      processor = createWorkletNode(context, "soundthing-sidechain-envelope", { outputChannelCount: [1] });
       processor.onprocessorerror = () => {
         disconnectProcessor();
         reportUnavailable(context);
@@ -92,8 +93,9 @@ export function createDucker(context: BaseAudioContext, initial: DuckerSettings,
     }
   }
 
-  void start();
+  const ready = start();
   return {
+    ready,
     gain, key, update,
     parameter: (id: "amount" | "release") => processor?.parameters.get(id),
     dispose: () => { disposed = true; disconnectProcessor(); },

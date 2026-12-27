@@ -1,5 +1,5 @@
-import * as Tone from "tone";
 import { validEffectGainDb } from "./effectGain";
+import { createWorkletNode } from "./workletNode";
 import { defaultBpm } from "./tempo";
 
 export const shufflerDivisions = [4, 8, 16, 32] as const;
@@ -84,7 +84,7 @@ export function createShuffler(context: BaseAudioContext, initial: ShufflerSetti
       if (!ready) { ready = context.audioWorklet.addModule(workletUrl.href); workletModules.set(context, ready); }
       await ready;
       if (disposed) return;
-      processor = Tone.getContext().createAudioWorkletNode("soundthing-shuffler", {
+      processor = createWorkletNode(context, "soundthing-shuffler", {
         numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
       });
       processor.onprocessorerror = () => { disconnectProcessor(); onParametersChanged?.(); };
@@ -94,8 +94,9 @@ export function createShuffler(context: BaseAudioContext, initial: ShufflerSetti
       onParametersChanged?.();
     } catch { disconnectProcessor(); }
   }
-  void start();
+  const ready = start();
   return {
+    ready,
     input, output, update,
     parameter: (name: string) => processor?.parameters.get(name),
     flush: () => processor?.port.postMessage("flush"),

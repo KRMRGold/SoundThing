@@ -1,5 +1,5 @@
-import * as Tone from "tone";
 import { validEffectGainDb } from "./effectGain";
+import { createWorkletNode } from "./workletNode";
 
 export type TapeSettings = {
   type: "tape";
@@ -84,7 +84,7 @@ export function createTape(context: BaseAudioContext, initial: TapeSettings, onP
       }
       await ready;
       if (disposed) return;
-      processor = Tone.getContext().createAudioWorkletNode("soundthing-tape", {
+      processor = createWorkletNode(context, "soundthing-tape", {
         numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
       });
       processor.onprocessorerror = () => { disconnectProcessor(); onParametersChanged?.(); };
@@ -97,8 +97,9 @@ export function createTape(context: BaseAudioContext, initial: TapeSettings, onP
     }
   }
 
-  void start();
+  const ready = start();
   return {
+    ready,
     input, output, update,
     parameter: (name: string) => processor?.parameters.get(name),
     flush: () => processor?.port.postMessage("flush"),

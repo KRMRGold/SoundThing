@@ -5042,7 +5042,7 @@ function Canvas() {
       if (exportFast) {
         const nodes = nodesRef.current;
         const anyPlaying = nodes.some(({ data }) => data.playing || data.sequencePlaying);
-        const plan = planOfflineEvents(nodes, seconds + tail, bpm, getDecodedAudio, anyPlaying);
+        const plan = planOfflineEvents(nodes, seconds + tail, bpm, getDecodedAudio, anyPlaying, notePlayers);
         const blockers: string[] = [...plan.blockers];
         if (nodes.some(({ data }) => data.morph?.autoMutate)) blockers.push("Morph auto-mutate");
         if (nodes.some(({ id, data }) => data.live?.monitor && isLiveInputRunning(id))) blockers.push("Live input");
@@ -5063,7 +5063,7 @@ function Canvas() {
               && !plan.eventCardIds.has(id)
               && (anyPlaying ? data.playing : true)),
             effect: data.effect,
-            deckGain: deckGains.get(id), deck: deckForCard(faders, id), controlSourceId: data.controlSourceId,
+            deckGain: deckGains.get(id), deck: deckForCard(faders, id), controlSourceId: data.controlSourceId, drift: data.drift,
             outputs: data.outputEffectIds ?? [], masterOutput: data.masterOutput,
           }));
         // Device children: audio-output children feed the device card,
@@ -5089,11 +5089,6 @@ function Canvas() {
           && (data.rack ? data.rack.stretch && Math.abs(rackTempoRate(data.rack) - 1) > 0.001
             : data.stretch && Math.abs(cardTempoRate(data, bpm) - 1) > 0.001));
         if (stretchedActive) blockers.push("Stretch pitch correction");
-        if (nodes.some(({ id, data }) => activeIds.has(id) && data.multisample?.length
-          && plan.eventCardIds.has(id))) blockers.push("Multisample zones");
-        if (nodes.some(({ id, data }) => activeIds.has(id) && data.drift?.enabled && data.loop)) {
-          blockers.push("Drifting loops");
-        }
         const reachable = new Set<string>();
         const queue = descriptors.filter((card) => activeIds.has(card.id))
           .flatMap((card) => card.outputs);
@@ -5157,7 +5152,7 @@ function Canvas() {
       exporting.current = false;
       setBusy(null);
     }
-  }, [exportBars, exportFast, exportFormat, exportStems, transportPlay, transportStop]);
+  }, [exportBars, exportFast, exportFormat, exportStems, transportPlay, transportStop, notePlayers]);
 
   const sceneMembers = () => nodesRef.current.filter(({ id, data }) => {
     if (data.scenePinned || childRuns.current.has(id)) return false;
@@ -6681,7 +6676,7 @@ function Canvas() {
         onRandomize: randomizeCard,
         onMorph: handleMorph,
         onMacroXy: handleMacroXy,
-        onLiveCapture: (id: string, bars: number, intoSelf?: boolean) => void printRef.current?.(id, bars, intoSelf ? id : undefined),
+        onLiveCapture: (id: string, bars: number, intoSelf?: boolean) => printRef.current?.(id, bars, intoSelf ? id : undefined),
         onTakesChange: (id: string, takes: TakesState | undefined) => void takesRef.current?.(id, takes),
         onTakeAudition: (id: string, takeId: string) => void auditionTakeRef.current?.(id, takeId),
         onMultisampleChange: (id: string, zones: MultisampleZone[] | undefined) => multisampleRef.current?.change(id, zones),
@@ -7020,7 +7015,9 @@ function Canvas() {
             linkedTransform: entry.data.linkedTransform
               && { ...entry.data.linkedTransform, sourceName: data.sourceName, bars, live: undefined } },
         } : entry.selected ? { ...entry, selected: false } : entry));
-        revealCard(target.id);
+        // Take stacking (loop takes especially) must not move the
+        // card under the user's cursor every pass.
+        if (!stacksTakes) revealCard(target.id);
         setMessage(target.data.linkedTransform
           ? `Re-rendered ${target.data.sourceName} from ${data.sourceName} — same card, fresh audio.`
           : stacksTakes && target.data.sourceId
