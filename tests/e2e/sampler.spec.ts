@@ -454,7 +454,7 @@ test("waveform fade handles preview, commit, undo and reset on samples and instr
   await expect(instrument.getByRole("slider", { name: "Fade Out" })).toHaveValue("0");
 });
 
-test("fade knobs commit with playback running and undo leaves the playhead active", async ({ page }) => {
+test("fade knobs apply live with playback running and undo leaves the playhead active", async ({ page }) => {
   const card = await importSampler(page);
   await card.getByRole("combobox", { name: "Mode" }).selectOption("loop");
   await card.getByRole("button", { name: "Play", exact: true }).click();
@@ -471,7 +471,8 @@ test("fade knobs commit with playback running and undo leaves the playhead activ
   await page.mouse.down();
   await page.mouse.move(x, y - 15, { steps: 4 });
   expect(Number(await fadeIn.inputValue())).toBeGreaterThan(0.2);
-  await expect(inGuide).toHaveCount(0);
+  // Knobs apply live since 0.304.0: the guide shows mid-drag, not on release.
+  await expect(inGuide).toBeVisible();
   await page.mouse.up();
   await expect(inGuide).toBeVisible();
   await fadeOut.press("ArrowRight");
