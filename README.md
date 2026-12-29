@@ -12,16 +12,18 @@ https://github.com/user-attachments/assets/db7a4ae5-caf7-45b5-8a68-f4e3e56520cf
 
 ## Try it
 
-Runs in the browser. For now you run it locally (hosted demo is on the way):
+**▶ Play it in your browser: https://krmrgold.github.io/SoundThing/**
+
+First visit loads a demo project — press **▶ Play**, or open **Scenes** and launch **Intro**. Edit anything to make it yours, or clear it from the banner and start blank. Chrome, Brave, and Edge are the target; Firefox is best-effort; Safari is untested.
+
+Or run it locally:
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open the URL Vite prints. Needs Node.js 20.19+ or 22.12+. Chrome, Brave, and Edge are the target; Firefox is best-effort; Safari is untested.
-
-First visit loads a demo project — press **▶ Play**, or open **Scenes** and launch **Intro**. Edit anything to make it yours, or clear it from the banner and start blank.
+Open the URL Vite prints. Needs Node.js 20.19+ or 22.12+.
 
 ## What's in it
 
