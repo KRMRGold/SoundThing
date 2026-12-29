@@ -3,6 +3,9 @@ import react from "@vitejs/plugin-react";
 import packageJson from "./package.json" with { type: "json" };
 
 export default defineConfig({
+  // Relative asset paths so the build works from any subpath
+  // (GitHub Pages serves it under /SoundThing/).
+  base: "./",
   plugins: [react()],
   build: {
     // Vendor chunks cache separately from app code; the playground and
