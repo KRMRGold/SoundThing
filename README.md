@@ -1,5 +1,7 @@
 # SoundThing
 
+[![Build](https://github.com/KRMRGold/SoundThing/actions/workflows/build.yml/badge.svg)](https://github.com/KRMRGold/SoundThing/actions/workflows/build.yml)
+
 A playable multilooper built around a spatial canvas of independently playable sound things.
 
 Arrange sounds like instruments on a desk, then play, edit, and combine them independently. No conventional arrangement timeline required.
