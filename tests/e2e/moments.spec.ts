@@ -4,7 +4,7 @@ test("Moments sits beside Record with Recent audio/actions tabs", async ({ page 
   await page.goto("/");
   const transport = page.getByRole("group", { name: "Transport" });
   const record = transport.locator("summary.record-button");
-  const moments = transport.getByRole("button", { name: "↺ Moments" });
+  const moments = transport.getByRole("button", { name: "Moments" });
   await expect(record).toBeVisible();
   await expect(moments).toBeVisible();
   // Moments is the next transport control after Record.
@@ -69,7 +69,7 @@ test("Paired capture: Sound + pattern grabs audio and played notes together", as
   await keys.getByRole("button", { name: "Play E4", exact: true }).click();
   await page.waitForTimeout(300);
 
-  await page.getByRole("button", { name: "↺ Moments" }).click();
+  await page.getByRole("button", { name: "Moments" }).click();
   const panel = page.getByRole("region", { name: "Moments" });
   await panel.getByRole("group", { name: "Paired audio and MIDI capture" })
     .getByRole("button", { name: "2 bars", exact: true }).click();

@@ -65,10 +65,10 @@ async function addRack(page: Page, wav = makeToneWav({ segments: [440, 880].map(
   expect(fadeIn.x).toBeLessThan(fadeOut.x);
   for (const box of [fadeOut, padStart, padEnd]) expect(Math.abs(box.y - fadeIn.y)).toBeLessThan(40);
   // Slice by sits above the pad level area; Sensitivity is a knob
-  // beside the Slice button; pad ADSR are knobs in one row.
+  // beside the Reslice button; pad ADSR are knobs in one row.
   const sliceBy = (await rack.getByRole("combobox", { name: "Slice by" }).boundingBox())!;
   expect(sliceBy.y + sliceBy.height).toBeLessThan(padLevel.y + 4);
-  const sliceButton = (await rack.getByRole("button", { name: "Slice", exact: true }).boundingBox())!;
+  const sliceButton = (await rack.getByRole("button", { name: "Reslice", exact: true }).boundingBox())!;
   const sensitivityKnob = rack.locator(".card-knob").filter({
     has: page.getByRole("slider", { name: "Sensitivity", exact: true }) });
   const sensitivity = (await sensitivityKnob.boundingBox())!;
@@ -97,14 +97,26 @@ async function addRack(page: Page, wav = makeToneWav({ segments: [440, 880].map(
   expect(reversePad.y).toBeGreaterThan(recordPad.y + recordPad.height - 4);
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
-  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+  await rack.getByRole("button", { name: "Reslice", exact: true }).click();
   return rack;
 }
+
+test("Reslice re-runs slicing with the current Slice by settings", async ({ page }) => {
+  const rack = await addRack(page);
+  const wave = rack.getByRole("group", { name: "Drum slices" });
+  await expect(wave.locator(".slice-marker")).toHaveCount(2);
+  await rack.getByRole("combobox", { name: "Regions" }).selectOption("4");
+  await rack.getByRole("button", { name: "Reslice", exact: true }).click();
+  await expect(wave.locator(".slice-marker")).toHaveCount(4);
+  await rack.getByRole("combobox", { name: "Regions" }).selectOption("3");
+  await rack.getByRole("button", { name: "Reslice", exact: true }).click();
+  await expect(wave.locator(".slice-marker")).toHaveCount(3);
+});
 
 test("double-click adds a slice when the current bank is full", async ({ page }) => {
   const rack = await addRack(page);
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("16");
-  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+  await rack.getByRole("button", { name: "Reslice", exact: true }).click();
   const wave = rack.getByRole("group", { name: "Drum slices" });
   await expect(wave.locator(".slice-marker")).toHaveCount(16);
   const bounds = (await wave.boundingBox())!;
@@ -133,7 +145,7 @@ test("double-click adds a slice after switching from a loaded pad to Slices", as
 test("splitting pad 2 makes the new slice pad 3 and shifts the old pad 3 up", async ({ page }) => {
   const rack = await addRack(page);
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("4");
-  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+  await rack.getByRole("button", { name: "Reslice", exact: true }).click();
   const chooser = rack.getByRole("combobox", { name: "Edit pad", exact: true });
   const pitch = rack.getByRole("slider", { name: "Pad pitch", exact: true });
   await chooser.selectOption({ value: "2" });
@@ -596,7 +608,7 @@ test("manual and beat slicing save rack settings and leave the rack playable aft
   const mode = rack.getByRole("combobox", { name: "Slice by" });
   await mode.selectOption("beat");
   await rack.getByRole("combobox", { name: "Beats per slice" }).selectOption("4");
-  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+  await rack.getByRole("button", { name: "Reslice", exact: true }).click();
   await expect(rack.locator(".slice-marker")).toHaveCount(2);
   await mode.selectOption("manual");
   const wave = rack.getByRole("group", { name: "Drum slices" });
@@ -863,7 +875,7 @@ test("record onto an empty pad and over a filled pad from other cards", async ({
   const rack = page.getByRole("article", { name: "Drum rack two-hits.wav" });
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
-  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+  await rack.getByRole("button", { name: "Reslice", exact: true }).click();
 
   // Empty pad 5 records from the other playing card and becomes filled.
   const pad5 = rack.getByRole("button", { name: /^Pad 5,/ });

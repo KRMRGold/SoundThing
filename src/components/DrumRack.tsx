@@ -451,7 +451,7 @@ export default function DrumRack({ id, rack, masterBpm, audio, waveform, duratio
       <div className="rack-side">
       <div className="card-performance rack-performance">
       {/* Slice controls sit above the pad level area; Sensitivity
-          rides beside the Slice button it feeds. */}
+          rides beside the Reslice button it feeds. */}
       <section className="drum-settings rack-slice-controls nodrag nopan nowheel" aria-label="Slices and pads">
         <div className="drum-options">
           <label>Slice by <select aria-label="Slice by" value={rack.mode} onChange={(event) => onChange({ ...rack, mode: event.target.value as SliceMode })}>
@@ -472,7 +472,8 @@ export default function DrumRack({ id, rack, masterBpm, audio, waveform, duratio
             disabled={occupied >= maxDrumPads || !slice || slice.end - slice.start < 2 * minimumSlice}
             onClick={() => { if (slice) insert((slice.start + slice.end) / 2); }}>Split pad</button>
             : <button type="button" className="card-action" disabled={rack.mode === "transient" && !audio}
-              onClick={() => { onChange(sliceRack(rack, start, end, audio)); select(0); }}>Slice</button>}
+              title="Reslice the pads using the current Slice by settings"
+              onClick={() => { onChange(sliceRack(rack, start, end, audio)); select(0); }}>Reslice</button>}
           {rack.mode === "transient" && <span className="sensitivity-knob">
             <CardKnob label="Sensitivity" title="Transient detection sensitivity for slicing"
               min={0} max={100} step={1} value={rack.sensitivity} resetValue={60}

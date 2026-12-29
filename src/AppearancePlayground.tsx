@@ -673,7 +673,7 @@ function Playground() {
               </div>
             </details>
             <button type="button" className="toolbar-button" title="Moments: recent audio and recent actions (preview)"
-              onClick={()=>showToast("Moments (preview)")}>↺ Moments</button>
+              onClick={()=>showToast("Moments (preview)")}>Moments</button>
             <button type="button" className="toolbar-button" aria-pressed={perform}
               title="Hide detailed editing controls while performing" onClick={()=>setPerform(v=>!v)}>Perform</button>
           </div>

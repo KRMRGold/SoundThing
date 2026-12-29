@@ -10389,7 +10389,7 @@ function Canvas() {
           <RecordingControl disabled={busy !== null} onRecorded={addRecording} onError={setMessage} />
           <button type="button" className={momentsTab !== null ? "toolbar-button is-active" : "toolbar-button"} aria-pressed={momentsTab !== null}
             title="Moments: recent audio and recent actions from the last minute"
-            onClick={() => momentsTab !== null ? closeMoments() : openMoments(lastMomentsTab)}>↺ Moments</button>
+            onClick={() => momentsTab !== null ? closeMoments() : openMoments(lastMomentsTab)}>Moments</button>
           <button type="button" className="toolbar-button" aria-pressed={performanceMode}
             title="Performance page: scene pads, DJ decks, footswitch (hides detailed editing controls)"
             onClick={() => setPerformanceMode(value => !value)}>Perform</button>
