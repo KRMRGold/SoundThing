@@ -14,7 +14,7 @@ import { keysBaseMax, keysBaseMin, octavePageStep } from "./keysOctave";
  * and splits the grid into those lengths.
  */
 export default function PianoRoll({ label, notes, length, division, rackRoll, fixedPad, alignKeys, playing, currentStep,
-  baseNote, onBaseNoteChange, onChange, onClear }: {
+  baseNote, onBaseNoteChange, onChange, onClear, onAudition }: {
   label: string;
   notes: PianoRollNote[];
   length: number;
@@ -38,6 +38,8 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
   currentStep?: number;
   onChange: (notes: PianoRollNote[] | undefined, division?: RollDivision) => void;
   onClear: () => void;
+  /** Hear a note as it is drawn / moved to a new pitch (FL-style). */
+  onAudition?: (midi: number, velocity: number) => void;
 }) {
   const div = division ?? 1;
   const padRoll = fixedPad !== undefined;
@@ -56,16 +58,33 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
     if (onBaseNoteChange) onBaseNoteChange(update(base));
     else setOwnBase(update);
   };
-  const [selected, setSelected] = useState<{ step: number; midi: number } | null>(null);
+  const [selectedKeys, setSelectedKeys] = useState<ReadonlySet<string>>(new Set());
+  const keyOf = (note: { step: number; midi: number }) => `${note.step}:${note.midi}`;
+  const setSelected = (note: { step: number; midi: number } | null) =>
+    setSelectedKeys(note ? new Set([keyOf(note)]) : new Set());
   const lastLength = useRef(notes[0]?.length ?? div);
   const drag = useRef<{
-    kind: "draw" | "move" | "resize";
-    /** Identity of the note being edited (its start before this move). */
+    kind: "draw" | "move" | "resize" | "group" | "duplicate" | "select";
     step: number; midi: number;
-    /** Grab offset inside the note, in steps / columns. */
     grabStep: number; grabMidi: number;
     length: number; velocity?: number;
+    /** Group/duplicate: notes as they were when the drag began. */
+    group?: PianoRollNote[];
+    /** Select: rectangle start. */
+    fromStep?: number; fromMidi?: number;
   } | undefined>(undefined);
+  const lastAudition = useRef<{ midi: number; at: number }>({ midi: -1, at: 0 });
+  const auditionTimer = useRef<number | undefined>(undefined);
+  const audition = (midi: number, velocity = 1, settle = false) => {
+    const now = performance.now();
+    if (!settle && lastAudition.current.midi === midi && now - lastAudition.current.at < 120) return;
+    lastAudition.current = { midi, at: now };
+    window.clearTimeout(auditionTimer.current);
+    // Dragging across pitches: hear where it lands, not every
+    // column crossed on the way.
+    if (settle) auditionTimer.current = window.setTimeout(() => onAudition?.(midi, velocity), 90);
+    else onAudition?.(midi, velocity);
+  };
   const latest = useRef(notes);
   latest.current = notes;
   const gridRef = useRef<HTMLDivElement>(null);
@@ -75,6 +94,8 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
   // height, so editing stays responsive.
   const windowSize = 64;
   const [windowStart, setWindowStart] = useState(0);
+  const [scrollTop, setScrollTop] = useState(0);
+  const velDrag = useRef<{ step: number; startVelocity: number; group: PianoRollNote[] } | undefined>(undefined);
   const renderStart = Math.min(windowStart, Math.max(0, length - windowSize));
   const renderEnd = Math.min(length, renderStart + windowSize);
   useEffect(() => {
@@ -106,12 +127,54 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
   const columnLabel = (midi: number) => rackRoll && !padRoll ? `Pad ${midi - 35}` : midiNoteName(midi);
   const withPad = (note: PianoRollNote): PianoRollNote =>
     padRoll ? { ...note, pad: fixedPad } : note;
-  const selectedNote = selected
-    ? notes.find((note) => note.step === selected.step && note.midi === selected.midi) : undefined;
+  const selectedNotes = notes.filter((note) => selectedKeys.has(keyOf(note)));
+  const selectedNote = selectedNotes[selectedNotes.length - 1];
   const setNotes = (next: PianoRollNote[]) => { latest.current = next; onChange(next, division); };
   const dragTo = (step: number, midi: number) => {
     const active = drag.current;
     if (!active) return;
+    if (active.kind === "select") {
+      const loStep = Math.min(active.fromStep!, step), hiStep = Math.max(active.fromStep!, step);
+      const loMidi = Math.min(active.fromMidi!, midi), hiMidi = Math.max(active.fromMidi!, midi);
+      setSelectedKeys(new Set(latest.current
+        .filter((note) => note.step <= hiStep && note.step + note.length - 1 >= loStep
+          && note.midi >= loMidi && note.midi <= hiMidi)
+        .map(keyOf)));
+      return;
+    }
+    if (active.kind === "group" || active.kind === "duplicate") {
+      const group = active.group!;
+      let dStep = snapRollStep(step - active.grabStep, div) - active.step;
+      let dMidi = midi - active.grabMidi - active.midi;
+      dStep = Math.max(-Math.min(...group.map((n) => n.step)),
+        Math.min(length - Math.max(...group.map((n) => n.step + n.length)), dStep));
+      const minMidi = rackRoll && !padRoll ? 36 : 0;
+      dMidi = Math.max(minMidi - Math.min(...group.map((n) => n.midi)),
+        Math.min(127 - Math.max(...group.map((n) => n.midi)), dMidi));
+      if (dStep === 0 && dMidi === 0 && active.kind === "group") return;
+      const shifted = group.map((note) => withPad({ ...note,
+        step: note.step + dStep, midi: note.midi + dMidi }));
+      const groupKeys = new Set(group.map(keyOf));
+      const baseNotes = active.kind === "duplicate"
+        ? latest.current.filter((note) => !shifted.some((s2) =>
+            s2.step === note.step && s2.midi === note.midi && !groupKeys.has(keyOf(note))))
+        : latest.current.filter((note) => !groupKeys.has(keyOf(note)));
+      // Truncate same-pitch notes the shifted group lands on.
+      const rest = baseNotes.flatMap((note) => {
+        let out: PianoRollNote | undefined = note;
+        for (const to of shifted) {
+          if (!out || out.midi !== to.midi) continue;
+          if (out.step >= to.step && out.step < to.step + to.length) out = undefined;
+          else if (out.step < to.step && out.step + out.length > to.step)
+            out = { ...out, length: to.step - out.step };
+        }
+        return out ? [out] : [];
+      });
+      setNotes([...rest, ...shifted]);
+      setSelectedKeys(new Set(shifted.map(keyOf)));
+      if (dMidi !== 0) audition(active.midi + dMidi, active.velocity ?? 1, true);
+      return;
+    }
     if (active.kind === "draw" || active.kind === "resize") {
       if (midi !== active.midi) return;
       const raw = step - active.step + 1;
@@ -131,6 +194,7 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
     if (nextStep === active.step && nextMidi === active.midi) return;
     const from = { step: active.step, midi: active.midi };
     active.step = nextStep; active.midi = nextMidi;
+    if (nextMidi !== from.midi) audition(nextMidi, active.velocity ?? 1, true);
     replace(from, { step: nextStep, midi: nextMidi, length: active.length,
       ...(active.velocity !== undefined && { velocity: active.velocity }) });
   };
@@ -152,10 +216,27 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
 
   return (
     <div className="piano-roll" aria-label={`Piano roll editor for ${label}`}
+      onPointerDownCapture={(event) => {
+        // React Flow's shift-selection would swallow this before
+        // the cell sees it; toggle roll selection in capture phase.
+        if (!event.shiftKey || event.button !== 0) return;
+        const cell = (event.target as Element).closest<HTMLElement>("[data-roll-step]");
+        if (!cell) return;
+        const step = Number(cell.dataset.rollStep), midi = Number(cell.dataset.rollMidi);
+        const hit = latest.current.find((note) => note.midi === midi
+          && step >= note.step && step < note.step + note.length);
+        if (!hit) return;
+        event.preventDefault(); event.stopPropagation();
+        setSelectedKeys((keys) => {
+          const next = new Set(keys);
+          if (next.has(keyOf(hit))) next.delete(keyOf(hit)); else next.add(keyOf(hit));
+          return next;
+        });
+      }}
       onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}>
       <div className="piano-roll-tools">
         <span>{padRoll ? `Pad ${fixedPad! + 1} roll · time ↓ · pitch → · C4 = pad`
-          : `Roll · time ↓ · ${rackRoll ? "pads" : "pitch"} →`}</span>
+          : `Roll · time ↓ · ${rackRoll ? "pads" : "pitch"} → · Shift-click selects, Ctrl-drag copies`}</span>
         <span className="piano-roll-divisions" role="group" aria-label="Roll division">
           {rollDivisions.map((entry) => (
             <button key={entry.steps} type="button" className="card-action"
@@ -193,15 +274,21 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
           <input type="range" min={5} max={100} step={5} disabled={!selectedNote}
             aria-label="Selected roll note velocity"
             value={Math.round((selectedNote?.velocity ?? 1) * 100)}
-            onChange={(event) => selectedNote && replace(selectedNote,
-              { ...selectedNote, velocity: Number(event.currentTarget.value) / 100 })} />
+            onChange={(event) => {
+              const velocity = Number(event.currentTarget.value) / 100;
+              const keys = new Set(selectedNotes.map(keyOf));
+              setNotes(latest.current.map((note) =>
+                keys.has(keyOf(note)) ? { ...note, velocity } : note));
+            }} />
         </label>
         <button type="button" className="card-action" aria-label="Clear roll notes"
           title="Clear every note — the steps clear with it (same pattern)"
           onClick={onClear}>Clear</button>
       </div>
+      <div className="piano-roll-body">
       <div ref={scrollRef} className="piano-roll-scroll nowheel"
         onScroll={(event) => {
+          setScrollTop(event.currentTarget.scrollTop);
           if (length <= windowSize) return;
           const next = Math.max(0, Math.min(length - windowSize,
             Math.floor((event.currentTarget.scrollTop - 16) / 15) - 12));
@@ -233,8 +320,8 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
               const covered = covering.get(`${step}:${midi}`);
               const end = start?.length === 1 ? start
                 : covered && step === covered.step + covered.length - 1 ? covered : undefined;
-              const isSelected = Boolean((start ?? covered) && selected
-                && (start ?? covered)!.step === selected.step && midi === selected.midi);
+              const isSelected = Boolean((start ?? covered)
+                && selectedKeys.has(keyOf(start ?? covered!)));
               return (
                 <button key={`${step}-${midi}`} type="button" data-roll-step={step} data-roll-midi={midi}
                   className={`piano-roll-cell${(padRoll || !rackRoll) && [1, 3, 6, 8, 10].includes(midi % 12) ? " piano-roll-black" : ""}${padRoll && midi === 60 ? " piano-roll-root" : ""}${step % 16 === 0 && step > 0 ? " piano-roll-bar" : step % div === 0 ? " piano-roll-beat" : ""}${start ? " piano-roll-note" : covered ? " piano-roll-held" : ""}${end ? " piano-roll-end" : ""}${isSelected ? " piano-roll-selected" : ""}${playing && currentStep !== undefined && currentStep % length === step ? " piano-roll-current" : ""}`}
@@ -250,6 +337,7 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
                     if (hit) { setNotes(latest.current.filter((note) => note !== hit)); setSelected(null); }
                   }}
                   onPointerDown={(event) => {
+                    event.stopPropagation();
                     const hit = start ?? covered;
                     if (event.button === 2) {
                       if (hit) { setNotes(latest.current.filter((note) => note !== hit)); setSelected(null); }
@@ -260,22 +348,51 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
                       setNotes(latest.current.filter((note) => note !== hit)); setSelected(null); return;
                     }
                     const rect = event.currentTarget.getBoundingClientRect();
-                    const nearEnd = Boolean(end) && event.clientY > rect.bottom - 6;
+                    const nearEnd = Boolean(end) && event.clientY > rect.bottom - Math.min(6, rect.height / 3);
+                    if (hit && event.shiftKey && !nearEnd) {
+                      // Shift-click toggles a note in/out of the selection.
+                      setSelectedKeys((keys) => {
+                        const next = new Set(keys);
+                        if (next.has(keyOf(hit))) next.delete(keyOf(hit)); else next.add(keyOf(hit));
+                        return next;
+                      });
+                      return;
+                    }
                     if (hit) {
-                      drag.current = {
-                        kind: nearEnd ? "resize" : "move",
-                        step: hit.step, midi: hit.midi,
-                        grabStep: step - hit.step, grabMidi: midi - hit.midi,
-                        length: hit.length, velocity: hit.velocity,
-                      };
-                      setSelected({ step: hit.step, midi: hit.midi });
+                      const inSelection = selectedKeys.has(keyOf(hit)) && selectedNotes.length > 1;
+                      const group = inSelection ? selectedNotes : [hit];
+                      if (event.ctrlKey || event.metaKey) {
+                        drag.current = { kind: "duplicate", step: hit.step, midi: hit.midi,
+                          grabStep: step - hit.step, grabMidi: midi - hit.midi,
+                          length: hit.length, velocity: hit.velocity, group };
+                        setSelectedKeys(new Set(group.map(keyOf)));
+                      } else if (inSelection && !nearEnd) {
+                        drag.current = { kind: "group", step: hit.step, midi: hit.midi,
+                          grabStep: step - hit.step, grabMidi: midi - hit.midi,
+                          length: hit.length, velocity: hit.velocity, group };
+                      } else {
+                        drag.current = {
+                          kind: nearEnd ? "resize" : "move",
+                          step: hit.step, midi: hit.midi,
+                          grabStep: step - hit.step, grabMidi: midi - hit.midi,
+                          length: hit.length, velocity: hit.velocity,
+                        };
+                        setSelected({ step: hit.step, midi: hit.midi });
+                      }
                       lastLength.current = hit.length;
+                      return;
+                    }
+                    if (event.shiftKey) {
+                      drag.current = { kind: "select", step, midi, grabStep: 0, grabMidi: 0,
+                        length: 1, fromStep: step, fromMidi: midi };
+                      setSelectedKeys(new Set());
                       return;
                     }
                     const snapped = Math.min(length - 1, Math.floor(step / div) * div);
                     const noteLength = Math.max(div, Math.min(length - snapped, lastLength.current));
                     drag.current = { kind: "draw", step: snapped, midi, grabStep: 0, grabMidi: 0, length: noteLength };
                     replace({ step: snapped, midi }, { step: snapped, midi, length: noteLength });
+                    audition(midi, 1);
                   }}
                   onPointerEnter={(event) => {
                     if (event.buttons & 2) {
@@ -291,7 +408,10 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
                       // Keep Delete inside the roll: React Flow would
                       // otherwise delete the selected card.
                       event.preventDefault(); event.stopPropagation();
-                      setNotes(latest.current.filter((note) => note !== hit)); setSelected(null);
+                      const keys = selectedKeys.has(keyOf(hit)) && selectedNotes.length > 1
+                        ? new Set(selectedNotes.map(keyOf)) : new Set([keyOf(hit)]);
+                      setNotes(latest.current.filter((note) => !keys.has(keyOf(note))));
+                      setSelected(null);
                     } else if (event.key.startsWith("Arrow")) {
                       event.preventDefault(); event.stopPropagation();
                       const dStep = event.key === "ArrowDown" ? div : event.key === "ArrowUp" ? -div : 0;
@@ -310,6 +430,7 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
                           midi: Math.max(rackRoll && !padRoll ? 36 : 0,
                             Math.min(127, hit.midi + dMidi)) };
                         replace(hit, next);
+                        if (next.midi !== hit.midi) audition(next.midi, hit.velocity ?? 1);
                         // Focus follows the note so repeated arrows
                         // keep moving it (the old cell is empty now).
                         requestAnimationFrame(() => gridRef.current
@@ -327,6 +448,7 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
                     const snapped = Math.min(length - 1, Math.floor(step / div) * div);
                     replace({ step: snapped, midi },
                       { step: snapped, midi, length: Math.min(length - snapped, lastLength.current) });
+                    audition(midi, 1);
                   }} />
               );
             })}
@@ -334,6 +456,62 @@ export default function PianoRoll({ label, notes, length, division, rackRoll, fi
           {renderEnd < length && <span aria-hidden="true"
             style={{ gridColumn: "1 / -1", height: (length - renderEnd) * 15 }} />}
         </div>
+      </div>
+      <div className="piano-roll-velocity nowheel" aria-label={`Velocity lane for ${label}`}
+        title="Velocity: drag a bar sideways — selected notes move together">
+        <span className="piano-roll-velocity-head">Vel</span>
+        <div className="piano-roll-velocity-rows"
+          style={{ transform: `translateY(${-scrollTop}px)` }}>
+          <span aria-hidden="true" style={{ height: 16 }} />
+          {Array.from({ length }, (_, step) => {
+            const atStep = notes.filter((note) => note.step === step);
+            const note = atStep.find((entry) => selectedKeys.has(keyOf(entry))) ?? atStep[0];
+            const velocity = note?.velocity ?? 1;
+            const setVelocity = (ratio: number) => {
+              if (!note) return;
+              const next = Math.max(0.05, Math.min(1, ratio));
+              const delta = next - (velDrag.current?.startVelocity ?? velocity);
+              const group = velDrag.current?.group
+                ?? (selectedKeys.has(keyOf(note)) && selectedNotes.length > 1
+                  ? selectedNotes : [note]);
+              const keys = new Map(group.map((entry) => [keyOf(entry), entry]));
+              setNotes(latest.current.map((entry) => {
+                const source = keys.get(keyOf(entry));
+                if (!source) return entry;
+                return { ...entry, velocity: Math.max(0.05, Math.min(1,
+                  (source.velocity ?? 1) + delta)) };
+              }));
+            };
+            return (
+              <div key={step} className="piano-roll-velocity-row"
+                data-velocity-step={step}
+                onPointerDown={(event) => {
+                  if (!note || event.button !== 0) return;
+                  event.preventDefault();
+                  velDrag.current = { step, startVelocity: velocity,
+                    group: selectedKeys.has(keyOf(note)) && selectedNotes.length > 1
+                      ? selectedNotes : [note] };
+                  if (!selectedKeys.has(keyOf(note))) setSelected(note);
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  setVelocity((event.clientX - rect.left) / rect.width);
+                  audition(note.midi, velocity);
+                }}
+                onPointerMove={(event) => {
+                  if (!velDrag.current || velDrag.current.step !== step || !(event.buttons & 1)) return;
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  setVelocity((event.clientX - rect.left) / rect.width);
+                }}
+                onPointerUp={() => { velDrag.current = undefined; }}>
+                {note && <span className={`piano-roll-velocity-bar${selectedKeys.has(keyOf(note)) ? " piano-roll-velocity-selected" : ""}`}
+                  role="slider" aria-label={`Velocity step ${step + 1}`}
+                  aria-valuemin={5} aria-valuemax={100}
+                  aria-valuenow={Math.round(velocity * 100)}
+                  style={{ width: `${velocity * 100}%` }} />}
+              </div>
+            );
+          })}
+        </div>
+      </div>
       </div>
     </div>
   );

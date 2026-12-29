@@ -59,7 +59,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
   onDjNudge?: (direction: -1 | 1) => void;
   onDjBend?: (factor: number) => void;
   /** Hear this row's target once, without starting the Sequencer. */
-  onAudition?: (rowIndex: number) => void;
+  onAudition?: (rowIndex: number, midi?: number, velocity?: number) => void;
 }) {
   const { deleteElements } = useReactFlow();
   const { compact } = useContext(CardIdentity);
@@ -375,6 +375,7 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
                   division={row.rollDivision} rackRoll={source?.kind === "Drum rack"}
                   fixedPad={source?.kind === "Drum rack" ? row.pad : undefined}
                   playing={playing} currentStep={currentStep}
+                  onAudition={(midi, velocity) => onAudition?.(rowIndex, midi, velocity)}
                   onChange={(notes, division) => {
                     const updated = updateSequencerRoll(latestSettings.current, rowIndex, notes ?? [], division);
                     latestSettings.current = updated;

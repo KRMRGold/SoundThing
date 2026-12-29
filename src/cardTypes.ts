@@ -105,7 +105,8 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onSynthReanalyze?: (id: string) => void;
   onSynthAudition?: (id: string, which: "original" | "synth") => void;
   onRackChange: (id: string, rack: DrumRackSettings, bookmarksOnly?: boolean) => void;
-  onPadPlay: (id: string, index: number) => Promise<(() => void) | undefined>;
+  onPadPlay: (id: string, index: number, pitch?: number, velocity?: number) => Promise<(() => void) | undefined>;
+  onRollAudition?: (id: string, midi: number, velocity: number) => void;
   onPadsToCard?: (id: string) => void;
   onPadPage: (id: string, page: number) => void;
   onAudioDrop: (transfer: DataTransfer, id?: string, pad?: number) => void;
@@ -130,7 +131,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onSequencerChange: (id: string, settings: SequencerSettings) => void;
   onSequencerPlay: (id: string) => void;
   onSequencerStop: (id: string) => void;
-  onSequencerAudition?: (id: string, rowIndex: number) => void;
+  onSequencerAudition?: (id: string, rowIndex: number, midi?: number, velocity?: number) => void;
   onRackSequencePlay: (id: string) => void;
   onRackSequenceStop: (id: string) => void;
   onDjNudge?: (id: string, direction: -1 | 1) => void;

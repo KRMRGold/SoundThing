@@ -610,7 +610,8 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         settings={data.ownSequence} rootNote={instrument?.rootNote}
         playing={data.sequencePlaying} currentStep={data.sequenceStep}
         onChange={(settings) => data.onSequencerChange(id, settings)}
-        onPlay={() => data.onSequencerPlay(id)} onStop={() => data.onSequencerStop(id)} />}
+        onPlay={() => data.onSequencerPlay(id)} onStop={() => data.onSequencerStop(id)}
+        onAudition={(midi, velocity) => data.onRollAudition?.(id, midi, velocity)} />}
   </>;
 
 
@@ -742,7 +743,7 @@ function SoundThing({ id, data }: NodeProps<SoundThingNode>) {
         <DrumRack key={data.sourceId} id={id} rack={rack} masterBpm={masterBpm} audio={getDecodedAudio(data.sourceId)} waveform={data.waveform}
           duration={data.duration} start={data.sampleStart} end={data.sampleEnd}
           page={data.padPage ?? 0} onPage={(page) => data.onPadPage(id, page)} onDropSample={(index, transfer) => data.onAudioDrop(transfer, id, index)}
-          onChange={(next, bookmarksOnly) => data.onRackChange(id, next, bookmarksOnly)} onPlay={(index) => data.onPadPlay(id, index)}
+          onChange={(next, bookmarksOnly) => data.onRackChange(id, next, bookmarksOnly)} onPlay={(index, pitch, velocity) => data.onPadPlay(id, index, pitch, velocity)}
           onAudioEdit={(slot, edit) => data.onAudioEdit(id, edit, slot)} onSequenceCard={() => data.onPadsToCard?.(id)} level={level} panWidth={panWidth} muteSolo={muteSolo}
           sequencePlaying={data.sequencePlaying} sequenceStep={data.sequenceStep}
           onSequencePlay={() => data.onRackSequencePlay(id)} onSequenceStop={() => data.onRackSequenceStop(id)}
@@ -1061,7 +1062,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
       armed={armedId === id} onArm={() => data.onArm(id)}
       onChange={(settings) => data.onSequencerChange(id, settings)}
       onPlay={() => data.onSequencerPlay(id)} onStop={() => data.onSequencerStop(id)}
-      onAudition={(rowIndex) => data.onSequencerAudition?.(id, rowIndex)}
+      onAudition={(rowIndex, midi, velocity) => data.onSequencerAudition?.(id, rowIndex, midi, velocity)}
       onDuplicate={() => data.onDuplicate(id)} onDjNudge={(dir) => data.onDjNudge?.(id, dir)} onDjBend={(factor) => data.onDjBend?.(id, factor)} />;
   }
   if (data.modulator) {
@@ -6501,16 +6502,17 @@ function Canvas() {
     } finally { finishOperation(); }
   }, [beginOperation, cancelOverdub, editNodes, finishOperation, updateRack]);
 
-  const playPad = useCallback(async (id: string, index: number) => {
+  const playPad = useCallback(async (id: string, index: number, pitch?: number, velocity = 1) => {
     const node = nodesRef.current.find((entry) => entry.id === id);
     const rack = node?.data.rack;
     if (!rack || operationInProgress.current) return;
     try {
-      await resumeAudioEngine();
+      await Promise.all([resumeAudioEngine(),
+        node.data.sourceId ? ensureAudioSource(node.data.sourceId).catch(() => undefined) : undefined]);
       const current = nodesRef.current.find((entry) => entry.id === id)?.data;
-      if (current?.rack === rack && !operationInProgress.current) {
-        captureEvent(id, { pad: index, velocity: 1 });
-        return triggerDrumPad({ ...current, id, rack }, index, 1);
+      if (current?.rack && !operationInProgress.current) {
+        captureEvent(id, { pad: index, velocity });
+        return triggerDrumPad({ ...current, id, rack: current.rack }, index, velocity, pitch);
       }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not play the pad.");
@@ -6653,14 +6655,23 @@ function Canvas() {
         onPatternCue: cuePatternExit,
         onSequencerChange: updateSequencer,
         onSequencerPlay: (sequencerId: string) => { void playSequencer(sequencerId); },
-        onSequencerAudition: (sequencerId: string, rowIndex: number) => {
+        onRollAudition: (cardId: string, midi: number, velocity: number) => {
+          const sourceId = nodesRef.current.find((entry) => entry.id === cardId)?.data.sourceId;
+          void Promise.all([resumeAudioEngine().catch(() => {}),
+            sourceId ? ensureAudioSource(sourceId).catch(() => undefined) : undefined]).then(() => {
+            const release = triggerPatternEntry(cardId, cardId, true, midi, velocity);
+            if (release) window.setTimeout(() => { try { release(); } catch { /* voice gone */ } }, 450);
+          }).catch(() => {});
+        },
+        onSequencerAudition: (sequencerId: string, rowIndex: number, midi?: number, velocity?: number) => {
           const row = nodesRef.current.find((entry) => entry.id === sequencerId)
             ?.data.sequencer?.rows[rowIndex];
           if (!row) return;
           void resumeAudioEngine().then(() => {
             const firstOn = row.steps.findIndex(Boolean);
-            const release = triggerSequencerTarget(sequencerId, row.cardId, row,
-              (firstOn >= 0 ? row.velocities?.[firstOn] : undefined) ?? 1);
+            const release = triggerSequencerTarget(sequencerId, row.cardId,
+              midi !== undefined ? { ...row, note: midi } : row,
+              velocity ?? (firstOn >= 0 ? row.velocities?.[firstOn] : undefined) ?? 1);
             if (release) window.setTimeout(() => { try { release(); } catch { /* voice gone */ } },
               Math.max(250, stepSeconds(masterBpmRef.current) * 4000));
           }).catch(() => {});

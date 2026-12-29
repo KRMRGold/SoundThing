@@ -10,7 +10,7 @@ import { keysOctaveContext } from "./keysOctave";
 /** Sequencer at the bottom of a sound card: one self row of steps
  * plus the piano roll, playing this card's root/drawn notes. */
 export default function EmbeddedSequence({ cardId, name, settings, rootNote, playing, currentStep,
-  onChange, onPlay, onStop }: {
+  onChange, onPlay, onStop, onAudition }: {
   cardId: string;
   name: string;
   settings?: SequencerSettings;
@@ -20,6 +20,7 @@ export default function EmbeddedSequence({ cardId, name, settings, rootNote, pla
   onChange: (settings: SequencerSettings) => void;
   onPlay: () => void;
   onStop: () => void;
+  onAudition?: (midi: number, velocity: number) => void;
 }) {
   const [rollOpen, setRollOpen] = useState(false);
   // Oct −/+ in the roll pages the card's piano keys with it.
@@ -92,7 +93,7 @@ export default function EmbeddedSequence({ cardId, name, settings, rootNote, pla
           onBaseNoteChange={keysOctave ? (base) => keysOctave.shift(base - keysOctave.base) : undefined}
           playing={playing} currentStep={currentStep}
           onChange={(notes, division) => apply(updateSequencerRoll(latest.current, 0, notes ?? [], division))}
-          onClear={() => apply(updateSequencerRoll(latest.current, 0, []))} />
+          onClear={() => apply(updateSequencerRoll(latest.current, 0, []))} onAudition={onAudition} />
       )}
     </div>
   );

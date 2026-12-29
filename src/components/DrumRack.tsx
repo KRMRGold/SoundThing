@@ -40,7 +40,7 @@ export default function DrumRack({ id, rack, masterBpm, audio, waveform, duratio
   page: number;
   onPage: (page: number) => void;
   onChange: (value: DrumRackSettings, bookmarksOnly?: boolean) => void;
-  onPlay: (index: number) => Promise<(() => void) | undefined>;
+  onPlay: (index: number, pitch?: number, velocity?: number) => Promise<(() => void) | undefined>;
   onDropSample: (index: number, transfer: DataTransfer) => void;
   onAudioEdit: (index: number, edit: SilenceEdit | DrawEdit | "reverse" | "normalize" | "trim-silence") => void;
   onSequenceCard: () => void;
@@ -663,6 +663,8 @@ export default function DrumRack({ id, rack, masterBpm, audio, waveform, duratio
             playing={sequencePlaying} currentStep={sequenceStep}
             onChange={(notes, division) => onChange({ ...rack,
               sequence: updateRackPadRoll(rack.sequence, index, notes ?? [], division) })}
+            onAudition={(midi, velocity) => { void onPlay(index, midi, velocity)
+              .then((release) => { if (release) window.setTimeout(release, 450); }); }}
             onClear={() => onChange({ ...rack,
               sequence: updateRackPadRoll(rack.sequence, index, [],
                 rackPadRollDivision(rack.sequence, index)) })} />
