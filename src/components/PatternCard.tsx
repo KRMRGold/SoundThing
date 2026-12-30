@@ -672,10 +672,6 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
           </div>}
         </div>;
       })()}
-      <p className="pattern-hint nodrag nopan nowheel">
-        {entryCount ? "Steps play down. Columns loop together at their own lengths. Shift-click steps to copy several; Paste inserts after the selected step."
-          : "Choose a sound, rack, Sequencer or another Chain."}
-      </p>
     </article>
   );
 }

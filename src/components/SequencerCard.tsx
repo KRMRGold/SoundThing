@@ -402,26 +402,6 @@ export default function SequencerCard({ id, name, settings, playing, currentStep
         )}
       </div>
 
-      <p className="pattern-hint nodrag nopan nowheel">
-        Rows run on their steps at the master BPM, each row looping at its own Steps length: a rack row restarts its groove,
-        a sound row plays its root note, an effect row gates, toggles, locks,
-        or sends one input into its effect (Send lets tails ring past off-steps;
-        Lock paints the slider value per step). Timing Tightness/Swing shape
-        recorded feel without rewriting it. Euclid Fill spreads
-        hits evenly over the steps; Prob thins them by Seed, repeatably.
-        Roll opens a top-down piano roll on sound, drum-rack,
-        Synth/Resonator/Cross-synthesis/Physical and Device rows
-        (time falls down; pitch left to right, pads on a rack row;
-        drag moves a note, its bottom edge resizes, right-click
-        deletes, divisions 1/1–1/16 snap/split the grid). Steps and
-        Roll are one pattern like FL: a step lights where a note
-        starts, painting a step adds/removes its note, and drawing
-        or moving a note lights its step. Arm for MIDI — note
-        36 is row 1. S solos a row (only solo rows sound), ▶ auditions it;
-        click a step to edit its Vel/Gate below the row. Chance/Every
-        thin a row per step/cycle — set a Seed and the rolls repeat
-        every Play and in fast export. Steps takes any length 1–256.
-      </p>
     </article>
   );
 }
