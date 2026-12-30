@@ -695,7 +695,7 @@ test("sound voices and rack hits can share a filter", async ({ page }) => {
   await filter.getByRole("slider", { name: "Cutoff" }).press("Home");
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("1");
-  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+  await rack.getByRole("button", { name: "Reslice", exact: true }).click();
   await chooseOutput(instrument, "Filter 1");
   await chooseOutput(rack, "Filter 1");
   await expect(page.locator(".react-flow__edge.audio-wire")).toHaveCount(2);
@@ -965,7 +965,7 @@ test("master meter reads the mix and latches an overload until reset", async ({ 
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
   await fit(page);
-  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+  await rack.getByRole("button", { name: "Reslice", exact: true }).click();
   await page.getByRole("combobox", { name: "Add effects or modulation" }).selectOption("Reverb");
   await fit(page);
   const reverb = page.getByRole("article", { name: "Reverb 1", exact: true });

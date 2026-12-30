@@ -7378,7 +7378,9 @@ function Canvas() {
   // mutes flip, scenes launch — at their captured beats. Capture is
   // suppressed throughout so replay never records itself.
   const replayActions = useCallback((bars: number) => {
-    const timeline = recentActionsWindow(recentActions(), masterBeatPhase().beat, bars, meterBeatsPerBar(timeSignatureRef.current));
+    // Replay what the panel previews: the frozen snapshot, not a live
+    // window that notes have aged out of since the panel opened.
+    const timeline = recentActionsWindow(eventView?.actions ?? recentActions(), eventView?.nowBeat ?? masterBeatPhase().beat, bars, meterBeatsPerBar(timeSignatureRef.current));
     if (!timeline.length) { setMessage("Nothing in that window yet."); return; }
     stopActionsReplay();
     suppressActionCapture.current = true;
@@ -7412,7 +7414,7 @@ function Canvas() {
       setMessage(`Replayed ${timeline.length} ${timeline.length === 1 ? "action" : "actions"}.`);
     }, bars * meterBeatsPerBar(timeSignatureRef.current) * msPerBeat + 50));
     actionsReplay.current = { timers, cleanups };
-  }, [editNodes, firePlayableNote, launchScene, playPad, setParameterPosition, stopActionsReplay]);
+  }, [editNodes, eventView, firePlayableNote, launchScene, playPad, setParameterPosition, stopActionsReplay]);
   const applyWorkspace = useCallback((snapshot: WorkspaceSnapshot, audio: Map<string, PreparedAudioSource>, lazy?: Map<string, LazyAudioSource>) => {
     mixHistory.clear();
     clearRecentActions();
@@ -7945,7 +7947,9 @@ function Canvas() {
 
   const captureEventsToSequencer = useCallback((bars: number) => {
     if (operationInProgress.current) return;
-    const captured = actionsToSequencer(recentActions(), masterBeatPhase().beat, bars, meterBeatsPerBar(timeSignatureRef.current));
+    // Capture what the panel previews (frozen snapshot), so notes
+    // don't age out of the window between opening and clicking.
+    const captured = actionsToSequencer(eventView?.actions ?? recentActions(), eventView?.nowBeat ?? masterBeatPhase().beat, bars, meterBeatsPerBar(timeSignatureRef.current));
     if (!captured.settings.rows.length) { setMessage("No played notes or pads in that window yet."); return; }
     const names = new Set(nodesRef.current.map((node) => node.data.sourceName));
     let index = 1;
@@ -7958,7 +7962,7 @@ function Canvas() {
     setEventView(null); setMomentsTab(null);
     revealCard(node.id);
     setMessage(`Captured ${captured.eventCount} played ${captured.eventCount === 1 ? "event" : "events"} into a Sequencer — press Play on it, paint steps to edit.`);
-  }, [makeNode, placeCard, editNodes, revealCard]);
+  }, [eventView, makeNode, placeCard, editNodes, revealCard]);
 
   // Paired audio + MIDI capture (Alex): the last bars as BOTH a sound
   // card (the mix, trimmed to exactly that window, looping at master

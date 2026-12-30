@@ -23,7 +23,7 @@ test("rack groove loops, pads play live over it, sequencer row triggers and mute
   const rack = page.getByRole("article", { name: "Drum rack two-hits.wav" });
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
-  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+  await rack.getByRole("button", { name: "Reslice", exact: true }).click();
 
   // Pad 1 on every beat of its own 16-step groove.
   for (const step of [1, 5, 9, 13]) {
@@ -214,7 +214,7 @@ test("groove steps follow the pad trigger mode: Gate ties, Trigger retriggers", 
   const rack = page.getByRole("article", { name: "Drum rack tie.wav" });
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
-  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+  await rack.getByRole("button", { name: "Reslice", exact: true }).click();
   await rack.getByRole("combobox", { name: "Pad trigger mode" }).selectOption("gate");
   for (let step = 1; step <= 8; step++) {
     await rack.getByRole("button", { name: `Pad 1 step ${step}`, exact: true }).click();

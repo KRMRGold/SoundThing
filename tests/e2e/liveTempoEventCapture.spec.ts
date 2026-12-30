@@ -64,7 +64,7 @@ test("Recent actions captures played notes and pads into an editable Sequencer",
   const rack = page.getByRole("article", { name: "Drum rack hits.wav" });
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
-  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+  await rack.getByRole("button", { name: "Reslice", exact: true }).click();
   await page.getByRole("button", { name: /fit view/i }).click();
 
   // Play two piano notes and two pads, in time-ish.

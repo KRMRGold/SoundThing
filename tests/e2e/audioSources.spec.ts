@@ -130,7 +130,7 @@ test("drag slice boundaries and play dropped audio in the last pad bank after po
   const rack = page.getByRole("article", { name: "Drum rack rack-source.wav" });
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("2");
-  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+  await rack.getByRole("button", { name: "Reslice", exact: true }).click();
   const wave = rack.getByRole("group", { name: "Drum slices" });
   const marker = rack.getByRole("button", { name: "Slice 2 marker" });
   const waveBounds = (await wave.boundingBox())!;

@@ -97,7 +97,7 @@ test("Drum rack Randomize knobs and Randomize pads, each one undo step", async (
   await expect(rack.getByRole("button", { name: "Randomize", exact: true })).toHaveCount(0);
   await rack.getByRole("combobox", { name: "Slice by" }).selectOption("region");
   await rack.getByRole("combobox", { name: "Regions" }).selectOption("4");
-  await rack.getByRole("button", { name: "Slice", exact: true }).click();
+  await rack.getByRole("button", { name: "Reslice", exact: true }).click();
 
   // Any one knob can randomly land back on its old value (Pad level
   // stayed 0 on CI), so compare the whole slider set.
