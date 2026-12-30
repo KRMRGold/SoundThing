@@ -148,6 +148,7 @@ import EmptySound from "./components/EmptySound";
 import { buildDemoWorkspace } from "./demoProject";
 import { defaultCreationState, normalizeCreationState, type CreationState } from "./audio/creationState";
 import { randomizedCard, type RandomizeMode } from "./audio/randomize";
+import { canClearCard, clearedCard } from "./audio/clearCard";
 import { imageSoundModes, imageToSound, isImageFile, regenerateImageSound, type ImageSoundMode, type ImageSoundSettings } from "./audio/imageSound";
 import CardKnob, { knobMenuEvent, type KnobMenuDetail } from "./components/CardKnob";
 import FadeControls from "./components/FadeControls";
@@ -1000,6 +1001,7 @@ export const CanvasCard = memo(function CanvasCard(props: NodeProps<SoundThingNo
     toggleScenePin: (data.pattern || data.sequencer || data.rack || (data.sourceId && data.loop))
       ? () => data.onCardChange(id, { scenePinned: !data.scenePinned }) : undefined,
     randomize: data.rack || data.morph || data.macroXy || !data.onRandomize ? undefined : () => data.onRandomize!(id),
+    clearSettings: canClearCard(data) && data.onClearCard ? () => data.onClearCard!(id) : undefined,
     setBookmarks: bookmarks => data.onCardChange(id, { bookmarks: Object.keys(bookmarks).length ? bookmarks : undefined }),
     rename: sourceName => data.onCardChange(id, { sourceName }),
     recolor: color => data.onCardChange(id, { color }) }}>
@@ -3936,6 +3938,23 @@ function Canvas() {
       : mode === "knobs" ? `Randomized knobs on ${node.data.sourceName} — Ctrl+Z to undo.`
       : `Randomized ${node.data.sourceName} — Ctrl+Z to undo.`);
   }, [editNodes, stopPattern, stopSequencer]);
+
+  const clearCard = useCallback((id: string) => {
+    if (operationInProgress.current) return;
+    const node = nodesRef.current.find((entry) => entry.id === id);
+    if (!node || !canClearCard(node.data)) return;
+    // Structural like randomize: stop first so timers/voices don't
+    // carry into the cleared shape.
+    if (node.data.pattern) stopPattern(id);
+    if (node.data.sequencer || node.data.ownSequence) stopSequencer(id);
+    if (node.data.rack?.sequence) stopRackSequence(id);
+    if (node.data.sourceId && !node.data.rack && !node.data.effect && !node.data.modulator
+      && !node.data.pattern && !node.data.sequencer) stop(id);
+    // One editNodes call: the whole clear is a single undo step.
+    editNodes(current => current.map(entry => entry.id === id
+      ? { ...entry, data: { ...entry.data, ...clearedCard(entry.data) } } : entry));
+    setMessage(`Cleared ${node.data.sourceName} — Ctrl+Z to undo.`);
+  }, [editNodes, stop, stopPattern, stopRackSequence, stopSequencer]);
   const midiEffectToggles = useRef(new Map<string, boolean>());
   const triggerSequencerTarget = useCallback((sequencerId: string, cardId: string, row?: SequencerRow, velocity = 1): (() => void) | undefined => {
     const target = nodesRef.current.find((node) => node.id === cardId);
@@ -6685,6 +6704,7 @@ function Canvas() {
         onDeckNudge: deckNudge,
         onImageModeChange: (id: string, mode: ImageSoundMode) => void changeImageMode(id, mode),
         onRandomize: randomizeCard,
+        onClearCard: clearCard,
         onMorph: handleMorph,
         onMacroXy: handleMacroXy,
         onLiveCapture: (id: string, bars: number, intoSelf?: boolean) => printRef.current?.(id, bars, intoSelf ? id : undefined),
@@ -6699,7 +6719,7 @@ function Canvas() {
       },
     };
   }, [appendOrEditParts, changeCard, changeLoopRecording, changePadPage, createInstrument, createRack, dropOnCard, duplicate, editSoundAudio, generateCardAudio,
-    loadImpulse, overdub, pause, play, playPad, randomizeCard, handleMorph, handleMacroXy, playPattern, playRackSequence, playSequencer, setOverdubSource, stageCardFile, makeStaged, changeCreation, changeImageMode, stop, stopPattern, stopRackSequence, stopSequencer, djNudge, djBend, applyDeckTempo, deckNudge, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSequencer, updateSettings, updateTempo]);
+    loadImpulse, overdub, pause, play, playPad, randomizeCard, clearCard, handleMorph, handleMacroXy, playPattern, playRackSequence, playSequencer, setOverdubSource, stageCardFile, makeStaged, changeCreation, changeImageMode, stop, stopPattern, stopRackSequence, stopSequencer, djNudge, djBend, applyDeckTempo, deckNudge, toggleArm, undoOverdub, updateEffect, updateInstrument, updatePattern, updateRack, updateSequencer, updateSettings, updateTempo]);
 
 
   // Render every audible pad in order into one editable waveform card.

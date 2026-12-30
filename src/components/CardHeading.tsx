@@ -4,7 +4,7 @@ import { getCardOutput } from "../audio/cardMixer";
 import { watchVisual } from "../visualScheduler";
 import { OverviewContext } from "./CardOverview";
 
-export const CardIdentity = createContext<{ cardId?: string; playing?: boolean; color?: CardColor; bookmarks?: KnobBookmarks; setBookmarks?: (bookmarks: KnobBookmarks) => void; compact?: boolean; toggleCompact?: () => void; locked?: boolean; toggleLock?: () => void; scenePinned?: boolean; toggleScenePin?: () => void; randomize?: () => void; colorGroups?: ColorGroups; renameColorGroup?: (color: CardColor, name: string) => void; rename: (name: string) => void; recolor: (color?: CardColor) => void }>({
+export const CardIdentity = createContext<{ cardId?: string; playing?: boolean; color?: CardColor; bookmarks?: KnobBookmarks; setBookmarks?: (bookmarks: KnobBookmarks) => void; compact?: boolean; toggleCompact?: () => void; locked?: boolean; toggleLock?: () => void; scenePinned?: boolean; toggleScenePin?: () => void; randomize?: () => void; clearSettings?: () => void; colorGroups?: ColorGroups; renameColorGroup?: (color: CardColor, name: string) => void; rename: (name: string) => void; recolor: (color?: CardColor) => void }>({
   rename: () => {}, recolor: () => {},
 });
 
@@ -71,7 +71,7 @@ function CardActivity() {
  */
 export default function CardHeading({ name, mode, actions, children }:
   { name: string; mode?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
-  const { color, rename, recolor, compact, toggleCompact, locked, toggleLock, scenePinned, toggleScenePin, randomize, colorGroups, renameColorGroup } = useContext(CardIdentity);
+  const { color, rename, recolor, compact, toggleCompact, locked, toggleLock, scenePinned, toggleScenePin, randomize, clearSettings, colorGroups, renameColorGroup } = useContext(CardIdentity);
   const [groupDraft, setGroupDraft] = useState<string>();
   const [draft, setDraft] = useState<string>();
   const [colorsOpen, setColorsOpen] = useState(false);
@@ -179,6 +179,9 @@ export default function CardHeading({ name, mode, actions, children }:
           <circle cx="10.8" cy="10.8" r="1.15" fill="currentColor" stroke="none" />
         </svg>
       </button>}
+      {clearSettings && <button type="button" className="header-glyph header-mode clear-card nodrag nopan nowheel"
+        title="Clear this card's settings/pattern — sound, wires and setup stay (one undo step)"
+        aria-label="Clear card" onClick={clearSettings}>Clear</button>}
       {actions}
     </div>
     {children}

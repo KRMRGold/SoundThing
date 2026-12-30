@@ -141,6 +141,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onLoadImpulse: (id: string, file: File) => void;
   onImageModeChange: (id: string, mode: ImageSoundMode) => void;
   onRandomize?: (id: string, mode?: RandomizeMode) => void;
+  onClearCard?: (id: string) => void;
   onMorph?: (id: string, action: MorphAction) => void;
   onMacroXy?: (id: string, action: MacroXyAction) => void;
   /** Live Input Record loop (1 bar) / Print to Sound (4 bars). */
