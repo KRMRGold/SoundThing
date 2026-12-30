@@ -180,7 +180,7 @@ export default function CardHeading({ name, mode, actions, children }:
         </svg>
       </button>}
       {clearSettings && <button type="button" className="header-glyph header-mode clear-card nodrag nopan nowheel"
-        title="Clear this card's settings/pattern — sound, wires and setup stay (one undo step)"
+        title="Clear this card's pattern — steps and piano roll empty, all settings stay (one undo step)"
         aria-label="Clear card" onClick={clearSettings}>Clear</button>}
       {actions}
     </div>

@@ -1,9 +1,8 @@
 import { expect, test } from "vitest";
-import { canClearCard, clearedCard, clearEffect, clearSequencer } from "../../src/audio/clearCard";
-import { defaultDelay, defaultFilter } from "../../src/audio/routing";
+import { canClearCard, clearedCard, clearSequencer } from "../../src/audio/clearCard";
 import { isSequencerSettings } from "../../src/audio/sequencer";
 
-test("sequencer clear empties every row at once, rows and lengths stay", () => {
+test("sequencer clear empties every row at once, settings stay", () => {
   const cleared = clearSequencer({
     length: 16,
     groove: { amount: 1, offsets: Array(16).fill(0.1) },
@@ -19,42 +18,21 @@ test("sequencer clear empties every row at once, rows and lengths stay", () => {
   });
   expect(isSequencerSettings(cleared)).toBe(true);
   expect(cleared.rows).toHaveLength(3);
-  expect(cleared.rows.map((row) => row.cardId)).toEqual(["a", "b", "c"]);
   expect(cleared.rows[1].steps).toHaveLength(8);
   for (const row of cleared.rows) {
     expect(row.steps.some(Boolean)).toBe(false);
     expect(row.roll).toBeUndefined();
     expect(row.velocities).toBeUndefined();
   }
-  expect(cleared.rows[0].muted).toBeUndefined();
-  expect(cleared.rows[0].chance).toBeUndefined();
-  expect(cleared.rows[2].effect?.mode).toBe("lock");
+  // Pattern only: row settings and groove are not settings to reset.
+  expect(cleared.rows[0].muted).toBe(true);
+  expect(cleared.rows[0].chance).toBe(50);
   expect(cleared.rows[2].effect?.locks?.every((lock) => lock === null)).toBe(true);
-  expect(cleared.groove).toBeUndefined();
+  expect(cleared.groove).toBeDefined();
 });
 
-test("effect clear resets knobs to factory, keeps type/mode and custom impulse", () => {
-  expect(clearEffect({ ...defaultDelay, feedback: 90, mix: 80, bypass: true,
-    outputGainDb: 4 })).toEqual(defaultDelay);
-  const comb = clearEffect({ type: "comb", cutoff: 300, resonance: 4, bypass: true,
-    comb: { frequency: 110, feedback: 95, damping: 90, polarity: -1,
-      mode: "feedforward", mix: 20 } });
-  expect(comb.type).toBe("comb");
-  expect(comb.bypass).toBe(false);
-  if (comb.type === "comb") expect(comb.comb?.frequency).toBe(220);
-  const reverb = clearEffect({ type: "reverb",
-    impulse: { sourceId: "hall", name: "hall.wav", start: 0, end: 2 },
-    decay: 20, preDelayMs: 90, mix: 90, bypass: true });
-  expect(reverb.type).toBe("reverb");
-  if (reverb.type === "reverb") {
-    expect(reverb.impulse).toEqual({ sourceId: "hall", name: "hall.wav", start: 0, end: 2 });
-    expect(reverb.mix).toBe(30);
-  }
-  expect(clearEffect({ ...defaultFilter, cutoff: 200 })).toEqual(defaultFilter);
-});
-
-test("rack clear empties the groove, pads and sounds stay", () => {
-  const cleared = clearedCard({ sourceId: "src", duration: 2, rack: {
+test("rack clear empties groove steps/rolls, pads and BPM/Stretch stay", () => {
+  const cleared = clearedCard({ rack: {
     mode: "manual", sensitivity: 60, bpm: 120, beatDivision: 1, regions: 4,
     pads: [], playbackBpm: 140, stretch: true,
     samples: { 5: { sourceId: "kick", name: "kick.wav", start: 0, end: 0.4, volumeDb: 0 } },
@@ -66,39 +44,23 @@ test("rack clear empties the groove, pads and sounds stay", () => {
   expect(rack.sequence.steps.every((step) => step.length === 0)).toBe(true);
   expect(rack.sequence.roll).toBeUndefined();
   expect(rack.samples).toBeDefined();
-  expect(rack.playbackBpm).toBeUndefined();
-  expect(rack.stretch).toBeUndefined();
+  expect(rack.playbackBpm).toBe(140);
+  expect(rack.stretch).toBe(true);
 });
 
-test("sample clear resets playback/instrument, keeps root note and clears own sequence", () => {
-  const cleared = clearedCard({ sourceId: "src", duration: 4,
-    instrument: { rootNote: 45, polyphony: 2, hold: "gate", attack: 0.5,
-      decay: 1, sustain: 0.2, release: 1, velocitySensitivity: 0.5, tune: 3 },
+test("sample card clear touches only its bottom sequence", () => {
+  const cleared = clearedCard({
     ownSequence: { length: 16, rows: [{ cardId: "self", steps: Array(16).fill(true) }] } });
-  expect(cleared.sampleStart).toBe(0);
-  expect(cleared.sampleEnd).toBe(4);
-  expect(cleared.playbackRate).toBe(1);
-  expect(cleared.volumeDb).toBe(-6);
-  const instrument = cleared.instrument as { rootNote: number; tune?: number; hold: string };
-  expect(instrument.rootNote).toBe(45);
-  expect(instrument.tune).toBeUndefined();
-  expect(instrument.hold).toBe("play-through");
+  expect(Object.keys(cleared)).toEqual(["ownSequence"]);
   const own = cleared.ownSequence as { rows: { steps: boolean[] }[] };
   expect(own.rows[0].steps.some(Boolean)).toBe(false);
 });
 
-test("chain clear empties cells, lanes stay; device/morph/crossfader get no button", () => {
-  const cleared = clearedCard({ sourceId: "", duration: 0, pattern: {
-    columns: [{ cells: [{ cardId: "a", beats: 1 }], lengthBeats: 4, stopped: true }],
-    speed: 150, swing: 20, bpm: 128 } });
-  const pattern = cleared.pattern as { columns: { cells: unknown[]; lengthBeats: number }[];
-    speed?: number; bpm?: number };
-  expect(pattern.columns[0].cells).toEqual([]);
-  expect(pattern.columns[0].lengthBeats).toBe(4);
-  expect(pattern.speed).toBeUndefined();
-  expect(pattern.bpm).toBe(128);
-  expect(canClearCard({ sourceId: "", duration: 0 })).toBe(true);
-  expect(canClearCard({ sourceId: "", duration: 0, device: {} })).toBe(false);
-  expect(canClearCard({ sourceId: "", duration: 0, morph: {} })).toBe(false);
-  expect(canClearCard({ sourceId: "", duration: 0, crossfader: {} })).toBe(false);
+test("only pattern cards get Clear", () => {
+  expect(canClearCard({ sequencer: { length: 16, rows: [] } })).toBe(true);
+  expect(canClearCard({ ownSequence: { length: 16, rows: [] } })).toBe(true);
+  expect(canClearCard({ rack: {} as never })).toBe(true);
+  // Effect/modulator/blank/sample-without-sequence/Chain: no button.
+  expect(canClearCard({})).toBe(false);
+  expect(clearedCard({})).toEqual({});
 });

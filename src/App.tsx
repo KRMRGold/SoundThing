@@ -3945,16 +3945,13 @@ function Canvas() {
     if (!node || !canClearCard(node.data)) return;
     // Structural like randomize: stop first so timers/voices don't
     // carry into the cleared shape.
-    if (node.data.pattern) stopPattern(id);
     if (node.data.sequencer || node.data.ownSequence) stopSequencer(id);
     if (node.data.rack?.sequence) stopRackSequence(id);
-    if (node.data.sourceId && !node.data.rack && !node.data.effect && !node.data.modulator
-      && !node.data.pattern && !node.data.sequencer) stop(id);
     // One editNodes call: the whole clear is a single undo step.
     editNodes(current => current.map(entry => entry.id === id
       ? { ...entry, data: { ...entry.data, ...clearedCard(entry.data) } } : entry));
     setMessage(`Cleared ${node.data.sourceName} — Ctrl+Z to undo.`);
-  }, [editNodes, stop, stopPattern, stopRackSequence, stopSequencer]);
+  }, [editNodes, stopRackSequence, stopSequencer]);
   const midiEffectToggles = useRef(new Map<string, boolean>());
   const triggerSequencerTarget = useCallback((sequencerId: string, cardId: string, row?: SequencerRow, velocity = 1): (() => void) | undefined => {
     const target = nodesRef.current.find((node) => node.id === cardId);
