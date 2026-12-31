@@ -2,7 +2,7 @@
   "name": "soundthing",
   "private": true,
   "license": "GPL-3.0-or-later",
-  "version": "0.307.5",
+  "version": "0.307.6",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -2431,6 +2431,9 @@ html[data-perf-tier="3"] .react-flow__node.selected .sound-thing { box-shadow: 0
 }
 
 /* Top-down piano roll (A3 tracker): time falls, pitch left→right. */
+/* Fixed width: "Roll 5" -> "Roll" on Clear must not rewrap the row
+   controls and shrink the card (CI fonts wrap where local ones don't). */
+.sequencer-roll-toggle { min-width: 54px; }
 .sequencer-roll-toggle[aria-pressed="true"] { background: var(--pg-accent, var(--design-accent, #c99a75)); color: #1c1712; font-weight: 700; }
 .piano-roll { grid-column: 1 / -1; grid-row: 3; min-width: 0; }
 .piano-roll-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 11px; color: var(--pg-muted, var(--design-muted, #c9b7a6)); }
