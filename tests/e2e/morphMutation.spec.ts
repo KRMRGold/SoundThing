@@ -51,7 +51,13 @@ test("XY morph blends captured states and seeded mutation returns to original", 
     .locator("option", { hasText: "Filter 1" }).getAttribute("value");
   await sequencer.getByLabel("Add row", { exact: true }).selectOption(rowValue!);
   for (const step of [1, 5, 9, 13]) {
-    await sequencer.getByRole("button", { name: `Filter 1 step ${step}`, exact: true }).click();
+    const stepButton = sequencer.getByRole("button", { name: `Filter 1 step ${step}`, exact: true });
+    // Under parallel load a click can land while the card is still
+    // settling and miss the toggle; paint until it sticks.
+    await expect.poll(async () => {
+      if ((await stepButton.getAttribute("aria-pressed")) !== "true") await stepButton.click();
+      return stepButton.getAttribute("aria-pressed");
+    }, { timeout: 10_000 }).toBe("true");
   }
   // Recapture A so the mutation original includes this Sequencer.
   await cutoff.press("Home");

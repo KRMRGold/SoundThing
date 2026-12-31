@@ -25,6 +25,10 @@ test("Clear button empties the whole Sequencer at once, one undo restores it", a
   // look taller than it settles (CI caught a ~31px phantom shrink).
   // Wait for the box to hold still before comparing sizes.
   const stableBox = async () => {
+    // Two quick polls can both land before the zoom animation starts
+    // on a slow runner, so wait it out, then require stillness
+    // across spaced samples.
+    await page.waitForTimeout(900);
     let prev = (await sequencer.boundingBox())!;
     await expect.poll(async () => {
       const box = (await sequencer.boundingBox())!;
@@ -32,7 +36,7 @@ test("Clear button empties the whole Sequencer at once, one undo restores it", a
         && Math.abs(box.height - prev.height) < 0.5;
       prev = box;
       return still;
-    }, { timeout: 10_000 }).toBe(true);
+    }, { timeout: 10_000, intervals: [300] }).toBe(true);
     return prev;
   };
   const boxBefore = await stableBox();
