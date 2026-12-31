@@ -48,10 +48,17 @@ test("arp steps through note wires and Note Player Play plays the wired card", a
   const freq = () => page.evaluate(() => window.__soundthingTest!.dominantFrequency());
   await page.keyboard.down("k");
   await expect.poll(rms, { timeout: 10_000 }).toBeGreaterThan(0.01);
-  const firstFreq = await freq();
-  // Steps climb root -> minor third -> fifth: pitch must rise.
-  await expect.poll(async () => (await freq()) / firstFreq, { timeout: 10_000 })
-    .toBeGreaterThan(1.25);
+  // Steps cycle root -> minor third -> fifth. The first measurable
+  // pitch can land on any step (on a slow runner the arp has already
+  // climbed to the fifth before RMS crosses), so track the spread of
+  // pitches heard instead of rising from the first one.
+  let minFreq = Infinity;
+  let maxFreq = 0;
+  await expect.poll(async () => {
+    const f = await freq();
+    if (f > 0) { minFreq = Math.min(minFreq, f); maxFreq = Math.max(maxFreq, f); }
+    return maxFreq / minFreq;
+  }, { timeout: 15_000 }).toBeGreaterThan(1.35);
   await page.keyboard.up("k");
   await expect.poll(() => page.evaluate(() => window.__soundthingTest!.inspectEngine().noteVoices),
     { timeout: 10_000 }).toBe(0);

@@ -21,7 +21,21 @@ test("Clear button empties the whole Sequencer at once, one undo restores it", a
   const pressedBefore = await pressedSteps();
   expect(rowsBefore).toBeGreaterThan(1);
   expect(pressedBefore).toBeGreaterThan(0);
-  const boxBefore = (await sequencer.boundingBox())!;
+  // Zoom-to animates the canvas; measuring mid-zoom makes the card
+  // look taller than it settles (CI caught a ~31px phantom shrink).
+  // Wait for the box to hold still before comparing sizes.
+  const stableBox = async () => {
+    let prev = (await sequencer.boundingBox())!;
+    await expect.poll(async () => {
+      const box = (await sequencer.boundingBox())!;
+      const still = Math.abs(box.width - prev.width) < 0.5
+        && Math.abs(box.height - prev.height) < 0.5;
+      prev = box;
+      return still;
+    }, { timeout: 10_000 }).toBe(true);
+    return prev;
+  };
+  const boxBefore = await stableBox();
   await sequencer.screenshot({ path: "../../your_files/soundthing-clear-sequencer-before.png" });
 
   await sequencer.getByRole("button", { name: "Clear card", exact: true }).click();
@@ -29,7 +43,7 @@ test("Clear button empties the whole Sequencer at once, one undo restores it", a
   await expect.poll(pressedSteps).toBe(0);
   // Rows stay, ready to repaint; the card does not resize.
   await expect(sequencer.locator(".sequencer-row")).toHaveCount(rowsBefore);
-  const boxAfter = (await sequencer.boundingBox())!;
+  const boxAfter = await stableBox();
   expect(Math.abs(boxAfter.width - boxBefore.width)).toBeLessThan(2);
   expect(Math.abs(boxAfter.height - boxBefore.height)).toBeLessThan(2);
   await sequencer.screenshot({ path: "../../your_files/soundthing-clear-sequencer-after.png" });
