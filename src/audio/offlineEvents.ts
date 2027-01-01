@@ -6,7 +6,7 @@
 // back to realtime capture instead of rendering something different.
 import type { SoundThingNode } from "../cardTypes";
 import { rackPadHasRoll, rackPadLength, rackRollNotePad, rackRollNotePitch, sequencerRowAudible, sequencerRowLength, sequencerRowStepSounds, stepSeconds, timingStepDelayMs } from "./sequencer";
-import { chainRange, patternBpm, patternEverySounds, seededChanceRoll } from "./patternCard";
+import { chainRange, chainStepBeats, chainStepPassBeats, patternBpm, patternEverySounds, seededChanceRoll } from "./patternCard";
 import { padTriggerMode, rackSlice, rackTempoRate, type PadTriggerMode } from "./drumRack";
 import { cardTempoRate } from "./loopTiming";
 import { lfoSeed, lfoWave, parameterRegistry, type ParameterId } from "./modulation";
@@ -283,7 +283,9 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
         // and Reverse must not renumber them.
         let ordered = column.cells
           .map((cell, cellIndex) => ({ cell, cellIndex }))
-          .filter(({ cellIndex }) => cellIndex >= range.start && cellIndex <= range.end);
+          .filter(({ cellIndex }) => chain.mode === "launch"
+            ? cellIndex === (chain.launchRow ?? 0)
+            : cellIndex >= range.start && cellIndex <= range.end);
         if (Boolean(chain.reverse) !== Boolean(column.reverse)) ordered = [...ordered].reverse();
         // Playhead: export starts where Play starts, then wraps.
         if (chain.playheadStep !== undefined) {
@@ -294,8 +296,10 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
         // full lane (cells past it clip, short lanes leave a silent
         // tail), the selected steps' sum for a Clip/Start-End range.
         const sliced = range.start > 0 || range.end < column.cells.length - 1;
-        const laneBeats = (sliced
-          ? ordered.reduce((sum, { cell }) => sum + cell.beats, 0)
+        const autoTotal = column.lengthBeats
+          === column.cells.reduce((sum, cell) => sum + cell.beats, 0);
+        const laneBeats = (chain.mode === "launch" || sliced || autoTotal
+          ? ordered.reduce((sum, { cell }) => sum + chainStepBeats(cell), 0)
           : column.lengthBeats) * (column.divider ?? 1);
         if (!laneBeats) return;
         for (let cycle = 0, cycleStart = 0; cycleStart < seconds;
@@ -307,8 +311,10 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
           let elapsedBeats = 0;
           ordered.forEach(({ cell, cellIndex }, segmentIndex) => {
             if (elapsedBeats >= laneBeats) return;
-            const cellBeats = Math.min(cell.beats * (column.divider ?? 1), laneBeats - elapsedBeats);
+            const cellBeats = Math.min(chainStepBeats(cell) * (column.divider ?? 1), laneBeats - elapsedBeats);
             const cellSeconds = cellBeats * beat;
+            const offsetSeconds = (cell.offsetBeats ?? 0) * (column.divider ?? 1) * beat;
+            const passSeconds = chainStepPassBeats(cell) * (column.divider ?? 1) * beat;
             const repeats = Math.max(1, cell.repeats ?? 1);
             const chance = (cell.chance ?? 100) * ((column.chance ?? 100) / 100)
               * ((chain.chance ?? 100) / 100);
@@ -321,26 +327,27 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
               const target = byId.get(cell.cardId);
               const chainSynth = target?.data.effect?.type === "synth" ? target.data.effect : undefined;
               if (!target || target.data.pattern || target.data.sequencer || target.data.device
+                || (target.data.ownSequence?.rows.length && cell.playMode !== "sample")
                 || (target.data.effect && !chainSynth) || (target.data.rack && cell.pad === undefined)) {
                 blockers.push("Chain steps into Chain/Sequencer/Device/rack");
               } else if (chainSynth) {
                 const gate = (cell.gate ?? column.gate ?? chain.gate ?? 100) / 100;
                 for (let repeat = 0; repeat < repeats; repeat++) {
-                  const time = at + repeat * cellSeconds / repeats;
+                  const time = at + offsetSeconds + repeat * passSeconds;
                   if (time >= seconds) continue;
                   events.push({ cardId: target.id, sourceId: node.id, start: 0, end: 0, time,
-                    duration: cellSeconds / repeats * gate, rate: 1, levelDb: 0, pan: 0,
+                    duration: passSeconds * gate, rate: 1, levelDb: 0, pan: 0,
                     synthNote: (cell.note ?? chainSynth.rootNote) + (cell.lockPitch ?? 0),
                     velocity: (cell.velocity ?? 100) / 100 });
                 }
               } else {
                 const gate = (cell.gate ?? column.gate ?? chain.gate ?? 100) / 100;
                 for (let repeat = 0; repeat < repeats; repeat++) {
-                  const time = at + repeat * cellSeconds / repeats;
+                  const time = at + offsetSeconds + repeat * passSeconds;
                   if (time >= seconds) continue;
                   if (target.data.rack && cell.pad !== undefined) {
                     pushRackPad(target, cell.pad, time, (cell.velocity ?? 100) / 100,
-                      cellSeconds / repeats * gate, bufferFor, events, blockers, node.id);
+                      passSeconds * gate, bufferFor, events, blockers, node.id);
                     continue;
                   }
                   const span = target.data.sampleEnd - target.data.sampleStart;
@@ -348,7 +355,7 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
                     + span * ((cell.regionStart ?? 0) / 100);
                   const regionEnd = target.data.sampleStart
                     + span * ((cell.regionEnd ?? 100) / 100);
-                  const duration = cellSeconds / repeats * gate;
+                  const duration = passSeconds * gate;
                   // Adjacent same-card steps flow seamlessly live:
                   // extend the previous event instead of restarting.
                   const previous = events[events.length - 1];
@@ -378,7 +385,7 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
                 }
               }
             }
-            elapsedBeats += cell.beats * (column.divider ?? 1);
+            elapsedBeats += chainStepBeats(cell) * (column.divider ?? 1);
             // Live swing stretches/shortens each segment by swing% of
             // that segment, alternating by segment index.
             const swing = (chain.swing ?? 0) / 100;

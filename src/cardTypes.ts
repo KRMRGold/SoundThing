@@ -126,6 +126,7 @@ export type SoundThingData = PlaybackSettings & CardMix & {
   onPatternPlay: (id: string, startCell?: number) => void;
   onPatternLaunchLane?: (id: string, lane: number) => void;
   onPatternLaunchAll?: (id: string) => void;
+  onPatternLaunchRow?: (id: string, row: number) => void;
   onPatternStop: (id: string) => void;
   onPatternCue?: (id: string) => void;
   onSequencerChange: (id: string, settings: SequencerSettings) => void;

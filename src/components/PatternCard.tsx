@@ -6,6 +6,7 @@ import {
   insertPatternCells, minPatternBeats, movePatternCellTo, movePatternColumn, pastePatternColumn, patternBpm, patternEntryCount,
   removePatternCell, removePatternColumn, softMaxPatternColumns, togglePatternCellMuted,
   togglePatternColumnStopped, updatePatternCellBeats, updatePatternCellCard, updatePatternCellControl,
+  updatePatternCellPlayMode, updatePatternMode,
   updatePatternColumnControl, updatePatternColumnLength, updatePatternColumnRange,
   type PatternCell, type PatternColumn, type PatternSettings,
 } from "../audio/patternCard";
@@ -15,6 +16,7 @@ import CardHeading, { CardIdentity } from "./CardHeading";
 import { BpmInput } from "./TempoControls";
 import DjSyncStrip from "./DjSyncStrip";
 import CardKnob from "./CardKnob";
+import ModeSegmented from "./ModeSegmented";
 
 export type PatternSource = ChainNode & { cycle?: number; name: string; kind: string; color?: CardColor;
   /** Effect cards: Sequencer rows only (Chains never trigger effects). */
@@ -24,6 +26,8 @@ export type PatternSource = ChainNode & { cycle?: number; name: string; kind: st
   /** Synth/Resonator/Cross-synthesis/Physical: playable with notes. */
   playable?: boolean;
   rootNote?: number;
+  /** Card has its own Sequence/groove a Chain step can run whole. */
+  sequence?: boolean;
   parameters?: readonly import("../audio/modulation").ParameterId[] };
 
 /** Potential sources shared by Chains and Sequencers. */
@@ -47,7 +51,7 @@ function PatternNumberInput({ label, value, min, max, step, onCommit }: {
     onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />;
 }
 
-export default function PatternCard({ id, name, settings, playing, currentCells, currentCycles, progress, bpm, cueState, onCueExit, onChange, onPlay, onStop, onDuplicate, onDjNudge, onDjBend, onLaunchLane, queuedLanes, onLaunchAll }: {
+export default function PatternCard({ id, name, settings, playing, currentCells, currentCycles, progress, bpm, cueState, onCueExit, onChange, onPlay, onStop, onDuplicate, onDjNudge, onDjBend, onLaunchLane, queuedLanes, onLaunchAll, onLaunchRow }: {
   id: string;
   name: string;
   settings: PatternSettings;
@@ -72,6 +76,8 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
   queuedLanes?: readonly boolean[];
   /** Launch every lane from its Clip start (queued while playing). */
   onLaunchAll?: () => void;
+  /** Launch mode: fire this row in every lane (Ableton-style). */
+  onLaunchRow?: (row: number) => void;
 }) {
   const { deleteElements } = useReactFlow();
   const { compact } = useContext(CardIdentity);
@@ -247,6 +253,12 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
               : "Loop this section until you press Exit cue, then play past it and stop"}
             onClick={onCueExit}>{cueState === "exiting" ? "Exiting…" : "Exit cue"}</button>
         )}
+        <ModeSegmented label="Chain mode" value={settings.mode === "launch" ? "launch" : "steps"}
+          options={[
+            { value: "steps", label: "Steps", title: "Lanes play down their steps, whole cards in order" },
+            { value: "launch", label: "Launch", title: "Ableton-style: launch a row, every lane loops that step's whole card until another row launches" },
+          ]}
+          onChange={(mode) => onChange(updatePatternMode(settings, mode, settings.launchRow ?? 0))} />
         <label className="pattern-bpm">BPM
           <BpmInput label="Chain BPM" value={patternBpm(settings, bpm)}
             onChange={(next) => { if (next !== undefined) onChange({ ...settings, bpm: next, sync: false }); }} />
@@ -318,6 +330,19 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
             onClick={() => onChange({ ...settings, seed: 1 + Math.floor(Math.random() * 999) })}>New seed</button>
         </div>
       </div>
+      {settings.mode === "launch" && settings.columns.length > 0 && (
+        <div className="pattern-launch-rows nodrag nopan nowheel" aria-label="Launch rows">
+          <span>Launch row</span>
+          {Array.from({ length: Math.max(...settings.columns.map((c) => c.cells.length)) },
+            (_, row) => (
+              <button key={row} type="button" className="card-action"
+                aria-label={`Launch row ${row + 1}`}
+                aria-pressed={(settings.launchRow ?? 0) === row}
+                title={`Fire step ${row + 1} in every lane; each loops its whole card until another row launches`}
+                onClick={() => onLaunchRow?.(row)}>{row + 1}</button>
+            ))}
+        </div>
+      )}
       <div className="pattern-columns nodrag nopan nowheel">
         {settings.columns.map((column, columnIndex) => {
           const cellsBeats = column.cells.reduce((sum, cell) => sum + cell.beats, 0);
@@ -493,9 +518,15 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
                         || cell.regionStart !== undefined || settings.playheadStep === cellIndex
                         || cell.lockPitch !== undefined || cell.lockLevel !== undefined || cell.lockPan !== undefined
                         || cell.note !== undefined || cell.pad !== undefined || cell.velocity !== undefined
+                        || cell.playMode !== undefined || cell.offsetBeats !== undefined
+                        || cell.startBar !== undefined || cell.lengthPct !== undefined
                         || (playing && cell.every !== undefined)) &&
                         <span className="pattern-cell-badges">
                           {settings.playheadStep === cellIndex && <span>▶ start</span>}
+                          {cell.playMode !== undefined && <span>{cell.playMode}</span>}
+                          {cell.offsetBeats !== undefined && <span>+{cell.offsetBeats} bt</span>}
+                          {cell.startBar !== undefined && <span>bar {cell.startBar}</span>}
+                          {cell.lengthPct !== undefined && <span>{cell.lengthPct}% long</span>}
                           {cell.regionStart !== undefined && <span>{cell.regionStart}–{cell.regionEnd}%</span>}
                           {cell.chance !== undefined && <span>{cell.chance}%</span>}
                           {cell.every !== undefined && <span>1:{cell.every}{cell.everyOffset ? `+${cell.everyOffset}` : ""}</span>}
@@ -616,6 +647,27 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
               display={(v) => `×${v}`}
               onChange={(passes) => resize(selected.column, selected.cell, cell.beats / (cell.repeats ?? 1), passes)} />}
             {cell.cardId !== null && <>
+            <ModeSegmented label="Step play mode"
+              value={cell.playMode ?? (source?.sequence ? "sequence" : "sample")}
+              options={[
+                { value: "sample", label: "Sample", title: "One-shot the loaded sound, ignore its Sequence" },
+                { value: "sequence", label: "Sequence", title: "Run the card's own Sequence/groove for its full length, then advance" },
+                { value: "gate", label: "Gate", title: "Card is live only while this step is active (Beats long)" },
+              ]}
+              onChange={(mode) => onChange(updatePatternCellPlayMode(
+                settings, selected.column, selected.cell, mode))} />
+            <CardKnob label="Offset" ariaLabel="Step Offset" min={0} max={16} step={0.25} resetValue={0} value={cell.offsetBeats ?? 0}
+              display={(v) => v === 0 ? "on time" : `+${v} bt`}
+              title="Beats of silence before this step's card starts"
+              onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "offsetBeats", v))} />
+            <CardKnob label="Start bar" ariaLabel="Step Start bar" min={1} max={16} step={1} resetValue={1} value={cell.startBar ?? 1}
+              display={(v) => `bar ${v}`}
+              title="Start the card's Sequence at this bar (skip its intro)"
+              onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "startBar", v))} />
+            <CardKnob label="Length" ariaLabel="Step Length" min={5} max={100} step={5} resetValue={100} value={cell.lengthPct ?? 100}
+              display={(v) => v === 100 ? "whole" : `${v}%`}
+              title="Play only this much of the whole card/sequence"
+              onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "lengthPct", v))} />
             <CardKnob label="Chance" ariaLabel="Step Chance" min={0} max={100} step={5} resetValue={100} value={cell.chance ?? 100}
               display={(v) => `${v}%`} title="Chance this step sounds each pass"
               onChange={(v) => onChange(updatePatternCellControl(settings, selected.column, selected.cell, "chance", v))} />

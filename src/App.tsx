@@ -1054,6 +1054,7 @@ function CanvasCardBody(props: NodeProps<SoundThingNode>) {
       onChange={(settings) => data.onPatternChange(id, settings)}
       cueState={data.patternCue} onCueExit={() => data.onPatternCue?.(id)}
       queuedLanes={data.patternQueued} onLaunchAll={() => data.onPatternLaunchAll?.(id)}
+      onLaunchRow={(row) => data.onPatternLaunchRow?.(id, row)}
       onPlay={(startCell) => data.onPatternPlay(id, startCell)} onStop={() => data.onPatternStop(id)}
       onLaunchLane={(lane) => data.onPatternLaunchLane?.(id, lane)}
       onDuplicate={() => data.onDuplicate(id)} onDjNudge={(dir) => data.onDjNudge?.(id, dir)} onDjBend={(factor) => data.onDjBend?.(id, factor)} />;
@@ -3204,6 +3205,8 @@ function Canvas() {
           : data.effect?.type === "physical" ? "Physical"
           : data.effect ? "Effect" : data.pattern ? "Chain" : data.sequencer ? "Sequencer" : data.rack ? "Drum rack" : "Sound",
         pattern: data.pattern, sequencer: data.sequencer, color: data.color,
+        sequence: Boolean(data.pattern || data.sequencer || data.ownSequence?.rows.length
+          || data.rack?.sequence) || undefined,
         playable: isPlayableEffect(data.effect?.type) || undefined,
         rootNote: data.effect?.type === "synth" || data.effect?.type === "resonator"
           ? data.effect.rootNote
@@ -3270,12 +3273,16 @@ function Canvas() {
     exiting?: boolean;
     /** Clip-launch queued: relaunch from Clip start at next segment. */
     pendingLaunch?: boolean;
+    /** Launch mode: row this lane is looping / queued to switch to. */
+    launchRow?: number;
+    pendingLaunchRow?: number;
+    offsetTimer?: number;
   };
   type PatternRun = { columns: PatternColumnRun[]; cuePending?: boolean };
   const patternRuns = useRef(new Map<string, PatternRun>());
   const patternOwned = useRef(new Map<string, { count: number; startedAt: number }>());
   const childRuns = useRef(new Map<string, { count: number; stop: () => void }>());
-  const triggerChild = useRef<(parent: string, id: string) => (() => void) | undefined>(() => undefined);
+  const triggerChild = useRef<(parent: string, id: string, startBar?: number) => (() => void) | undefined>(() => undefined);
 
   const stopPattern = useCallback((id: string) => {
     const run = patternRuns.current.get(id);
@@ -3286,6 +3293,7 @@ function Canvas() {
     for (const column of run.columns) {
       window.clearTimeout(column.timer);
       window.clearTimeout(column.gateTimer);
+      window.clearTimeout(column.offsetTimer);
       column.release?.();
     }
     setNodes((current) => current.map((node) => node.id === id && (node.data.playing || node.data.patternCells !== undefined)
@@ -3316,11 +3324,11 @@ function Canvas() {
     }));
   }, [setNodes]);
 
-  const triggerPatternEntry = useCallback((patternId: string, cardId: string, forceRoot = false, atNote?: number, velocity = 1, region?: { start: number; end: number }, stepNote?: { note?: number; pad?: number }): (() => void) | undefined => {
+  const triggerPatternEntry = useCallback((patternId: string, cardId: string, forceRoot = false, atNote?: number, velocity = 1, region?: { start: number; end: number }, stepNote?: { note?: number; pad?: number }, playOpt?: { mode?: "sample" | "sequence" | "gate"; startBar?: number }): (() => void) | undefined => {
     const target = nodesRef.current.find((node) => node.id === cardId);
     if (target?.data.device) {
       const releases = target.data.device.noteInputs
-        .map((id) => triggerPatternEntry(patternId, id, true, stepNote?.note ?? atNote, velocity))
+        .map((id) => triggerPatternEntry(patternId, id, true, stepNote?.note ?? atNote, velocity, undefined, undefined, playOpt))
         .filter((release): release is () => void => Boolean(release));
       return releases.length ? () => { for (const release of releases) release(); } : undefined;
     }
@@ -3343,8 +3351,17 @@ function Canvas() {
       return releases.length ? () => { for (const release of releases) release(); } : undefined;
     }
     if (!target || target.data.effect || target.data.modulator) return undefined;
-    if (!forceRoot && (target.data.pattern || target.data.sequencer || target.data.rack?.sequence)) {
-      return triggerChild.current(patternId, cardId);
+    // Whole-card play mode: Sequence/Gate run the card's own Sequence
+    // or groove (sample card Sequence included); Sample one-shots the
+    // loaded sound and ignores it. A step Note/Pad always plays that
+    // note/pad unless Sequence was picked explicitly.
+    const hasSequence = Boolean(target.data.pattern || target.data.sequencer
+      || target.data.ownSequence?.rows.length || target.data.rack?.sequence);
+    const wantsSequence = playOpt?.mode === "sequence" || playOpt?.mode === "gate"
+      || (playOpt?.mode === undefined && stepNote?.note === undefined && stepNote?.pad === undefined);
+    if (!forceRoot && hasSequence && wantsSequence
+      && (playOpt?.mode !== "sample" || !target.data.sourceId)) {
+      return triggerChild.current(patternId, cardId, playOpt?.startBar);
     }
     if (!target.data.sourceId) return undefined;
     const { data } = target;
@@ -3382,7 +3399,7 @@ function Canvas() {
         try { releasePad?.(); } catch { /* Pad bank may already be disposed. */ }
       };
     }
-    if (data.instrument && (forceRoot || stepNote?.note !== undefined)) {
+    if (data.instrument && (forceRoot || playOpt?.mode === "sample" || stepNote?.note !== undefined)) {
       try {
         // Note wires: linked cards sound the same root note, through
         // any NoteEcho / Note FX chain on the way.
@@ -3491,6 +3508,8 @@ function Canvas() {
     const run: PatternRun = {
       columns: node.data.pattern.columns.map((column) => ({
         cardId: null, cellIndex: -1, segmentIndex: 0, cycle: 1,
+        launchRow: node.data.pattern!.mode === "launch"
+          ? node.data.pattern!.launchRow ?? 0 : undefined,
         startCell: (() => {
           const range = chainRange(node.data.pattern!, column);
           const wanted = launchAll ? range.start
@@ -3529,10 +3548,42 @@ function Canvas() {
         const column = current?.data.pattern?.columns[columnIndex];
         if (!column) { stopPattern(id); return; }
         const chainSettings = current!.data.pattern!;
-        const cue = chainSettings.cue === true;
+        const launch = chainSettings.mode === "launch";
+        const cue = !launch && chainSettings.cue === true;
         const range = chainRange(chainSettings, column);
+        // Whole-card length in Chain beats, for Sequence steps.
+        const cycleBeats = (cardId: string) => {
+          const target = nodesRef.current.find((entry) => entry.id === cardId)?.data;
+          if (!target) return undefined;
+          const masterBeats = target.pattern
+            ? Math.max(0, ...target.pattern.columns.map((lane) => lane.lengthBeats))
+              * masterBpmRef.current / patternBpm(target.pattern, masterBpmRef.current)
+            : target.sequencer ? target.sequencer.length / 4 / (target.sequencer.clockRate ?? 1)
+            : target.ownSequence?.rows.length
+              ? target.ownSequence.length / 4 / (target.ownSequence.clockRate ?? 1)
+            : target.rack?.sequence
+              ? target.rack.sequence.length / 4 / (target.rack.sequence.clockRate ?? 1)
+            : undefined;
+          return masterBeats === undefined ? undefined
+            : masterBeats * patternBpm(chainSettings, masterBpmRef.current) / masterBpmRef.current;
+        };
+        if (launch && columnRun.pendingLaunchRow !== undefined) {
+          columnRun.launchRow = columnRun.pendingLaunchRow;
+          columnRun.pendingLaunchRow = undefined;
+          columnRun.segmentIndex = 0;
+          columnRun.cycle = 1;
+          columnRun.done = false;
+          window.clearTimeout(columnRun.gateTimer);
+          window.clearTimeout(columnRun.offsetTimer);
+          columnRun.release?.();
+          columnRun.release = undefined;
+          columnRun.cardId = null;
+          columnRun.regionKey = undefined;
+          setPatternQueuedLane(id, columnIndex, false);
+        }
         const segments = expandPatternColumn(column, false,
-          Boolean(chainSettings.reverse) !== Boolean(column.reverse), cue ? undefined : range);
+          Boolean(chainSettings.reverse) !== Boolean(column.reverse), cue ? undefined : range,
+          launch ? { cycleBeats, launchRow: columnRun.launchRow ?? 0 } : { cycleBeats });
         const section = segments.flatMap((entry, index) =>
           entry.cellIndex >= range.start && entry.cellIndex <= range.end ? [index] : []);
         if (!segments.length) { stopPattern(id); return; }
@@ -3602,7 +3653,15 @@ function Canvas() {
         const regionKey = region ? `${region.start}-${region.end}` : "";
         const stepNote = { note: segment.note, pad: segment.pad };
         const stepVelocity = (segment.velocity ?? 100) / 100;
-        const same = segment.cardId && segment.cardId === previousCardId && previousRelease
+        const stepPlay = { mode: segment.playMode, startBar: segment.startBar };
+        const offsetMs = segment.cardId && segment.offsetBeats
+          ? patternStepSeconds(segment.offsetBeats,
+            patternBpm(chainSettings, masterBpmRef.current)
+              * liveKnobValue(id, "chainSpeed", chainSettings.speed ?? 100) / 100)
+            * 1000 * (column.divider ?? 1)
+          : 0;
+        window.clearTimeout(columnRun.offsetTimer);
+        const same = !offsetMs && segment.cardId && segment.cardId === previousCardId && previousRelease
           && segment.note === undefined && segment.pad === undefined
           && columnRun.regionKey === regionKey;
         const held = same && segment.cardId ? patternOwned.current.get(segment.cardId) : undefined;
@@ -3620,17 +3679,27 @@ function Canvas() {
               loopEnd: sound.sampleStart + span * region.end / 100, playheadStart: undefined } : sound, sound.tempo);
           }
           columnRun.release = previousRelease;
+        } else if (offsetMs > 0 && segment.cardId) {
+          // Offset: silence first, then the whole card starts late.
+          previousRelease?.();
+          columnRun.release = undefined;
+          const cardId = segment.cardId;
+          columnRun.offsetTimer = scheduler.scheduleAt(columnRun.nextAt + offsetMs, () => {
+            if (patternRuns.current.get(id) !== run || columnRun.cardId !== cardId) return;
+            columnRun.release = triggerPatternEntry(id, cardId, false, undefined,
+              stepVelocity, region, stepNote, stepPlay);
+          });
         } else if (segment.retrigger && segment.cardId === previousCardId && segment.cardId) {
           previousRelease?.();
-          columnRun.release = triggerPatternEntry(id, segment.cardId, false, undefined, stepVelocity, region, stepNote);
-        } else if (segment.cardId !== null && segment.cardId === previousCardId && previousRelease
+          columnRun.release = triggerPatternEntry(id, segment.cardId, false, undefined, stepVelocity, region, stepNote, stepPlay);
+        } else if (!offsetMs && segment.cardId !== null && segment.cardId === previousCardId && previousRelease
           && segment.note === undefined && segment.pad === undefined
           && columnRun.regionKey === regionKey) {
           // Same card across the boundary (e.g. loop wrap): keep the
           // sounding voice, no stop and no retrigger.
           columnRun.release = previousRelease;
         } else {
-          columnRun.release = segment.cardId ? triggerPatternEntry(id, segment.cardId, false, undefined, stepVelocity, region, stepNote) : undefined;
+          columnRun.release = segment.cardId ? triggerPatternEntry(id, segment.cardId, false, undefined, stepVelocity, region, stepNote, stepPlay) : undefined;
           previousRelease?.();
         }
         columnRun.cardId = segment.cardId;
@@ -3658,16 +3727,17 @@ function Canvas() {
         const durationMs = patternStepSeconds(segment.beats, bpm) * 1000 * (column.divider ?? 1);
         const gatePct = segment.gate ?? column.gate
           ?? liveKnobValue(id, "chainGate", chainSettings.gate ?? 100);
-        if (segment.cardId && gatePct < 100 && columnRun.release) {
-          const release = columnRun.release;
+        if (segment.cardId && gatePct < 100) {
+          const gateCardId = segment.cardId;
           columnRun.gateTimer = scheduler.scheduleAt(columnRun.nextAt + durationMs * gatePct / 100, () => {
-            if (patternRuns.current.get(id) !== run) return;
-            release();
+            if (patternRuns.current.get(id) !== run || columnRun.cardId !== gateCardId) return;
+            window.clearTimeout(columnRun.offsetTimer);
+            columnRun.release?.();
             if (columnRun.lockCardId) {
               setCardParameterLock(`${id}:${columnIndex}`, columnRun.lockCardId, null);
               columnRun.lockCardId = undefined;
             }
-            if (columnRun.release === release) { columnRun.release = undefined; columnRun.cardId = null; }
+            columnRun.release = undefined; columnRun.cardId = null;
           });
         }
         const swing = liveKnobValue(id, "chainSwing", chainSettings.swing ?? 0) / 100;
@@ -3706,7 +3776,7 @@ function Canvas() {
               });
             }
           }
-          finished = chainSettings.loop === false && nextIndex === 0;
+          finished = !launch && chainSettings.loop === false && nextIndex === 0;
         }
         columnRun.segmentIndex = nextIndex;
         if (finished) {
@@ -3818,12 +3888,12 @@ function Canvas() {
     setSequenceState(id, false, undefined);
   }, [setSequenceState]);
 
-  const playRackSequence = useCallback(async (id: string, owner?: string, sceneLaunch = false) => {
+  const playRackSequence = useCallback(async (id: string, owner?: string, sceneLaunch = false, startStep = 0) => {
     if (operationInProgress.current) return;
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!node?.data.rack?.sequence) return;
     stopRackSequence(id);
-    const run: StepRun = { step: 0, nextAt: performance.now(), releases: [], owner };
+    const run: StepRun = { step: Math.max(0, Math.round(startStep)), nextAt: performance.now(), releases: [], owner };
     rackRuns.current.set(id, run);
     try { await resumeAudioEngine(); } catch { stopRackSequence(id); setMessage("Could not start audio."); return; }
     if (rackRuns.current.get(id) !== run) return;
@@ -4023,6 +4093,13 @@ function Canvas() {
         return new Map(current).set(cardId, next);
       }));
     }
+    // Whole-card row: a card with its own Sequence (or a Chain /
+    // Sequencer) plays that sequence; a plain sample one-shots.
+    if (cardId !== sequencerId && row?.note === undefined && row?.pad === undefined
+      && (target?.data.pattern || target?.data.sequencer
+        || target?.data.ownSequence?.rows.length)) {
+      return triggerChild.current(sequencerId, cardId);
+    }
     if (!target?.data.sourceId) return undefined;
     if (target.data.rack) {
       const pad = row?.pad ?? (row?.note !== undefined ? Math.max(0, row.note - 36) : undefined);
@@ -4038,14 +4115,15 @@ function Canvas() {
       return undefined;
     }
     if (target.data.instrument) return triggerPatternEntry(sequencerId, cardId, true, row?.note, velocity);
-    return undefined;
+    return triggerPatternEntry(sequencerId, cardId, true, row?.note, velocity,
+      undefined, undefined, { mode: "sample" });
   }, [playRackSequence, setEffectOverrides, triggerPatternEntry, withExternalNote]);
 
-  const playSequencer = useCallback(async (id: string, sceneLaunch = false) => {
+  const playSequencer = useCallback(async (id: string, sceneLaunch = false, startStep = 0) => {
     if (operationInProgress.current || sequencerRuns.current.has(id)) return;
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!(node?.data.sequencer ?? node?.data.ownSequence)?.rows.length) return;
-    const run: StepRun = { step: 0, nextAt: performance.now(), releases: [] };
+    const run: StepRun = { step: Math.max(0, Math.round(startStep)), nextAt: performance.now(), releases: [] };
     sequencerRuns.current.set(id, run);
     try { await resumeAudioEngine(); } catch { stopSequencer(id); setMessage("Could not start audio."); return; }
     if (sequencerRuns.current.get(id) !== run) return;
@@ -4247,8 +4325,8 @@ function Canvas() {
     const node = nodesRef.current.find((entry) => entry.id === id);
     if (!node?.data.sequencer && !node?.data.sourceId) return;
     const eligible = new Set(nodesRef.current
-      .filter((entry) => entry.data.effect || entry.data.device
-        || (entry.data.sourceId && (entry.data.rack || entry.data.instrument)))
+      .filter((entry) => entry.data.effect || entry.data.device || entry.data.pattern
+        || entry.data.sequencer || entry.data.sourceId)
       .map((entry) => entry.id));
     const known = new Set(nodesRef.current.map((entry) => entry.id));
     const normalized = normalizeSequencerSettings(settings);
@@ -4917,15 +4995,24 @@ function Canvas() {
   // tails and the metronome keep going.
   // A nested transport belongs to its parents only if they started it.
   // Several columns can hold it. A manual stop invalidates all old releases.
-  triggerChild.current = (parent, id) => {
+  triggerChild.current = (parent, id, startBar) => {
     const target = nodesRef.current.find(node => node.id === id)?.data;
     if (!target || blockedChildren(nodesRef.current.map(n => ({ id: n.id, pattern: n.data.pattern })), parent).has(id)) return;
     let hold = childRuns.current.get(id);
     if (!hold) {
       if (patternRuns.current.has(id) || sequencerRuns.current.has(id) || rackRuns.current.has(id)) return;
-      if (target.pattern?.columns.length) void playPattern(id, true);
-      else if ((target.sequencer ?? target.ownSequence)?.rows.length) void playSequencer(id, true);
-      else if (target.rack?.sequence) void playRackSequence(id, parent, true);
+      const startStep = Math.max(0, ((startBar ?? 1) - 1) * 16);
+      if (target.pattern?.columns.length) {
+        let at = 0; let startCell = 0;
+        const cells = target.pattern.columns[0]?.cells ?? [];
+        for (let index = 0; index < cells.length; index++) {
+          if (at >= (startBar ?? 1) * 4 - 4) { startCell = index; break; }
+          at += cells[index].beats; startCell = index;
+        }
+        void playPattern(id, true, startBar && startBar > 1 ? startCell : undefined);
+      }
+      else if ((target.sequencer ?? target.ownSequence)?.rows.length) void playSequencer(id, true, startStep);
+      else if (target.rack?.sequence) void playRackSequence(id, parent, true, startStep);
       else return;
       if (!patternRuns.current.has(id) && !sequencerRuns.current.has(id) && !rackRuns.current.has(id)) return;
       const stopChild = target.pattern ? stopPattern : target.sequencer || target.ownSequence ? stopSequencer : stopRackSequence;
@@ -6667,6 +6754,24 @@ function Canvas() {
           updatePattern(patternId, { ...pattern, columns: pattern.columns.map((column) =>
             ({ ...column, stopped: undefined })) });
           window.setTimeout(() => void playPattern(patternId, false, undefined, true), 30);
+        },
+        onPatternLaunchRow: (patternId: string, row: number) => {
+          const node = nodesRef.current.find((entry) => entry.id === patternId);
+          const pattern = node?.data.pattern;
+          if (!pattern?.columns.length) return;
+          updatePattern(patternId, { ...pattern, mode: "launch",
+            launchRow: row > 0 ? row : undefined });
+          const run = patternRuns.current.get(patternId);
+          if (!run) {
+            window.setTimeout(() => void playPattern(patternId), 30);
+            return;
+          }
+          // Ableton-style: every lane switches to this row at its own
+          // next segment boundary, then loops that step's whole card.
+          run.columns.forEach((columnRun, lane) => {
+            columnRun.pendingLaunchRow = row;
+            setPatternQueuedLane(patternId, lane, true);
+          });
         },
         onPatternCue: cuePatternExit,
         onSequencerChange: updateSequencer,

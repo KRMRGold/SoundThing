@@ -662,3 +662,38 @@ test("clicking a lane or anywhere on a step selects it", async ({ page }) => {
   await expect(columns.nth(1).locator(".pattern-cell").first()).toHaveClass(/pattern-cell-selected/);
   await page.screenshot({ path: "../../your_files/soundthing-chain-lane-select.png" });
 });
+
+test("Chain Launch mode fires a row across lanes; step editor shows Sample/Sequence/Gate", async ({ page }) => {
+  test.setTimeout(60000);
+  await dropAudio(page, [
+    { name: "low.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 440, seconds: 3 }] })) },
+    { name: "high.wav", mimeType: "audio/wav", buffer: Buffer.from(makeToneWav({ segments: [{ freq: 880, seconds: 3 }] })) },
+  ]);
+  await page.getByRole("button", { name: "Chain", exact: true }).click();
+  const pattern = page.locator(".pattern-card");
+  await pattern.getByLabel("Add column").selectOption({ label: "Sound · low.wav" });
+  await pattern.getByLabel("Add cell to column 1").selectOption({ label: "Sound · high.wav" });
+  for (const label of ["Beats for low.wav in column 1", "Beats for high.wav in column 1"]) {
+    const beats = pattern.getByLabel(label);
+    await beats.fill("2");
+    await beats.press("Enter");
+  }
+  // Whole-card play mode + annotations are visible in the step editor.
+  const editor = pattern.getByLabel("Selected step controls");
+  for (const name of ["Sample", "Sequence", "Gate"]) {
+    await expect(editor.getByRole("button", { name, exact: true })).toBeVisible();
+  }
+  await editor.getByRole("button", { name: "Gate", exact: true }).click();
+  await expect(editor.getByRole("button", { name: "Gate", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect(pattern.locator(".pattern-cell-badges")).toContainText("gate");
+
+  // Launch mode: row 1 loops low only, launching row 2 switches to high.
+  await pattern.getByRole("button", { name: "Launch", exact: true }).click();
+  await pattern.getByRole("button", { name: "Launch row 1" }).click();
+  await expectTone(page, 440);
+  await pattern.getByRole("button", { name: "Launch row 2" }).click();
+  await expectTone(page, 880, 6000);
+  await pattern.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__soundthingTest!.rms())).toBeLessThan(0.001);
+});

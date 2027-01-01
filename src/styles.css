@@ -673,6 +673,8 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .pattern-knobs { display: flex; align-items: flex-start; gap: 2px; flex-wrap: wrap; margin-top: 8px; }
 .pattern-knobs .card-knob { min-width: 47px; font-size: 11px; }
 .pattern-knobs .card-knob output { font-size: 11px; }
+.pattern-launch-rows { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 4px 8px; }
+.pattern-launch-rows .card-action[aria-pressed="true"] { background: var(--pg-accent, var(--design-accent, #c9a86a)); color: #171310; font-weight: 700; }
 .pattern-toggles { display: flex; flex-direction: row; flex-wrap: wrap; gap: 4px; margin-left: auto; max-width: 88px; justify-content: flex-end; }
 .pattern-toggles .card-action { flex: 1 1 40px; padding: 2px 4px; }
 .pattern-region-presets { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
