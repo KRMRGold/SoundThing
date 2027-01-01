@@ -3357,8 +3357,13 @@ function Canvas() {
     // note/pad unless Sequence was picked explicitly.
     const hasSequence = Boolean(target.data.pattern || target.data.sequencer
       || target.data.ownSequence?.rows.length || target.data.rack?.sequence);
+    // Auto (no explicit mode) also stays Sample when the step carries
+    // sample-only intent: a Note/Pad, or a Region slice of the loaded
+    // sound. Legacy region steps on Sequence cards keep playing the
+    // region instead of silently switching to the card's Sequence.
     const wantsSequence = playOpt?.mode === "sequence" || playOpt?.mode === "gate"
-      || (playOpt?.mode === undefined && stepNote?.note === undefined && stepNote?.pad === undefined);
+      || (playOpt?.mode === undefined && stepNote?.note === undefined && stepNote?.pad === undefined
+        && region === undefined);
     if (!forceRoot && hasSequence && wantsSequence
       && (playOpt?.mode !== "sample" || !target.data.sourceId)) {
       return triggerChild.current(patternId, cardId, playOpt?.startBar);

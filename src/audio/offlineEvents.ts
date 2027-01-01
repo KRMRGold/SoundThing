@@ -327,7 +327,8 @@ export function planOfflineEvents(nodes: readonly SoundThingNode[], seconds: num
               const target = byId.get(cell.cardId);
               const chainSynth = target?.data.effect?.type === "synth" ? target.data.effect : undefined;
               if (!target || target.data.pattern || target.data.sequencer || target.data.device
-                || (target.data.ownSequence?.rows.length && cell.playMode !== "sample")
+                || (target.data.ownSequence?.rows.length && cell.playMode !== "sample"
+                  && cell.regionStart === undefined && cell.note === undefined && cell.pad === undefined)
                 || (target.data.effect && !chainSynth) || (target.data.rack && cell.pad === undefined)) {
                 blockers.push("Chain steps into Chain/Sequencer/Device/rack");
               } else if (chainSynth) {

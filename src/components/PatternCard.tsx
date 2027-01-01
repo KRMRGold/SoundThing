@@ -648,7 +648,8 @@ export default function PatternCard({ id, name, settings, playing, currentCells,
               onChange={(passes) => resize(selected.column, selected.cell, cell.beats / (cell.repeats ?? 1), passes)} />}
             {cell.cardId !== null && <>
             <ModeSegmented label="Step play mode"
-              value={cell.playMode ?? (source?.sequence ? "sequence" : "sample")}
+              value={cell.playMode ?? (source?.sequence && cell.regionStart === undefined
+                && cell.note === undefined && cell.pad === undefined ? "sequence" : "sample")}
               options={[
                 { value: "sample", label: "Sample", title: "One-shot the loaded sound, ignore its Sequence" },
                 { value: "sequence", label: "Sequence", title: "Run the card's own Sequence/groove for its full length, then advance" },
