@@ -208,3 +208,38 @@ export function constrainCardMoves<T extends Card>(before: T[], after: T[], movi
     return original ? { ...card, position: original.position } : card;
   });
 }
+
+export type ArrangeItem = { id: string; position: Point; width: number; height: number };
+
+// Arrange positions are computed with a gap, then snapped to the
+// 120px grid (or pole bottoms) — snapping rounds each card
+// independently, so neighbours can round toward each other and eat
+// the whole gap, and any height underestimate overlaps outright
+// (Alex: Arrange can overlap cards sometimes). This pass runs after
+// snapping with the same actual sizes the layout used: cards keep
+// their column/zone x and only ever move down, to the first snapped
+// spot below whatever they collided with, until nothing overlaps.
+export function resolveArrangeOverlaps(
+  items: ArrangeItem[], gap = cardGap, poles = false,
+): Map<string, Point> {
+  const ordered = [...items].sort((a, b) =>
+    a.position.y - b.position.y || a.position.x - b.position.x);
+  const placed: Bounds[] = [];
+  const result = new Map<string, Point>();
+  for (const item of ordered) {
+    let { x, y } = item.position;
+    for (;;) {
+      const box = { left: x, top: y, right: x + item.width, bottom: y + item.height };
+      const hit = placed.filter((other) => intersects(box, other, gap));
+      if (!hit.length) { placed.push(box); break; }
+      const below = Math.max(...hit.map((other) => other.bottom)) + gap;
+      // Snap the pushed-down top so the card stays on the grid /
+      // its bottom stays on a pole, rounding away from the collision.
+      y = poles
+        ? Math.ceil((below + item.height) / canvasPolePitch) * canvasPolePitch - item.height
+        : Math.ceil(below / canvasGridPitch) * canvasGridPitch;
+    }
+    result.set(item.id, { x, y });
+  }
+  return result;
+}

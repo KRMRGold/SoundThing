@@ -4,12 +4,30 @@ import { dropAudio, readyCanvas } from "../fixtures/canvasActions";
 
 test.setTimeout(60_000);
 
+// Every visible card pair must be disjoint after Arrange, whatever
+// the zoom fitView landed on (overlap is scale-invariant).
+async function expectNoOverlaps(page: import("@playwright/test").Page) {
+  const boxes = await page.getByRole("article").evaluateAll((els) =>
+    els.map((el) => { const r = el.getBoundingClientRect();
+      return { name: el.getAttribute("aria-label"), x: r.x, y: r.y, width: r.width, height: r.height }; })
+      .filter((box) => box.width > 0 && box.height > 0));
+  expect(boxes.length).toBeGreaterThan(3);
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    const a = boxes[i], b = boxes[j];
+    const overlap = a.x < b.x + b.width - 1 && a.x + a.width - 1 > b.x
+      && a.y < b.y + b.height - 1 && a.y + a.height - 1 > b.y;
+    expect(overlap, `${a.name} overlaps ${b.name}`).toBe(false);
+  }
+}
+
+
 test("Arrange: sound groups grid left, modulators right, effects below modulators", async ({ page }) => {
   await page.goto("/?demo=1");
   await readyCanvas(page);
   await page.getByRole("button", { name: "Arrange", exact: true }).click();
   await expect(page.getByText(/modulators right · effects below modulators/)).toBeVisible();
   await page.waitForTimeout(1200);
+  await expectNoOverlaps(page);
   const box = async (name: string) =>
     (await page.getByRole("article", { name }).boundingBox())!;
   const bass = await box("Demo bass.wav");
@@ -72,6 +90,7 @@ test("Arrange: modulators and effects follow the count-sized grid rule", async (
   }
   await page.getByRole("button", { name: "Arrange", exact: true }).click();
   await page.waitForTimeout(700);
+  await expectNoOverlaps(page);
   const box = async (name: string) =>
     (await page.getByRole("article", { name }).boundingBox())!;
   const lfos = await Promise.all([1, 2, 3, 4].map(i => box(`LFO ${i}`)));

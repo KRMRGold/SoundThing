@@ -113,7 +113,7 @@ import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, eventLink
 import { acceptsModulation, defaultEnvelope, defaultLfo, defaultPattern, modulationRouteKey, modulationTargetKey, parameterRegistry,
   type ModulationTarget, type ModulatorSettings, type ParameterId, type StoredModulator } from "./audio/modulation";
 import { defaultReverb, type ReverbImpulse } from "./audio/reverb";
-import { appendCard, canvasDotOffset, canvasDotSize, canvasGridPitch, constrainCardMoves, defaultCardWidth, rackCardWidth, wideCardWidth, separateMeasuredCards, snapCardsToGrid, snapCardsToPoles, snapToGrid, snapToPoles, canvasPolePitch, chainCardWidth } from "./cardLayout";
+import { appendCard, canvasDotOffset, canvasDotSize, canvasGridPitch, constrainCardMoves, defaultCardWidth, rackCardWidth, wideCardWidth, resolveArrangeOverlaps, separateMeasuredCards, snapCardsToGrid, snapCardsToPoles, snapToGrid, snapToPoles, canvasPolePitch, chainCardWidth } from "./cardLayout";
 import { EditHistory, type HistoryDirection } from "./editHistory";
 import { defaultInstrument, normalizeInstrumentSettings, type InstrumentSettings } from "./audio/instrumentSettings";
 import { normalizeDrumRack, padsPerPage, padStepAction, padTriggerMode, padVoiceSettings, rackPadCount, rackPadSequence, rackSlice, rackTempoRate, sameRackVoiceSettings, sliceRack, type DrumRackSettings, type PadTriggerMode } from "./audio/drumRack";
@@ -8810,15 +8810,21 @@ function Canvas() {
       : node.data.pattern ? chainCardWidth
       : node.data.effect || node.data.modulator || node.data.sequencer || node.data.device
         ? defaultCardWidth : wideCardWidth;
-    const widthOf = (node: SoundThingNode) => Math.max(node.measured?.width ?? 0, fullWidthOf(node));
-    const heightOf = (node: SoundThingNode) => {
-      const measured = node.measured;
-      if (measured?.height && (measured.width ?? 0) >= fullWidthOf(node) * 0.85) return measured.height;
-      return fullCardSizes.current.get(node.id)?.height
-        ?? (node.data.rack ? 640 : node.data.effect || node.data.modulator ? 340
-          : node.data.pattern || node.data.sequencer ? 420 : node.data.device ? 240 : 780);
-    };
-    const gap = 56, zoneGap = 140;
+    // Actual size, never an underestimate: the widest/tallest of the
+    // live measurement (only when it is the full card, not an
+    // overview tile), the last full-size measurement, the per-kind
+    // CSS width, and a generous per-kind height estimate. Arrange
+    // overlapping came from trusting one of these alone.
+    const widthOf = (node: SoundThingNode) => Math.max(
+      fullWidthOf(node),
+      fullCardSizes.current.get(node.id)?.width ?? 0,
+      (node.measured?.width ?? 0) >= fullWidthOf(node) * 0.85 ? node.measured!.width! : 0);
+    const heightOf = (node: SoundThingNode) => Math.max(
+      node.data.rack ? 760 : node.data.effect || node.data.modulator ? 460
+        : node.data.pattern || node.data.sequencer ? 560 : node.data.device ? 300 : 900,
+      fullCardSizes.current.get(node.id)?.height ?? 0,
+      (node.measured?.width ?? 0) >= fullWidthOf(node) * 0.85 ? node.measured?.height ?? 0 : 0);
+    const gap = 56, zoneGap = 240;
     const sounds = all.filter(node => !node.data.effect && !node.data.modulator);
     const modulators = all.filter(node => node.data.modulator);
     const effects = all.filter(node => node.data.effect);
@@ -8828,8 +8834,14 @@ function Canvas() {
     const layoutGrid = (group: SoundThingNode[], originX: number, originY: number) => {
       if (!group.length) return { width: 0, height: 0 };
       const cols = Math.ceil(Math.sqrt(group.length));
+      // Column/row pitches are grid-pitch multiples (card + gap
+      // rounded up), so Arrange positions are already on the snap
+      // grid and snapping cannot round neighbours into each other.
+      const pitchOf = (size: number) =>
+        Math.ceil((size + gap) / canvasGridPitch) * canvasGridPitch;
       const colWidths = Array.from({ length: cols }, (_, col) =>
         Math.max(...group.filter((_, i) => i % cols === col).map(widthOf)));
+      const colPitches = colWidths.map(pitchOf);
       const rows = Math.ceil(group.length / cols);
       const rowHeights = Array.from({ length: rows }, (_, row) =>
         Math.max(...group.slice(row * cols, row * cols + cols).map(heightOf)));
@@ -8845,20 +8857,20 @@ function Canvas() {
           cursor = bottom + gap;
         } else {
           rowY.push(cursor);
-          cursor += rowHeight + gap;
+          cursor += pitchOf(rowHeight);
         }
       }
       group.forEach((node, i) => {
         const col = i % cols, row = Math.floor(i / cols);
         positions.set(node.id, {
-          x: originX + colWidths.slice(0, col).reduce((sum, w) => sum + w + gap, 0),
+          x: originX + colPitches.slice(0, col).reduce((sum, w) => sum + w, 0),
           // Shorter cards in a pole row sit on the same pole as the tallest.
           y: poles ? rowY[row] + rowHeights[row] - heightOf(node) : rowY[row],
         });
       });
       return {
-        width: colWidths.reduce((sum, w) => sum + w, 0) + gap * (cols - 1),
-        height: cursor - gap - originY,
+        width: colPitches.reduce((sum, w) => sum + w, 0) - gap,
+        height: poles ? cursor - gap - originY : cursor - originY,
       };
     };
     // Left: one grid per color group, groups stacked in palette order.
@@ -8874,11 +8886,19 @@ function Canvas() {
     const rightX = leftWidth ? leftWidth + zoneGap : 0;
     const modulatorSize = layoutGrid(modulators, rightX, 0);
     layoutGrid(effects, rightX, modulators.length ? modulatorSize.height + zoneGap : 0);
-    editNodes(current => current.map(node => positions.has(node.id)
-      ? { ...node, position: canvasBackgroundRef.current === "poles"
-          ? snapToPoles(positions.get(node.id)!, heightOf(node))
-          : snapToGrid(positions.get(node.id)!) }
-      : node));
+    // Snap first, then resolve: independent rounding can move
+    // neighbours into each other, so collision-freedom is checked
+    // on the final snapped positions with actual card sizes.
+    const poles = canvasBackgroundRef.current === "poles";
+    const byId = new Map(all.map(node => [node.id, node]));
+    const snapped = resolveArrangeOverlaps(
+      [...positions].map(([id, position]) => {
+        const node = byId.get(id)!;
+        return { id, width: widthOf(node), height: heightOf(node),
+          position: poles ? snapToPoles(position, heightOf(node)) : snapToGrid(position) };
+      }), 40, poles);
+    editNodes(current => current.map(node => snapped.has(node.id)
+      ? { ...node, position: snapped.get(node.id)! } : node));
     const names = groups.map(group => {
       const color = group[0].data.color;
       return color ? (colorGroupsRef.current?.[color] ?? color) : "uncolored";
