@@ -40,4 +40,14 @@ test("demo cards do not overlap in overview or full-card view", async ({ page })
     await page.getByRole("button", { name: "Zoom In", exact: true }).click();
   await expect(page.locator(".card-overview")).toHaveCount(0);
   expect(await overlaps()).toEqual([]);
+  // Wide cards (Alex, 0.309.0): sample 840px, Chain 780px, and the
+  // Morph Y slider stays inside its card instead of running off it.
+  const widths = await page.locator(".react-flow__node").evaluateAll((nodes) =>
+    Object.fromEntries(nodes.map((node) => [node.getAttribute("data-id"), (node as HTMLElement).clientWidth])));
+  expect(widths["demo-bass"]).toBe(840);
+  expect(widths["demo-pattern"]).toBe(780);
+  const morph = page.locator(".morph-card");
+  const cardBox = await morph.boundingBox();
+  const yBox = await morph.getByLabel("Morph Y").boundingBox();
+  expect(cardBox && yBox && yBox.x >= cardBox.x && yBox.x + yBox.width <= cardBox.x + cardBox.width + 1).toBeTruthy();
 });

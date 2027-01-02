@@ -113,7 +113,7 @@ import { canConnectSignal, defaultDelay, defaultDucker, defaultFilter, eventLink
 import { acceptsModulation, defaultEnvelope, defaultLfo, defaultPattern, modulationRouteKey, modulationTargetKey, parameterRegistry,
   type ModulationTarget, type ModulatorSettings, type ParameterId, type StoredModulator } from "./audio/modulation";
 import { defaultReverb, type ReverbImpulse } from "./audio/reverb";
-import { appendCard, canvasDotOffset, canvasDotSize, canvasGridPitch, constrainCardMoves, defaultCardWidth, rackCardWidth, wideCardWidth, separateMeasuredCards, snapCardsToGrid, snapCardsToPoles, snapToGrid, snapToPoles, canvasPolePitch } from "./cardLayout";
+import { appendCard, canvasDotOffset, canvasDotSize, canvasGridPitch, constrainCardMoves, defaultCardWidth, rackCardWidth, wideCardWidth, separateMeasuredCards, snapCardsToGrid, snapCardsToPoles, snapToGrid, snapToPoles, canvasPolePitch, chainCardWidth } from "./cardLayout";
 import { EditHistory, type HistoryDirection } from "./editHistory";
 import { defaultInstrument, normalizeInstrumentSettings, type InstrumentSettings } from "./audio/instrumentSettings";
 import { normalizeDrumRack, padsPerPage, padStepAction, padTriggerMode, padVoiceSettings, rackPadCount, rackPadSequence, rackSlice, rackTempoRate, sameRackVoiceSettings, sliceRack, type DrumRackSettings, type PadTriggerMode } from "./audio/drumRack";
@@ -6230,7 +6230,7 @@ function Canvas() {
       const bottomLimit = window.innerHeight
         - ((document.querySelector(".statusbar")?.getBoundingClientRect().height ?? 32) + 12);
       const visible = top.x >= 0 && top.y >= 0 && bottom.x <= window.innerWidth && bottom.y <= bottomLimit;
-      // Wider sample cards (770px) mean a second card no longer fits
+      // Wider sample cards (840px) mean a second card no longer fits
       // beside the first at zoom 1: panning to the new card culls the
       // one the user was working with (CI #460, 24 failures). On a
       // small canvas, fit everything instead of panning — zooming out
@@ -6245,7 +6245,7 @@ function Canvas() {
       });
       if (smallCanvas && (!visible || anyCulled)) {
         // Floor the fit above the overview band (full cards > 0.42):
-        // with 780px sample cards a fit-all of three cards lands under
+        // with 840px sample cards a fit-all of three cards lands under
         // 0.40 and the just-added card arrives as an uneditable tile
         // (CI #532-#534 captured-pattern Sequencer). Slightly cropping
         // the far card beats tiling the new one.
@@ -8807,7 +8807,8 @@ function Canvas() {
     // measured height when the card is full-size, else the last
     // full-size measurement, else a per-kind estimate.
     const fullWidthOf = (node: SoundThingNode) => node.data.rack ? rackCardWidth
-      : node.data.effect || node.data.modulator || node.data.pattern || node.data.sequencer || node.data.device
+      : node.data.pattern ? chainCardWidth
+      : node.data.effect || node.data.modulator || node.data.sequencer || node.data.device
         ? defaultCardWidth : wideCardWidth;
     const widthOf = (node: SoundThingNode) => Math.max(node.measured?.width ?? 0, fullWidthOf(node));
     const heightOf = (node: SoundThingNode) => {
@@ -9674,8 +9675,9 @@ function Canvas() {
                 // Estimates let visible-only rendering cull (and the minimap
                 // place) cards before they have ever been measured on screen.
                 initialWidth: node.data.device ? 460 : node.data.rack ? rackCardWidth
+                  : node.data.pattern ? chainCardWidth
                   : node.data.sourceId && !node.data.narrowLayout ? wideCardWidth
-                  : node.data.sourceId || node.data.effect || node.data.modulator || node.data.pattern || node.data.sequencer
+                  : node.data.sourceId || node.data.effect || node.data.modulator || node.data.sequencer
                   ? defaultCardWidth : defaultCardWidth * 1.2,
                 // Empty Pattern/Sequencer cards are ~210 tall; estimating
                 // 460 culled/panned them as if much taller (CI #308).

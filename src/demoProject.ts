@@ -140,12 +140,11 @@ function soundCard(id: string, audio: DemoAudio, name: string, color: StoredSoun
   };
 }
 
-// Five grid steps: at six, the wider Sound cards push the demo's
-// fit zoom under the overview threshold on a 1440px screen, so the
-// first-run demo opens as tiles with controls hidden (CI #335). At
-// five the demo cards take the narrow layout (530px, 70px port gap)
-// and fit as full cards; wide cards still apply to sparse projects.
-const col = (index: number) => index * 600;
+// Eight grid steps per column: sample cards render 840px wide and
+// Chain cards 780px, so columns need 960px to keep a real gap (and
+// clear facing ports) instead of forcing the narrow layout or
+// overlapping neighbours (Alex, 0.309.0).
+const col = (index: number) => index * 960;
 const rowY = [0, 1020]; // sound cards grew with the embedded Sequence strip
 
 export async function buildDemoWorkspace(manage: ManageDemoAudio): Promise<WorkspaceSnapshot | null> {

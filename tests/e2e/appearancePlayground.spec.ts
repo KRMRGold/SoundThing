@@ -191,7 +191,7 @@ test("accepted card appearance is the live and playground default", async ({page
     await expect(page.getByRole("slider",{name,exact:true})).toHaveValue(value);
   }
   const sample=page.getByRole("article",{name:"Sound",exact:true});
-  await expect(sample).toHaveCSS("width","780px"); // merged sound card: 570 + 1.75x120 grid pitch wide layout, like the workspace
+  await expect(sample).toHaveCSS("width","840px"); // merged sound card: 570 + 2.25x120 grid pitch wide layout, like the workspace
   await expect(sample.locator(".waveform-editor").first()).toHaveCSS("height","120px");
   const rack=page.locator(".playground-canvas .react-flow__node[data-id=preview-rack]");
   await expect(rack.locator(".drum-pads")).toHaveCSS("gap","0px");

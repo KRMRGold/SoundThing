@@ -308,7 +308,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
    card. Same wide footprint, but with Takes open the comp waveform is a
    small strip, the lanes are the main event, and the sample-card
    editing controls tuck away (close Takes to get them back). */
-.canvas-wrap .sound-thing.has-takes:not([data-narrow]) { --card-width: calc(var(--design-width, 570px) + var(--design-gridPitch, 120px) * 1.75); padding: calc(var(--design-padding, 18px) + 4px); }
+.canvas-wrap .sound-thing.has-takes:not([data-narrow]) { --card-width: calc(var(--design-width, 570px) + var(--design-gridPitch, 120px) * 2.25); padding: calc(var(--design-padding, 18px) + 4px); }
 .sound-thing.has-takes .source-head { flex-wrap: nowrap; }
 .sound-thing.takes-open .waveform-editor:not(.waveform-expanded) { height: 54px; }
 .sound-thing.takes-open :is(.waveform-tools, .waveform-ruler, .source-edits, .sample-trim, .playheads, .bpm-tools, .instrument-options, .instrument-envelope, .own-sequence) { display: none; }
@@ -668,7 +668,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 }
 .transport-button.active { background: #a66e4c; border-color: #c28b66; }
 
-.pattern-card { border-color: var(--pg-accent, var(--design-accent, #c9a86a)); }
+.pattern-card { border-color: var(--pg-accent, var(--design-accent, #c9a86a)); --card-width: calc(var(--design-width, 570px) + var(--design-gridPitch, 120px) * 1.75); }
 .pattern-selection-knobs { display: contents; }
 .pattern-knobs { display: flex; align-items: flex-start; gap: 2px; flex-wrap: wrap; margin-top: 8px; }
 .pattern-knobs .card-knob { min-width: 47px; font-size: 11px; }
@@ -703,7 +703,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .dj-sync-toggle { font-weight: 700; letter-spacing: .06em; }
 .dj-sync-on { background: #2e5c46; border-color: #57a87e; color: #e6fff1; }
 /* Time runs down each lane. */
-.pattern-card .pattern-columns { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(164px, 1fr); gap: 7px; overflow-x: auto; scrollbar-width: thin; }
+.pattern-card .pattern-columns { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); gap: 7px; overflow-x: auto; scrollbar-width: thin; }
 .pattern-card .pattern-column { display: flex; flex-direction: column; gap: 6px; padding: 6px; }
 .pattern-card .pattern-cells { display: flex; flex-direction: column; gap: 6px; max-height: 265px; overflow-y: auto;
   scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
@@ -718,7 +718,7 @@ details.card-output .output-options label { display: flex; align-items: center; 
 .pattern-card .pattern-length input { width: 54px; }
 .pattern-card .pattern-ghost-column select { min-height: 32px; font-size: 12px; }
 .pattern-card .pattern-length { justify-self: end; }
-.pattern-card .pattern-cell-name { display: block; max-width: 122px; }
+.pattern-card .pattern-cell-name { display: block; max-width: 178px; }
 .pattern-columns { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; margin-top: 10px; }
 .pattern-column {
   min-width: 0; display: grid; gap: 4px; align-content: start; padding: 4px;
@@ -1052,13 +1052,13 @@ details.card-output .output-options label { display: flex; align-items: center; 
   width: 38px; height: 38px; border-width: 4px;
   background: var(--design-accent); box-shadow: 0 2px 8px #000c;
 }
-.morph-xy { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 8px; }
-.morph-xy label, .morph-mutation label { display: flex; align-items: center; gap: 6px; font-weight: 700; }
-.morph-xy input { flex: 1; min-width: 0; }
-.morph-capture { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 6px 0; }
+.morph-xy { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 4px 0 8px; }
+.morph-xy label, .morph-mutation label { display: flex; align-items: center; gap: 6px; font-weight: 700; min-width: 0; }
+.morph-xy input { flex: 1; min-width: 0; width: 100%; }
+.morph-capture { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 6px 0; }
 .morph-hint { display: block; opacity: .8; margin: 4px 0 10px; }
 .morph-mutation {
-  display: grid; grid-template-columns: 1fr auto; gap: 8px 10px; align-items: center;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; align-items: center;
   border-top: 1px solid var(--design-border); padding-top: 10px;
 }
 .morph-mutation label { min-width: 0; }
@@ -1601,7 +1601,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
 .sample-performance > :is(.card-performance, .card-mix) { margin-top: 0; }
 .sample-performance > .card-performance { flex: 1 1 100%; min-width: 0; }
 @media (min-width: 760px) {
-  .canvas-wrap .sample-card:not([data-narrow]) { --card-width: calc(var(--design-width, 570px) + var(--design-gridPitch, 120px) * 1.75); padding: calc(var(--design-padding, 18px) + 4px); }
+  .canvas-wrap .sample-card:not([data-narrow]) { --card-width: calc(var(--design-width, 570px) + var(--design-gridPitch, 120px) * 2.25); padding: calc(var(--design-padding, 18px) + 4px); }
   .canvas-wrap .sample-card .card-performance { justify-content: space-between; gap: 4px; padding-bottom: 0; }
   .canvas-wrap .sample-card .instrument-envelope {
     display: grid; grid-template-columns: 38% 1fr; column-gap: 12px; margin-top: 6px;
@@ -1769,7 +1769,7 @@ html[data-perf-tier="3"] .sound-thing > :not(.react-flow__handle) { animation: n
    (650px at default), racks +270 and blank/New Sound 1.2x, all following
    the Card width slider instead of the fixed design width. */
 @media (min-width: 760px) {
-  .playground-canvas .sample-card:not([data-narrow]) { --card-width:calc(var(--pg-width) + var(--pg-gridPitch) * 1.75); padding:calc(var(--pg-padding) + 4px); }
+  .playground-canvas .sample-card:not([data-narrow]) { --card-width:calc(var(--pg-width) + var(--pg-gridPitch) * 2.25); padding:calc(var(--pg-padding) + 4px); }
   .playground-canvas .sample-card .card-performance { justify-content:space-between; gap:4px; padding-bottom:0; }
   .playground-canvas .sample-card .instrument-envelope { display:grid; grid-template-columns:38% 1fr; column-gap:12px; margin-top:6px; }
   .playground-canvas .sample-card .envelope-controls { display:contents; }
